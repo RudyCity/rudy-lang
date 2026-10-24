@@ -626,7 +626,7 @@ bool vmInvokeDunder0(Value receiver, const char* name, Value* outResult) {
 
     push(receiver);
     nameStr = copyString(name, (int)strlen(name));
-    if (invokeFromClass(inst->klass, nameStr, 0)) {
+    if (invokeFromClass(inst->klass, nameStr, 0, true)) {
         if (IS_CLOSURE(methodVal)) {
             ObjClosure* cl = AS_CLOSURE(methodVal);
             if (!cl->function->isGenerator) {
@@ -668,7 +668,7 @@ bool vmInvokeDunder1(Value receiver, const char* name, Value arg, Value* outResu
     push(receiver);
     push(arg);
     nameStr = copyString(name, (int)strlen(name));
-    if (invokeFromClass(inst->klass, nameStr, 1)) {
+    if (invokeFromClass(inst->klass, nameStr, 1, true)) {
         if (IS_CLOSURE(methodVal)) {
             if (run() == INTERPRET_OK) {
                 if (outResult) *outResult = pop();
@@ -704,7 +704,7 @@ bool vmInvokeDunder2(Value receiver, const char* name, Value arg1, Value arg2, V
     push(arg1);
     push(arg2);
     nameStr = copyString(name, (int)strlen(name));
-    if (invokeFromClass(inst->klass, nameStr, 2)) {
+    if (invokeFromClass(inst->klass, nameStr, 2, true)) {
         if (IS_CLOSURE(methodVal)) {
             if (run() == INTERPRET_OK) {
                 if (outResult) *outResult = pop();

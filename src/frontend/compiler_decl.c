@@ -438,6 +438,10 @@ void parseTypeAnnotation(void) {
 void function(FunctionType type) {
     Compiler compiler;
     initCompiler(&compiler, type);
+    /* KI-19: class-body methods store self implicitly (slots[0]);
+     * plain functions keep the explicit-self arity convention. */
+    compiler.function->includesSelf =
+        (type == TYPE_METHOD || type == TYPE_INITIALIZER) ? false : true;
     beginScope();
 
     consume(TOKEN_LPAREN, "Expected '(' after function name.");

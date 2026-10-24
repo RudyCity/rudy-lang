@@ -69,13 +69,33 @@ InterpretResult run(void) {
             case OP_INCR_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 if (IS_INT(frame->slots[slot])) frame->slots[slot].as.integer++;
-                else if (IS_NUMBER(frame->slots[slot])) frame->slots[slot].as.number += 1.0;
+                else if (IS_FLOAT(frame->slots[slot])) frame->slots[slot].as.number += 1.0;
+                else if (IS_STRING(frame->slots[slot])) {
+                    /* Align with vmExecuteAdd STRING+INT: "a" += 1 -> "a1". */
+                    ObjString* s = AS_STRING(frame->slots[slot]);
+                    int len = s->length + 1;
+                    if (len <= RUDY_SSO_MAX) {
+                        char ssoBuf[16];
+                        if (s->length > 0) memcpy(ssoBuf, s->chars, s->length);
+                        ssoBuf[s->length] = '1';
+                        ssoBuf[len] = '\0';
+                        frame->slots[slot] = OBJ_VAL(copyDynamicString(ssoBuf, len));
+                    } else {
+                        char* chars = ALLOCATE(char, len + 1);
+                        memcpy(chars, s->chars, s->length);
+                        chars[s->length] = '1';
+                        chars[len] = '\0';
+                        frame->slots[slot] = OBJ_VAL(takeDynamicString(chars, len));
+                    }
+                }
+                else RUNTIME_ERROR("Unsupported operand type(s) for += 1.");
                 break;
             }
             case OP_DECR_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 if (IS_INT(frame->slots[slot])) frame->slots[slot].as.integer--;
-                else if (IS_NUMBER(frame->slots[slot])) frame->slots[slot].as.number -= 1.0;
+                else if (IS_FLOAT(frame->slots[slot])) frame->slots[slot].as.number -= 1.0;
+                else RUNTIME_ERROR("Unsupported operand type(s) for -= 1.");
                 break;
             }
             case OP_CONCAT_LOCAL: {
@@ -634,6 +654,7 @@ InterpretResult run(void) {
             }
             case OP_SUB_INT_1:
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer--;
+                else if (IS_STRING(vm.stackTop[-1])) RUNTIME_ERROR("Unsupported operand type(s) for -: 'str' and 'int'.");
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 1.0);
                 break;
             case OP_SUB_INT_2:
@@ -642,6 +663,24 @@ InterpretResult run(void) {
                 break;
             case OP_ADD_INT_1:
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer++;
+                else if (IS_STRING(vm.stackTop[-1])) {
+                    /* Align with vmExecuteAdd STRING+INT: "a" + 1 -> "a1". */
+                    ObjString* s = AS_STRING(vm.stackTop[-1]);
+                    int len = s->length + 1;
+                    if (len <= RUDY_SSO_MAX) {
+                        char ssoBuf[16];
+                        if (s->length > 0) memcpy(ssoBuf, s->chars, s->length);
+                        ssoBuf[s->length] = '1';
+                        ssoBuf[len] = '\0';
+                        vm.stackTop[-1] = OBJ_VAL(copyDynamicString(ssoBuf, len));
+                    } else {
+                        char* chars = ALLOCATE(char, len + 1);
+                        memcpy(chars, s->chars, s->length);
+                        chars[s->length] = '1';
+                        chars[len] = '\0';
+                        vm.stackTop[-1] = OBJ_VAL(takeDynamicString(chars, len));
+                    }
+                }
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) + 1.0);
                 break;
             case OP_LESS_INT_2:
@@ -777,7 +816,7 @@ InterpretResult run(void) {
             case OP_SUPER_INVOKE: {
                 ObjString* method = READ_STRING();
                 int argCount = READ_BYTE();
-                if (!invokeFromClass(AS_CLASS(pop()), method, argCount)) return INTERPRET_RUNTIME_ERROR;
+                if (!invokeFromClass(AS_CLASS(pop()), method, argCount, false)) return INTERPRET_RUNTIME_ERROR;
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;

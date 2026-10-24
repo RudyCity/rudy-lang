@@ -482,9 +482,14 @@ Value vmInvokeCallable(Value callee, int argCount, Value* args) {
     if (IS_BOUND_METHOD(callee)) {
         ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
         int arity = bound->method->function->arity;
-        int passCount = (argCount > arity && arity >= 0) ? arity : argCount;
+        /* KI-19: bound plain functions receive the receiver twice - once
+           as the implicit slot 0 and once as the formal self parameter. */
+        int selfArgs = bound->method->function->includesSelf ? 1 : 0;
+        int totalArgs = argCount + selfArgs;
+        int passCount = (totalArgs > arity && arity >= 0) ? arity : totalArgs;
         push(bound->receiver);
-        for (int i = 0; i < passCount; i++) {
+        if (selfArgs) push(bound->receiver);
+        for (int i = 0; i < passCount - selfArgs; i++) {
             push(args[i]);
         }
         for (int i = passCount; i < arity; i++) {

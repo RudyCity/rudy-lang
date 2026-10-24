@@ -646,6 +646,7 @@ ObjFunction* newFunction(void) {
     function->upvalueCount = 0;
     function->name = NULL;
     function->isGenerator = false;
+    function->includesSelf = true; /* KI-19: plain-function default */
     function->hasVarargs = false;
     function->hasKwargs = false;
     function->paramNameCount = 0;

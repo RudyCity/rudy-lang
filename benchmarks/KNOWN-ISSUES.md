@@ -256,7 +256,7 @@ minus (OPEN, highest-value find of the campaign)
 - GC hardening included: `markRoots()` now roots micMethods plus the legacy
   memo/PIC entries.
 
-### KI-19 — functions assigned to class attributes don't get the method-calling convention (NEW, OPEN, feed P2-1)
+### KI-19 — functions assigned to class attributes don't get the method-calling convention — FIXED (P2-2f)
 - Rudy compiles class-body `def m(self)` with arity 0 (implicit receiver in
   frame slot 0) but a top-level `def m2(self)` with arity 1 (self is a normal
   parameter). A callable assigned to a class attribute (`B.m = m2` /
@@ -267,12 +267,18 @@ minus (OPEN, highest-value find of the campaign)
     `<bound method m2 of <B object>>`) and explicit `m2(b)` works, but the
     bound call lands in `vmCall(m2, 0)` -> same arity error.
 - Python: `B.m = m2; b.m()` -> 2. Repro: `benchmarks/repro_ki19.rdy`
-  (expected to exit 70 until fixed — the file documents the bug, the last
-  line is the failing call).
-- Fix direction (P2-1): bind the receiver as the self argument for callables
-  reached through instance GET/INVOKE whose function arity expects it
-  (descriptor-style adaptation), or normalize the arity convention at method
-  definition time. Either way, add the parity case to the P1-5 grammar.
+  (FIXED in P2-2f: the script now runs to completion and prints
+  `ki19_result = PASS`; it still exits 70 on builds older than the fix).
+- Fix (P2-2f): `ObjFunction` gained an `includesSelf` flag (false only for
+  TYPE_METHOD/TYPE_INITIALIZER, so class-body methods are untouched).
+  Every dispatch site that reaches a plain function through an instance —
+  the bound-method case of `callValue`, `invoke()` field scan / MIC / MRO,
+  `invokeFromClass`, MIC dispatch, the varargs path, and
+  `vmInvokeCallable` — pushes the receiver one extra time so it becomes
+  the formal self parameter (`argCount + 1`; slots[0] stays the callee
+  slot). Instance-attribute GET stays unbound (Python parity). Known
+  limit: keyword-calling a plain function through an instance
+  (`b.m(x=1)`) is not yet adapted (kw path untouched).
 
 ## KI-20 — copy/deepcopy silently dropped attributes beyond the 4th field — **FIXED**
 

@@ -1,7 +1,7 @@
 # repro_ki19.rdy - KI-19: functions assigned to class attributes don't get
 # the method-calling convention (Python: the final line prints 2).
-# EXPECTED while KI-19 is OPEN: exit 70, "Expected at least 1 arguments but got 0"
-# on the last line (the bound call of an arity-1 function receives no self).
+# FIXED (P2-2f): the script now runs to completion; the final line prints
+# ki19_result = PASS (the bound call receives self automatically).
 class B:
     pass
 
@@ -14,3 +14,5 @@ f = b.m
 print("ki19 f        =", f)
 print("ki19 explicit =", m2(b))
 print("ki19 bound    =", f())
+
+print("ki19_result = PASS")

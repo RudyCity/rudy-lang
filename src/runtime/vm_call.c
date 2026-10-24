@@ -166,8 +166,15 @@ void vmMicMethodRecord(ObjClass* klass, ObjString* name, Value method) {
 }
 
 // Dispatch a resolved method value exactly like the generic path does.
-static bool micDispatchMethod(Value method, int argCount) {
+static bool micDispatchMethod(Value method, int argCount, bool bindSelf) {
     if (IS_NATIVE(method)) return invokeNativeMethod(AS_NATIVE(method), argCount);
+    /* KI-19: plain functions stored as attributes expect explicit self;
+       the receiver (already in the callee slot) is pushed again as the
+       formal self parameter. */
+    if (bindSelf && AS_CLOSURE(method)->function->includesSelf) {
+        push(vm.stackTop[-argCount - 1]);
+        return vmCall(AS_CLOSURE(method), argCount + 1);
+    }
     return vmCall(AS_CLOSURE(method), argCount);
 }
 
@@ -190,6 +197,12 @@ int vmInvokeMethodFast(ObjString* name, int argCount) {
     if (IS_NATIVE(e->method)) {
         return invokeNativeMethod(AS_NATIVE(e->method), argCount) ? 1 : -1;
     }
+    /* KI-19: plain-function attribute -> prepend the receiver; the extra
+       push becomes the formal self parameter. */
+    if (AS_CLOSURE(e->method)->function->includesSelf) {
+        push(receiver);
+        return vmCall(AS_CLOSURE(e->method), argCount + 1) ? 1 : -1;
+    }
     return vmCall(AS_CLOSURE(e->method), argCount) ? 1 : -1;
 }
 
@@ -199,6 +212,12 @@ bool callValue(Value callee, int argCount) {
             case OBJ_BOUND_METHOD: {
                 ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
                 vm.stackTop[-argCount - 1] = bound->receiver;
+                /* KI-19: bound plain functions expect the explicit self;
+                   the extra receiver push becomes the formal self param. */
+                if (bound->method->function->includesSelf) {
+                    push(bound->receiver);
+                    return vmCall(bound->method, argCount + 1);
+                }
                 return vmCall(bound->method, argCount);
             }
             case OBJ_CLASS: {
@@ -354,13 +373,13 @@ bool callValue(Value callee, int argCount) {
     return false;
 }
 
-bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
+bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount, bool bindSelf) {
     // P1-3: generation-guarded cache probe replaces the shared single-entry
     // lastGetProp memo (which thrashed across sites and served stale methods
     // after redefinition).
     MicMethodEntry* e = vmMicMethodProbe(klass, name);
     if (e != NULL && e->gen == vm.methodGen) {
-        return micDispatchMethod(e->method, argCount);
+        return micDispatchMethod(e->method, argCount, bindSelf);
     }
 
     Value method;
@@ -370,6 +389,12 @@ bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
         if (tableGet(&currentClass->methods, name, &method)) {
             vmMicMethodRecord(klass, name, method);
             if (IS_NATIVE(method)) return invokeNativeMethod(AS_NATIVE(method), argCount);
+            /* KI-19: bind explicit-self functions reached via an instance;
+               the extra receiver push becomes the formal self parameter. */
+            if (bindSelf && AS_CLOSURE(method)->function->includesSelf) {
+                push(vm.stackTop[-argCount - 1]);
+                return vmCall(AS_CLOSURE(method), argCount + 1);
+            }
             return vmCall(AS_CLOSURE(method), argCount);
         }
         }
@@ -386,13 +411,27 @@ bool invoke(ObjString* name, int argCount) {
 
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
-                vm.stackTop[-argCount - 1] = instance->fieldVals[i];
-                return callValue(instance->fieldVals[i], argCount);
+                /* KI-19: plain-function instance attrs bind the receiver;
+                   the extra push becomes the formal self parameter. */
+                Value fVal = instance->fieldVals[i];
+                if (IS_CLOSURE(fVal) && AS_CLOSURE(fVal)->function->includesSelf) {
+                    vm.stackTop[-argCount - 1] = fVal;
+                    push(receiver);
+                    return callValue(fVal, argCount + 1);
+                }
+                vm.stackTop[-argCount - 1] = fVal;
+                return callValue(fVal, argCount);
             }
         }
 
         Value value;
         if (instance->fields.count > 0 && tableGet(&instance->fields, name, &value)) {
+            /* KI-19: bind plain-function instance attrs; extra push = self. */
+            if (IS_CLOSURE(value) && AS_CLOSURE(value)->function->includesSelf) {
+                vm.stackTop[-argCount - 1] = value;
+                push(receiver);
+                return callValue(value, argCount + 1);
+            }
             vm.stackTop[-argCount - 1] = value;
             return callValue(value, argCount);
         }
@@ -402,7 +441,7 @@ bool invoke(ObjString* name, int argCount) {
         // handled above, so a valid cache entry can dispatch directly.
         MicMethodEntry* e = vmMicMethodProbe(instance->klass, name);
         if (e != NULL && e->gen == vm.methodGen) {
-            return micDispatchMethod(e->method, argCount);
+            return micDispatchMethod(e->method, argCount, true);
         }
 
         ObjClass* _mstart_currentClass = instance->klass;
@@ -412,6 +451,12 @@ bool invoke(ObjString* name, int argCount) {
             if (tableGet(&currentClass->methods, name, &mVal)) {
                 vmMicMethodRecord(instance->klass, name, mVal);
                 if (IS_NATIVE(mVal)) return invokeNativeMethod(AS_NATIVE(mVal), argCount);
+                /* KI-19: bind plain functions reached via an instance; the
+                   extra receiver push becomes the formal self parameter. */
+                if (AS_CLOSURE(mVal)->function->includesSelf) {
+                    push(vm.stackTop[-argCount - 1]);
+                    return vmCall(AS_CLOSURE(mVal), argCount + 1);
+                }
                 return vmCall(AS_CLOSURE(mVal), argCount);
             }
         }
@@ -440,7 +485,7 @@ bool invoke(ObjString* name, int argCount) {
                 }
         }
 
-        return invokeFromClass(instance->klass, name, argCount);
+        return invokeFromClass(instance->klass, name, argCount, true);
     } else if (IS_LIST(receiver) && argCount == 1 && name->length == 6 && memcmp(name->chars, "append", 6) == 0) {
         ObjList* list = AS_LIST(receiver);
         listAppend(list, vm.stackTop[-1]);
@@ -457,7 +502,7 @@ bool invoke(ObjString* name, int argCount) {
         return pyHandleModuleInvoke(module, name, argCount);
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
-        return invokeFromClass(klass, name, argCount);
+        return invokeFromClass(klass, name, argCount, false);
     }
 
     Value result;
@@ -553,6 +598,12 @@ bool vmExecuteCallVarargs(int posArgCount) {
     if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_BOUND_METHOD) {
         ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
         vm.stackTop[-totalArgs - 1] = bound->receiver;
+        /* KI-19: bound plain functions expect the explicit self; the extra
+           receiver push becomes the formal self parameter. */
+        if (bound->method->function->includesSelf) {
+            push(bound->receiver);
+            totalArgs++;
+        }
         return vmCall(bound->method, totalArgs);
     }
     return callValue(callee, totalArgs);

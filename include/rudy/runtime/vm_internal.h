@@ -39,7 +39,7 @@ static inline uint16_t vmReadShort(CallFrame* frame) {
 
 // Internal VM call functions
 bool callValue(Value callee, int argCount);
-bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount);
+bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount, bool bindSelf);
 bool invoke(ObjString* name, int argCount);
 bool bindMethod(ObjClass* klass, ObjString* name);
 ObjUpvalue* captureUpvalue(Value* local);

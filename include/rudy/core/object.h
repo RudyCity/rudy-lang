@@ -149,6 +149,11 @@ typedef struct {
     Chunk chunk;
     ObjString* name;
     bool isGenerator;
+    /* KI-19: false = class-body method (self arrives via slots[0]);
+     * true = plain function whose arity includes an explicit self.
+     * Dispatch sites prepend the receiver for true when called as
+     * a method through an instance. */
+    bool includesSelf;
     bool hasVarargs;
     bool hasKwargs;
     Value defaults[MAX_FUNCTION_PARAMS];

@@ -251,6 +251,25 @@ rudy skills examples              # Re-sync verified examples to ./examples/
 ```
 
 ---
+### 0. GPU Residency Persistence, VRAM Budget & Explicit-Self Methods (P2-2c..P2-2f)
+- **GPU residency (`RUDY_CUDA_RESIDENT=1`)**: host tensors auto-pin to
+  persistent device mirrors on first CUDA-op contact (semantics identical
+  to explicit `.cuda()`), removing per-call cudaMalloc+H2D staging — 4.3x
+  on small/medium training loops (RTX 3070 Ti).
+- **VRAM budget (`RUDY_CUDA_RESIDENT_BUDGET`)**: safe LRU eviction with
+  host-mirror refresh before free. **Default when unset = 25% of total
+  VRAM (min 256 MB)**; set `0` explicitly for unlimited; builds older
+  than the default keep unlimited behavior. Auto-pin covers
+  SDPA/FA2-delegation/Embedding plus a device-resident RoPE table cache.
+- **Device elementwise & FA2 crash fixes (KI-21/KI-22)**: element-wise
+  math and `F.flash_attention_2` on tensors after `.to("cuda")` no
+  longer dereference freed host buffers — full device paths with
+  materialization fallbacks.
+- **Explicit-self methods (KI-19)**: plain functions stored as class
+  attributes now receive the receiver as `self` when reached through an
+  instance (`B.m = fn; b.m()`, `f = b.m; f()`), matching Python's
+  descriptor binding; instance-attribute GET stays unbound like Python.
+
 Rudy v7.251.0 achieves complete parity with Python's most advanced runtime features, natively implemented in the C-core VM:
 1. **Dynamic Execution (eval & exec)**: Execute dynamic code strings securely within specific namespace scopes (`eval("x + 1", globals, locals)`).
 2. **Binary Data Types (bytes & bytearray)**: Complete low-level memory manipulation, byte-level bitwise operations, UTF-8 decoding, and zero-copy transformations.
