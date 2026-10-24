@@ -321,6 +321,7 @@ void autogradBackward(ObjTensor* root) {
                     int64_t M = A->shape[0];
                     int64_t K = A->shape[1];
                     int64_t N = B->shape[1];
+                    cudaAutogradResidentPin3(node, A, B); /* P2-2c residency pin */
                     if ((node->onGpu || A->onGpu || B->onGpu) && cudaAutogradIsAvailable()) {
                         if (A->requiresGrad) ensureGrad(A);
                         if (B->requiresGrad) ensureGrad(B);
@@ -372,6 +373,7 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_RELU: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureGrad(node->prev1);
+                    cudaAutogradResidentPin2(node->prev1, node); /* P2-2c residency pin */
                     if ((node->onGpu || node->prev1->onGpu) && cudaAutogradIsAvailable()) {
                         cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 0);
                         break;
@@ -388,6 +390,7 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_SIGMOID: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureGrad(node->prev1);
+                    cudaAutogradResidentPin2(node->prev1, node); /* P2-2c residency pin */
                     if ((node->onGpu || node->prev1->onGpu) && cudaAutogradIsAvailable()) {
                         cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 3);
                         break;
@@ -403,6 +406,7 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_TANH: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureGrad(node->prev1);
+                    cudaAutogradResidentPin2(node->prev1, node); /* P2-2c residency pin */
                     if ((node->onGpu || node->prev1->onGpu) && cudaAutogradIsAvailable()) {
                         cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 4);
                         break;
@@ -499,6 +503,7 @@ void autogradBackward(ObjTensor* root) {
                 ObjTensor* target = node->prev2;
                 if (pred && pred->requiresGrad) {
                     ensureGrad(pred);
+                    cudaAutogradResidentPin2(node, pred); /* P2-2c residency pin */
                     if ((node->onGpu || pred->onGpu || (target && target->onGpu)) &&
                         cudaAutogradIsAvailable() && pred->ndim == 2 && target && target->ndim == 1) {
                         cudaCrossEntropyBackward(pred, target, node->grad, pred->grad);
@@ -786,6 +791,7 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_GELU: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureGrad(node->prev1);
+                    cudaAutogradResidentPin2(node->prev1, node); /* P2-2c residency pin */
                     if ((node->onGpu || node->prev1->onGpu) && cudaAutogradIsAvailable()) {
                         cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 1);
                         break;
@@ -843,6 +849,7 @@ void autogradBackward(ObjTensor* root) {
                 int64_t D = (int64_t)node->intParam1;
                 if (W && W->requiresGrad && idxTensor && node->grad) {
                     ensureGrad(W);
+                    cudaAutogradResidentPin2(node, W); /* P2-2c residency pin */
                     if ((node->onGpu || W->onGpu) && cudaAutogradIsAvailable()) {
                         if (cudaEmbeddingBackward(node->grad, idxTensor, W->grad)) {
                             break;
@@ -864,6 +871,7 @@ void autogradBackward(ObjTensor* root) {
                 ObjTensor* X = node->prev1;
                 ObjTensor* gamma = node->prev2;
                 int64_t D = (int64_t)node->intParam1;
+                cudaAutogradResidentPin3(node, X, gamma); /* P2-2c residency pin */
                 if ((node->onGpu || (X && X->onGpu) || (gamma && gamma->onGpu)) && cudaAutogradIsAvailable()) {
                     if (gamma && gamma->requiresGrad) ensureGrad(gamma);
                     if (X && X->requiresGrad) ensureGrad(X);
@@ -895,6 +903,7 @@ void autogradBackward(ObjTensor* root) {
                 ObjTensor* gamma = node->prev2;
                 ObjTensor* beta = node->prev3;
                 int64_t D = (int64_t)node->intParam1;
+                cudaAutogradResidentPin3(node, X, gamma); /* P2-2c residency pin */
                 if (X && (node->onGpu || X->onGpu || (gamma && gamma->onGpu)) && cudaAutogradIsAvailable()) {
                     if (X->requiresGrad) ensureGrad(X);
                     if (gamma && gamma->requiresGrad) ensureGrad(gamma);

@@ -95,6 +95,7 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
     int64_t outShape[] = {M, N};
     ObjTensor* out = newTensor(2, outShape);
 
+    cudaAutogradResidentPin2(a, b); /* P2-2c residency pin */
     if (cudaAutogradIsAvailable() && (a->onGpu || b->onGpu || ((int64_t)M * K * N >= 131072))) {
         if (cudaLinearForward(a, b, NULL, out)) {
             if (a->requiresGrad || b->requiresGrad) {

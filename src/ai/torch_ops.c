@@ -819,6 +819,7 @@ Value torchRsqrtNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 0, 0.0);
         return pop();
@@ -836,6 +837,7 @@ Value torchSignNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 3, 0.0);
         return pop();
@@ -853,6 +855,7 @@ Value torchRoundNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 4, 0.0);
         return pop();
@@ -870,6 +873,7 @@ Value torchFloorNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 5, 0.0);
         return pop();
@@ -887,6 +891,7 @@ Value torchCeilNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 6, 0.0);
         return pop();
@@ -904,6 +909,7 @@ Value torchTruncNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 7, 0.0);
         return pop();
@@ -921,6 +927,7 @@ Value torchLog1pNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 8, 0.0);
         return pop();
@@ -940,6 +947,7 @@ Value torchExpm1Native(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 9, 0.0);
         return pop();
@@ -959,6 +967,7 @@ Value torchSquareNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 1, 0.0);
         return pop();
@@ -976,6 +985,7 @@ Value torchReciprocalNative(int argCount, Value* args) {
     ObjTensor* in = AS_TENSOR(args[0]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 2, 0.0);
         return pop();
@@ -996,6 +1006,7 @@ Value torchMaximumNative(int argCount, Value* args) {
 
     if (IS_TENSOR(args[1])) {
         ObjTensor* b = AS_TENSOR(args[1]);
+        cudaAutogradResidentPin2(a, b); /* P2-2c residency pin */
         if (a->totalElements == b->totalElements && (a->onGpu || b->onGpu) && cudaAutogradIsAvailable()) {
             if (cudaElemBinaryForward(a, b, out, 0)) {
                 return pop();
@@ -1037,6 +1048,7 @@ Value torchMinimumNative(int argCount, Value* args) {
 
     if (IS_TENSOR(args[1])) {
         ObjTensor* b = AS_TENSOR(args[1]);
+        cudaAutogradResidentPin2(a, b); /* P2-2c residency pin */
         if (a->totalElements == b->totalElements && (a->onGpu || b->onGpu) && cudaAutogradIsAvailable()) {
             if (cudaElemBinaryForward(a, b, out, 1)) {
                 return pop();
@@ -1076,6 +1088,7 @@ Value torchClampMinNative(int argCount, Value* args) {
     double minVal = AS_NUMBER(args[1]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 10, minVal);
         return pop();
@@ -1094,6 +1107,7 @@ Value torchClampMaxNative(int argCount, Value* args) {
     double maxVal = AS_NUMBER(args[1]);
     ObjTensor* out = newTensor(in->ndim, in->shape);
     push(OBJ_VAL(out));
+    cudaAutogradResidentPin1(in); /* P2-2c residency pin */
     if (in->onGpu && cudaAutogradIsAvailable()) {
         cudaElemMathForward(in, out, 11, maxVal);
         return pop();
@@ -1118,7 +1132,8 @@ Value nnMishNative(int argCount, Value* args) {
         ObjTensor* in = AS_TENSOR(args[0]);
         ObjTensor* out = newTensor(in->ndim, in->shape);
         push(OBJ_VAL(out));
-        if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaAutogradResidentPin1(in); /* P2-2c residency pin */
+    if (in->onGpu && cudaAutogradIsAvailable()) {
             cudaActivationForward(in, out, 5);
             return pop();
         }
@@ -1213,7 +1228,8 @@ Value nnSELUNative(int argCount, Value* args) {
         ObjTensor* in = AS_TENSOR(args[0]);
         ObjTensor* out = newTensor(in->ndim, in->shape);
         push(OBJ_VAL(out));
-        if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaAutogradResidentPin1(in); /* P2-2c residency pin */
+    if (in->onGpu && cudaAutogradIsAvailable()) {
             cudaActivationForward(in, out, 8);
             return pop();
         }
@@ -1241,7 +1257,8 @@ Value nnHardswishNative(int argCount, Value* args) {
         ObjTensor* in = AS_TENSOR(args[0]);
         ObjTensor* out = newTensor(in->ndim, in->shape);
         push(OBJ_VAL(out));
-        if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaAutogradResidentPin1(in); /* P2-2c residency pin */
+    if (in->onGpu && cudaAutogradIsAvailable()) {
             cudaActivationForward(in, out, 9);
             return pop();
         }
@@ -1275,7 +1292,8 @@ Value nnHardsigmoidNative(int argCount, Value* args) {
         ObjTensor* in = AS_TENSOR(args[0]);
         ObjTensor* out = newTensor(in->ndim, in->shape);
         push(OBJ_VAL(out));
-        if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaAutogradResidentPin1(in); /* P2-2c residency pin */
+    if (in->onGpu && cudaAutogradIsAvailable()) {
             cudaActivationForward(in, out, 10);
             return pop();
         }

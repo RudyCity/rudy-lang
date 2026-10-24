@@ -233,6 +233,7 @@ ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
     push(OBJ_VAL(out));
 
     // Direct in-VRAM CUDA GEMM acceleration if operands are on GPU or large matrix
+    cudaAutogradResidentPin2(a, b); /* P2-2c residency pin */
     if (cudaAutogradIsAvailable() && (a->onGpu || b->onGpu || ((int64_t)M * K * N >= 131072))) {
         if (cudaLinearForward(a, b, NULL, out)) {
             pop();

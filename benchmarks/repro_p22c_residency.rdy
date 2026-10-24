@@ -1,0 +1,61 @@
+# repro_p22c_residency.rdy - P2-2c GPU residency auto-pin verification.
+#
+# Deterministic 2-layer training loop on HOST tensors (no explicit
+# .to("cuda")). Every matmul is exactly 32*64*64 = 131072 elements, the
+# CUDA auto-dispatch threshold, so BOTH modes run identical CUDA kernels:
+#   DEFAULT              -> per-call staging (cudaMalloc + H2D + free)
+#   RUDY_CUDA_RESIDENT=1 -> tensors pinned to persistent device mirrors
+#                           (staging eliminated after first contact)
+# Because the kernels are the same, the two modes must agree to ~1e-12
+# while RESIDENT skips the per-call staging cost (see elapsed_ms).
+#
+# PASS condition (checked across the two env runs by the harness):
+#   - loss decreases, all finite
+#   - loss_first/loss_last/wsum identical (1e-12) between modes
+import torch
+import torch.nn as nn
+import torch.optim as optim
+import time
+
+torch.manual_seed(4242)
+
+lin1 = nn.Linear(64, 64)
+lin2 = nn.Linear(64, 64)
+x0 = torch.ones([32, 64]) * 0.5
+target = torch.ones([32, 64]) * 0.25
+
+params = [lin1["weight"], lin1["bias"], lin2["weight"], lin2["bias"]]
+optimizer = optim.AdamW(params, 0.02, 0.9, 0.999, 1e-8, 0.0)
+criterion = nn.MSELoss()
+
+t_start = time.time()
+losses = []
+for step in range(20):
+    optimizer.zero_grad()
+    h = lin1(x0)
+    h = torch.relu(h)
+    y = lin2(h)
+    loss = criterion(y, target)
+    loss.backward()
+    optimizer.step()
+    losses.append(loss.item())
+elapsed_ms = int((time.time() - t_start) * 1000)
+
+wsum = 0.0
+for p in params:
+    wsum = wsum + p.sum().item()
+
+finite = True
+for l in losses:
+    if l != l or l > 1e30 or l < -1e30:
+        finite = False
+
+print("p22c_loss_first =", losses[0])
+print("p22c_loss_last  =", losses[-1])
+print("p22c_wsum       =", wsum)
+print("p22c_elapsed_ms =", elapsed_ms)
+print("p22c_finite     =", "yes" if finite else "no")
+if finite and losses[-1] < losses[0]:
+    print("repro_p22c = PASS")
+else:
+    print("repro_p22c = FAIL")

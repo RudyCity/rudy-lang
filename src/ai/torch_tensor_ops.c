@@ -329,6 +329,7 @@ static Value binaryCompare(int argCount, Value* args, enum CompareOp op, const c
 
     if (IS_TENSOR(args[1])) {
         ObjTensor* b = AS_TENSOR(args[1]);
+        cudaAutogradResidentPin2(a, b); /* P2-2c residency pin */
         if (a->totalElements == b->totalElements && (a->onGpu || b->onGpu) && cudaAutogradIsAvailable()) {
             int op_code = -1;
             switch (op) {

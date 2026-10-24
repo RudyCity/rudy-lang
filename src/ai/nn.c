@@ -537,6 +537,7 @@ Value optimStepNative(int argCount, Value* args) {
                 ObjTensor* p = AS_TENSOR(params->items.values[i]);
                 if (p->grad != NULL) {
                     ObjTensor* v = (vList && i < vList->items.count && IS_TENSOR(vList->items.values[i])) ? AS_TENSOR(vList->items.values[i]) : NULL;
+                    cudaAutogradResidentPin2(p, v); /* P2-2c residency pin */
                     if ((p->onGpu || (p->grad && p->grad->onGpu)) && cudaAutogradIsAvailable()) {
                         cudaSGDStep(p, p->grad, v, lr, momentum, weight_decay, (v != NULL));
                         continue;
@@ -585,6 +586,7 @@ Value optimStepNative(int argCount, Value* args) {
                     ObjTensor* v = AS_TENSOR(vList->items.values[i]);
 
                     if (p->grad != NULL) {
+                        cudaAutogradResidentPin3(p, m, v); /* P2-2c residency pin */
                         if (p->onGpu && cudaAutogradIsAvailable()) {
                             if (cudaAdamWStep(p, p->grad, m, v, lr, b1, b2, eps, isAdamW ? weight_decay : 0.0, stepCount)) {
                                 continue;
@@ -695,6 +697,7 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
         if (hasBias) b = AS_TENSOR(bVal);
 
         // GPU CUDA GEMM + Bias execution when tensors reside on CUDA
+        cudaAutogradResidentPin3(x, w, b); /* P2-2c residency pin */
         if ((x->onGpu || w->onGpu || (hasBias && b != NULL && b->onGpu)) && cudaAutogradIsAvailable() &&
             x->ndim == 2 && w->ndim == 2 && x->shape[1] == w->shape[0]) {
             int64_t M = x->shape[0];

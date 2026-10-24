@@ -77,3 +77,10 @@ Value torchCudaAmpGradScalerNative(int argCount, Value* args);
 Value torchCudaAmpAutocastNative(int argCount, Value* args);
 
 #endif // RUDY_CUDA_AUTOGRAD_H
+
+/* P2-2c residency pin: opt-in residency auto-pin (RUDY_CUDA_RESIDENT).
+ * No-op unless the env var is set; pins host tensors to persistent
+ * device mirrors so repeated CUDA ops skip per-call staging. */
+void cudaAutogradResidentPin1(ObjTensor* t);
+void cudaAutogradResidentPin2(ObjTensor* a, ObjTensor* b);
+void cudaAutogradResidentPin3(ObjTensor* a, ObjTensor* b, ObjTensor* c);

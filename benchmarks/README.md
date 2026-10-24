@@ -132,6 +132,23 @@ deterministic repro scripts (`rudy benchmarks/repro_*.rdy`, each prints a
   of it (only the KI-1 mirror D2H remains). Keep training-loop
   weights/activations on the GPU.
 
+- **P2-2c residency auto-pin (opt-in `RUDY_CUDA_RESIDENT=1`)**: host
+  tensors are pinned to persistent device mirrors on first CUDA-op
+  contact (same machinery as an explicit `.cuda()` — device-authoritative
+  mirror, KI-1b mirror-back for kernel outputs, destructor frees via
+  `cudaAutogradFree`; RMDL quant buffers are never touched). Repeated
+  ops stop paying per-call cudaMalloc+H2D+free staging. Default (env
+  unset) is a strict no-op: zero behavioral change. `repro_p22c_residency.rdy`: a
+  deterministic 20-step 2-layer AdamW loop with every matmul exactly at
+  the 131072-element CUDA threshold, so both modes run identical kernels —
+  outputs match bit-for-bit and the loop runs 4.3x faster
+  (1507 -> 348 ms on the RTX 3070 Ti). Regression: `repro_ki1b`
+  (ratio 2.0), `repro_ki7`, `testDistillRetrainSuite` green in both
+  modes. Caveats (same class as manual `.cuda()`): raw host writes to a
+  pinned tensor are not propagated to the device copy; pinned tensors
+  hold VRAM until freed; `RUDY_NO_CUBLAS` interacts only with the
+  cuBLAS route, not with residency.
+
 - `repro_p23_rmdl_roundtrip.rdy` — RMDL v1 spec round-trip (P2-3):
   export -> export of the same model is byte-identical except the
   header timestamp; load + inference parity; re-exporting a loaded

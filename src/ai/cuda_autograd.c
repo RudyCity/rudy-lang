@@ -263,7 +263,7 @@ bool cudaTensorSyncToDevice(ObjTensor* t) {
     return cudaAutogradMemcpyH2D(t->gpuPointer, t->data, bytes);
 }
 
-bool cudaAutogradMemset(void* dptr, int value, size_t bytes) {
+bool cudaAutogradMemset(void* dptr, int value, size_t bytes) {bool cudaAutogradMemset(void* dptr, int value, size_t bytes) {
     if (!dptr || bytes == 0) return true;
     if (g_cudaDeviceMemset != NULL) {
         return g_cudaDeviceMemset(dptr, value, bytes) != 0;
@@ -340,6 +340,40 @@ bool cudaLinearForward(ObjTensor* x, ObjTensor* w, ObjTensor* b, ObjTensor* out)
    KI-1 forward fix; since the KI-7 sweep every backward/optimizer output
    and every forward destination in this file routes through this helper.
    See benchmarks/KNOWN-ISSUES.md (KI-1b, KI-7). */
+/* ---- P2-2c residency pin helpers -------------------------------------------------
+ * Opt-in persistent device mirrors ("residency"). RUDY_CUDA_RESIDENT
+ * pins a host tensor to a device buffer on first CUDA-op contact; the
+ * tensor then behaves exactly like an explicitly .cuda()'d tensor:
+ * device-authoritative mirror, KI-1b mirror-back for kernel outputs,
+ * destructor frees via cudaAutogradFree (intParam3==1). Repeated ops on
+ * the same tensor stop paying per-call cudaMalloc+H2D+free staging.
+ * Default (env unset) is a strict no-op. */
+static bool cudaAutogradResidentEnabled(void) {
+    static int cached = -1;
+    if (cached == -1) cached = (getenv("RUDY_CUDA_RESIDENT") != NULL) ? 1 : 0;
+    return cached == 1;
+}
+
+void cudaAutogradResidentPin1(ObjTensor* t) {
+    if (t == NULL || t->onGpu || t->data == NULL || t->totalElements <= 0) return;
+    if (t->gpuPointer != NULL) return; /* RMDL quant buffers: never touch */
+    if (!cudaAutogradResidentEnabled() || !cudaAutogradIsAvailable()) return;
+    cudaTensorEnsureGpuBuffer(t);
+}
+
+void cudaAutogradResidentPin2(ObjTensor* a, ObjTensor* b) {
+    cudaAutogradResidentPin1(a);
+    cudaAutogradResidentPin1(b);
+}
+
+void cudaAutogradResidentPin3(ObjTensor* a, ObjTensor* b, ObjTensor* c) {
+    cudaAutogradResidentPin1(a);
+    cudaAutogradResidentPin1(b);
+    cudaAutogradResidentPin1(c);
+}
+/* ---- end P2-2c residency pin helpers ---------------------------------------------*/
+
+
 static void cudaAutogradMirrorBackwardOutput(ObjTensor* t, const double* dstUsed) {
     if (t == NULL || dstUsed == NULL) return;
     if (!(t->onGpu && t->gpuPointer != NULL)) return;
