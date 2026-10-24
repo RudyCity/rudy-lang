@@ -121,6 +121,78 @@ static inline bool invokeNativeMethod(ObjNative* native, int argCount) {
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// P1-3: generation-guarded monomorphic method resolution cache.
+// Key: (class, interned name). All class-method-table mutations bump
+// vm.methodGen (defineMethod, class attribute set, inherit, reflect setattr),
+// so a cached entry is valid iff e->gen == vm.methodGen. Strings are interned;
+// klass/name/method are GC-rooted in markRoots().
+// ---------------------------------------------------------------------------
+
+void vmInvalidateMethodCaches(void) {
+    vm.methodGen++;
+}
+
+MicMethodEntry* vmMicMethodProbe(ObjClass* klass, ObjString* name) {
+    uint32_t idx = (uint32_t)(((size_t)klass >> 4) ^ name->hash) & (MIC_METHOD_CAPACITY - 1);
+    for (int p = 0; p < 4; p++) {
+        MicMethodEntry* e = &vm.micMethods[(idx + p) & (MIC_METHOD_CAPACITY - 1)];
+        if (e->klass == NULL) return NULL;
+        if (e->klass == klass && e->name == name) return e;
+    }
+    return NULL;
+}
+
+void vmMicMethodRecord(ObjClass* klass, ObjString* name, Value method) {
+    // Only plain callables are cached; property objects, descriptors and any
+    // other exotic table value keep taking the generic resolution path.
+    if (!IS_CLOSURE(method) && !IS_NATIVE(method)) return;
+    uint32_t idx = (uint32_t)(((size_t)klass >> 4) ^ name->hash) & (MIC_METHOD_CAPACITY - 1);
+    for (int p = 0; p < 8; p++) {
+        MicMethodEntry* e = &vm.micMethods[(idx + p) & (MIC_METHOD_CAPACITY - 1)];
+        if (e->klass == NULL || (e->klass == klass && e->name == name)) {
+            e->klass = klass;
+            e->name = name;
+            e->method = method;
+            e->gen = vm.methodGen;
+            return;
+        }
+    }
+    MicMethodEntry* evict = &vm.micMethods[idx];
+    evict->klass = klass;
+    evict->name = name;
+    evict->method = method;
+    evict->gen = vm.methodGen;
+}
+
+// Dispatch a resolved method value exactly like the generic path does.
+static bool micDispatchMethod(Value method, int argCount) {
+    if (IS_NATIVE(method)) return invokeNativeMethod(AS_NATIVE(method), argCount);
+    return vmCall(AS_CLOSURE(method), argCount);
+}
+
+// OP_INVOKE fast path: field-less instance + valid cache entry -> direct
+// dispatch, skipping the generic field scan / memo logic in invoke().
+// Returns 1 = dispatched (check exceptions as usual), -1 = dispatched but the
+// call failed (treat as INTERPRET_RUNTIME_ERROR), 0 = cache miss (fall back).
+int vmInvokeMethodFast(ObjString* name, int argCount) {
+    Value receiver = vm.stackTop[-argCount - 1];
+    if (!IS_INSTANCE(receiver)) return 0;
+    ObjInstance* instance = AS_INSTANCE(receiver);
+    // Shadowing must be resolved before any cached method can dispatch:
+    // an instance field with the method's name always wins.
+    for (int i = 0; i < instance->fieldCount; i++) {
+        if (instance->fieldKeys[i] == name) return 0; // field shadows method
+    }
+    if (instance->fields.count != 0) return 0;        // overflow table may shadow
+    MicMethodEntry* e = vmMicMethodProbe(instance->klass, name);
+    if (e == NULL || e->gen != vm.methodGen) return 0;
+    if (IS_NATIVE(e->method)) {
+        return invokeNativeMethod(AS_NATIVE(e->method), argCount) ? 1 : -1;
+    }
+    return vmCall(AS_CLOSURE(e->method), argCount) ? 1 : -1;
+}
+
 bool callValue(Value callee, int argCount) {
     if (IS_OBJ(callee)) {
         switch (OBJ_TYPE(callee)) {
@@ -154,9 +226,13 @@ bool callValue(Value callee, int argCount) {
                         ObjDict* dict = AS_DICT(vm.stackTop[-1]);
                         for (int i = 0; i < dict->capacity; i++) {
                             DictEntry* e = &dict->entries[i];
-                            if (e->isOccupied && IS_STRING(e->key) && inst->fieldCount < 64) {
-                                inst->fieldKeys[inst->fieldCount] = AS_STRING(e->key);
-                                inst->fieldVals[inst->fieldCount++] = e->value;
+                            if (e->isOccupied && IS_STRING(e->key)) {
+                                /* P1-4: route through the growing define helper;
+                                   beyond MAX_INSTANCE_FIELDS falls back to the table
+                                   instead of silently dropping the attribute. */
+                                if (!instanceDefineField(inst, AS_STRING(e->key), e->value)) {
+                                    tableSet(&inst->fields, AS_STRING(e->key), e->value);
+                                }
                             }
                         }
                     }
@@ -279,9 +355,12 @@ bool callValue(Value callee, int argCount) {
 }
 
 bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
-    if (vm.lastGetPropClass == klass && vm.lastGetPropName == name && !IS_NONE(vm.lastGetPropValue)) {
-        if (IS_NATIVE(vm.lastGetPropValue)) return invokeNativeMethod(AS_NATIVE(vm.lastGetPropValue), argCount);
-        return vmCall(AS_CLOSURE(vm.lastGetPropValue), argCount);
+    // P1-3: generation-guarded cache probe replaces the shared single-entry
+    // lastGetProp memo (which thrashed across sites and served stale methods
+    // after redefinition).
+    MicMethodEntry* e = vmMicMethodProbe(klass, name);
+    if (e != NULL && e->gen == vm.methodGen) {
+        return micDispatchMethod(e->method, argCount);
     }
 
     Value method;
@@ -289,9 +368,7 @@ bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
         for (int _idx_currentClass = 0; _idx_currentClass < _mstart_currentClass->mroCount; _idx_currentClass++) {
             ObjClass* currentClass = _mstart_currentClass->mro[_idx_currentClass];
         if (tableGet(&currentClass->methods, name, &method)) {
-            vm.lastGetPropClass = klass;
-            vm.lastGetPropName = name;
-            vm.lastGetPropValue = method;
+            vmMicMethodRecord(klass, name, method);
             if (IS_NATIVE(method)) return invokeNativeMethod(AS_NATIVE(method), argCount);
             return vmCall(AS_CLOSURE(method), argCount);
         }
@@ -307,17 +384,6 @@ bool invoke(ObjString* name, int argCount) {
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
 
-        if (vm.lastGetPropClass == instance->klass && vm.lastGetPropName == name && !IS_NONE(vm.lastGetPropValue)) {
-            bool hasField = false;
-            for (int i = 0; i < instance->fieldCount; i++) {
-                if (instance->fieldKeys[i] == name) { hasField = true; break; }
-            }
-            if (!hasField && instance->fields.count == 0) {
-                if (IS_NATIVE(vm.lastGetPropValue)) return invokeNativeMethod(AS_NATIVE(vm.lastGetPropValue), argCount);
-                return vmCall(AS_CLOSURE(vm.lastGetPropValue), argCount);
-            }
-        }
-
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
                 vm.stackTop[-argCount - 1] = instance->fieldVals[i];
@@ -326,24 +392,28 @@ bool invoke(ObjString* name, int argCount) {
         }
 
         Value value;
-        if (tableGet(&instance->fields, name, &value)) {
+        if (instance->fields.count > 0 && tableGet(&instance->fields, name, &value)) {
             vm.stackTop[-argCount - 1] = value;
             return callValue(value, argCount);
         }
 
-        bool hasMethod = false;
+        // P1-3: one probe replaces the memo check + hasMethod MRO pre-walk +
+        // second MRO walk inside invokeFromClass. Field shadowing was already
+        // handled above, so a valid cache entry can dispatch directly.
+        MicMethodEntry* e = vmMicMethodProbe(instance->klass, name);
+        if (e != NULL && e->gen == vm.methodGen) {
+            return micDispatchMethod(e->method, argCount);
+        }
+
         ObjClass* _mstart_currentClass = instance->klass;
         for (int _idx_currentClass = 0; _idx_currentClass < _mstart_currentClass->mroCount; _idx_currentClass++) {
             ObjClass* currentClass = _mstart_currentClass->mro[_idx_currentClass];
             Value mVal;
             if (tableGet(&currentClass->methods, name, &mVal)) {
-                hasMethod = true;
-                break;
+                vmMicMethodRecord(instance->klass, name, mVal);
+                if (IS_NATIVE(mVal)) return invokeNativeMethod(AS_NATIVE(mVal), argCount);
+                return vmCall(AS_CLOSURE(mVal), argCount);
             }
-        }
-
-        if (hasMethod) {
-            return invokeFromClass(instance->klass, name, argCount);
         }
 
         if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
@@ -461,6 +531,7 @@ void defineMethod(ObjString* name) {
     Value method = peek(0);
     ObjClass* klass = AS_CLASS(peek(1));
     tableSet(&klass->methods, name, method);
+    vmInvalidateMethodCaches(); // P1-3: method table mutated
     if (name == vm.initString && IS_CLOSURE(method)) {
         klass->initializer = AS_CLOSURE(method);
     }
@@ -712,10 +783,9 @@ bool vmExecuteCallKw(int posArgCount) {
                         for (int i = 0; i < kwDict->capacity; i++) {
                             DictEntry* e = &kwDict->entries[i];
                             if (!e->isOccupied || !IS_STRING(e->key)) continue;
-                            if (instance->fieldCount < 64) {
-                                instance->fieldKeys[instance->fieldCount] = AS_STRING(e->key);
-                                instance->fieldVals[instance->fieldCount] = e->value;
-                                instance->fieldCount++;
+                            /* P1-4: growing define helper + table fallback. */
+                            if (!instanceDefineField(instance, AS_STRING(e->key), e->value)) {
+                                tableSet(&instance->fields, AS_STRING(e->key), e->value);
                             }
                         }
                         return true;

@@ -54,11 +54,10 @@ static Value itertoolsCount(int argCount, Value* args) {
 
     ObjInstance* inst = newInstance(countClass);
     push(OBJ_VAL(inst));
-    inst->fieldKeys[0] = copyString("current", 7);
-    inst->fieldVals[0] = start;
-    inst->fieldKeys[1] = copyString("step", 4);
-    inst->fieldVals[1] = step;
-    inst->fieldCount = 2;
+    /* P1-4 adaptation: fieldKeys starts NULL (exact-fit heap storage);
+     * the helper grows it on demand and maintains fieldCount. */
+    instanceDefineField(inst, copyString("current", 7), start);
+    instanceDefineField(inst, copyString("step", 4), step);
     pop();
     return OBJ_VAL(inst);
 }
@@ -104,11 +103,10 @@ static Value itertoolsCycle(int argCount, Value* args) {
 
     ObjInstance* inst = newInstance(cycleClass);
     push(OBJ_VAL(inst));
-    inst->fieldKeys[0] = copyString("list", 4);
-    inst->fieldVals[0] = OBJ_VAL(list);
-    inst->fieldKeys[1] = copyString("index", 5);
-    inst->fieldVals[1] = INT_VAL(0);
-    inst->fieldCount = 2;
+    /* P1-4 adaptation: fieldKeys starts NULL (exact-fit heap storage);
+     * the helper grows it on demand and maintains fieldCount. */
+    instanceDefineField(inst, copyString("list", 4), OBJ_VAL(list));
+    instanceDefineField(inst, copyString("index", 5), INT_VAL(0));
     pop(); // inst
     pop(); // list
     return OBJ_VAL(inst);
@@ -151,11 +149,10 @@ static Value itertoolsRepeat(int argCount, Value* args) {
 
     ObjInstance* inst = newInstance(repeatClass);
     push(OBJ_VAL(inst));
-    inst->fieldKeys[0] = copyString("val", 3);
-    inst->fieldVals[0] = val;
-    inst->fieldKeys[1] = copyString("rem", 3);
-    inst->fieldVals[1] = INT_VAL(rem);
-    inst->fieldCount = 2;
+    /* P1-4 adaptation: fieldKeys starts NULL (exact-fit heap storage);
+     * the helper grows it on demand and maintains fieldCount. */
+    instanceDefineField(inst, copyString("val", 3), val);
+    instanceDefineField(inst, copyString("rem", 3), INT_VAL(rem));
     pop();
     return OBJ_VAL(inst);
 }

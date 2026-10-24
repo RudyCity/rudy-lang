@@ -61,33 +61,22 @@ bool vmExecuteGetProperty(ObjString* name) {
                 return true;
             }
         }
-        if (vm.lastGetPropClass == instance->klass && vm.lastGetPropName == name) {
-            Value cachedMethod;
-            if (tableGet(&instance->klass->methods, name, &cachedMethod)) {
-                pop();
-                ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(cachedMethod));
-                push(OBJ_VAL(bound));
-                return true;
-            }
+        // P1-3: method-as-value fetch through the generation-guarded cache.
+        // Replaces the 1-entry lastGetProp memo + 4-slot picTable scan; a
+        // valid generation guarantees the entry is fresh (every method-table
+        // mutation bumps the generation), so the raw cached value is used.
+        Value value = NONE_VAL;
+        bool haveMethod = false;
+        MicMethodEntry* micE = vmMicMethodProbe(instance->klass, name);
+        if (micE != NULL && micE->gen == vm.methodGen) {
+            value = micE->method;
+            haveMethod = true;
         }
-        for (int pi = 0; pi < PIC_CAPACITY; pi++) {
-            if (vm.picTable[pi].klass == instance->klass && vm.picTable[pi].name == name) {
-                pop();
-                ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(vm.picTable[pi].value));
-                push(OBJ_VAL(bound));
-                return true;
-            }
+        if (!haveMethod && tableGet(&instance->klass->methods, name, &value)) {
+            vmMicMethodRecord(instance->klass, name, value);
+            haveMethod = true;
         }
-        Value value;
-        if (tableGet(&instance->klass->methods, name, &value)) {
-            vm.lastGetPropClass = instance->klass;
-            vm.lastGetPropName = name;
-            vm.lastGetPropValue = value;
-            vm.picTable[vm.picHead].klass = instance->klass;
-            vm.picTable[vm.picHead].name = name;
-            vm.picTable[vm.picHead].value = value;
-            vm.picHead = (vm.picHead + 1) % PIC_CAPACITY;
-
+        if (haveMethod) {
             pop();
             if (IS_CLOSURE(value)) {
                 ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(value));
@@ -295,10 +284,7 @@ bool vmExecuteSetProperty(ObjString* name) {
                 return true;
             }
         }
-        if (instance->fieldCount < 4) {
-            int idx = instance->fieldCount++;
-            instance->fieldKeys[idx] = name;
-            instance->fieldVals[idx] = value;
+        if (instanceDefineField(instance, name, value)) { /* P1-4: exact-fit storage, inline up to MAX_INSTANCE_FIELDS */
             gcWriteBarrier((Obj*)instance, value);
             vm.stackTop -= 2;
             push(value);
@@ -338,6 +324,7 @@ bool vmExecuteSetProperty(ObjString* name) {
         ObjClass* klass = AS_CLASS(receiver);
         Value value = peek(0);
         tableSet(&klass->methods, name, value);
+        vmInvalidateMethodCaches(); // P1-3: class method table mutated
         gcWriteBarrier((Obj*)klass, value);
         if (IS_INSTANCE(value)) {
             ObjInstance* desc = AS_INSTANCE(value);
@@ -470,6 +457,7 @@ static bool calculateMRO(ObjClass* cls) {
 }
 
 bool vmExecuteInherit(uint8_t baseCount) {
+    vmInvalidateMethodCaches(); // P1-3: MRO build + tableAddAll mutate lookup state
     ObjClass* subclass = AS_CLASS(peek(0));
     
     if (baseCount > 0) {

@@ -179,10 +179,7 @@ static bool setObjectAttr(Value receiver, ObjString* name, Value val) {
                 return true;
             }
         }
-        if (instance->fieldCount < 4) {
-            int idx = instance->fieldCount++;
-            instance->fieldKeys[idx] = name;
-            instance->fieldVals[idx] = val;
+        if (instanceDefineField(instance, name, val)) { /* P1-4: exact-fit storage */
             gcWriteBarrier((Obj*)instance, val);
             return true;
         }
@@ -192,6 +189,7 @@ static bool setObjectAttr(Value receiver, ObjString* name, Value val) {
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
         tableSet(&klass->methods, name, val);
+        vmInvalidateMethodCaches(); // P1-3: class method table mutated
         gcWriteBarrier((Obj*)klass, val);
         return true;
     } else if (IS_DICT(receiver)) {
@@ -361,7 +359,7 @@ static Value builtinHash(int argCount, Value* args) {
         return NONE_VAL;
     }
     Value v = args[0];
-    if (IS_STRING(v)) return INT_VAL((int64_t)AS_STRING(v)->hash);
+    if (IS_STRING(v)) return INT_VAL((int64_t)objStringHash(AS_STRING(v)));
     if (IS_INT(v)) return INT_VAL(AS_INT(v));
     if (IS_FLOAT(v)) return INT_VAL((int64_t)AS_FLOAT(v));
     if (IS_BOOL(v)) return INT_VAL(AS_BOOL(v) ? 1 : 0);

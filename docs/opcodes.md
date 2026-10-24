@@ -113,6 +113,16 @@ current one.
 | `OP_GET_ATTR`     | u16 name | `..., obj -> ..., value` | Generic attribute access (used by FFI and modules). |
 | `OP_CALL_METHOD`  | u8 argc  | `..., obj, name, args... -> ..., result` | Dynamic-dispatch method call. |
 
+Method dispatch on these opcodes is served by a generation-guarded monomorphic
+inline cache (P1-3): `MicMethodEntry vm.micMethods[512]`, keyed by (class,
+interned method name), valid while `vm.methodGen` is unchanged. Every
+class-method-table mutation (`OP_METHOD`, attribute set on a class,
+inheritance, reflect `setattr`) bumps the generation, so redefined methods are
+picked up on the very next access. Instance-field access is intentionally NOT
+cached: the `ObjInstance` fast array holds at most 4 fields (an inline
+pointer-compare scan, already optimal at that size) and overflow fields live
+in a hash table.
+
 ## 9. Exceptions
 
 | Opcode         | Operands | Stack effect | Description |

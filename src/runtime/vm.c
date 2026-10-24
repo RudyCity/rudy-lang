@@ -735,7 +735,15 @@ InterpretResult run(void) {
                         }
                     }
                 }
-                if (!invoke(method, argCount)) return INTERPRET_RUNTIME_ERROR;
+                int fastR = 0;
+                if (IS_INSTANCE(receiver)) {
+                    fastR = vmInvokeMethodFast(method, argCount);
+                }
+                if (fastR == 0) {
+                    if (!invoke(method, argCount)) return INTERPRET_RUNTIME_ERROR;
+                } else if (fastR < 0) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;

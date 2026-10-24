@@ -1,4 +1,5 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/table.h" /* P1-4: Entry visibility for copyInstanceTableFields */
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/stdlib/builtin_stdlib_heapq.h"
 #include "rudy/stdlib/builtin_stdlib_itertools.h"
@@ -412,6 +413,16 @@ static Value collectionsNamedtuple(int argCount, Value* args) {
 }
 
 // 62. copy module
+/* P1-4/KI-20: table-mode (dictionary) fields must survive copy/deepcopy.
+   Before P1-4, instances with >4 attributes kept the overflow entries in
+   instance->fields and copy/deepcopy silently dropped them. */
+static void copyInstanceTableFields(ObjInstance* out, ObjInstance* in) {
+    for (int i = 0; i < in->fields.capacity; i++) {
+        Entry* e = &in->fields.entries[i];
+        if (e->key != NULL) tableSet(&out->fields, e->key, e->value);
+    }
+}
+
 static Value copyInternal(Value val) {
     if (IS_LIST(val)) {
         ObjList* in = AS_LIST(val);
@@ -450,10 +461,9 @@ static Value copyInternal(Value val) {
         ObjInstance* out = newInstance(in->klass);
         push(OBJ_VAL(out));
         for (int i = 0; i < in->fieldCount; i++) {
-            out->fieldKeys[i] = in->fieldKeys[i];
-            out->fieldVals[i] = in->fieldVals[i];
+            instanceDefineField(out, in->fieldKeys[i], in->fieldVals[i]); /* P1-4 */
         }
-        out->fieldCount = in->fieldCount;
+        copyInstanceTableFields(out, in); /* P1-4/KI-20 */
         pop();
         return OBJ_VAL(out);
     }
@@ -502,10 +512,15 @@ static Value deepCopyInternal(Value val, int depth) {
         ObjInstance* out = newInstance(in->klass);
         push(OBJ_VAL(out));
         for (int i = 0; i < in->fieldCount; i++) {
-            out->fieldKeys[i] = in->fieldKeys[i];
-            out->fieldVals[i] = deepCopyInternal(in->fieldVals[i], depth + 1);
+            /* P1-4: root the freshly deep-copied value on the VM stack across
+               the storage grow - instanceDefineField may allocate (and thus
+               collect) before the value lands in the array. */
+            Value dv = deepCopyInternal(in->fieldVals[i], depth + 1);
+            push(dv);
+            instanceDefineField(out, in->fieldKeys[i], dv);
+            pop();
         }
-        out->fieldCount = in->fieldCount;
+        copyInstanceTableFields(out, in); /* P1-4/KI-20 */
         pop();
         return OBJ_VAL(out);
     }

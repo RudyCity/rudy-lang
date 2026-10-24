@@ -183,6 +183,8 @@ void initVM(void) {
     vm.lastGetPropValue = NONE_VAL;
     memset(vm.picTable, 0, sizeof(vm.picTable));
     vm.picHead = 0;
+    memset(vm.micMethods, 0, sizeof(vm.micMethods));
+    vm.methodGen = 0;
 
     vm.nurseryCap = 1024 * 1024;
     vm.nurseryArena = (uint8_t*)malloc(vm.nurseryCap);

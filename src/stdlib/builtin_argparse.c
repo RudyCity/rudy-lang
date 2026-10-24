@@ -27,19 +27,21 @@ static ObjInstance* newNamespaceInstance(void) {
 
 static Value builtinNamespace(int argCount, Value* args) {
     ObjInstance* inst = newNamespaceInstance();
+    push(OBJ_VAL(inst)); /* P1-4: root the instance across grow-triggered GC */
     if (argCount == 1 && IS_DICT(args[0])) {
         ObjDict* dict = AS_DICT(args[0]);
         for (int i = 0; i < dict->capacity; i++) {
             DictEntry* e = &dict->entries[i];
             if (!e->isOccupied || !IS_STRING(e->key)) continue;
             ObjString* key = AS_STRING(e->key);
-            if (inst->fieldCount < 64) {
-                inst->fieldKeys[inst->fieldCount] = key;
-                inst->fieldVals[inst->fieldCount] = e->value;
-                inst->fieldCount++;
+            /* P1-4 adaptation: fieldKeys starts NULL (exact-fit heap
+             * storage); grow-on-demand helper replaces direct slot writes. */
+            if (inst->fieldCount < 64 && instanceDefineField(inst, key, e->value)) {
+                gcWriteBarrier((Obj*)inst, e->value);
             }
         }
     }
+    pop();
     return OBJ_VAL(inst);
 }
 
@@ -182,10 +184,10 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
         for (int i = 0; i < p->argCount; i++) {
             ArgDef* def = &p->args[i];
             ObjString* key = copyString(def->name, (int)strlen(def->name));
-            if (ns->fieldCount < 64) {
-                ns->fieldKeys[ns->fieldCount] = key;
-                ns->fieldVals[ns->fieldCount] = def->defaultVal;
-                ns->fieldCount++;
+            /* P1-4 adaptation: fieldKeys starts NULL (exact-fit heap
+             * storage); grow-on-demand helper replaces direct slot writes. */
+            if (ns->fieldCount < 64 && instanceDefineField(ns, key, def->defaultVal)) {
+                gcWriteBarrier((Obj*)ns, def->defaultVal);
             }
         }
 

@@ -210,9 +210,13 @@ typedef struct {
     Obj obj;
     ObjClass* klass;
     Table fields;
-    ObjString* fieldKeys[MAX_INSTANCE_FIELDS];
-    Value fieldVals[MAX_INSTANCE_FIELDS];
+    /* P1-4 (hidden-classes-lite): exact-fit heap storage grown on demand.
+       Replaces the fixed 64-slot inline blob (~1.6KB per instance) that was
+       only ever used up to 4 slots by the define path. */
+    ObjString** fieldKeys;
+    Value* fieldVals;
     int fieldCount;
+    int fieldCap;
 } ObjInstance;
 
 typedef struct {
@@ -416,6 +420,8 @@ ObjString* copyString(const char* chars, int length);
 ObjString* takeString(char* chars, int length);
 ObjString* copyDynamicString(const char* chars, int length);
 ObjString* takeDynamicString(char* chars, int length);
+/* P1-7: lazily compute and cache a string's hash (dynamic strings start at 0). */
+uint32_t objStringHash(ObjString* string);
 uint32_t hashString(const char* key, int length);
 
 static inline ObjString* copyCString(const char* chars) {
@@ -430,7 +436,12 @@ static inline uint32_t hashValue(Value value) {
         Obj* obj = value.as.obj;
         if (obj != NULL) {
             if (obj->type == OBJ_STRING) {
-                return ((ObjString*)obj)->hash;
+                /* P1-7 follow-up: dynamic strings hash lazily; hashValue must
+                   resolve on first use or every dict/set probe degenerates to
+                   index 0 with hash 0 (O(n) per lookup - see KI-1 session log). */
+                ObjString* s = (ObjString*)obj;
+                if (s->hash == 0) s->hash = hashString(s->chars, s->length);
+                return s->hash;
             } else if (obj->type == OBJ_LIST) {
                 ObjList* list = (ObjList*)obj;
                 uint32_t hash = 2166136261u;
@@ -490,6 +501,10 @@ ObjFile* newFile(FILE* handle, const char* path, const char* mode);
 
 ObjClass* newClass(ObjString* name);
 ObjInstance* newInstance(ObjClass* klass);
+/* P1-4: define one field, growing the exact-fit storage as needed; returns
+   false when the inline layout is exhausted (caller falls back to the
+   instance->fields table, i.e. dictionary mode). */
+bool instanceDefineField(ObjInstance* inst, ObjString* name, Value value);
 ObjBoundMethod* newBoundMethod(Value receiver, ObjClosure* method);
 ObjModule* newModule(ObjString* name);
 

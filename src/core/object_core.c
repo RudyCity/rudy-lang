@@ -218,7 +218,7 @@ ObjString* takeString(char* chars, int length) {
 }
 
 ObjString* copyDynamicString(const char* chars, int length) {
-    uint32_t hash = hashString(chars, length);
+    uint32_t hash = 0; /* P1-7: dynamic strings hash lazily on first use */
     if (length <= RUDY_SSO_MAX) {
         return allocateDynamicStringSSO(chars, length, hash);
     }
@@ -229,13 +229,24 @@ ObjString* copyDynamicString(const char* chars, int length) {
 }
 
 ObjString* takeDynamicString(char* chars, int length) {
-    uint32_t hash = hashString(chars, length);
+    uint32_t hash = 0; /* P1-7: dynamic strings hash lazily on first use */
     if (length <= RUDY_SSO_MAX) {
         ObjString* res = allocateDynamicStringSSO(chars, length, hash);
         FREE_ARRAY(char, chars, length + 1);
         return res;
     }
     return allocateDynamicString(chars, length, hash);
+}
+
+/* P1-7: lazily compute and cache a string's hash. Dynamic (non-interned)
+   strings start with hash == 0; the first hash-dependent operation fills it
+   in. Idempotent and GC-safe: the cached value never changes afterwards. */
+uint32_t objStringHash(ObjString* string) {
+    if (string == NULL) return 0;
+    if (string->hash == 0) {
+        string->hash = hashString(string->chars, string->length);
+    }
+    return string->hash;
 }
 
 ObjBytes* allocateBytes(const uint8_t* bytes, int length) {
@@ -692,11 +703,35 @@ ObjInstance* newInstance(ObjClass* klass) {
     instance->klass = klass;
     initTable(&instance->fields);
     instance->fieldCount = 0;
-    for (int i = 0; i < MAX_INSTANCE_FIELDS; i++) {
-        instance->fieldKeys[i] = NULL;
-        instance->fieldVals[i] = NONE_VAL;
-    }
+    instance->fieldCap = 0; /* P1-4: exact-fit heap arrays, grown on demand */
+    instance->fieldKeys = NULL;
+    instance->fieldVals = NULL;
     return instance;
+}
+
+/* P1-4 (hidden-classes-lite): define one field on an instance, growing the
+   exact-fit key/value storage as needed. Storage starts at 4 slots and
+   doubles up to MAX_INSTANCE_FIELDS; beyond that the caller falls back to
+   the instance->fields table (dictionary mode), preserving old semantics.
+   GC-safe: reallocate() collects BEFORE growing, and the instance keeps
+   pointing at the old (still reachable) arrays until the new pointer is
+   stored, so a collection triggered inside the grow cannot free either
+   generation of the arrays. Callers must hold the instance reachable
+   (stack/pushed) across the call. */
+bool instanceDefineField(ObjInstance* inst, ObjString* name, Value value) {
+    if (inst->fieldCount >= MAX_INSTANCE_FIELDS) return false;
+    if (inst->fieldCount >= inst->fieldCap) {
+        int newCap = inst->fieldCap == 0 ? 4 : inst->fieldCap * 2;
+        if (newCap > MAX_INSTANCE_FIELDS) newCap = MAX_INSTANCE_FIELDS;
+        int oldCap = inst->fieldCap;
+        inst->fieldKeys = GROW_ARRAY(ObjString*, inst->fieldKeys, oldCap, newCap);
+        inst->fieldVals = GROW_ARRAY(Value, inst->fieldVals, oldCap, newCap);
+        inst->fieldCap = newCap;
+    }
+    inst->fieldKeys[inst->fieldCount] = name;
+    inst->fieldVals[inst->fieldCount] = value;
+    inst->fieldCount++;
+    return true;
 }
 
 ObjBoundMethod* newBoundMethod(Value receiver, ObjClosure* method) {

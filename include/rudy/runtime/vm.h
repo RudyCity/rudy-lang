@@ -40,6 +40,18 @@ typedef struct {
 
 #define PIC_CAPACITY 4
 
+// P1-3: Generation-guarded monomorphic method resolution cache. Keyed by
+// (class, interned method name); every class-method-table mutation bumps
+// vm.methodGen so stale entries self-invalidate on their next probe.
+typedef struct {
+    ObjClass* klass;   // NULL = empty slot
+    ObjString* name;
+    Value method;      // the raw class-table value (closure or native)
+    uint64_t gen;
+} MicMethodEntry;
+
+#define MIC_METHOD_CAPACITY 512 // power of two
+
 typedef struct {
     CallFrame frames[FRAMES_MAX];
     int frameCount;
@@ -104,6 +116,10 @@ typedef struct {
     PicEntry picTable[PIC_CAPACITY];
     int picHead;
 
+    // P1-3: monomorphic method cache + invalidation generation
+    MicMethodEntry micMethods[MIC_METHOD_CAPACITY];
+    uint64_t methodGen;
+
     // Gen-0 Nursery Fast Bump Allocator Arena
     uint8_t* nurseryArena;
     size_t nurseryCap;
@@ -125,6 +141,10 @@ void freeVM(void);
 InterpretResult interpret(const char* source);
 InterpretResult run(void);
 bool vmCall(ObjClosure* closure, int argCount);
+void vmInvalidateMethodCaches(void);
+MicMethodEntry* vmMicMethodProbe(ObjClass* klass, ObjString* name);
+void vmMicMethodRecord(ObjClass* klass, ObjString* name, Value method);
+int vmInvokeMethodFast(ObjString* name, int argCount);
 Value vmInvokeCallable(Value callee, int argCount, Value* args);
 void push(Value value);
 Value pop(void);

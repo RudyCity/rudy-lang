@@ -536,6 +536,29 @@ static void markRoots(void) {
             markObject((Obj*)vm.smallIntStrs[i]);
         }
     }
+    // P1-3: method caches hold strong refs (klass/name/method) - mark them so
+    // cached entries cannot dangle after a collection. Also covers the legacy
+    // lastGetProp memo + picTable, which were never rooted before this patch.
+    for (int i = 0; i < MIC_METHOD_CAPACITY; i++) {
+        MicMethodEntry* e = &vm.micMethods[i];
+        if (e->klass != NULL) {
+            markObject((Obj*)e->klass);
+            markObject((Obj*)e->name);
+            markValue(e->method);
+        }
+    }
+    if (vm.lastGetPropClass != NULL) {
+        markObject((Obj*)vm.lastGetPropClass);
+        markObject((Obj*)vm.lastGetPropName);
+        markValue(vm.lastGetPropValue);
+    }
+    for (int i = 0; i < PIC_CAPACITY; i++) {
+        if (vm.picTable[i].klass != NULL) {
+            markObject((Obj*)vm.picTable[i].klass);
+            markObject((Obj*)vm.picTable[i].name);
+            markValue(vm.picTable[i].value);
+        }
+    }
     markCompilerRoots();
     Value httpRouter = getHttpServerRouter();
     if (!IS_NONE(httpRouter)) {
@@ -669,6 +692,9 @@ static void freeObject(Obj* object) {
         case OBJ_INSTANCE: {
             ObjInstance* instance = (ObjInstance*)object;
             freeTable(&instance->fields);
+            /* P1-4: release the exact-fit field storage. */
+            FREE_ARRAY(ObjString*, instance->fieldKeys, instance->fieldCap);
+            FREE_ARRAY(Value, instance->fieldVals, instance->fieldCap);
             FREE(ObjInstance, object);
             break;
         }

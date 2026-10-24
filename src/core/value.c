@@ -48,7 +48,13 @@ bool valuesEqual(Value a, Value b) {
                 ObjString* strA = (ObjString*)objA;
                 ObjString* strB = (ObjString*)objB;
                 if (strA == strB) return true;
-                if (strA->length != strB->length || strA->hash != strB->hash) return false;
+                if (strA->length != strB->length) return false;
+                if (strA->hash == 0 || strB->hash == 0) {
+                    /* P1-7: lazily-hashed dynamic strings - resolve before comparing */
+                    if (objStringHash(strA) != objStringHash(strB)) return false;
+                } else if (strA->hash != strB->hash) {
+                    return false;
+                }
                 return memcmp(strA->chars, strB->chars, strA->length) == 0;
             }
 
