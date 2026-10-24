@@ -371,6 +371,19 @@ bool rmdlVocabLoadMergesFromGguf(RmdlVocab* vocab, const char* ggufPath) {
                 fread(&alen, sizeof(uint64_t), 1, f) == 1 && etype == 8) {
                 uint32_t cap = 16;
                 while (cap < (uint32_t)(alen * 2)) cap *= 2;
+                if (vocab->merges) {
+                    /* A first parse can leave an EMPTY table behind: the
+                     * merges key exists but alen == 0, so n_merges stays 0
+                     * and companion loading re-triggers on the same file.
+                     * Replacing the pointer without freeing loses the old
+                     * table (LSan: 384B per companion-loaded model). */
+                    uint32_t oldCap = vocab->merges_mask + 1;
+                    for (uint32_t i2 = 0; i2 < oldCap; i2++) {
+                        if (vocab->merges[i2].str) free(vocab->merges[i2].str);
+                    }
+                    free(vocab->merges);
+                    vocab->merges = NULL;
+                }
                 vocab->merges = (RmdlMergeEntry*)calloc(cap, sizeof(RmdlMergeEntry));
                 if (!vocab->merges) break;
                 vocab->merges_mask = cap - 1;

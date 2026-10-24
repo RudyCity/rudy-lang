@@ -7,13 +7,11 @@
 # exempted the same way the fuzz and example jobs exempt it.
 leak:libpython
 #
-# TEMPORARY - rmdl companion-vocab orphans: suites export .rmdl models into
-# build/ next to .gguf conversion outputs, so eager transformer contexts
-# pick up a companion .gguf vocab (rmdlVocabParseFromGguf) whose owning
-# context is not reached by the suite teardown paths. Measured at the
-# embedded-safe-CLI-entry HEAD (which removed the mid-run initVM churn this
-# class used to ride on and shrank it from 8,832 bytes / 23 objects to
-# ~1.9KB / 5 objects, one per eager load in the model-export and
-# distill-retrain suites). Tracked follow-up: pin the companion-vocab owner
-# and free it with its context; remove this rule when that lands.
-leak:rmdlVocabParseFromGguf
+# The rmdl companion-vocab orphan class that used to sit behind a TEMPORARY
+# rule here is fixed at the source: the first parse of a companion .gguf can
+# leave an EMPTY merges table (merges key present with zero entries, so
+# n_merges stays 0 while a live 384-byte table pointer exists), which
+# re-triggers companion loading, and the re-parse replaced the pointer
+# without freeing the stale table. The loader frees the old table, strings
+# included, before re-parsing now, so the class is gone from the suite
+# report and no rmdl suppression is needed.
