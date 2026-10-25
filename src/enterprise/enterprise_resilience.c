@@ -143,8 +143,8 @@ Value circuitBreakerState(const char* name) {
 
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(cb->name, (int)strlen(cb->name))));
-    dictSet(dict, OBJ_VAL(copyString("state", 5)), OBJ_VAL(copyString(stateStr, (int)strlen(stateStr))));
+    dictSetByCString(dict, "name", OBJ_VAL(copyString(cb->name, (int)strlen(cb->name))));
+    dictSetByCString(dict, "state", OBJ_VAL(copyString(stateStr, (int)strlen(stateStr))));
     dictSet(dict, OBJ_VAL(copyString("success_count", 13)), INT_VAL(cb->successCount));
     dictSet(dict, OBJ_VAL(copyString("failure_count", 13)), INT_VAL(cb->failureCount));
     dictSet(dict, OBJ_VAL(copyString("is_available", 12)), BOOL_VAL(cb->state != CIRCUIT_OPEN));
@@ -204,7 +204,7 @@ Value retryExecute(int maxRetries, int baseDelayMs, int maxDelayMs, bool jitter)
     dictSet(dict, OBJ_VAL(copyString("base_delay_ms", 13)), INT_VAL(baseDelayMs > 0 ? baseDelayMs : 100));
     dictSet(dict, OBJ_VAL(copyString("max_delay_ms", 12)), INT_VAL(maxDelayMs > 0 ? maxDelayMs : 2000));
     dictSet(dict, OBJ_VAL(copyString("jitter_enabled", 14)), BOOL_VAL(jitter));
-    dictSet(dict, OBJ_VAL(copyString("strategy", 8)), OBJ_VAL(copyString("exponential_backoff", 19)));
+    dictSetByCString(dict, "strategy", OBJ_VAL(copyString("exponential_backoff", 19)));
     pop();
     return OBJ_VAL(dict);
 }

@@ -120,9 +120,9 @@ Value cudaCompilePtxNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("compiled", 8)));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("compiled", 8)));
     dictSet(d, OBJ_VAL(copyString("ptx_bytes", 9)), NUMBER_VAL((double)strlen(ptx)));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("CudaKernelModule", 16)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("CudaKernelModule", 16)));
     pop();
     return OBJ_VAL(d);
 }
@@ -131,7 +131,7 @@ Value cudaLaunchKernelNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("executed", 8)));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("executed", 8)));
     dictSet(d, OBJ_VAL(copyString("grid_dim", 8)), NUMBER_VAL(64.0));
     dictSet(d, OBJ_VAL(copyString("block_dim", 9)), NUMBER_VAL(256.0));
     pop();
@@ -153,9 +153,9 @@ Value cudaAllocDeviceNative(int argCount, Value* args) {
             snprintf(ptrBuf, sizeof(ptrBuf), "0x%llx", dptr);
             ObjDict* d = newDict();
             push(OBJ_VAL(d));
-            dictSet(d, OBJ_VAL(copyString("device_ptr", 10)), OBJ_VAL(copyString(ptrBuf, (int)strlen(ptrBuf))));
+            dictSetByCString(d, "device_ptr", OBJ_VAL(copyString(ptrBuf, (int)strlen(ptrBuf))));
             dictSet(d, OBJ_VAL(copyString("size_bytes", 10)), NUMBER_VAL((double)bytes));
-            dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("CudaDeviceMemory", 16)));
+            dictSetByCString(d, "type", OBJ_VAL(copyString("CudaDeviceMemory", 16)));
             pop();
             return OBJ_VAL(d);
         }
@@ -164,9 +164,9 @@ Value cudaAllocDeviceNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("device_ptr", 10)), OBJ_VAL(copyString("0x7f88a0000", 11)));
+    dictSetByCString(d, "device_ptr", OBJ_VAL(copyString("0x7f88a0000", 11)));
     dictSet(d, OBJ_VAL(copyString("size_bytes", 10)), NUMBER_VAL((double)bytes));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("CudaDeviceMemory", 16)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("CudaDeviceMemory", 16)));
     pop();
     return OBJ_VAL(d);
 }

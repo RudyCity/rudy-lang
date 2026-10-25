@@ -71,8 +71,8 @@ Value createHotReloadModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("hot_reload", 10)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("1.0.0", 5)));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("hot_reload", 10)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString("1.0.0", 5)));
 
     return pop();
 }

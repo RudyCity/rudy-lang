@@ -185,7 +185,7 @@ static Value quickjsRuntimeNative(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("memory_limit_mb", 15)), INT_VAL(memoryLimitMB));
-    dictSet(d, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(qjsGetVersion(), (int)strlen(qjsGetVersion()))));
+    dictSetByCString(d, "version", OBJ_VAL(copyString(qjsGetVersion(), (int)strlen(qjsGetVersion()))));
     dictSet(d, OBJ_VAL(copyString("is_active", 9)), BOOL_VAL(true));
     return pop();
 }
@@ -576,10 +576,10 @@ static Value vectordbCollectionNative(int argCount, Value* args) {
 
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(name, (int)strlen(name))));
+    dictSetByCString(dict, "name", OBJ_VAL(copyString(name, (int)strlen(name))));
     dictSet(dict, OBJ_VAL(copyString("dimension", 9)), INT_VAL(dim));
-    dictSet(dict, OBJ_VAL(copyString("metric", 6)), OBJ_VAL(copyString(metric, (int)strlen(metric))));
-    dictSet(dict, OBJ_VAL(copyString("records", 7)), OBJ_VAL(newList()));
+    dictSetByCString(dict, "metric", OBJ_VAL(copyString(metric, (int)strlen(metric))));
+    dictSetByCString(dict, "records", OBJ_VAL(newList()));
     return pop();
 }
 
@@ -673,10 +673,10 @@ static Value onnxSessionNative(int argCount, Value* args) {
     OnnxSession* s = onnxSessionCreate(modelPath);
     ObjDict* sessionDict = newDict();
     push(OBJ_VAL(sessionDict));
-    dictSet(sessionDict, OBJ_VAL(copyString("model_path", 10)), OBJ_VAL(copyString(s->modelPath, (int)strlen(s->modelPath))));
+    dictSetByCString(sessionDict, "model_path", OBJ_VAL(copyString(s->modelPath, (int)strlen(s->modelPath))));
     dictSet(sessionDict, OBJ_VAL(copyString("is_loaded", 9)), BOOL_VAL(s->isLoaded));
-    dictSet(sessionDict, OBJ_VAL(copyString("input_name", 10)), OBJ_VAL(copyString(s->inputNames[0], (int)strlen(s->inputNames[0]))));
-    dictSet(sessionDict, OBJ_VAL(copyString("output_name", 11)), OBJ_VAL(copyString(s->outputNames[0], (int)strlen(s->outputNames[0]))));
+    dictSetByCString(sessionDict, "input_name", OBJ_VAL(copyString(s->inputNames[0], (int)strlen(s->inputNames[0]))));
+    dictSetByCString(sessionDict, "output_name", OBJ_VAL(copyString(s->outputNames[0], (int)strlen(s->outputNames[0]))));
     onnxSessionFree(s);
     return pop();
 }

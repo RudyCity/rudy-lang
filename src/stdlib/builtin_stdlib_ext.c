@@ -244,7 +244,7 @@ static Value datetimeNow(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("datetime", 8)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("datetime", 8)));
     dictSet(d, OBJ_VAL(copyString("year", 4)), INT_VAL(tmVal.tm_year + 1900));
     dictSet(d, OBJ_VAL(copyString("month", 5)), INT_VAL(tmVal.tm_mon + 1));
     dictSet(d, OBJ_VAL(copyString("day", 3)), INT_VAL(tmVal.tm_mday));
@@ -263,14 +263,14 @@ static Value datetimeDate(int argCount, Value* args) {
 
     ObjDict* dateObj = newDict();
     push(OBJ_VAL(dateObj));
-    dictSet(dateObj, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("date", 4)));
+    dictSetByCString(dateObj, "_type", OBJ_VAL(copyString("date", 4)));
     dictSet(dateObj, OBJ_VAL(copyString("year", 4)), INT_VAL(y));
     dictSet(dateObj, OBJ_VAL(copyString("month", 5)), INT_VAL(m));
     dictSet(dateObj, OBJ_VAL(copyString("day", 3)), INT_VAL(d));
 
     char buf[32];
     snprintf(buf, sizeof(buf), "%04d-%02d-%02d", y, m, d);
-    dictSet(dateObj, OBJ_VAL(copyString("iso", 3)), OBJ_VAL(copyString(buf, (int)strlen(buf))));
+    dictSetByCString(dateObj, "iso", OBJ_VAL(copyString(buf, (int)strlen(buf))));
     pop();
     return OBJ_VAL(dateObj);
 }
@@ -284,7 +284,7 @@ static Value datetimeTimedelta(int argCount, Value* args) {
 
     ObjDict* td = newDict();
     push(OBJ_VAL(td));
-    dictSet(td, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("timedelta", 9)));
+    dictSetByCString(td, "_type", OBJ_VAL(copyString("timedelta", 9)));
     dictSet(td, OBJ_VAL(copyString("total_seconds", 13)), FLOAT_VAL(totalSecs));
     pop();
     return OBJ_VAL(td);
@@ -315,7 +315,7 @@ void registerBuiltinStdlibExt(void) {
     // datetime.datetime inner class/namespace
     ObjDict* dtClass = newDict();
     push(OBJ_VAL(dtClass));
-    dictSet(dtClass, OBJ_VAL(copyString("now", 3)), OBJ_VAL(newNative(datetimeNow, "now", 0)));
+    dictSetByCString(dtClass, "now", OBJ_VAL(newNative(datetimeNow, "now", 0)));
     tableSet(&dtMod->globals, copyString("datetime", 8), OBJ_VAL(dtClass));
     pop();
 }

@@ -571,6 +571,7 @@ static void markRoots(void) {
         markValue(vm.activeExceptionStack[i]);
     }
     markValue(vm.lastTraceback);
+    markValue(vm.kwCallDict); /* KI-27 (T31): OP_CALL_KW root */
     for (int i = 0; i < 256; i++) {
         if (vm.asciiChars[i] != NULL) {
             markObject((Obj*)vm.asciiChars[i]);

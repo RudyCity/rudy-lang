@@ -12,14 +12,25 @@ Value peek(int distance) {
 
 static bool vmSetupCallFrame(ObjClosure* closure, int totalSlots) {
     if (closure->function->isGenerator) {
-        ObjGenerator* gen = newGenerator(closure);
-        gen->slotCount = totalSlots + 1;
-        gen->frameSlots = ALLOCATE(Value, gen->slotCount);
-        for (int i = 0; i < gen->slotCount; i++) {
-            gen->frameSlots[i] = vm.stackTop[-gen->slotCount + i];
+        /* KI-27 (T31): the old order created the generator unrooted and
+         * then allocated frameSlots - a GC in that window swept the
+         * generator before gen->frameSlots landed (stress UAF write).
+         * Copy the slot window into raw memory first (GC-invisible),
+         * then create, root and fill the generator. Final stack state
+         * is identical to the original sequence. */
+        int genSlotCount = totalSlots + 1;
+        Value* genSlots = ALLOCATE(Value, genSlotCount);
+        for (int i = 0; i < genSlotCount; i++) {
+            genSlots[i] = vm.stackTop[-genSlotCount + i];
         }
-        vm.stackTop -= (totalSlots + 1);
+        ObjGenerator* gen = newGenerator(closure);
+        /* KI-27 (T31) 6b: pop the window BEFORE pushing the generator -
+         * the 6a order popped gen itself and left the callee on the
+         * stack (next() saw a closure, suite 184 line 314). */
+        vm.stackTop -= genSlotCount;
         push(OBJ_VAL(gen));
+        gen->slotCount = genSlotCount;
+        gen->frameSlots = genSlots;
         return true;
     }
 
@@ -350,18 +361,28 @@ bool callValue(Value callee, int argCount) {
             case OBJ_INSTANCE: {
                 ObjInstance* inst = AS_INSTANCE(callee);
                 ObjClass* k = inst->klass;
+                /* KI-27 (T31): root both lookup keys - fName's interning
+                 * allocation can otherwise sweep the fresh cName before
+                 * the MRO loop reads it. Popped before the stack fixup
+                 * so vm.stackTop[-argCount-1] still addresses callee. */
                 ObjString* cName = copyString("__call__", 8);
+                push(OBJ_VAL(cName));
                 ObjString* fName = copyString("forward", 7);
+                push(OBJ_VAL(fName));
                 Value m = NONE_VAL;
                 for (int _idx = 0; _idx < k->mroCount; _idx++) {
                     ObjClass* current_k = k->mro[_idx];
                     if (tableGet(&current_k->methods, cName, &m) || tableGet(&current_k->methods, fName, &m)) {
+                        pop(); /* fName */
+                        pop(); /* cName */
                         vm.stackTop[-argCount - 1] = callee;
                         if (IS_CLOSURE(m)) return vmCall(AS_CLOSURE(m), argCount);
                         if (IS_NATIVE(m)) return invokeNativeMethod(AS_NATIVE(m), argCount);
                         break;
                     }
                 }
+                pop(); /* fName */
+                pop(); /* cName */
                 break;
             }
             default:
@@ -802,6 +823,11 @@ bool vmExecuteCallKw(int posArgCount) {
         return false;
     }
     ObjDict* kwDict = AS_DICT(kwVal);
+    /* KI-27 (T31): kwDict is popped into this C local and every later
+     * allocation (userKwargs, newInstance, delegate paths) can GC it -
+     * park it in the VM-slot root (overwritten by the next OP_CALL_KW,
+     * so retention is bounded; see vm.h). */
+    vm.kwCallDict = kwVal;
     Value callee = vm.stackTop[-posArgCount - 1];
     bool isBoundMethod = false;
     Value boundReceiver = NONE_VAL;

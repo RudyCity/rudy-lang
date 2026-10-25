@@ -106,10 +106,10 @@ Value torchDeviceNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("device", 6)));
-    dictSet(d, OBJ_VAL(copyString("device_type", 11)), OBJ_VAL(copyString(devType, (int)strlen(devType))));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("device", 6)));
+    dictSetByCString(d, "device_type", OBJ_VAL(copyString(devType, (int)strlen(devType))));
     dictSet(d, OBJ_VAL(copyString("index", 5)), INT_VAL(devIndex));
-    dictSet(d, OBJ_VAL(copyString("__str__", 7)), OBJ_VAL(copyString(strBuf, (int)strlen(strBuf))));
+    dictSetByCString(d, "__str__", OBJ_VAL(copyString(strBuf, (int)strlen(strBuf))));
     pop();
 
     return OBJ_VAL(d);
@@ -159,7 +159,7 @@ Value torchCudaGetDevicePropertiesNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(devName, (int)strlen(devName))));
+    dictSetByCString(d, "name", OBJ_VAL(copyString(devName, (int)strlen(devName))));
     dictSet(d, OBJ_VAL(copyString("total_memory", 12)), INT_VAL((int64_t)totalBytes));
     dictSet(d, OBJ_VAL(copyString("major", 5)), INT_VAL(8));
     dictSet(d, OBJ_VAL(copyString("minor", 5)), INT_VAL(6));

@@ -57,7 +57,7 @@ Value modelToDevice(ObjDict* model, Value deviceVal) {
         }
     }
 
-    dictSet(model, OBJ_VAL(kStr("device")), OBJ_VAL(kStr(targetGpu ? "cuda:0" : "cpu")));
+    dictSetByCString(model, "device", OBJ_VAL(kStr(targetGpu ? "cuda:0" : "cpu")));
 
     Value layersVal;
     if (dictGetByCString(model, "layers", &layersVal) && IS_LIST(layersVal)) {
@@ -133,21 +133,37 @@ Value modelStateDict(ObjDict* model) {
                 char keyName[64];
                 if (dictGetByCString(layer, "weight", &wVal) && IS_TENSOR(wVal)) {
                     snprintf(keyName, sizeof(keyName), "%d.weight", i);
-                    dictSet(sd, OBJ_VAL(kStr(keyName)), OBJ_VAL(tensorClone(AS_TENSOR(wVal))));
+                    {   /* KI-27 (T31): key-first rooting, variable key */
+                        ObjString* kn = kStr(keyName);
+                        push(OBJ_VAL(kn));
+                        Value tv = OBJ_VAL(tensorClone(AS_TENSOR(wVal)));
+                        push(tv);
+                        dictSet(sd, OBJ_VAL(kn), tv);
+                        pop();
+                        pop();
+                    }
                 }
                 if (dictGetByCString(layer, "bias", &bVal) && IS_TENSOR(bVal)) {
                     snprintf(keyName, sizeof(keyName), "%d.bias", i);
-                    dictSet(sd, OBJ_VAL(kStr(keyName)), OBJ_VAL(tensorClone(AS_TENSOR(bVal))));
+                    {   /* KI-27 (T31): key-first rooting, variable key */
+                        ObjString* kn = kStr(keyName);
+                        push(OBJ_VAL(kn));
+                        Value tv = OBJ_VAL(tensorClone(AS_TENSOR(bVal)));
+                        push(tv);
+                        dictSet(sd, OBJ_VAL(kn), tv);
+                        pop();
+                        pop();
+                    }
                 }
             }
         }
     } else {
         Value wVal, bVal;
         if (dictGetByCString(model, "weight", &wVal) && IS_TENSOR(wVal)) {
-            dictSet(sd, OBJ_VAL(kStr("weight")), OBJ_VAL(tensorClone(AS_TENSOR(wVal))));
+            dictSetByCString(sd, "weight", OBJ_VAL(tensorClone(AS_TENSOR(wVal))));
         }
         if (dictGetByCString(model, "bias", &bVal) && IS_TENSOR(bVal)) {
-            dictSet(sd, OBJ_VAL(kStr("bias")), OBJ_VAL(tensorClone(AS_TENSOR(bVal))));
+            dictSetByCString(sd, "bias", OBJ_VAL(tensorClone(AS_TENSOR(bVal))));
         }
     }
 
@@ -225,17 +241,23 @@ Value nnBatchNorm1dNative(int argCount, Value* args) {
     double momentum = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.1;
 
     int64_t shape[] = {numFeatures};
+    /* KI-27 (T31): root each fresh tensor across the later allocations
+     * (stress-GC evidence: model suite crashed here in T30). */
     ObjTensor* weight = tensorOnes(1, shape);
+    push(OBJ_VAL(weight));
     weight->requiresGrad = true;
     ObjTensor* bias = tensorZeros(1, shape);
+    push(OBJ_VAL(bias));
     bias->requiresGrad = true;
 
     ObjTensor* runningMean = tensorZeros(1, shape);
+    push(OBJ_VAL(runningMean));
     ObjTensor* runningVar = tensorOnes(1, shape);
+    push(OBJ_VAL(runningVar));
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("BatchNorm1d")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("BatchNorm1d")));
     dictSet(d, OBJ_VAL(kStr("num_features")), INT_VAL(numFeatures));
     dictSet(d, OBJ_VAL(kStr("eps")), FLOAT_VAL(eps));
     dictSet(d, OBJ_VAL(kStr("momentum")), FLOAT_VAL(momentum));
@@ -252,6 +274,10 @@ Value nnBatchNorm1dNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(kStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); /* KI-27 (T31): runningVar */
+    pop(); /* KI-27 (T31): runningMean */
+    pop(); /* KI-27 (T31): bias */
+    pop(); /* KI-27 (T31): weight */
     return OBJ_VAL(d);
 }
 
@@ -259,8 +285,8 @@ Value nnIdentityNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("Identity")));
-    dictSet(d, OBJ_VAL(kStr("parameters")), OBJ_VAL(newList()));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("Identity")));
+    dictSetByCString(d, "parameters", OBJ_VAL(newList()));
     pop();
     return OBJ_VAL(d);
 }
@@ -270,7 +296,7 @@ Value nnSmoothL1LossNative(int argCount, Value* args) {
         double beta = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 1.0;
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("SmoothL1Loss")));
+        dictSetByCString(d, "type", OBJ_VAL(kStr("SmoothL1Loss")));
         dictSet(d, OBJ_VAL(kStr("beta")), FLOAT_VAL(beta));
         return pop();
     }
@@ -287,8 +313,8 @@ Value nnKLDivLossNative(int argCount, Value* args) {
         const char* red = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "mean";
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("KLDivLoss")));
-        dictSet(d, OBJ_VAL(kStr("reduction")), OBJ_VAL(copyCString(red)));
+        dictSetByCString(d, "type", OBJ_VAL(kStr("KLDivLoss")));
+        dictSetByCString(d, "reduction", OBJ_VAL(copyCString(red)));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
@@ -331,6 +357,7 @@ bool nnForwardTrainingLayers(const char* typeName, ObjDict* dict, int argCount, 
 
         double scale = 1.0 / (1.0 - p);
         ObjTensor* out = newTensor(inT->ndim, inT->shape);
+        push(OBJ_VAL(out)); /* KI-27 (T31): Dropout out */
         for (int64_t i = 0; i < inT->totalElements; i++) {
             double r = (double)rand() / (double)RAND_MAX;
             out->data[i] = (r >= p) ? (inT->data[i] * scale) : 0.0;
@@ -342,6 +369,7 @@ bool nnForwardTrainingLayers(const char* typeName, ObjDict* dict, int argCount, 
         }
         if (inT->onGpu) tensorToGpu(out);
         *outResult = OBJ_VAL(out);
+        pop(); /* KI-27 (T31): Dropout out */
         return true;
     }
 
@@ -378,6 +406,7 @@ bool nnForwardTrainingLayers(const char* typeName, ObjDict* dict, int argCount, 
         const double* rVarData = rVar ? tensorGetDataOrDequant(rVar) : NULL;
 
         ObjTensor* out = newTensor(2, x->shape);
+        push(OBJ_VAL(out)); /* KI-27 (T31): BatchNorm1d fwd out */
 
         for (int64_t c = 0; c < D; c++) {
             double mean = 0.0, var = 1.0;
@@ -418,6 +447,7 @@ bool nnForwardTrainingLayers(const char* typeName, ObjDict* dict, int argCount, 
         }
         if (x->onGpu) tensorToGpu(out);
         *outResult = OBJ_VAL(out);
+        pop(); /* KI-27 (T31): BatchNorm1d fwd out */
         return true;
     }
 
@@ -543,7 +573,7 @@ Value optimLionNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("Lion")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("Lion")));
     dictSet(d, OBJ_VAL(kStr("parameters")), OBJ_VAL(params));
     dictSet(d, OBJ_VAL(kStr("lr")), FLOAT_VAL(lr));
     dictSet(d, OBJ_VAL(kStr("beta1")), FLOAT_VAL(b1));
@@ -577,7 +607,7 @@ Value optimAdagradNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("Adagrad")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("Adagrad")));
     dictSet(d, OBJ_VAL(kStr("parameters")), OBJ_VAL(params));
     dictSet(d, OBJ_VAL(kStr("lr")), FLOAT_VAL(lr));
     dictSet(d, OBJ_VAL(kStr("weight_decay")), FLOAT_VAL(wd));
@@ -613,7 +643,7 @@ Value optimAdafactorNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("Adafactor")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("Adafactor")));
     dictSet(d, OBJ_VAL(kStr("parameters")), OBJ_VAL(params));
     dictSet(d, OBJ_VAL(kStr("lr")), FLOAT_VAL(lr));
     dictSet(d, OBJ_VAL(kStr("eps1")), FLOAT_VAL(eps1));
@@ -740,7 +770,7 @@ Value schedulerWarmupCosineLRNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("WarmupCosineLR")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("WarmupCosineLR")));
     dictSet(d, OBJ_VAL(kStr("optimizer")), OBJ_VAL(opt));
     dictSet(d, OBJ_VAL(kStr("warmup_steps")), INT_VAL(warmup));
     dictSet(d, OBJ_VAL(kStr("total_steps")), INT_VAL(total));
@@ -765,7 +795,7 @@ Value schedulerExponentialLRNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("ExponentialLR")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("ExponentialLR")));
     dictSet(d, OBJ_VAL(kStr("optimizer")), OBJ_VAL(opt));
     dictSet(d, OBJ_VAL(kStr("gamma")), FLOAT_VAL(gamma));
     dictSet(d, OBJ_VAL(kStr("base_lr")), FLOAT_VAL(baseLr));
@@ -790,7 +820,7 @@ Value schedulerReduceLROnPlateauNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("ReduceLROnPlateau")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("ReduceLROnPlateau")));
     dictSet(d, OBJ_VAL(kStr("optimizer")), OBJ_VAL(opt));
     dictSet(d, OBJ_VAL(kStr("factor")), FLOAT_VAL(factor));
     dictSet(d, OBJ_VAL(kStr("patience")), INT_VAL(patience));

@@ -883,8 +883,8 @@ Value mlxToRmdlNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyCString("status")), OBJ_VAL(copyCString("ok")));
-    dictSet(d, OBJ_VAL(copyCString("architecture")), OBJ_VAL(copyCString(st.architecture)));
+    dictSetByCString(d, "status", OBJ_VAL(copyCString("ok")));
+    dictSetByCString(d, "architecture", OBJ_VAL(copyCString(st.architecture)));
     dictSet(d, OBJ_VAL(copyCString("total_layers")), INT_VAL(st.totalLayers));
     dictSet(d, OBJ_VAL(copyCString("total_tensors")), INT_VAL(st.convertedTensors));
     dictSet(d, OBJ_VAL(copyCString("total_parameters")), FLOAT_VAL((double)st.totalParameters));

@@ -451,6 +451,9 @@ static bool calculateMRO(ObjClass* cls) {
     
     FREE_ARRAY(MROList, lists, numLists);
     if (cls->mro != NULL) FREE_ARRAY(ObjClass*, cls->mro, cls->mroCount);
+    /* KI-27 (T31): shrink the count before swapping the pointer so a GC
+     * between the two assignments can never overread the new array. */
+    if (count < cls->mroCount) cls->mroCount = count;
     cls->mro = mro;
     cls->mroCount = count;
     return true;
@@ -461,17 +464,25 @@ bool vmExecuteInherit(uint8_t baseCount) {
     ObjClass* subclass = AS_CLASS(peek(0));
     
     if (baseCount > 0) {
-        subclass->baseCount = baseCount;
-        subclass->bases = ALLOCATE(ObjClass*, baseCount);
+        /* KI-27 (T31): build the array BEFORE touching the live pair.
+         * The old order (count, then ALLOCATE, then bases) let a GC in
+         * the allocation window blacken the subclass with
+         * (bases=NULL, baseCount=N>0) - stress suite 184 SEGV at
+         * address zero. Install with shrink-count/swap/grow-count so
+         * every intermediate state is self-consistent. */
+        ObjClass** newBases = ALLOCATE(ObjClass*, baseCount);
         for (int i = 0; i < baseCount; i++) {
             Value sup = peek(baseCount - i);
             if (!IS_CLASS(sup)) {
                 runtimeError("Superclass must be a class.");
                 return false;
             }
-            subclass->bases[i] = AS_CLASS(sup);
+            newBases[i] = AS_CLASS(sup);
         }
-        subclass->superclass = subclass->bases[0];
+        if (baseCount < subclass->baseCount) subclass->baseCount = baseCount;
+        subclass->bases = newBases;
+        subclass->baseCount = baseCount;
+        subclass->superclass = newBases[0];
     } else {
         // Inherit from Object implicitly if needed, but currently Ruby doesn't force an Object base class
         subclass->baseCount = 0;

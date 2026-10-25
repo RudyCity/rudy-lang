@@ -19,8 +19,8 @@ Value edgeR2Native(int argc, Value* args) {
     const char* bucket = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "DEFAULT_BUCKET";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeR2", 6)));
-    dictSet(d, OBJ_VAL(copyString("bucket", 6)), OBJ_VAL(copyString(bucket, (int)strlen(bucket))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeR2", 6)));
+    dictSetByCString(d, "bucket", OBJ_VAL(copyString(bucket, (int)strlen(bucket))));
     ObjDict* store = newDict();
     push(OBJ_VAL(store));
     dictSet(d, OBJ_VAL(copyString("_objects", 8)), OBJ_VAL(store));
@@ -42,14 +42,14 @@ bool edgeR2DispatchMethod(Value receiver, const char* methodName, int argCount, 
         dictSet(obj, OBJ_VAL(copyString("key", 3)), args[0]);
         dictSet(obj, OBJ_VAL(copyString("body", 4)), args[1]);
         dictSet(obj, OBJ_VAL(copyString("size", 4)), INT_VAL(IS_STRING(args[1]) ? strlen(AS_CSTRING(args[1])) : 128));
-        dictSet(obj, OBJ_VAL(copyString("etag", 4)), OBJ_VAL(copyString("r2-etag-909", 11)));
+        dictSetByCString(obj, "etag", OBJ_VAL(copyString("r2-etag-909", 11)));
         dictSet(store, args[0], OBJ_VAL(obj));
         pop(); // obj
 
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
         dictSet(res, OBJ_VAL(copyString("key", 3)), args[0]);
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("uploaded", 8)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("uploaded", 8)));
         *outResult = pop();
         return true;
     }
@@ -106,8 +106,8 @@ Value edgeVectorizeNative(int argc, Value* args) {
     const char* idx = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "DEFAULT_INDEX";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeVectorize", 13)));
-    dictSet(d, OBJ_VAL(copyString("index", 5)), OBJ_VAL(copyString(idx, (int)strlen(idx))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeVectorize", 13)));
+    dictSetByCString(d, "index", OBJ_VAL(copyString(idx, (int)strlen(idx))));
     ObjList* vectors = newList();
     push(OBJ_VAL(vectors));
     dictSet(d, OBJ_VAL(copyString("_vectors", 8)), OBJ_VAL(vectors));
@@ -133,7 +133,7 @@ bool edgeVectorizeDispatchMethod(Value receiver, const char* methodName, int arg
         }
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("mutationId", 10)), OBJ_VAL(copyString("mut_v_01", 8)));
+        dictSetByCString(res, "mutationId", OBJ_VAL(copyString("mut_v_01", 8)));
         dictSet(res, OBJ_VAL(copyString("count", 5)), INT_VAL(vList->items.count));
         *outResult = pop();
         return true;
@@ -146,7 +146,7 @@ bool edgeVectorizeDispatchMethod(Value receiver, const char* methodName, int arg
         for (int i = 0; i < vList->items.count && i < topK; i++) {
             ObjDict* m = newDict();
             push(OBJ_VAL(m));
-            dictSet(m, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString("vec_item_1", 10)));
+            dictSetByCString(m, "id", OBJ_VAL(copyString("vec_item_1", 10)));
             dictSet(m, OBJ_VAL(copyString("score", 5)), NUMBER_VAL(0.985));
             dictSet(m, OBJ_VAL(copyString("vector", 6)), vList->items.values[i]);
             listAppend(matches, pop());
@@ -178,8 +178,8 @@ Value edgeAiNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeAI", 6)));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("WorkersAI", 9)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeAI", 6)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString("WorkersAI", 9)));
     return pop();
 }
 
@@ -190,8 +190,8 @@ bool edgeAiDispatchMethod(Value receiver, const char* methodName, int argCount, 
         const char* model = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "@cf/meta/llama-3-8b-instruct";
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("model", 5)), OBJ_VAL(copyString(model, (int)strlen(model))));
-        dictSet(res, OBJ_VAL(copyString("response", 8)), OBJ_VAL(copyString("Hello from Cloudflare Workers AI Edge Inference!", 48)));
+        dictSetByCString(res, "model", OBJ_VAL(copyString(model, (int)strlen(model))));
+        dictSetByCString(res, "response", OBJ_VAL(copyString("Hello from Cloudflare Workers AI Edge Inference!", 48)));
         dictSet(res, OBJ_VAL(copyString("tokens", 6)), INT_VAL(32));
         *outResult = pop();
         return true;
@@ -209,7 +209,7 @@ Value edgeRateLimitNative(int argc, Value* args) {
     int window = (argc >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 60;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("rate_limit", 10)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString("rate_limit", 10)));
     dictSet(d, OBJ_VAL(copyString("limit", 5)), INT_VAL(limit));
     dictSet(d, OBJ_VAL(copyString("window", 6)), INT_VAL(window));
     return pop();
@@ -219,7 +219,7 @@ Value edgeEtagNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("etag", 4)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString("etag", 4)));
     dictSet(d, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
     return pop();
 }
@@ -238,13 +238,13 @@ bool edgeContextDispatchMethod(ObjDict* c, const char* methodName, int argCount,
         if (argCount < 1) {
             ObjDict* geoMap = newDict();
             push(OBJ_VAL(geoMap));
-            dictSet(geoMap, OBJ_VAL(copyString("country", 7)), OBJ_VAL(copyString("ID", 2)));
-            dictSet(geoMap, OBJ_VAL(copyString("city", 4)), OBJ_VAL(copyString("Jakarta", 7)));
-            dictSet(geoMap, OBJ_VAL(copyString("continent", 9)), OBJ_VAL(copyString("AS", 2)));
+            dictSetByCString(geoMap, "country", OBJ_VAL(copyString("ID", 2)));
+            dictSetByCString(geoMap, "city", OBJ_VAL(copyString("Jakarta", 7)));
+            dictSetByCString(geoMap, "continent", OBJ_VAL(copyString("AS", 2)));
             dictSet(geoMap, OBJ_VAL(copyString("latitude", 8)), NUMBER_VAL(-6.2088));
             dictSet(geoMap, OBJ_VAL(copyString("longitude", 9)), NUMBER_VAL(106.8456));
-            dictSet(geoMap, OBJ_VAL(copyString("timezone", 8)), OBJ_VAL(copyString("Asia/Jakarta", 12)));
-            dictSet(geoMap, OBJ_VAL(copyString("colo", 4)), OBJ_VAL(copyString("CGK", 3)));
+            dictSetByCString(geoMap, "timezone", OBJ_VAL(copyString("Asia/Jakarta", 12)));
+            dictSetByCString(geoMap, "colo", OBJ_VAL(copyString("CGK", 3)));
             dictSet(geoMap, OBJ_VAL(copyString("asn", 3)), INT_VAL(13335));
             *outResult = pop();
             return true;
@@ -273,7 +273,7 @@ bool edgeContextDispatchMethod(ObjDict* c, const char* methodName, int argCount,
         Value chunks = (argCount >= 1) ? args[0] : OBJ_VAL(newList());
         ObjDict* streamRes = newDict();
         push(OBJ_VAL(streamRes));
-        dictSet(streamRes, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebStream", 9)));
+        dictSetByCString(streamRes, "_type", OBJ_VAL(copyString("WebStream", 9)));
         dictSet(streamRes, OBJ_VAL(copyString("status", 6)), INT_VAL(200));
         dictSet(streamRes, OBJ_VAL(copyString("chunks", 6)), chunks);
         dictSet(streamRes, OBJ_VAL(copyString("stream", 6)), BOOL_VAL(true));
@@ -285,7 +285,7 @@ bool edgeContextDispatchMethod(ObjDict* c, const char* methodName, int argCount,
         Value events = (argCount >= 1) ? args[0] : OBJ_VAL(newList());
         ObjDict* sseRes = newDict();
         push(OBJ_VAL(sseRes));
-        dictSet(sseRes, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebSSE", 6)));
+        dictSetByCString(sseRes, "_type", OBJ_VAL(copyString("WebSSE", 6)));
         dictSet(sseRes, OBJ_VAL(copyString("status", 6)), INT_VAL(200));
         dictSet(sseRes, OBJ_VAL(copyString("events", 6)), events);
         dictSet(sseRes, OBJ_VAL(copyString("sse", 3)), BOOL_VAL(true));
@@ -301,7 +301,7 @@ bool edgeContextDispatchMethod(ObjDict* c, const char* methodName, int argCount,
     if (strcmp(methodName, "upgrade_websocket") == 0) {
         ObjDict* wsRes = newDict();
         push(OBJ_VAL(wsRes));
-        dictSet(wsRes, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebSocketPair", 13)));
+        dictSetByCString(wsRes, "_type", OBJ_VAL(copyString("WebSocketPair", 13)));
         dictSet(wsRes, OBJ_VAL(copyString("status", 6)), INT_VAL(101));
         dictSet(wsRes, OBJ_VAL(copyString("websocket", 9)), BOOL_VAL(true));
         *outResult = pop();
@@ -319,8 +319,8 @@ Value edgeDurableObjectNative(int argc, Value* args) {
     const char* doName = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "DEFAULT_DO";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeDurableObject", 17)));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(doName, (int)strlen(doName))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeDurableObject", 17)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString(doName, (int)strlen(doName))));
     ObjDict* store = newDict();
     push(OBJ_VAL(store));
     dictSet(d, OBJ_VAL(copyString("storage", 7)), OBJ_VAL(store));
@@ -364,8 +364,8 @@ Value edgeHyperdriveNative(int argc, Value* args) {
     const char* hdName = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "PROD_POSTGRES";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeHyperdrive", 14)));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(hdName, (int)strlen(hdName))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeHyperdrive", 14)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString(hdName, (int)strlen(hdName))));
     return pop();
 }
 
@@ -376,8 +376,8 @@ bool edgeHyperdriveDispatchMethod(Value receiver, const char* methodName, int ar
     if (strcmp(methodName, "connect") == 0) {
         ObjDict* conn = newDict();
         push(OBJ_VAL(conn));
-        dictSet(conn, OBJ_VAL(copyString("connectionString", 16)), OBJ_VAL(copyString("postgres://hyperdrive.edge/db?sslmode=require", 45)));
-        dictSet(conn, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString("hyperdrive.global", 17)));
+        dictSetByCString(conn, "connectionString", OBJ_VAL(copyString("postgres://hyperdrive.edge/db?sslmode=require", 45)));
+        dictSetByCString(conn, "host", OBJ_VAL(copyString("hyperdrive.global", 17)));
         dictSet(conn, OBJ_VAL(copyString("port", 4)), INT_VAL(5432));
         dictSet(conn, OBJ_VAL(copyString("accelerated", 11)), BOOL_VAL(true));
         *outResult = pop();
@@ -387,8 +387,8 @@ bool edgeHyperdriveDispatchMethod(Value receiver, const char* methodName, int ar
     if (strcmp(methodName, "query") == 0) {
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("ok", 2)));
-        dictSet(res, OBJ_VAL(copyString("cache_status", 12)), OBJ_VAL(copyString("HIT", 3)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("ok", 2)));
+        dictSetByCString(res, "cache_status", OBJ_VAL(copyString("HIT", 3)));
         dictSet(res, OBJ_VAL(copyString("latency_ms", 10)), NUMBER_VAL(0.045));
         *outResult = pop();
         return true;
@@ -405,8 +405,8 @@ Value edgeAnalyticsNative(int argc, Value* args) {
     const char* dsName = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "API_TELEMETRY";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeAnalytics", 13)));
-    dictSet(d, OBJ_VAL(copyString("dataset", 7)), OBJ_VAL(copyString(dsName, (int)strlen(dsName))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeAnalytics", 13)));
+    dictSetByCString(d, "dataset", OBJ_VAL(copyString(dsName, (int)strlen(dsName))));
     return pop();
 }
 
@@ -417,7 +417,7 @@ bool edgeAnalyticsDispatchMethod(Value receiver, const char* methodName, int arg
     if (strcmp(methodName, "write_data_point") == 0) {
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("written", 7)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("written", 7)));
         dictSet(res, OBJ_VAL(copyString("timestamp", 9)), INT_VAL(1725177600));
         *outResult = pop();
         return true;
@@ -426,7 +426,7 @@ bool edgeAnalyticsDispatchMethod(Value receiver, const char* methodName, int arg
     if (strcmp(methodName, "query") == 0) {
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("rows", 4)), OBJ_VAL(newList()));
+        dictSetByCString(res, "rows", OBJ_VAL(newList()));
         dictSet(res, OBJ_VAL(copyString("count", 5)), INT_VAL(0));
         *outResult = pop();
         return true;
@@ -443,8 +443,8 @@ Value edgeServiceNative(int argc, Value* args) {
     const char* svcName = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "AUTH_SERVICE";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeService", 11)));
-    dictSet(d, OBJ_VAL(copyString("service", 7)), OBJ_VAL(copyString(svcName, (int)strlen(svcName))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeService", 11)));
+    dictSetByCString(d, "service", OBJ_VAL(copyString(svcName, (int)strlen(svcName))));
     return pop();
 }
 
@@ -455,7 +455,7 @@ bool edgeServiceDispatchMethod(Value receiver, const char* methodName, int argCo
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
         dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL(200));
-        dictSet(res, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("Service RPC OK", 14)));
+        dictSetByCString(res, "body", OBJ_VAL(copyString("Service RPC OK", 14)));
         *outResult = pop();
         return true;
     }
@@ -464,9 +464,9 @@ bool edgeServiceDispatchMethod(Value receiver, const char* methodName, int argCo
         const char* rpcName = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "invoke";
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("rpc_ok", 6)));
-        dictSet(res, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(rpcName, (int)strlen(rpcName))));
-        dictSet(res, OBJ_VAL(copyString("result", 6)), OBJ_VAL(copyString("success", 7)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("rpc_ok", 6)));
+        dictSetByCString(res, "method", OBJ_VAL(copyString(rpcName, (int)strlen(rpcName))));
+        dictSetByCString(res, "result", OBJ_VAL(copyString("success", 7)));
         *outResult = pop();
         return true;
     }
@@ -482,8 +482,8 @@ Value edgeBrowserNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeBrowser", 11)));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("BrowserRendering", 16)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeBrowser", 11)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString("BrowserRendering", 16)));
     return pop();
 }
 
@@ -494,9 +494,9 @@ bool edgeBrowserDispatchMethod(Value receiver, const char* methodName, int argCo
         const char* url = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "https://example.com";
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("captured", 8)));
-        dictSet(res, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(url, (int)strlen(url))));
-        dictSet(res, OBJ_VAL(copyString("format", 6)), OBJ_VAL(copyString("png", 3)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("captured", 8)));
+        dictSetByCString(res, "url", OBJ_VAL(copyString(url, (int)strlen(url))));
+        dictSetByCString(res, "format", OBJ_VAL(copyString("png", 3)));
         dictSet(res, OBJ_VAL(copyString("bytes", 5)), INT_VAL(4096));
         *outResult = pop();
         return true;
@@ -506,9 +506,9 @@ bool edgeBrowserDispatchMethod(Value receiver, const char* methodName, int argCo
         const char* url = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "https://example.com";
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("generated", 9)));
-        dictSet(res, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(url, (int)strlen(url))));
-        dictSet(res, OBJ_VAL(copyString("format", 6)), OBJ_VAL(copyString("pdf", 3)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("generated", 9)));
+        dictSetByCString(res, "url", OBJ_VAL(copyString(url, (int)strlen(url))));
+        dictSetByCString(res, "format", OBJ_VAL(copyString("pdf", 3)));
         dictSet(res, OBJ_VAL(copyString("bytes", 5)), INT_VAL(8192));
         *outResult = pop();
         return true;
@@ -518,9 +518,9 @@ bool edgeBrowserDispatchMethod(Value receiver, const char* methodName, int argCo
         const char* url = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "https://example.com";
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("parsed", 6)));
-        dictSet(res, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(url, (int)strlen(url))));
-        dictSet(res, OBJ_VAL(copyString("title", 5)), OBJ_VAL(copyString("Cloudflare Edge Browser", 23)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("parsed", 6)));
+        dictSetByCString(res, "url", OBJ_VAL(copyString(url, (int)strlen(url))));
+        dictSetByCString(res, "title", OBJ_VAL(copyString("Cloudflare Edge Browser", 23)));
         *outResult = pop();
         return true;
     }

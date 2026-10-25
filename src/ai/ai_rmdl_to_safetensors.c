@@ -596,7 +596,7 @@ Value rmdlToSafetensorsNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("ok", 2)));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("ok", 2)));
     dictSet(d, OBJ_VAL(copyString("tensors", 7)), NUMBER_VAL(stats.totalTensors));
     dictSet(d, OBJ_VAL(copyString("parameters", 10)), NUMBER_VAL((double)stats.totalParameters));
     dictSet(d, OBJ_VAL(copyString("output_bytes", 12)), NUMBER_VAL((double)stats.outputBytes));

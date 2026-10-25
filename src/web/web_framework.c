@@ -38,8 +38,8 @@ static void appAddRouteWithMiddlewares(ObjDict* app, const char* method, const c
     ObjList* rList = AS_LIST(routesVal);
     ObjDict* entry = newDict();
     push(OBJ_VAL(entry));
-    dictSet(entry, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(method, (int)strlen(method))));
-    dictSet(entry, OBJ_VAL(copyString("pattern", 7)), OBJ_VAL(copyString(pattern, (int)strlen(pattern))));
+    dictSetByCString(entry, "method", OBJ_VAL(copyString(method, (int)strlen(method))));
+    dictSetByCString(entry, "pattern", OBJ_VAL(copyString(pattern, (int)strlen(pattern))));
     dictSet(entry, OBJ_VAL(copyString("handler", 7)), handler);
 
     if (mwCount > 0 && mws) {
@@ -139,8 +139,8 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     // Root container: cDict protects all nested structures from GC
     ObjDict* cDict = newDict();
     push(OBJ_VAL(cDict));
-    dictSet(cDict, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebContext", 10)));
-    dictSet(cDict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("WebContext", 10)));
+    dictSetByCString(cDict, "_type", OBJ_VAL(copyString("WebContext", 10)));
+    dictSetByCString(cDict, "type", OBJ_VAL(copyString("WebContext", 10)));
     dictSet(cDict, OBJ_VAL(copyString("res_status", 10)), INT_VAL(200));
 
     ObjDict* resHeaders = newDict();
@@ -158,11 +158,11 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
 
     ObjDict* reqDict = newDict();
     push(OBJ_VAL(reqDict));
-    dictSet(reqDict, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebRequest", 10)));
-    dictSet(reqDict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("WebRequest", 10)));
-    dictSet(reqDict, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(method, (int)strlen(method))));
-    dictSet(reqDict, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(fullUrl, (int)strlen(fullUrl))));
-    dictSet(reqDict, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(pathBuf, (int)strlen(pathBuf))));
+    dictSetByCString(reqDict, "_type", OBJ_VAL(copyString("WebRequest", 10)));
+    dictSetByCString(reqDict, "type", OBJ_VAL(copyString("WebRequest", 10)));
+    dictSetByCString(reqDict, "method", OBJ_VAL(copyString(method, (int)strlen(method))));
+    dictSetByCString(reqDict, "url", OBJ_VAL(copyString(fullUrl, (int)strlen(fullUrl))));
+    dictSetByCString(reqDict, "path", OBJ_VAL(copyString(pathBuf, (int)strlen(pathBuf))));
     dictSet(reqDict, OBJ_VAL(copyString("query", 5)), OBJ_VAL(queryDict));
     dictSet(reqDict, OBJ_VAL(copyString("params", 6)), OBJ_VAL(paramsDict));
     dictSet(reqDict, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(headersDict));
@@ -179,10 +179,10 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
         ObjDict* optRes = newDict();
         push(OBJ_VAL(optRes));
         dictSet(optRes, OBJ_VAL(copyString("status", 6)), INT_VAL(204));
-        dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
-        dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Methods", 28)), OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 44)));
-        dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Headers", 28)), OBJ_VAL(copyString("*", 1)));
-        dictSet(optRes, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("", 0)));
+        dictSetByCString(optRes, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
+        dictSetByCString(optRes, "Access-Control-Allow-Methods", OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 44)));
+        dictSetByCString(optRes, "Access-Control-Allow-Headers", OBJ_VAL(copyString("*", 1)));
+        dictSetByCString(optRes, "body", OBJ_VAL(copyString("", 0)));
         pop(); // optRes
         pop(); // cDict
         return OBJ_VAL(optRes);
@@ -217,8 +217,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                             Value stVal;
                             if (dictGetByCString(AS_DICT(mwRes), "status", &stVal)) {
                                 if (corsEnabled) {
-                                    dictSet(AS_DICT(mwRes), OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)),
-                                            OBJ_VAL(copyString("*", 1)));
+                                    dictSetByCString(AS_DICT(mwRes), "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                                 }
                                 pop(); // cDict
                                 return mwRes;
@@ -233,8 +232,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                     Value stVal;
                     if (dictGetByCString(AS_DICT(mwRes), "status", &stVal)) {
                         if (corsEnabled) {
-                            dictSet(AS_DICT(mwRes), OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)),
-                                    OBJ_VAL(copyString("*", 1)));
+                            dictSetByCString(AS_DICT(mwRes), "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                         }
                         pop(); // cDict
                         return mwRes;
@@ -311,8 +309,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                                 Value stVal;
                                 if (dictGetByCString(AS_DICT(gRes), "status", &stVal)) {
                                     if (corsEnabled) {
-                                        dictSet(AS_DICT(gRes), OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)),
-                                                OBJ_VAL(copyString("*", 1)));
+                                        dictSetByCString(AS_DICT(gRes), "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                                     }
                                     finalResponse = gRes;
                                     routeGuardsPassed = false;
@@ -341,17 +338,17 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
             ObjDict* nf = newDict();
             push(OBJ_VAL(nf));
             dictSet(nf, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
-            dictSet(nf, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
+            dictSetByCString(nf, "type", OBJ_VAL(copyString("application/json", 16)));
 
             ObjDict* errData = newDict();
             push(OBJ_VAL(errData));
-            dictSet(errData, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Not Found", 9)));
+            dictSetByCString(errData, "error", OBJ_VAL(copyString("Not Found", 9)));
             dictSet(errData, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
-            dictSet(errData, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(pathBuf, (int)strlen(pathBuf))));
+            dictSetByCString(errData, "path", OBJ_VAL(copyString(pathBuf, (int)strlen(pathBuf))));
 
             dictSet(nf, OBJ_VAL(copyString("data", 4)), OBJ_VAL(errData));
             pop(); // errData
-            dictSet(nf, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Not Found\"}", 21)));
+            dictSetByCString(nf, "body", OBJ_VAL(copyString("{\"error\":\"Not Found\"}", 21)));
             finalResponse = pop(); // nf
         }
     } else {
@@ -376,7 +373,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
             ObjDict* txtRes = newDict();
             push(OBJ_VAL(txtRes));
             dictSet(txtRes, OBJ_VAL(copyString("status", 6)), INT_VAL(200));
-            dictSet(txtRes, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/plain", 10)));
+            dictSetByCString(txtRes, "type", OBJ_VAL(copyString("text/plain", 10)));
             dictSet(txtRes, OBJ_VAL(copyString("body", 4)), finalResponse);
             finalResponse = pop();
         } else if (IS_NONE(finalResponse)) {
@@ -388,26 +385,25 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
             ObjDict* emptyRes = newDict();
             push(OBJ_VAL(emptyRes));
             dictSet(emptyRes, OBJ_VAL(copyString("status", 6)), INT_VAL(stCode));
-            dictSet(emptyRes, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/plain", 10)));
-            dictSet(emptyRes, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("", 0)));
+            dictSetByCString(emptyRes, "type", OBJ_VAL(copyString("text/plain", 10)));
+            dictSetByCString(emptyRes, "body", OBJ_VAL(copyString("", 0)));
             finalResponse = pop();
         } else {
             ObjDict* jsonRes = newDict();
             push(OBJ_VAL(jsonRes));
             dictSet(jsonRes, OBJ_VAL(copyString("status", 6)), INT_VAL(200));
-            dictSet(jsonRes, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
+            dictSetByCString(jsonRes, "type", OBJ_VAL(copyString("application/json", 16)));
             dictSet(jsonRes, OBJ_VAL(copyString("data", 4)), finalResponse);
             finalResponse = pop();
         }
     }
 
     if (strcmp(method, "HEAD") == 0 && IS_DICT(finalResponse)) {
-        dictSet(AS_DICT(finalResponse), OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("", 0)));
+        dictSetByCString(AS_DICT(finalResponse), "body", OBJ_VAL(copyString("", 0)));
     }
 
     if (corsEnabled && IS_DICT(finalResponse)) {
-        dictSet(AS_DICT(finalResponse), OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)),
-                OBJ_VAL(copyString("*", 1)));
+        dictSetByCString(AS_DICT(finalResponse), "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
     }
 
     if (IS_DICT(finalResponse)) {
@@ -818,12 +814,12 @@ static Value webAppNative(int argc, Value* args) {
     ObjDict* app = newDict();
     push(OBJ_VAL(app));
 
-    dictSet(app, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebApp", 6)));
-    dictSet(app, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("WebApp", 6)));
-    dictSet(app, OBJ_VAL(copyString("routes", 6)), OBJ_VAL(newList()));
-    dictSet(app, OBJ_VAL(copyString("middlewares", 11)), OBJ_VAL(newList()));
+    dictSetByCString(app, "_type", OBJ_VAL(copyString("WebApp", 6)));
+    dictSetByCString(app, "type", OBJ_VAL(copyString("WebApp", 6)));
+    dictSetByCString(app, "routes", OBJ_VAL(newList()));
+    dictSetByCString(app, "middlewares", OBJ_VAL(newList()));
     dictSet(app, OBJ_VAL(copyString("port", 4)), INT_VAL(8080));
-    dictSet(app, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("RudyWebApp", 10)));
+    dictSetByCString(app, "name", OBJ_VAL(copyString("RudyWebApp", 10)));
 
     return pop();
 }
@@ -836,8 +832,8 @@ Value createWebModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("web", 3)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("web", 3)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
 
     ObjModule* m = getOrCreateModule("web");
     tableSet(&m->globals, copyString("name", 4), OBJ_VAL(copyString("web", 3)));

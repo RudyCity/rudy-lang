@@ -58,10 +58,10 @@ Value parseW3CTraceparent(const char* header) {
     flags[2] = '\0';
 
     dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(true));
-    dictSet(dict, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("00", 2)));
-    dictSet(dict, OBJ_VAL(copyString("trace_id", 8)), OBJ_VAL(copyString(traceId, 32)));
-    dictSet(dict, OBJ_VAL(copyString("span_id", 7)), OBJ_VAL(copyString(spanId, 16)));
-    dictSet(dict, OBJ_VAL(copyString("trace_flags", 11)), OBJ_VAL(copyString(flags, 2)));
+    dictSetByCString(dict, "version", OBJ_VAL(copyString("00", 2)));
+    dictSetByCString(dict, "trace_id", OBJ_VAL(copyString(traceId, 32)));
+    dictSetByCString(dict, "span_id", OBJ_VAL(copyString(spanId, 16)));
+    dictSetByCString(dict, "trace_flags", OBJ_VAL(copyString(flags, 2)));
 
     pop();
     return OBJ_VAL(dict);
@@ -93,11 +93,11 @@ Value createSpanValue(const char* name, const char* parentSpanId) {
 
     snprintf(s->traceparent, sizeof(s->traceparent), "00-%s-%s-01", s->traceId, s->spanId);
 
-    dictSet(dict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(s->name, (int)strlen(s->name))));
-    dictSet(dict, OBJ_VAL(copyString("trace_id", 8)), OBJ_VAL(copyString(s->traceId, (int)strlen(s->traceId))));
-    dictSet(dict, OBJ_VAL(copyString("span_id", 7)), OBJ_VAL(copyString(s->spanId, (int)strlen(s->spanId))));
-    dictSet(dict, OBJ_VAL(copyString("parent_span_id", 14)), OBJ_VAL(copyString(s->parentSpanId, (int)strlen(s->parentSpanId))));
-    dictSet(dict, OBJ_VAL(copyString("traceparent", 11)), OBJ_VAL(copyString(s->traceparent, (int)strlen(s->traceparent))));
+    dictSetByCString(dict, "name", OBJ_VAL(copyString(s->name, (int)strlen(s->name))));
+    dictSetByCString(dict, "trace_id", OBJ_VAL(copyString(s->traceId, (int)strlen(s->traceId))));
+    dictSetByCString(dict, "span_id", OBJ_VAL(copyString(s->spanId, (int)strlen(s->spanId))));
+    dictSetByCString(dict, "parent_span_id", OBJ_VAL(copyString(s->parentSpanId, (int)strlen(s->parentSpanId))));
+    dictSetByCString(dict, "traceparent", OBJ_VAL(copyString(s->traceparent, (int)strlen(s->traceparent))));
     dictSet(dict, OBJ_VAL(copyString("start_time", 10)), NUMBER_VAL(s->startTime));
     dictSet(dict, OBJ_VAL(copyString("is_ended", 8)), BOOL_VAL(false));
 
@@ -184,7 +184,7 @@ Value getHealthStatus(void) {
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
 
-    dictSet(dict, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("UP", 2)));
+    dictSetByCString(dict, "status", OBJ_VAL(copyString("UP", 2)));
     dictSet(dict, OBJ_VAL(copyString("healthy", 7)), BOOL_VAL(true));
     dictSet(dict, OBJ_VAL(copyString("live", 4)), BOOL_VAL(true));
     dictSet(dict, OBJ_VAL(copyString("ready", 5)), BOOL_VAL(true));

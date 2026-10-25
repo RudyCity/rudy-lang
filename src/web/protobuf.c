@@ -170,8 +170,8 @@ Value createProtobufModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("protobuf", 8)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("proto3", 6)));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("protobuf", 8)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString("proto3", 6)));
 
     return pop();
 }

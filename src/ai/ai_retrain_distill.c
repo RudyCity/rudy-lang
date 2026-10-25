@@ -208,7 +208,7 @@ bool rmdlRetrainModelEx(const char* inputPath, const char* outputPath, const cha
     }
     push(teacherVal);
     ObjDict* teacherDict = AS_DICT(teacherVal);
-    dictSet(teacherDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(teacherModelPath, (int)strlen(teacherModelPath))));
+    dictSetByCString(teacherDict, "filepath", OBJ_VAL(copyString(teacherModelPath, (int)strlen(teacherModelPath))));
 
     // Check if separate Student model needs to be loaded for evaluation
     Value studentVal = NONE_VAL;

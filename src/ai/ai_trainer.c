@@ -26,7 +26,7 @@ Value ampGradScalerNative(int argCount, Value* args) {
     double initScale = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 65536.0;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("GradScaler")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("GradScaler")));
     dictSet(d, OBJ_VAL(kStr("scale_factor")), FLOAT_VAL(initScale));
     dictSet(d, OBJ_VAL(kStr("growth_factor")), FLOAT_VAL(2.0));
     dictSet(d, OBJ_VAL(kStr("backoff_factor")), FLOAT_VAL(0.5));
@@ -115,7 +115,7 @@ Value trainingTrainerNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("Trainer")));
+    dictSetByCString(d, "type", OBJ_VAL(kStr("Trainer")));
     dictSet(d, OBJ_VAL(kStr("model")), OBJ_VAL(model));
     dictSet(d, OBJ_VAL(kStr("optimizer")), OBJ_VAL(optimizer));
     dictSet(d, OBJ_VAL(kStr("criterion")), OBJ_VAL(criterion));
@@ -125,9 +125,9 @@ Value trainingTrainerNative(int argCount, Value* args) {
 
     ObjDict* history = newDict();
     push(OBJ_VAL(history));
-    dictSet(history, OBJ_VAL(kStr("train_loss")), OBJ_VAL(newList()));
-    dictSet(history, OBJ_VAL(kStr("val_loss")), OBJ_VAL(newList()));
-    dictSet(history, OBJ_VAL(kStr("lr")), OBJ_VAL(newList()));
+    dictSetByCString(history, "train_loss", OBJ_VAL(newList()));
+    dictSetByCString(history, "val_loss", OBJ_VAL(newList()));
+    dictSetByCString(history, "lr", OBJ_VAL(newList()));
     dictSet(d, OBJ_VAL(kStr("history")), OBJ_VAL(history));
     pop(); // history
     pop(); // d

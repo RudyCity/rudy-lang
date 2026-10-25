@@ -239,7 +239,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "draw_rect") == 0) {
             ObjDict* cmd = newDict();
             push(OBJ_VAL(cmd));
-            dictSet(cmd, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("rect", 4)));
+            dictSetByCString(cmd, "type", OBJ_VAL(copyString("rect", 4)));
             if (argCount >= 4) {
                 dictSet(cmd, OBJ_VAL(copyString("x", 1)), args[0]);
                 dictSet(cmd, OBJ_VAL(copyString("y", 1)), args[1]);
@@ -255,7 +255,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "draw_text") == 0) {
             ObjDict* cmd = newDict();
             push(OBJ_VAL(cmd));
-            dictSet(cmd, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text", 4)));
+            dictSetByCString(cmd, "type", OBJ_VAL(copyString("text", 4)));
             if (argCount >= 3) {
                 dictSet(cmd, OBJ_VAL(copyString("text", 4)), args[0]);
                 dictSet(cmd, OBJ_VAL(copyString("x", 1)), args[1]);

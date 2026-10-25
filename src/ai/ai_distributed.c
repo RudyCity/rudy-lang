@@ -149,7 +149,15 @@ Value torchDistributedFsdpNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(distKeyStr("type")), OBJ_VAL(distKeyStr("FSDP")));
     dictSet(d, OBJ_VAL(distKeyStr("base_model")), OBJ_VAL(model));
     dictSet(d, OBJ_VAL(distKeyStr("world_size")), INT_VAL(world_size));
-    dictSet(d, OBJ_VAL(distKeyStr("sharding_strategy")), OBJ_VAL(copyString(strat, (int)strlen(strat))));
+    {   /* KI-27 (T31): key-first rooting, both-fresh */
+        ObjString* k = distKeyStr("sharding_strategy");
+        push(OBJ_VAL(k));
+        Value v = OBJ_VAL(copyString(strat, (int)strlen(strat)));
+        push(v);
+        dictSet(d, OBJ_VAL(k), v);
+        pop();
+        pop();
+    }
     dictSet(d, OBJ_VAL(distKeyStr("total_params")), INT_VAL(totalParams));
     dictSet(d, OBJ_VAL(distKeyStr("sharded_params")), INT_VAL(shardedParams));
     dictSet(d, OBJ_VAL(distKeyStr("base_memory_mb")), FLOAT_VAL(memBaseMB));
@@ -178,7 +186,15 @@ Value torchDistributedPipelineParallelNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(distKeyStr("stages")), OBJ_VAL(stages));
     dictSet(d, OBJ_VAL(distKeyStr("num_stages")), INT_VAL(stages->items.count));
     dictSet(d, OBJ_VAL(distKeyStr("num_microbatches")), INT_VAL(num_micro));
-    dictSet(d, OBJ_VAL(distKeyStr("schedule")), OBJ_VAL(copyString(sched, (int)strlen(sched))));
+    {   /* KI-27 (T31): key-first rooting, both-fresh: FSDP schedule */
+        ObjString* k = distKeyStr("schedule");
+        push(OBJ_VAL(k));
+        Value v = OBJ_VAL(copyString(sched, (int)strlen(sched)));
+        push(v);
+        dictSet(d, OBJ_VAL(k), v);
+        pop();
+        pop();
+    }
     dictSet(d, OBJ_VAL(distKeyStr("completed_steps")), INT_VAL(0));
 
     return pop();

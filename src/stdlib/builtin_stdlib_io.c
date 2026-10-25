@@ -67,9 +67,9 @@ static Value kvOpenNative(int argCount, Value* args) {
     ObjString* path = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString(":memory:", 8);
     ObjDict* store = newDict();
     push(OBJ_VAL(store));
-    dictSet(store, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("KVStore", 7)));
+    dictSetByCString(store, "_type", OBJ_VAL(copyString("KVStore", 7)));
     dictSet(store, OBJ_VAL(copyString("path", 4)), OBJ_VAL(path));
-    dictSet(store, OBJ_VAL(copyString("data", 4)), OBJ_VAL(newDict()));
+    dictSetByCString(store, "data", OBJ_VAL(newDict()));
     pop();
     return OBJ_VAL(store);
 }
@@ -144,10 +144,10 @@ static Value subprocessRunNative(int argCount, Value* args) {
 
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("CompletedProcess", 16)));
+    dictSetByCString(res, "_type", OBJ_VAL(copyString("CompletedProcess", 16)));
     dictSet(res, OBJ_VAL(copyString("args", 4)), args[0]);
-    dictSet(res, OBJ_VAL(copyString("stdout", 6)), OBJ_VAL(copyString(outBuf, (int)strlen(outBuf))));
-    dictSet(res, OBJ_VAL(copyString("stderr", 6)), OBJ_VAL(copyString("", 0)));
+    dictSetByCString(res, "stdout", OBJ_VAL(copyString(outBuf, (int)strlen(outBuf))));
+    dictSetByCString(res, "stderr", OBJ_VAL(copyString("", 0)));
     dictSet(res, OBJ_VAL(copyString("returncode", 10)), INT_VAL(retCode));
     pop();
     return OBJ_VAL(res);
@@ -244,7 +244,7 @@ Value makePathObj(ObjString* pathStr) {
 
     ObjDict* p = newDict();
     push(OBJ_VAL(p));
-    dictSet(p, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Path", 4)));
+    dictSetByCString(p, "_type", OBJ_VAL(copyString("Path", 4)));
     dictSet(p, OBJ_VAL(copyString("path", 4)), OBJ_VAL(pathStr));
     dictSet(p, OBJ_VAL(copyString("name", 4)), OBJ_VAL(nameStr));
     dictSet(p, OBJ_VAL(copyString("stem", 4)), OBJ_VAL(stemStr));
@@ -478,7 +478,7 @@ static Value ioStringIO(int argCount, Value* args) {
     ObjString* initData = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("", 0);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("StringIO", 8)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("StringIO", 8)));
     dictSet(d, OBJ_VAL(copyString("_data", 5)), OBJ_VAL(initData));
     dictSet(d, OBJ_VAL(copyString("_pos", 4)), INT_VAL(0));
     dictSet(d, OBJ_VAL(copyString("closed", 6)), BOOL_VAL(false));
@@ -490,7 +490,7 @@ static Value ioBytesIO(int argCount, Value* args) {
     ObjString* initData = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("", 0);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("BytesIO", 7)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("BytesIO", 7)));
     dictSet(d, OBJ_VAL(copyString("_data", 5)), OBJ_VAL(initData));
     dictSet(d, OBJ_VAL(copyString("_pos", 4)), INT_VAL(0));
     dictSet(d, OBJ_VAL(copyString("closed", 6)), BOOL_VAL(false));
@@ -728,7 +728,7 @@ static Value tempfileTemporaryDirectoryNative(int argCount, Value* args) {
     Value dirPath = tempfileMkdTempNative(argCount, args);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TemporaryDirectory", 18)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("TemporaryDirectory", 18)));
     dictSet(d, OBJ_VAL(copyString("name", 4)), dirPath);
     pop();
     return OBJ_VAL(d);
@@ -739,9 +739,9 @@ static Value zipfileZipFileNative(int argCount, Value* args) {
     ObjString* filename = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("archive.zip", 11);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("ZipFile", 7)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("ZipFile", 7)));
     dictSet(d, OBJ_VAL(copyString("filename", 8)), OBJ_VAL(filename));
-    dictSet(d, OBJ_VAL(copyString("namelist", 8)), OBJ_VAL(newList()));
+    dictSetByCString(d, "namelist", OBJ_VAL(newList()));
     pop();
     return OBJ_VAL(d);
 }

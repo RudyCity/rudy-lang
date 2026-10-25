@@ -108,8 +108,8 @@ static Value serverAppNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* app = newDict();
     push(OBJ_VAL(app));
-    dictSet(app, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("ServerApp", 9)));
-    dictSet(app, OBJ_VAL(copyString("routes", 6)), OBJ_VAL(newList()));
+    dictSetByCString(app, "_type", OBJ_VAL(copyString("ServerApp", 9)));
+    dictSetByCString(app, "routes", OBJ_VAL(newList()));
     dictSet(app, OBJ_VAL(copyString("port", 4)), INT_VAL(8080));
     dictSet(app, OBJ_VAL(copyString("is_running", 10)), BOOL_VAL(false));
     pop();
@@ -164,8 +164,8 @@ static Value decimalNewNative(int argCount, Value* args) {
     }
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Decimal", 7)));
-    dictSet(d, OBJ_VAL(copyString("value", 5)), OBJ_VAL(copyString(buf, (int)strlen(buf))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("Decimal", 7)));
+    dictSetByCString(d, "value", OBJ_VAL(copyString(buf, (int)strlen(buf))));
     pop();
     return OBJ_VAL(d);
 }
@@ -218,8 +218,8 @@ static Value queueNewNative(int argCount, Value* args) {
     int maxsize = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
     ObjDict* q = newDict();
     push(OBJ_VAL(q));
-    dictSet(q, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Queue", 5)));
-    dictSet(q, OBJ_VAL(copyString("items", 5)), OBJ_VAL(newList()));
+    dictSetByCString(q, "_type", OBJ_VAL(copyString("Queue", 5)));
+    dictSetByCString(q, "items", OBJ_VAL(newList()));
     dictSet(q, OBJ_VAL(copyString("maxsize", 7)), INT_VAL(maxsize));
     pop();
     return OBJ_VAL(q);
@@ -229,8 +229,8 @@ static Value queueLifoNewNative(int argCount, Value* args) {
     int maxsize = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
     ObjDict* q = newDict();
     push(OBJ_VAL(q));
-    dictSet(q, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("LifoQueue", 9)));
-    dictSet(q, OBJ_VAL(copyString("items", 5)), OBJ_VAL(newList()));
+    dictSetByCString(q, "_type", OBJ_VAL(copyString("LifoQueue", 9)));
+    dictSetByCString(q, "items", OBJ_VAL(newList()));
     dictSet(q, OBJ_VAL(copyString("maxsize", 7)), INT_VAL(maxsize));
     pop();
     return OBJ_VAL(q);
@@ -296,8 +296,8 @@ static Value loggingGetLoggerNative(int argCount, Value* args) {
     const char* name = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "root";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Logger", 6)));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(name, (int)strlen(name))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("Logger", 6)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString(name, (int)strlen(name))));
     dictSet(d, OBJ_VAL(copyString("level", 5)), INT_VAL(s_globalLogLevel));
     pop();
     return OBJ_VAL(d);
@@ -418,7 +418,7 @@ static Value socketserverTCPServerNative(int argCount, Value* args) {
     int port = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 8000;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TCPServer", 9)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("TCPServer", 9)));
     dictSet(d, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
     dictSet(d, OBJ_VAL(copyString("is_running", 10)), BOOL_VAL(true));
     pop();

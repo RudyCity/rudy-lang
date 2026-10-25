@@ -1125,7 +1125,7 @@ Value nnMishNative(int argCount, Value* args) {
     if (argCount == 0) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Mish", 4)));
+        dictSetByCString(d, "type", OBJ_VAL(copyString("Mish", 4)));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -1158,7 +1158,7 @@ Value nnSoftplusNative(int argCount, Value* args) {
     if (argCount == 0 || (argCount <= 2 && !IS_TENSOR(args[0]) && !IS_NUMBER(args[0]))) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Softplus", 8)));
+        dictSetByCString(d, "type", OBJ_VAL(copyString("Softplus", 8)));
         dictSet(d, OBJ_VAL(copyString("beta", 4)), FLOAT_VAL(beta));
         dictSet(d, OBJ_VAL(copyString("threshold", 9)), FLOAT_VAL(threshold));
         return pop();
@@ -1190,7 +1190,7 @@ Value nnELUNative(int argCount, Value* args) {
     if (argCount == 0 || (argCount == 1 && !IS_TENSOR(args[0]) && !IS_NUMBER(args[0]))) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("ELU", 3)));
+        dictSetByCString(d, "type", OBJ_VAL(copyString("ELU", 3)));
         dictSet(d, OBJ_VAL(copyString("alpha", 5)), FLOAT_VAL(alpha));
         return pop();
     }
@@ -1221,7 +1221,7 @@ Value nnSELUNative(int argCount, Value* args) {
     if (argCount == 0) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("SELU", 4)));
+        dictSetByCString(d, "type", OBJ_VAL(copyString("SELU", 4)));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -1250,7 +1250,7 @@ Value nnHardswishNative(int argCount, Value* args) {
     if (argCount == 0) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Hardswish", 9)));
+        dictSetByCString(d, "type", OBJ_VAL(copyString("Hardswish", 9)));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -1285,7 +1285,7 @@ Value nnHardsigmoidNative(int argCount, Value* args) {
     if (argCount == 0) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Hardsigmoid", 11)));
+        dictSetByCString(d, "type", OBJ_VAL(copyString("Hardsigmoid", 11)));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -1325,7 +1325,7 @@ Value nnHuberLossNative(int argCount, Value* args) {
         if (argCount >= 1 && IS_NUMBER(args[0])) delta = AS_NUMBER(args[0]);
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("HuberLoss", 9)));
+        dictSetByCString(d, "type", OBJ_VAL(copyString("HuberLoss", 9)));
         dictSet(d, OBJ_VAL(copyString("delta", 5)), FLOAT_VAL(delta));
         return pop();
     }

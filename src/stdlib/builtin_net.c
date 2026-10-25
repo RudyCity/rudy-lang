@@ -227,7 +227,7 @@ static Value socketGetPeerName(int argc, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(ip, (int)strlen(ip))));
+    dictSetByCString(d, "host", OBJ_VAL(copyString(ip, (int)strlen(ip))));
     dictSet(d, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
     return pop();
 }
@@ -249,7 +249,7 @@ static Value socketGetSockName(int argc, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(ip, (int)strlen(ip))));
+    dictSetByCString(d, "host", OBJ_VAL(copyString(ip, (int)strlen(ip))));
     dictSet(d, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
     return pop();
 }
@@ -825,7 +825,7 @@ static Value executeHttpRequest(const char* method, const char* rawUrl, Value bo
     ObjString* bodyObj = copyString(respBody ? respBody : "", respBodyLen);
     push(OBJ_VAL(bodyObj));
 
-    dictSet(result, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Response", 8)));
+    dictSetByCString(result, "_type", OBJ_VAL(copyString("Response", 8)));
     dictSet(result, OBJ_VAL(copyString("status", 6)), INT_VAL(statusCode));
     dictSet(result, OBJ_VAL(copyString("status_code", 11)), INT_VAL(statusCode));
     dictSet(result, OBJ_VAL(copyString("ok", 2)), BOOL_VAL(statusCode >= 200 && statusCode < 300));
@@ -837,8 +837,8 @@ static Value executeHttpRequest(const char* method, const char* rawUrl, Value bo
         respBody = NULL;
     }
     dictSet(result, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(respHeaders));
-    dictSet(result, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(rawUrl, (int)strlen(rawUrl))));
-    dictSet(result, OBJ_VAL(copyString("reason", 6)), OBJ_VAL(copyString(reasonPhrase, (int)strlen(reasonPhrase))));
+    dictSetByCString(result, "url", OBJ_VAL(copyString(rawUrl, (int)strlen(rawUrl))));
+    dictSetByCString(result, "reason", OBJ_VAL(copyString(reasonPhrase, (int)strlen(reasonPhrase))));
 
     pop(); // bodyObj
     pop(); // result

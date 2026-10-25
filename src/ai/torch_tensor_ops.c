@@ -2982,7 +2982,7 @@ Value torchGenerationConstrainedLogitsProcessorNative(int argCount, Value* args)
     }
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("ConstrainedLogitsProcessor", 26)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("ConstrainedLogitsProcessor", 26)));
     dictSet(d, OBJ_VAL(copyString("allowed_tokens", 14)), args[0]);
     pop();
     return OBJ_VAL(d);
@@ -2994,7 +2994,7 @@ Value torchGenerationStreamingLLMNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("StreamingLLM", 12)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("StreamingLLM", 12)));
     dictSet(d, OBJ_VAL(copyString("sink_size", 9)), INT_VAL(sink_size));
     dictSet(d, OBJ_VAL(copyString("window_size", 11)), INT_VAL(window_size));
     dictSet(d, OBJ_VAL(copyString("total_tokens", 12)), INT_VAL(0));
@@ -3012,7 +3012,7 @@ Value torchGenerationMedusaHeadNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("MedusaHead", 10)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("MedusaHead", 10)));
     dictSet(d, OBJ_VAL(copyString("hidden_size", 11)), INT_VAL(hiddenSize));
     dictSet(d, OBJ_VAL(copyString("num_heads", 9)), INT_VAL(numHeads));
     dictSet(d, OBJ_VAL(copyString("num_candidates", 14)), INT_VAL(numCandidates));
@@ -3034,8 +3034,8 @@ Value torchGenerationGrammarConstraintNative(int argCount, Value* args) {
     const char* schema = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "json";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("GrammarConstraint", 17)));
-    dictSet(d, OBJ_VAL(copyString("schema", 6)), OBJ_VAL(copyString(schema, (int)strlen(schema))));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("GrammarConstraint", 17)));
+    dictSetByCString(d, "schema", OBJ_VAL(copyString(schema, (int)strlen(schema))));
     dictSet(d, OBJ_VAL(copyString("state", 5)), INT_VAL(0));
     dictSet(d, OBJ_VAL(copyString("is_terminated", 13)), BOOL_VAL(false));
     pop();
@@ -3092,7 +3092,7 @@ Value nnDPOLossNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("DPOLoss", 7)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("DPOLoss", 7)));
     dictSet(d, OBJ_VAL(copyString("beta", 4)), FLOAT_VAL(beta));
     dictSet(d, OBJ_VAL(copyString("label_smoothing", 15)), FLOAT_VAL(label_smoothing));
     pop();
@@ -3106,7 +3106,7 @@ Value nnKTOLossNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("KTOLoss", 7)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("KTOLoss", 7)));
     dictSet(d, OBJ_VAL(copyString("beta", 4)), FLOAT_VAL(beta));
     dictSet(d, OBJ_VAL(copyString("desirable_weight", 16)), FLOAT_VAL(des_w));
     dictSet(d, OBJ_VAL(copyString("undesirable_weight", 18)), FLOAT_VAL(undes_w));

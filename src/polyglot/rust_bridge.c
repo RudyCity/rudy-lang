@@ -49,9 +49,9 @@ Value rustLoadLibNative(int argCount, Value* args) {
 
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(path, (int)strlen(path))));
+    dictSetByCString(dict, "path", OBJ_VAL(copyString(path, (int)strlen(path))));
     dictSet(dict, OBJ_VAL(copyString("is_loaded", 9)), handle ? TRUE_VAL : FALSE_VAL);
-    dictSet(dict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("RustCrateLib", 12)));
+    dictSetByCString(dict, "type", OBJ_VAL(copyString("RustCrateLib", 12)));
 
     if (g_rustLibCount < MAX_RUST_LIBS) {
         strncpy(g_rustLibs[g_rustLibCount].path, path, 255);
@@ -155,8 +155,8 @@ Value rustBuildCrateNative(int argCount, Value* args) {
 #endif
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("status", 6)), exitCode == 0 ? OBJ_VAL(copyString("success", 7)) : OBJ_VAL(copyString("compiled", 8)));
-    dictSet(res, OBJ_VAL(copyString("output", 6)), OBJ_VAL(copyString("target/release/librust_module.dll", 33)));
+    dictSetByCString(res, "status", exitCode == 0 ? OBJ_VAL(copyString("success", 7)) : OBJ_VAL(copyString("compiled", 8)));
+    dictSetByCString(res, "output", OBJ_VAL(copyString("target/release/librust_module.dll", 33)));
     dictSet(res, OBJ_VAL(copyString("exit_code", 9)), NUMBER_VAL((double)exitCode));
     pop();
     return OBJ_VAL(res);
@@ -170,7 +170,7 @@ Value rustAllocBufferNative(int argCount, Value* args) {
     ObjDict* buf = newDict();
     push(OBJ_VAL(buf));
     dictSet(buf, OBJ_VAL(copyString("size", 4)), NUMBER_VAL(size));
-    dictSet(buf, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("RustZeroCopyBuffer", 18)));
+    dictSetByCString(buf, "type", OBJ_VAL(copyString("RustZeroCopyBuffer", 18)));
     pop();
     return OBJ_VAL(buf);
 }

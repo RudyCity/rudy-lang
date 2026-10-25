@@ -76,9 +76,9 @@ Value reactServerActionNative(int argCount, Value* args) {
     // Return Server Action descriptor object
     ObjDict* actionDesc = newDict();
     push(OBJ_VAL(actionDesc));
-    dictSet(actionDesc, OBJ_VAL(copyString("$$typeof", 8)), OBJ_VAL(copyString("react.server_action", 19)));
+    dictSetByCString(actionDesc, "$$typeof", OBJ_VAL(copyString("react.server_action", 19)));
     dictSet(actionDesc, OBJ_VAL(copyString("action_id", 9)), OBJ_VAL(idObj));
-    dictSet(actionDesc, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(actionName, (int)strlen(actionName))));
+    dictSetByCString(actionDesc, "name", OBJ_VAL(copyString(actionName, (int)strlen(actionName))));
     dictSet(actionDesc, OBJ_VAL(copyString("execute", 7)), fnVal);
     pop(); // actionDesc
 
@@ -112,9 +112,9 @@ Value reactDispatchActionNative(int argCount, Value* args) {
     if (!tableGet(&serverActionRegistry, idObj, &fnVal)) {
         ObjDict* errRes = newDict();
         push(OBJ_VAL(errRes));
-        dictSet(errRes, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("error", 5)));
+        dictSetByCString(errRes, "status", OBJ_VAL(copyString("error", 5)));
         dictSet(errRes, OBJ_VAL(copyString("code", 4)), INT_VAL(404));
-        dictSet(errRes, OBJ_VAL(copyString("message", 7)), OBJ_VAL(copyString("Server action not registered.", 29)));
+        dictSetByCString(errRes, "message", OBJ_VAL(copyString("Server action not registered.", 29)));
         pop();
         return OBJ_VAL(errRes);
     }
@@ -125,7 +125,7 @@ Value reactDispatchActionNative(int argCount, Value* args) {
 
     ObjDict* okRes = newDict();
     push(OBJ_VAL(okRes));
-    dictSet(okRes, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("success", 7)));
+    dictSetByCString(okRes, "status", OBJ_VAL(copyString("success", 7)));
     dictSet(okRes, OBJ_VAL(copyString("action_id", 9)), OBJ_VAL(idObj));
     dictSet(okRes, OBJ_VAL(copyString("data", 4)), resVal);
     pop();
@@ -143,7 +143,7 @@ Value reactSuspenseNative(int argCount, Value* args) {
 
     ObjDict* vnode = newDict();
     push(OBJ_VAL(vnode));
-    dictSet(vnode, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Suspense", 8)));
+    dictSetByCString(vnode, "type", OBJ_VAL(copyString("Suspense", 8)));
     dictSet(vnode, OBJ_VAL(copyString("props", 5)), OBJ_VAL(props));
 
     pop(); // vnode

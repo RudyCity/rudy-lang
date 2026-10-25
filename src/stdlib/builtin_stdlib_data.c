@@ -170,7 +170,7 @@ static Value graphlibTopologicalSorterNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TopologicalSorter", 17)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("TopologicalSorter", 17)));
     pop();
     return OBJ_VAL(d);
 }
@@ -181,7 +181,7 @@ static Value ipaddressIpNetworkNative(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("version", 7)), INT_VAL(4));
-    dictSet(d, OBJ_VAL(copyString("cidr", 4)), OBJ_VAL(copyString(cidr, (int)strlen(cidr))));
+    dictSetByCString(d, "cidr", OBJ_VAL(copyString(cidr, (int)strlen(cidr))));
     dictSet(d, OBJ_VAL(copyString("is_private", 10)), BOOL_VAL(strncmp(cidr, "192.168.", 8) == 0 || strncmp(cidr, "10.", 3) == 0));
     dictSet(d, OBJ_VAL(copyString("is_loopback", 11)), BOOL_VAL(strncmp(cidr, "127.", 4) == 0));
     dictSet(d, OBJ_VAL(copyString("num_addresses", 13)), INT_VAL(256));
@@ -194,7 +194,7 @@ static Value ipaddressIpAddressNative(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("version", 7)), INT_VAL(4));
-    dictSet(d, OBJ_VAL(copyString("exploded", 8)), OBJ_VAL(copyString(ip, (int)strlen(ip))));
+    dictSetByCString(d, "exploded", OBJ_VAL(copyString(ip, (int)strlen(ip))));
     dictSet(d, OBJ_VAL(copyString("is_private", 10)), BOOL_VAL(strncmp(ip, "192.168.", 8) == 0 || strncmp(ip, "10.", 3) == 0));
     dictSet(d, OBJ_VAL(copyString("is_loopback", 11)), BOOL_VAL(strncmp(ip, "127.", 4) == 0));
     pop();
@@ -335,7 +335,7 @@ static Value functoolsPartial(int argCount, Value* args) {
     }
     ObjDict* part = newDict();
     push(OBJ_VAL(part));
-    dictSet(part, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("partial", 7)));
+    dictSetByCString(part, "_type", OBJ_VAL(copyString("partial", 7)));
     dictSet(part, OBJ_VAL(copyString("func", 4)), fn);
     dictSet(part, OBJ_VAL(copyString("args", 4)), OBJ_VAL(baseArgs));
     pop();
@@ -542,7 +542,7 @@ static Value contextlibClosing(int argCount, Value* args) {
     if (argCount < 1) return NONE_VAL;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("closing", 7)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("closing", 7)));
     dictSet(d, OBJ_VAL(copyString("thing", 5)), args[0]);
     pop();
     return OBJ_VAL(d);
@@ -552,7 +552,7 @@ static Value contextlibNullContext(int argCount, Value* args) {
     Value res = (argCount >= 1) ? args[0] : NONE_VAL;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("nullcontext", 11)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("nullcontext", 11)));
     dictSet(d, OBJ_VAL(copyString("result", 6)), res);
     pop();
     return OBJ_VAL(d);
@@ -564,7 +564,7 @@ static Value contextlibSuppress(int argCount, Value* args) {
     for (int i = 0; i < argCount; i++) listAppend(exList, args[i]);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("suppress", 8)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("suppress", 8)));
     dictSet(d, OBJ_VAL(copyString("exceptions", 10)), OBJ_VAL(exList));
     pop();
     pop();
@@ -746,7 +746,7 @@ static Value collectionsDeque(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
 
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("deque", 5)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("deque", 5)));
     dictSet(d, OBJ_VAL(copyString("_rb", 3)), OBJ_VAL(rb));
     dictSet(d, OBJ_VAL(copyString("maxlen", 6)), maxlen >= 0 ? INT_VAL(maxlen) : NONE_VAL);
 
@@ -954,7 +954,7 @@ bool callDequeDictMethod(Value receiver, const char* methodName, int argCount, V
         newRb->count = rb->count;
         ObjDict* newD = newDict();
         push(OBJ_VAL(newD));
-        dictSet(newD, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("deque", 5)));
+        dictSetByCString(newD, "_type", OBJ_VAL(copyString("deque", 5)));
         dictSet(newD, OBJ_VAL(copyString("_rb", 3)), OBJ_VAL(newRb));
         dictSet(newD, OBJ_VAL(copyString("maxlen", 6)), maxlen >= 0 ? INT_VAL(maxlen) : NONE_VAL);
         pop(); pop();
@@ -984,7 +984,7 @@ static Value cookiesSimpleCookie(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("SimpleCookie", 12)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("SimpleCookie", 12)));
     pop();
     return OBJ_VAL(d);
 }
@@ -994,7 +994,7 @@ static Value randomRandomClass(int argCount, Value* args) {
     int64_t seed = (argCount >= 1 && IS_INT(args[0])) ? AS_INT(args[0]) : 123456789;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Random", 6)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("Random", 6)));
     dictSet(d, OBJ_VAL(copyString("_seed", 5)), INT_VAL(seed));
     pop();
     return OBJ_VAL(d);

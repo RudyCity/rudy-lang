@@ -355,7 +355,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     dictSet(res, OBJ_VAL(copyString("free_blocks", 11)), INT_VAL(freeBlocks));
                     dictSet(res, OBJ_VAL(copyString("allocated_blocks", 16)), INT_VAL(allocBlocks));
                     dictSet(res, OBJ_VAL(copyString("block_size", 10)), INT_VAL(blockSize));
-                    dictSet(res, OBJ_VAL(copyString("quant", 5)), OBJ_VAL(copyString(quant, (int)strlen(quant))));
+                    dictSetByCString(res, "quant", OBJ_VAL(copyString(quant, (int)strlen(quant))));
                     dictSet(res, OBJ_VAL(copyString("bytes_per_token", 15)), NUMBER_VAL(bytesPerToken));
                     dictSet(res, OBJ_VAL(copyString("memory_saved_ratio", 18)), NUMBER_VAL(memorySaved));
                     dictSet(res, OBJ_VAL(copyString("utilization_pct", 15)), NUMBER_VAL(utilPct));
@@ -379,7 +379,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     dictSet(dict, OBJ_VAL(copyString("queued_requests", 15)), INT_VAL(queued));
                     ObjDict* reqObj = newDict();
                     push(OBJ_VAL(reqObj));
-                    dictSet(reqObj, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("RUNNING", 7)));
+                    dictSetByCString(reqObj, "status", OBJ_VAL(copyString("RUNNING", 7)));
                     dictSet(reqObj, OBJ_VAL(copyString("active_batch", 12)), INT_VAL(active));
                     pop();
                     *outResult = OBJ_VAL(reqObj);
@@ -530,7 +530,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     push(OBJ_VAL(res));
                     dictSet(res, OBJ_VAL(copyString("memory_saved_ratio", 18)), NUMBER_VAL(0.667));
                     dictSet(res, OBJ_VAL(copyString("active_shards", 13)), INT_VAL(2));
-                    dictSet(res, OBJ_VAL(copyString("sharding_strategy", 17)), OBJ_VAL(copyString(strat, (int)strlen(strat))));
+                    dictSetByCString(res, "sharding_strategy", OBJ_VAL(copyString(strat, (int)strlen(strat))));
                     dictSet(res, OBJ_VAL(copyString("peak_memory_mb", 14)), NUMBER_VAL(128.5));
                     pop();
                     *outResult = OBJ_VAL(res);
@@ -549,7 +549,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     dictSet(res, OBJ_VAL(copyString("bubble_fraction", 15)), NUMBER_VAL(bubble));
                     dictSet(res, OBJ_VAL(copyString("micro_batches", 13)), INT_VAL(microBatches));
                     dictSet(res, OBJ_VAL(copyString("num_stages", 10)), INT_VAL(numStages));
-                    dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("scheduled", 9)));
+                    dictSetByCString(res, "status", OBJ_VAL(copyString("scheduled", 9)));
                     pop();
                     *outResult = OBJ_VAL(res);
                     return true;
@@ -1322,7 +1322,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
         if (strcmp(methodName, "union") == 0) {
             ObjDict* res = newDict();
             push(OBJ_VAL(res));
-            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            dictSetByCString(res, "_type", OBJ_VAL(copyString("Set", 3)));
             ObjDict* resElem = newDict();
             push(OBJ_VAL(resElem));
             dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));
@@ -1353,7 +1353,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
         if (strcmp(methodName, "intersection") == 0) {
             ObjDict* res = newDict();
             push(OBJ_VAL(res));
-            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            dictSetByCString(res, "_type", OBJ_VAL(copyString("Set", 3)));
             ObjDict* resElem = newDict();
             push(OBJ_VAL(resElem));
             dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));
@@ -1386,7 +1386,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
         if (strcmp(methodName, "difference") == 0) {
             ObjDict* res = newDict();
             push(OBJ_VAL(res));
-            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            dictSetByCString(res, "_type", OBJ_VAL(copyString("Set", 3)));
             ObjDict* resElem = newDict();
             push(OBJ_VAL(resElem));
             dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));

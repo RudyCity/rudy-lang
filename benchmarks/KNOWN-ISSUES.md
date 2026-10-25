@@ -521,7 +521,7 @@ all byte-identical; `testTraceJitSuite` 100% PASS under native-stress with
 the JIT live AND under ASan+stress+LSan (the GRAND_PLAN 6.1 stress-GC
 acceptance is now met by the real gate, no substitution needed).
 
-## KI-27: Runtime construction windows hold unrooted C temporaries (systemic, OPEN - first tranche fixed)
+## KI-27: Runtime construction windows hold unrooted C temporaries (systemic; tranche 1 + systemic tranche 2 landed - long tail remains)
 
 With KI-25 fixed, DEBUG_STRESS_GC runs - and immediately earns its keep.
 Several runtime paths create an object, link it into `vm.objects`, and only

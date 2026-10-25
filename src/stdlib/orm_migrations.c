@@ -53,8 +53,8 @@ Value ormGetMigrationStatus(void) {
         const OrmMigration* m = &g_migrations[i];
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString(m->id, (int)strlen(m->id))));
-        dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(m->name, (int)strlen(m->name))));
+        dictSetByCString(d, "id", OBJ_VAL(copyString(m->id, (int)strlen(m->id))));
+        dictSetByCString(d, "name", OBJ_VAL(copyString(m->name, (int)strlen(m->name))));
         dictSet(d, OBJ_VAL(copyString("applied", 7)), BOOL_VAL(m->isApplied));
         listAppend(list, OBJ_VAL(d));
         pop();
@@ -65,9 +65,9 @@ Value ormGetMigrationStatus(void) {
 Value ormDeclareRelation(const char* relationType, const char* targetModel, const char* foreignKey) {
     ObjDict* rel = newDict();
     push(OBJ_VAL(rel));
-    dictSet(rel, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString(relationType ? relationType : "has_many", (int)strlen(relationType ? relationType : "has_many"))));
-    dictSet(rel, OBJ_VAL(copyString("model", 5)), OBJ_VAL(copyString(targetModel ? targetModel : "Target", (int)strlen(targetModel ? targetModel : "Target"))));
-    dictSet(rel, OBJ_VAL(copyString("foreign_key", 11)), OBJ_VAL(copyString(foreignKey ? foreignKey : "id", (int)strlen(foreignKey ? foreignKey : "id"))));
+    dictSetByCString(rel, "type", OBJ_VAL(copyString(relationType ? relationType : "has_many", (int)strlen(relationType ? relationType : "has_many"))));
+    dictSetByCString(rel, "model", OBJ_VAL(copyString(targetModel ? targetModel : "Target", (int)strlen(targetModel ? targetModel : "Target"))));
+    dictSetByCString(rel, "foreign_key", OBJ_VAL(copyString(foreignKey ? foreignKey : "id", (int)strlen(foreignKey ? foreignKey : "id"))));
     return pop();
 }
 
@@ -79,9 +79,9 @@ Value ormInitConnectionPool(const char* host, int port, int maxConn) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(g_pool.host, (int)strlen(g_pool.host))));
+    dictSetByCString(d, "host", OBJ_VAL(copyString(g_pool.host, (int)strlen(g_pool.host))));
     dictSet(d, OBJ_VAL(copyString("port", 4)), INT_VAL(g_pool.port));
     dictSet(d, OBJ_VAL(copyString("max_connections", 15)), INT_VAL(g_pool.maxConnections));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("connected", 9)));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("connected", 9)));
     return pop();
 }

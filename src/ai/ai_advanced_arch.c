@@ -62,7 +62,7 @@ Value nnMLANative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("MLA")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("MLA")));
     dictSet(d, OBJ_VAL(keyStr("dim")), INT_VAL(dim));
     dictSet(d, OBJ_VAL(keyStr("latent_dim")), INT_VAL(latent_dim));
     dictSet(d, OBJ_VAL(keyStr("num_heads")), INT_VAL(num_heads));
@@ -132,7 +132,7 @@ Value nnMoENative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("MoE")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("MoE")));
     dictSet(d, OBJ_VAL(keyStr("in_features")), INT_VAL(in_features));
     dictSet(d, OBJ_VAL(keyStr("out_features")), INT_VAL(out_features));
     dictSet(d, OBJ_VAL(keyStr("num_experts")), INT_VAL(num_experts));
@@ -163,11 +163,11 @@ Value nnRoPENative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("RoPE")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("RoPE")));
     dictSet(d, OBJ_VAL(keyStr("dim")), INT_VAL(dim));
     dictSet(d, OBJ_VAL(keyStr("max_seq_len")), INT_VAL(max_seq));
     dictSet(d, OBJ_VAL(keyStr("base")), NUMBER_VAL(base));
-    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(newList()));
+    dictSetByCString(d, "parameters", OBJ_VAL(newList()));
     return pop();
 }
 
@@ -390,7 +390,7 @@ Value nnKDANative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("KDA")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("KDA")));
     dictSet(d, OBJ_VAL(keyStr("dim")), INT_VAL(dim));
     dictSet(d, OBJ_VAL(keyStr("num_heads")), INT_VAL(num_heads));
     dictSet(d, OBJ_VAL(keyStr("w_q")), OBJ_VAL(w_q));
@@ -435,7 +435,7 @@ Value nnMatryoshkaEmbeddingNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("MatryoshkaEmbedding")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("MatryoshkaEmbedding")));
     dictSet(d, OBJ_VAL(keyStr("num_embeddings")), INT_VAL(num_embeddings));
     dictSet(d, OBJ_VAL(keyStr("max_dim")), INT_VAL(max_dim));
     dictSet(d, OBJ_VAL(keyStr("weight")), OBJ_VAL(weight));
@@ -519,7 +519,7 @@ Value nnTTTLinearNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("TTTLinear")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("TTTLinear")));
     dictSet(d, OBJ_VAL(keyStr("dim")), INT_VAL(dim));
     dictSet(d, OBJ_VAL(keyStr("inner_lr")), NUMBER_VAL(inner_lr));
     dictSet(d, OBJ_VAL(keyStr("w_q")), OBJ_VAL(w_q));
@@ -556,7 +556,7 @@ Value nnTTTSequenceNative(int argCount, Value* args) {
     if (!IS_DICT(tttLin)) return NONE_VAL;
 
     ObjDict* d = AS_DICT(tttLin);
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("TTTSequence")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("TTTSequence")));
     dictSet(d, OBJ_VAL(keyStr("num_heads")), INT_VAL(num_heads));
     return OBJ_VAL(d);
 }
@@ -573,12 +573,12 @@ Value nnVICRegLossNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("VICRegLoss")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("VICRegLoss")));
     dictSet(d, OBJ_VAL(keyStr("sim_weight")), NUMBER_VAL(sim));
     dictSet(d, OBJ_VAL(keyStr("var_weight")), NUMBER_VAL(var));
     dictSet(d, OBJ_VAL(keyStr("cov_weight")), NUMBER_VAL(cov));
     dictSet(d, OBJ_VAL(keyStr("gamma")), NUMBER_VAL(gamma));
-    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(newList()));
+    dictSetByCString(d, "parameters", OBJ_VAL(newList()));
     return pop();
 }
 
@@ -592,10 +592,10 @@ Value nnGRPOLossNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("GRPOLoss")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("GRPOLoss")));
     dictSet(d, OBJ_VAL(keyStr("clip_eps")), NUMBER_VAL(clip_eps));
     dictSet(d, OBJ_VAL(keyStr("kl_coeff")), NUMBER_VAL(kl_coeff));
-    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(newList()));
+    dictSetByCString(d, "parameters", OBJ_VAL(newList()));
     return pop();
 }
 
@@ -614,14 +614,14 @@ Value nnLatentAnomalyDetectorNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("LatentAnomalyDetector")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("LatentAnomalyDetector")));
     dictSet(d, OBJ_VAL(keyStr("dim")), INT_VAL(dim));
     dictSet(d, OBJ_VAL(keyStr("window")), INT_VAL(window));
     dictSet(d, OBJ_VAL(keyStr("z_thresh")), NUMBER_VAL(z_thresh));
     dictSet(d, OBJ_VAL(keyStr("mean")), NUMBER_VAL(0.0));
     dictSet(d, OBJ_VAL(keyStr("var")), NUMBER_VAL(1.0));
     dictSet(d, OBJ_VAL(keyStr("count")), INT_VAL(0));
-    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(newList()));
+    dictSetByCString(d, "parameters", OBJ_VAL(newList()));
     return pop();
 }
 
@@ -654,7 +654,7 @@ Value nnLatentWorldModelNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("LatentWorldModel")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("LatentWorldModel")));
     dictSet(d, OBJ_VAL(keyStr("state_dim")), INT_VAL(state_dim));
     dictSet(d, OBJ_VAL(keyStr("action_dim")), INT_VAL(action_dim));
     dictSet(d, OBJ_VAL(keyStr("w1")), OBJ_VAL(w1));

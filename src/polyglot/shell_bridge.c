@@ -39,9 +39,9 @@ Value shellRunNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("command", 7)), OBJ_VAL(copyString(cmd, (int)strlen(cmd))));
+    dictSetByCString(d, "command", OBJ_VAL(copyString(cmd, (int)strlen(cmd))));
     dictSet(d, OBJ_VAL(copyString("exit_code", 9)), NUMBER_VAL((double)exitCode));
-    dictSet(d, OBJ_VAL(copyString("stdout", 6)), OBJ_VAL(copyString(output, (int)outLen)));
+    dictSetByCString(d, "stdout", OBJ_VAL(copyString(output, (int)outLen)));
     pop();
 
     free(output);
@@ -70,9 +70,9 @@ Value shellPipeNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("pipeline", 8)), OBJ_VAL(copyString(pipeCmd, (int)strlen(pipeCmd))));
+    dictSetByCString(d, "pipeline", OBJ_VAL(copyString(pipeCmd, (int)strlen(pipeCmd))));
     dictSet(d, OBJ_VAL(copyString("exit_code", 9)), NUMBER_VAL((double)exitCode));
-    dictSet(d, OBJ_VAL(copyString("stdout", 6)), OBJ_VAL(copyString(output, (int)outLen)));
+    dictSetByCString(d, "stdout", OBJ_VAL(copyString(output, (int)outLen)));
     pop();
 
     free(output);
@@ -145,8 +145,8 @@ Value nimCompileNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("compiled", 8)));
-    dictSet(d, OBJ_VAL(copyString("target", 6)), OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("compiled", 8)));
+    dictSetByCString(d, "target", OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
     dictSet(d, OBJ_VAL(copyString("src_size", 8)), NUMBER_VAL((double)strlen(src)));
     dictSet(d, OBJ_VAL(copyString("exit_code", 9)), NUMBER_VAL((double)exitCode));
     pop();

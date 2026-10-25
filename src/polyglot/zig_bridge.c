@@ -52,8 +52,8 @@ Value zigCompileNative(int argCount, Value* args) {
 
     ObjDict* result = newDict();
     push(OBJ_VAL(result));
-    dictSet(result, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("compiled", 8)));
-    dictSet(result, OBJ_VAL(copyString("output_path", 11)), OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
+    dictSetByCString(result, "status", OBJ_VAL(copyString("compiled", 8)));
+    dictSetByCString(result, "output_path", OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
     dictSet(result, OBJ_VAL(copyString("source_bytes", 12)), NUMBER_VAL((double)strlen(source)));
     dictSet(result, OBJ_VAL(copyString("exit_code", 9)), NUMBER_VAL((double)exitCode));
     pop();
@@ -119,8 +119,8 @@ Value zigBuildLibNative(int argCount, Value* args) {
     const char* src = AS_CSTRING(args[0]);
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("library", 7)), OBJ_VAL(copyString("build/libnative.a", 17)));
-    dictSet(res, OBJ_VAL(copyString("source", 6)), OBJ_VAL(copyString(src, (int)strlen(src))));
+    dictSetByCString(res, "library", OBJ_VAL(copyString("build/libnative.a", 17)));
+    dictSetByCString(res, "source", OBJ_VAL(copyString(src, (int)strlen(src))));
     dictSet(res, OBJ_VAL(copyString("success", 7)), TRUE_VAL);
     pop();
     return OBJ_VAL(res);

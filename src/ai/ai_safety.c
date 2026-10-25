@@ -45,8 +45,8 @@ Value torchSafetyWatermarkerNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Watermarker", 11)));
-    dictSet(d, OBJ_VAL(copyString("secret_key", 10)), OBJ_VAL(copyString(secretKey, (int)strlen(secretKey))));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("Watermarker", 11)));
+    dictSetByCString(d, "secret_key", OBJ_VAL(copyString(secretKey, (int)strlen(secretKey))));
     dictSet(d, OBJ_VAL(copyString("gamma", 5)), NUMBER_VAL(gamma));
     dictSet(d, OBJ_VAL(copyString("delta", 5)), NUMBER_VAL(delta));
     dictSet(d, OBJ_VAL(copyString("hash_key", 8)), NUMBER_VAL((double)hashKey));
@@ -173,7 +173,7 @@ Value torchSafetyEntropyScorerNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("EntropyScorer", 13)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("EntropyScorer", 13)));
     dictSet(d, OBJ_VAL(copyString("threshold", 9)), NUMBER_VAL(threshold));
     pop();
 
@@ -257,7 +257,7 @@ static Value entropyScorerScore(ObjDict* dict, int argCount, Value* args) {
 Value torchSafetyGuardrailFilterNative(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("GuardrailFilter", 15)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("GuardrailFilter", 15)));
 
     ObjList* customPatterns = newList();
     push(OBJ_VAL(customPatterns));

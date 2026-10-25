@@ -258,6 +258,7 @@ uint32_t objStringHash(ObjString* string) {
 
 ObjBytes* allocateBytes(const uint8_t* bytes, int length) {
     ObjBytes* obj = ALLOCATE_OBJ(ObjBytes, OBJ_BYTES);
+    push(OBJ_VAL(obj)); /* KI-27 (T31): buffer allocates after */
     obj->length = length;
     if (length > 0 && bytes != NULL) {
         obj->bytes = ALLOCATE(uint8_t, length);
@@ -268,11 +269,13 @@ ObjBytes* allocateBytes(const uint8_t* bytes, int length) {
     } else {
         obj->bytes = NULL;
     }
+    pop(); /* KI-27 (T31): bytes */
     return obj;
 }
 
 ObjByteArray* allocateByteArray(int capacity) {
     ObjByteArray* obj = ALLOCATE_OBJ(ObjByteArray, OBJ_BYTEARRAY);
+    push(OBJ_VAL(obj)); /* KI-27 (T31): bytearray buffer allocates after */
     obj->count = 0;
     obj->capacity = capacity;
     if (capacity > 0) {
@@ -281,6 +284,7 @@ ObjByteArray* allocateByteArray(int capacity) {
     } else {
         obj->bytes = NULL;
     }
+    pop(); /* KI-27 (T31): bytearray */
     return obj;
 }
 
@@ -891,23 +895,27 @@ ObjTask* newTask(Value target, Value args) {
 
 ObjRecordDef* newRecordDef(ObjString* name, int fieldCount, ObjString** fieldNames) {
     ObjRecordDef* def = ALLOCATE_OBJ(ObjRecordDef, OBJ_RECORD_DEF);
+    push(OBJ_VAL(def)); /* KI-27 (T31): name array allocates after */
     def->name = name;
     def->fieldCount = fieldCount;
     def->fieldNames = ALLOCATE(ObjString*, fieldCount);
     for (int i = 0; i < fieldCount; i++) {
         def->fieldNames[i] = fieldNames[i];
     }
+    pop(); /* KI-27 (T31): recorddef */
     return def;
 }
 
 ObjRecord* newRecord(ObjRecordDef* def) {
     ObjRecord* rec = ALLOCATE_OBJ(ObjRecord, OBJ_RECORD);
+    push(OBJ_VAL(rec)); /* KI-27 (T31): fields array allocates after */
     rec->def = def;
     rec->fieldCount = def->fieldCount;
     rec->fields = ALLOCATE(Value, def->fieldCount);
     for (int i = 0; i < def->fieldCount; i++) {
         rec->fields[i] = NONE_VAL;
     }
+    pop(); /* KI-27 (T31) */
     return rec;
 }
 
@@ -944,12 +952,14 @@ ObjSupervisor* newSupervisor(ObjString* strategy) {
 
 ObjRingBuffer* newRingBuffer(int capacity) {
     ObjRingBuffer* rb = ALLOCATE_OBJ(ObjRingBuffer, OBJ_RING_BUFFER);
+    push(OBJ_VAL(rb)); /* KI-27 (T31): buffer allocates after */
     rb->capacity = capacity > 0 ? capacity : 16;
     rb->head = 0;
     rb->tail = 0;
     rb->count = 0;
     rb->buffer = ALLOCATE(Value, rb->capacity);
     for (int i = 0; i < rb->capacity; i++) rb->buffer[i] = NONE_VAL;
+    pop(); /* KI-27 (T31): ringbuffer */
     return rb;
 }
 
@@ -993,6 +1003,7 @@ ObjGuiWindow* newGuiWindow(ObjString* title, int width, int height) {
 
 ObjRegexMatch* newRegexMatch(ObjString* string, int groupCount) {
     ObjRegexMatch* match = ALLOCATE_OBJ(ObjRegexMatch, OBJ_REGEX_MATCH);
+    push(OBJ_VAL(match)); /* KI-27 (T31): group arrays allocate after */
     match->string = string;
     match->groupCount = groupCount;
     match->groups = NULL;
@@ -1004,6 +1015,7 @@ ObjRegexMatch* newRegexMatch(ObjString* string, int groupCount) {
         match->starts = ALLOCATE(int, groupCount);
         match->ends = ALLOCATE(int, groupCount);
     }
+    pop(); /* KI-27 (T31) */
     return match;
 }
 

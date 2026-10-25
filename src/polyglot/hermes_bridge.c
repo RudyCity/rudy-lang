@@ -68,8 +68,8 @@ Value createHermesModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("hermes", 6)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(getHermesVersion(), (int)strlen(getHermesVersion()))));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("hermes", 6)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString(getHermesVersion(), (int)strlen(getHermesVersion()))));
     dictSet(mod, OBJ_VAL(copyString("is_available", 12)), BOOL_VAL(isHermesAvailable()));
 
     return pop();

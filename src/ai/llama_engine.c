@@ -693,11 +693,11 @@ Value llamaModelInfo(ObjLlamaModel* model) {
     if (model->nativeModel && g_llama.model_desc) {
         char desc[256] = {0};
         g_llama.model_desc(model->nativeModel, desc, sizeof(desc));
-        dictSet(dict, OBJ_VAL(copyString("description", 11)), OBJ_VAL(copyString(desc, (int)strlen(desc))));
+        dictSetByCString(dict, "description", OBJ_VAL(copyString(desc, (int)strlen(desc))));
     }
 
     const char* backendDesc = g_llama.isDllLoaded ? "llama.cpp native hardware C-ABI" : "Rudy C11 pure GGUF engine";
-    dictSet(dict, OBJ_VAL(copyString("backend", 7)), OBJ_VAL(copyString(backendDesc, (int)strlen(backendDesc))));
+    dictSetByCString(dict, "backend", OBJ_VAL(copyString(backendDesc, (int)strlen(backendDesc))));
     dictSet(dict, OBJ_VAL(copyString("is_closed", 9)), BOOL_VAL(model->isClosed));
 
     return pop();

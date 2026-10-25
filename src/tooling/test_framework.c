@@ -361,7 +361,7 @@ static Value unittestSkipNative(int argc, Value* args) {
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("_skip", 5)), BOOL_VAL(true));
     dictSet(d, OBJ_VAL(copyString("skipped", 7)), BOOL_VAL(true));
-    dictSet(d, OBJ_VAL(copyString("reason", 6)), OBJ_VAL(copyString(reason, (int)strlen(reason))));
+    dictSetByCString(d, "reason", OBJ_VAL(copyString(reason, (int)strlen(reason))));
     pop();
     return OBJ_VAL(d);
 }
@@ -373,7 +373,7 @@ static Value unittestSkipIfNative(int argc, Value* args) {
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("_skip", 5)), BOOL_VAL(condition));
     dictSet(d, OBJ_VAL(copyString("skipped", 7)), BOOL_VAL(condition));
-    dictSet(d, OBJ_VAL(copyString("reason", 6)), OBJ_VAL(copyString(reason, (int)strlen(reason))));
+    dictSetByCString(d, "reason", OBJ_VAL(copyString(reason, (int)strlen(reason))));
     pop();
     return OBJ_VAL(d);
 }

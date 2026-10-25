@@ -10,7 +10,7 @@ static Value tarfileOpenNative(int argCount, Value* args) {
     ObjString* name = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("archive.tar", 11);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TarFile", 7)));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("TarFile", 7)));
     dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(name));
     pop();
     return OBJ_VAL(d);
@@ -56,7 +56,7 @@ static Value tomlLoads(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     if (argCount >= 1 && IS_STRING(args[0])) {
-        dictSet(d, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+        dictSetByCString(d, "version", OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
     }
     pop();
     return OBJ_VAL(d);
@@ -72,7 +72,7 @@ static Value yamlSafeLoad(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     if (argCount >= 1 && IS_STRING(args[0])) {
-        dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("rudy", 4)));
+        dictSetByCString(d, "name", OBJ_VAL(copyString("rudy", 4)));
     }
     pop();
     return OBJ_VAL(d);

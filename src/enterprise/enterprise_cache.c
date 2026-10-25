@@ -185,8 +185,8 @@ Value cacheLockAcquire(const char* lockKey, int ttlMs) {
 
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("key", 3)), OBJ_VAL(copyString(lk->lockKey, (int)strlen(lk->lockKey))));
-    dictSet(dict, OBJ_VAL(copyString("token", 5)), OBJ_VAL(copyString(lk->lockToken, 32)));
+    dictSetByCString(dict, "key", OBJ_VAL(copyString(lk->lockKey, (int)strlen(lk->lockKey))));
+    dictSetByCString(dict, "token", OBJ_VAL(copyString(lk->lockToken, 32)));
     dictSet(dict, OBJ_VAL(copyString("acquired", 8)), BOOL_VAL(true));
     pop();
 
@@ -209,7 +209,7 @@ Value cacheLockRelease(const char* lockKey, const char* lockToken) {
 Value cacheSingleFlight(const char* key) {
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("key", 3)), OBJ_VAL(copyString(key ? key : "", (int)strlen(key ? key : ""))));
+    dictSetByCString(dict, "key", OBJ_VAL(copyString(key ? key : "", (int)strlen(key ? key : ""))));
     dictSet(dict, OBJ_VAL(copyString("single_flight", 13)), BOOL_VAL(true));
     dictSet(dict, OBJ_VAL(copyString("stampede_protected", 18)), BOOL_VAL(true));
     pop();

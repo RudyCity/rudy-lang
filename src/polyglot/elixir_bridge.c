@@ -134,9 +134,9 @@ Value elixirSpawnNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("pid", 3)), OBJ_VAL(copyString(pidBuf, (int)strlen(pidBuf))));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("alive", 5)));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("ElixirPID", 9)));
+    dictSetByCString(d, "pid", OBJ_VAL(copyString(pidBuf, (int)strlen(pidBuf))));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("alive", 5)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("ElixirPID", 9)));
     pop();
     return OBJ_VAL(d);
 }

@@ -400,8 +400,8 @@ static Value edgeKvNative(int argc, Value* args) {
     const char* ns = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "DEFAULT_KV";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeKV", 6)));
-    dictSet(d, OBJ_VAL(copyString("namespace", 9)), OBJ_VAL(copyString(ns, (int)strlen(ns))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeKV", 6)));
+    dictSetByCString(d, "namespace", OBJ_VAL(copyString(ns, (int)strlen(ns))));
     ObjDict* store = newDict();
     push(OBJ_VAL(store));
     dictSet(d, OBJ_VAL(copyString("_store", 6)), OBJ_VAL(store));
@@ -466,8 +466,8 @@ static Value edgeD1Native(int argc, Value* args) {
     const char* dbName = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "DB";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeD1", 6)));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(dbName, (int)strlen(dbName))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeD1", 6)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString(dbName, (int)strlen(dbName))));
     ObjDict* tables = newDict();
     push(OBJ_VAL(tables));
     dictSet(d, OBJ_VAL(copyString("_tables", 7)), OBJ_VAL(tables));
@@ -484,7 +484,7 @@ bool edgeD1DispatchMethod(Value receiver, const char* methodName, int argCount, 
     if (strcmp(methodName, "exec") == 0) {
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("ok", 2)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("ok", 2)));
         dictSet(res, OBJ_VAL(copyString("changes", 7)), INT_VAL(1));
         *outResult = pop();
         return true;
@@ -516,8 +516,7 @@ Value webContextSetCache(ObjDict* c, int argc, Value* args) {
     ObjDict* resHeaders = AS_DICT(rhVal);
 
     if (argc < 1) {
-        dictSet(resHeaders, OBJ_VAL(copyString("Cache-Control", 13)),
-                OBJ_VAL(copyString("public, max-age=3600, s-maxage=86400", 36)));
+        dictSetByCString(resHeaders, "Cache-Control", OBJ_VAL(copyString("public, max-age=3600, s-maxage=86400", 36)));
         return OBJ_VAL(c);
     }
 
@@ -526,8 +525,7 @@ Value webContextSetCache(ObjDict* c, int argc, Value* args) {
         int sMaxAge = (argc >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : maxAge;
         char buf[128];
         snprintf(buf, sizeof(buf), "public, max-age=%d, s-maxage=%d", maxAge, sMaxAge);
-        dictSet(resHeaders, OBJ_VAL(copyString("Cache-Control", 13)),
-                OBJ_VAL(copyString(buf, (int)strlen(buf))));
+        dictSetByCString(resHeaders, "Cache-Control", OBJ_VAL(copyString(buf, (int)strlen(buf))));
         return OBJ_VAL(c);
     }
 
@@ -552,8 +550,7 @@ Value webContextSetCache(ObjDict* c, int argc, Value* args) {
         } else {
             snprintf(buf, sizeof(buf), "public, max-age=%d, s-maxage=%d", maxAge, sMaxAge);
         }
-        dictSet(resHeaders, OBJ_VAL(copyString("Cache-Control", 13)),
-                OBJ_VAL(copyString(buf, (int)strlen(buf))));
+        dictSetByCString(resHeaders, "Cache-Control", OBJ_VAL(copyString(buf, (int)strlen(buf))));
 
         if (dictGetByCString(opts, "tags", &v) && IS_LIST(v)) {
             ObjList* tagsList = AS_LIST(v);
@@ -565,8 +562,7 @@ Value webContextSetCache(ObjDict* c, int argc, Value* args) {
                 }
             }
             if (strlen(tagBuf) > 0) {
-                dictSet(resHeaders, OBJ_VAL(copyString("Cache-Tag", 9)),
-                        OBJ_VAL(copyString(tagBuf, (int)strlen(tagBuf))));
+                dictSetByCString(resHeaders, "Cache-Tag", OBJ_VAL(copyString(tagBuf, (int)strlen(tagBuf))));
             }
         }
         return OBJ_VAL(c);
@@ -579,8 +575,8 @@ static Value edgeQueueNative(int argc, Value* args) {
     const char* qName = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "DEFAULT_QUEUE";
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeQueue", 9)));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(qName, (int)strlen(qName))));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("EdgeQueue", 9)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString(qName, (int)strlen(qName))));
     ObjList* msgs = newList();
     push(OBJ_VAL(msgs));
     dictSet(d, OBJ_VAL(copyString("_messages", 9)), OBJ_VAL(msgs));
@@ -600,7 +596,7 @@ bool edgeQueueDispatchMethod(Value receiver, const char* methodName, int argCoun
         listAppend(msgs, args[0]);
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("queued", 6)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("queued", 6)));
         dictSet(res, OBJ_VAL(copyString("queue_size", 10)), INT_VAL(msgs->items.count));
         *outResult = pop();
         return true;
@@ -615,7 +611,7 @@ bool edgeQueueDispatchMethod(Value receiver, const char* methodName, int argCoun
         }
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
-        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("queued_batch", 12)));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("queued_batch", 12)));
         dictSet(res, OBJ_VAL(copyString("queue_size", 10)), INT_VAL(msgs->items.count));
         *outResult = pop();
         return true;
@@ -648,7 +644,7 @@ Value edgeTriggerScheduled(Value appVal, Value eventVal) {
         if (!IS_DICT(evt)) {
             ObjDict* defEvt = newDict();
             push(OBJ_VAL(defEvt));
-            dictSet(defEvt, OBJ_VAL(copyString("cron", 4)), OBJ_VAL(copyString("*/15 * * * *", 12)));
+            dictSetByCString(defEvt, "cron", OBJ_VAL(copyString("*/15 * * * *", 12)));
             dictSet(defEvt, OBJ_VAL(copyString("scheduledTime", 13)), INT_VAL(1725177600));
             evt = pop();
         }
@@ -656,7 +652,7 @@ Value edgeTriggerScheduled(Value appVal, Value eventVal) {
     }
     ObjDict* fallback = newDict();
     push(OBJ_VAL(fallback));
-    dictSet(fallback, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("no_handler", 10)));
+    dictSetByCString(fallback, "status", OBJ_VAL(copyString("no_handler", 10)));
     return pop();
 }
 
@@ -675,15 +671,15 @@ Value edgeTriggerQueue(Value appVal, Value batchVal) {
         if (!IS_DICT(batch)) {
             ObjDict* defBatch = newDict();
             push(OBJ_VAL(defBatch));
-            dictSet(defBatch, OBJ_VAL(copyString("queue", 5)), OBJ_VAL(copyString("DEFAULT", 7)));
-            dictSet(defBatch, OBJ_VAL(copyString("messages", 8)), OBJ_VAL(newList()));
+            dictSetByCString(defBatch, "queue", OBJ_VAL(copyString("DEFAULT", 7)));
+            dictSetByCString(defBatch, "messages", OBJ_VAL(newList()));
             batch = pop();
         }
         return callRudyFunction(qHandler, 1, &batch);
     }
     ObjDict* fallback = newDict();
     push(OBJ_VAL(fallback));
-    dictSet(fallback, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("no_handler", 10)));
+    dictSetByCString(fallback, "status", OBJ_VAL(copyString("no_handler", 10)));
     return pop();
 }
 
@@ -697,8 +693,8 @@ Value createEdgeModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("edge", 4)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("edge", 4)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
 
     ObjModule* m = getOrCreateModule("edge");
     tableSet(&m->globals, copyString("name", 4), OBJ_VAL(copyString("edge", 4)));

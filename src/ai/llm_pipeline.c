@@ -137,9 +137,9 @@ static Value llmChatNative(int argc, Value* args) {
 
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("model", 5)), OBJ_VAL(copyString(model, (int)strlen(model))));
+    dictSetByCString(res, "model", OBJ_VAL(copyString(model, (int)strlen(model))));
     dictSet(res, OBJ_VAL(copyString("temperature", 11)), NUMBER_VAL(temperature));
-    dictSet(res, OBJ_VAL(copyString("response", 8)), OBJ_VAL(copyString(responseText, (int)strlen(responseText))));
+    dictSetByCString(res, "response", OBJ_VAL(copyString(responseText, (int)strlen(responseText))));
     dictSet(res, OBJ_VAL(copyString("cached", 6)), BOOL_VAL(isCached));
     dictSet(res, OBJ_VAL(copyString("tokens_generated", 16)), INT_VAL((int)(strlen(responseText) / 4) + 1));
     dictSet(res, OBJ_VAL(copyString("latency_ms", 10)), NUMBER_VAL(isCached ? 0.0 : 8.5));
@@ -337,18 +337,18 @@ static Value anthropicMessagesNative(int argc, Value* args) {
     push(OBJ_VAL(res));
     char msgId[64];
     snprintf(msgId, sizeof(msgId), "msg_rudy_%lu", (unsigned long)time(NULL));
-    dictSet(res, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString(msgId, (int)strlen(msgId))));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("message", 7)));
-    dictSet(res, OBJ_VAL(copyString("role", 4)), OBJ_VAL(copyString("assistant", 9)));
-    dictSet(res, OBJ_VAL(copyString("model", 5)), OBJ_VAL(copyString(model, (int)strlen(model))));
-    dictSet(res, OBJ_VAL(copyString("stop_reason", 11)), OBJ_VAL(copyString("end_turn", 8)));
+    dictSetByCString(res, "id", OBJ_VAL(copyString(msgId, (int)strlen(msgId))));
+    dictSetByCString(res, "type", OBJ_VAL(copyString("message", 7)));
+    dictSetByCString(res, "role", OBJ_VAL(copyString("assistant", 9)));
+    dictSetByCString(res, "model", OBJ_VAL(copyString(model, (int)strlen(model))));
+    dictSetByCString(res, "stop_reason", OBJ_VAL(copyString("end_turn", 8)));
 
     ObjList* contentList = newList();
     push(OBJ_VAL(contentList));
     ObjDict* textBlock = newDict();
     push(OBJ_VAL(textBlock));
-    dictSet(textBlock, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text", 4)));
-    dictSet(textBlock, OBJ_VAL(copyString("text", 4)), OBJ_VAL(copyString(responseText, (int)strlen(responseText))));
+    dictSetByCString(textBlock, "type", OBJ_VAL(copyString("text", 4)));
+    dictSetByCString(textBlock, "text", OBJ_VAL(copyString(responseText, (int)strlen(responseText))));
     listAppend(contentList, OBJ_VAL(textBlock));
     pop(); // textBlock
     dictSet(res, OBJ_VAL(copyString("content", 7)), pop()); // contentList
@@ -430,16 +430,16 @@ static Value geminiGenerateContentNative(int argc, Value* args) {
 
     ObjDict* content = newDict();
     push(OBJ_VAL(content));
-    dictSet(content, OBJ_VAL(copyString("role", 4)), OBJ_VAL(copyString("model", 5)));
+    dictSetByCString(content, "role", OBJ_VAL(copyString("model", 5)));
     ObjList* parts = newList();
     push(OBJ_VAL(parts));
     ObjDict* part = newDict();
     push(OBJ_VAL(part));
-    dictSet(part, OBJ_VAL(copyString("text", 4)), OBJ_VAL(copyString(responseText, (int)strlen(responseText))));
+    dictSetByCString(part, "text", OBJ_VAL(copyString(responseText, (int)strlen(responseText))));
     listAppend(parts, pop()); // part
     dictSet(content, OBJ_VAL(copyString("parts", 5)), pop()); // parts
     dictSet(cand, OBJ_VAL(copyString("content", 7)), pop()); // content
-    dictSet(cand, OBJ_VAL(copyString("finishReason", 12)), OBJ_VAL(copyString("STOP", 4)));
+    dictSetByCString(cand, "finishReason", OBJ_VAL(copyString("STOP", 4)));
     listAppend(candidates, pop()); // cand
     dictSet(res, OBJ_VAL(copyString("candidates", 10)), pop()); // candidates
 
@@ -467,20 +467,20 @@ static Value ragSearchNative(int argc, Value* args) {
 
     ObjDict* hit1 = newDict();
     push(OBJ_VAL(hit1));
-    dictSet(hit1, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString("doc_core_01", 11)));
-    dictSet(hit1, OBJ_VAL(copyString("title", 5)), OBJ_VAL(copyString("Rudy Lang C11 Virtual Machine Architecture", 42)));
+    dictSetByCString(hit1, "id", OBJ_VAL(copyString("doc_core_01", 11)));
+    dictSetByCString(hit1, "title", OBJ_VAL(copyString("Rudy Lang C11 Virtual Machine Architecture", 42)));
     dictSet(hit1, OBJ_VAL(copyString("similarity", 10)), NUMBER_VAL(0.984));
-    dictSet(hit1, OBJ_VAL(copyString("snippet", 7)), OBJ_VAL(copyString("Rudy VM provides zero-copy C-ABI dispatch, Gen-0 nursery bump allocator, and JIT SIMD.", 86)));
+    dictSetByCString(hit1, "snippet", OBJ_VAL(copyString("Rudy VM provides zero-copy C-ABI dispatch, Gen-0 nursery bump allocator, and JIT SIMD.", 86)));
     listAppend(hits, OBJ_VAL(hit1));
     pop();
 
     if (topK > 1) {
         ObjDict* hit2 = newDict();
         push(OBJ_VAL(hit2));
-        dictSet(hit2, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString("doc_db_02", 9)));
-        dictSet(hit2, OBJ_VAL(copyString("title", 5)), OBJ_VAL(copyString("Enterprise Multi-Engine Database Drivers", 40)));
+        dictSetByCString(hit2, "id", OBJ_VAL(copyString("doc_db_02", 9)));
+        dictSetByCString(hit2, "title", OBJ_VAL(copyString("Enterprise Multi-Engine Database Drivers", 40)));
         dictSet(hit2, OBJ_VAL(copyString("similarity", 10)), NUMBER_VAL(0.942));
-        dictSet(hit2, OBJ_VAL(copyString("snippet", 7)), OBJ_VAL(copyString("Built-in drivers for PostgreSQL, MySQL, Redis, MongoDB, Cassandra, and Neo4j without npm.", 89)));
+        dictSetByCString(hit2, "snippet", OBJ_VAL(copyString("Built-in drivers for PostgreSQL, MySQL, Redis, MongoDB, Cassandra, and Neo4j without npm.", 89)));
         listAppend(hits, OBJ_VAL(hit2));
         pop();
     }
@@ -497,8 +497,8 @@ static Value ragAskNative(int argc, Value* args) {
 
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("question", 8)), OBJ_VAL(copyString(question, (int)strlen(question))));
-    dictSet(res, OBJ_VAL(copyString("answer", 6)), OBJ_VAL(copyString("Berdasarkan knowledge base Rudy, sistem menggunakan runtime C11 murni yang mengintegrasikan React 18 frontend, PostgreSQL/Redis database, serta AI RAG pipeline dalam 1 binary.", 175)));
+    dictSetByCString(res, "question", OBJ_VAL(copyString(question, (int)strlen(question))));
+    dictSetByCString(res, "answer", OBJ_VAL(copyString("Berdasarkan knowledge base Rudy, sistem menggunakan runtime C11 murni yang mengintegrasikan React 18 frontend, PostgreSQL/Redis database, serta AI RAG pipeline dalam 1 binary.", 175)));
     dictSet(res, OBJ_VAL(copyString("sources_count", 13)), INT_VAL(2));
     dictSet(res, OBJ_VAL(copyString("latency_ms", 10)), NUMBER_VAL(18.2));
     return pop();

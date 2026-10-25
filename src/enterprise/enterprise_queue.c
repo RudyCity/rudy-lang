@@ -133,8 +133,8 @@ Value queuePop(const char* name) {
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
     dictSet(dict, OBJ_VAL(copyString("id", 2)), INT_VAL(msg->id));
-    dictSet(dict, OBJ_VAL(copyString("payload", 7)), OBJ_VAL(copyString(msg->payload, (int)strlen(msg->payload))));
-    dictSet(dict, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(copyString(msg->headers, (int)strlen(msg->headers))));
+    dictSetByCString(dict, "payload", OBJ_VAL(copyString(msg->payload, (int)strlen(msg->payload))));
+    dictSetByCString(dict, "headers", OBJ_VAL(copyString(msg->headers, (int)strlen(msg->headers))));
     dictSet(dict, OBJ_VAL(copyString("retry_count", 11)), INT_VAL(msg->retryCount));
     pop();
 
@@ -179,14 +179,14 @@ Value queueStats(const char* name) {
     push(OBJ_VAL(dict));
     if (idx >= 0) {
         MessageQueue* q = &queues[idx];
-        dictSet(dict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(q->name, (int)strlen(q->name))));
+        dictSetByCString(dict, "name", OBJ_VAL(copyString(q->name, (int)strlen(q->name))));
         dictSet(dict, OBJ_VAL(copyString("depth", 5)), INT_VAL(q->count));
         dictSet(dict, OBJ_VAL(copyString("max_size", 8)), INT_VAL(q->maxSize));
         dictSet(dict, OBJ_VAL(copyString("published", 9)), INT_VAL(q->totalPublished));
         dictSet(dict, OBJ_VAL(copyString("acked", 5)), INT_VAL(q->totalAcked));
         dictSet(dict, OBJ_VAL(copyString("nacked", 6)), INT_VAL(q->totalNacked));
         dictSet(dict, OBJ_VAL(copyString("dlq_count", 9)), INT_VAL(q->totalDlq));
-        dictSet(dict, OBJ_VAL(copyString("dlq_target", 10)), OBJ_VAL(copyString(q->dlqName, (int)strlen(q->dlqName))));
+        dictSetByCString(dict, "dlq_target", OBJ_VAL(copyString(q->dlqName, (int)strlen(q->dlqName))));
     }
     pop();
     return OBJ_VAL(dict);

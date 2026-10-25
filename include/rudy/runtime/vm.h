@@ -73,6 +73,12 @@ typedef struct {
     Value activeExceptionStack[32];
     int activeExceptionCount;
     Value lastTraceback;
+    /* KI-27 (T31): the kwargs dict of the most recent OP_CALL_KW. It is
+     * popped into a C local by vmExecuteCallKw and would otherwise be
+     * unrooted across that function's allocations. Marked
+     * unconditionally like lastTraceback; each call overwrites it, so
+     * retention is bounded to the single most recent dict. */
+    Value kwCallDict;
     bool exceptionRaised;
 
     size_t bytesAllocated;

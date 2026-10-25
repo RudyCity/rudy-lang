@@ -11,9 +11,16 @@ void initValueArray(ValueArray* array) {
 
 void writeValueArray(ValueArray* array, Value value) {
     if (array->capacity < array->count + 1) {
+        /* KI-27 (T31): the growth reallocates through the GC-aware
+         * allocator while the caller's value has not landed yet - the
+         * compiler's makeConstant() passes fresh strings straight in
+         * (dangling fn->chunk.constants entries crashed the jsx suites
+         * under stress). */
+        push(value);
         int oldCapacity = array->capacity;
         array->capacity = GROW_CAPACITY(oldCapacity);
         array->values = GROW_ARRAY(Value, array->values, oldCapacity, array->capacity);
+        pop();
     }
     array->values[array->count] = value;
     array->count++;

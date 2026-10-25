@@ -88,12 +88,12 @@ Value nnCSA2Native(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("CSA2")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("CSA2")));
     dictSet(d, OBJ_VAL(keyStr("dim")), INT_VAL(dim));
     dictSet(d, OBJ_VAL(keyStr("num_q")), INT_VAL(num_q));
     dictSet(d, OBJ_VAL(keyStr("num_kv")), INT_VAL(num_kv));
     dictSet(d, OBJ_VAL(keyStr("head_dim")), INT_VAL(head_dim));
-    dictSet(d, OBJ_VAL(keyStr("mode")), OBJ_VAL(copyString(mode, (int)strlen(mode))));
+    dictSetByCString(d, "mode", OBJ_VAL(copyString(mode, (int)strlen(mode))));
     dictSet(d, OBJ_VAL(keyStr("anchor_id")), INT_VAL(anchor_id));
     dictSet(d, OBJ_VAL(keyStr("q_w")), OBJ_VAL(q_w));
     dictSet(d, OBJ_VAL(keyStr("o_w")), OBJ_VAL(o_w));
@@ -163,7 +163,7 @@ Value nnEngramNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Engram")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("Engram")));
     dictSet(d, OBJ_VAL(keyStr("dim")), INT_VAL(dim));
     dictSet(d, OBJ_VAL(keyStr("num_slots")), INT_VAL(num_slots));
     dictSet(d, OBJ_VAL(keyStr("slot_embeddings")), OBJ_VAL(slot_emb));
@@ -194,7 +194,7 @@ Value torchCSA2CacheNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("CSA2Cache")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("CSA2Cache")));
     dictSet(d, OBJ_VAL(keyStr("num_layers")), INT_VAL(num_layers));
     dictSet(d, OBJ_VAL(keyStr("max_seq_len")), INT_VAL(max_seq_len));
     dictSet(d, OBJ_VAL(keyStr("num_heads")), INT_VAL(num_heads));

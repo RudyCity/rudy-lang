@@ -80,7 +80,7 @@ Value haskellLazyNative(int argCount, Value* args) {
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("thunk", 5)), args[0]);
     dictSet(d, OBJ_VAL(copyString("evaluated", 9)), FALSE_VAL);
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("HaskellLazyThunk", 16)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("HaskellLazyThunk", 16)));
     pop();
     return OBJ_VAL(d);
 }
@@ -91,7 +91,7 @@ Value haskellCurryNative(int argCount, Value* args) {
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("fn", 2)), args[0]);
     dictSet(d, OBJ_VAL(copyString("bound_arg", 9)), args[1]);
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("HaskellCurriedFn", 16)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("HaskellCurriedFn", 16)));
     pop();
     return OBJ_VAL(d);
 }

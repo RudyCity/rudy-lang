@@ -97,7 +97,7 @@ Value clojureAtomNative(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("val", 3)), initVal);
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("ClojureAtom", 11)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("ClojureAtom", 11)));
     pop();
     return OBJ_VAL(d);
 }

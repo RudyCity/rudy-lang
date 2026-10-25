@@ -912,13 +912,13 @@ Value pythonTupleNative(int argCount, Value* args) {
     ObjDict* dict = newDict();
     dict->isPyHandle = true;
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("__type__", 8)), OBJ_VAL(copyString("PyTuple", 7)));
+    dictSetByCString(dict, "__type__", OBJ_VAL(copyString("PyTuple", 7)));
     dictSet(dict, OBJ_VAL(copyString("__handle__", 10)), INT_VAL(h));
     if (rt->PyObject_Str) {
         PyObjectPtr strObj = rt->PyObject_Str(tupleObj);
         if (strObj) {
             const char* s = rt->PyUnicode_AsUTF8(strObj);
-            if (s) dictSet(dict, OBJ_VAL(copyString("__repr__", 8)), OBJ_VAL(copyString(s, (int)strlen(s))));
+            if (s) dictSetByCString(dict, "__repr__", OBJ_VAL(copyString(s, (int)strlen(s))));
             rt->Py_DecRef(strObj);
         }
     }

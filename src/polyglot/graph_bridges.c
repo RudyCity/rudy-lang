@@ -144,8 +144,8 @@ Value cypherQueryNative(int argCount, Value* args) {
             ObjDict* nodeDict = newDict();
             push(OBJ_VAL(nodeDict));
             dictSet(nodeDict, OBJ_VAL(copyString("id", 2)), NUMBER_VAL((double)gn->id));
-            dictSet(nodeDict, OBJ_VAL(copyString("label", 5)), OBJ_VAL(copyString(gn->label, (int)strlen(gn->label))));
-            dictSet(nodeDict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(gn->name, (int)strlen(gn->name))));
+            dictSetByCString(nodeDict, "label", OBJ_VAL(copyString(gn->label, (int)strlen(gn->label))));
+            dictSetByCString(nodeDict, "name", OBJ_VAL(copyString(gn->name, (int)strlen(gn->name))));
             dictSet(nodeDict, OBJ_VAL(copyString("score", 5)), NUMBER_VAL(gn->score));
             pop();
 
@@ -182,8 +182,8 @@ Value graphqlSchemaNative(int argCount, Value* args) {
     const char* schema = AS_CSTRING(args[0]);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("schema", 6)), OBJ_VAL(copyString(schema, (int)strlen(schema))));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("GraphQLSchema", 13)));
+    dictSetByCString(d, "schema", OBJ_VAL(copyString(schema, (int)strlen(schema))));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("GraphQLSchema", 13)));
     pop();
     return OBJ_VAL(d);
 }
@@ -194,16 +194,16 @@ Value graphqlQueryNative(int argCount, Value* args) {
 
     ObjDict* data = newDict();
     push(OBJ_VAL(data));
-    dictSet(data, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("success", 7)));
-    dictSet(data, OBJ_VAL(copyString("query_executed", 14)), OBJ_VAL(copyString(q, (int)strlen(q))));
+    dictSetByCString(data, "status", OBJ_VAL(copyString("success", 7)));
+    dictSetByCString(data, "query_executed", OBJ_VAL(copyString(q, (int)strlen(q))));
 
     // Resolve user fields if requested in selection set
     if (strstr(q, "user")) {
         ObjDict* userObj = newDict();
         push(OBJ_VAL(userObj));
         if (strstr(q, "id")) dictSet(userObj, OBJ_VAL(copyString("id", 2)), NUMBER_VAL(101.0));
-        if (strstr(q, "name")) dictSet(userObj, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("RudyDeveloper", 13)));
-        if (strstr(q, "role")) dictSet(userObj, OBJ_VAL(copyString("role", 4)), OBJ_VAL(copyString("Admin", 5)));
+        if (strstr(q, "name")) dictSetByCString(userObj, "name", OBJ_VAL(copyString("RudyDeveloper", 13)));
+        if (strstr(q, "role")) dictSetByCString(userObj, "role", OBJ_VAL(copyString("Admin", 5)));
         pop();
         dictSet(data, OBJ_VAL(copyString("user", 4)), OBJ_VAL(userObj));
     }

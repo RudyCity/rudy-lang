@@ -555,7 +555,7 @@ Value auditRunAnalysis(const char* projectRoot) {
     dictSet(res, OBJ_VAL(copyString("security_gap_count", 18)), INT_VAL(ctx->securityGapCount));
     dictSet(res, OBJ_VAL(copyString("n_plus_one_count", 16)), INT_VAL(ctx->nPlusOneCount));
     dictSet(res, OBJ_VAL(copyString("ghost_count", 11)), INT_VAL(ctx->ghostCount));
-    dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString(passed ? "PASSED" : "ANOMALIES_FOUND", passed ? 6 : 15)));
+    dictSetByCString(res, "status", OBJ_VAL(copyString(passed ? "PASSED" : "ANOMALIES_FOUND", passed ? 6 : 15)));
 
     free(ctx);
     pop(); // res

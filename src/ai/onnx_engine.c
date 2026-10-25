@@ -217,8 +217,8 @@ Value createOnnxModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("onnx", 4)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(getOnnxVersion(), (int)strlen(getOnnxVersion()))));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("onnx", 4)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString(getOnnxVersion(), (int)strlen(getOnnxVersion()))));
     dictSet(mod, OBJ_VAL(copyString("is_available", 12)), BOOL_VAL(isOnnxAvailable()));
 
     return pop();

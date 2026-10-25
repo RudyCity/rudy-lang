@@ -165,7 +165,7 @@ static Value jitOptimizeNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("optimized", 9)));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("optimized", 9)));
     dictSet(d, OBJ_VAL(copyString("tier", 4)), INT_VAL(2));
     dictSet(d, OBJ_VAL(copyString("simd_avx2", 9)), BOOL_VAL(simdIsAvx2Supported()));
     dictSet(d, OBJ_VAL(copyString("simd_sse4", 9)), BOOL_VAL(simdIsSse4Supported()));

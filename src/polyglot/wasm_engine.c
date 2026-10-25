@@ -335,7 +335,7 @@ Value wasmCompileSource(const char* sourceCode) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("size", 4)), INT_VAL((int64_t)sizeof(minimalWasm)));
-    dictSet(d, OBJ_VAL(copyString("format", 6)), OBJ_VAL(copyString("wasm32", 6)));
+    dictSetByCString(d, "format", OBJ_VAL(copyString("wasm32", 6)));
     dictSet(d, OBJ_VAL(copyString("is_valid", 8)), BOOL_VAL(true));
     pop();
     return OBJ_VAL(d);

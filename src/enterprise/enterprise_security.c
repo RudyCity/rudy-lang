@@ -107,7 +107,7 @@ Value jwtDecode(const char* token, const char* secret) {
     if (!token || strlen(token) < 10) {
         dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
         dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
-        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Malformed token", 15)));
+        dictSetByCString(dict, "error", OBJ_VAL(copyString("Malformed token", 15)));
         pop();
         return OBJ_VAL(dict);
     }
@@ -115,7 +115,7 @@ Value jwtDecode(const char* token, const char* secret) {
     if (!secret || secret[0] == '\0') {
         dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
         dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
-        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Secret key cannot be empty", 26)));
+        dictSetByCString(dict, "error", OBJ_VAL(copyString("Secret key cannot be empty", 26)));
         pop();
         return OBJ_VAL(dict);
     }
@@ -130,7 +130,7 @@ Value jwtDecode(const char* token, const char* secret) {
     if (!dot1 || !dot2) {
         dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
         dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
-        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Malformed token", 15)));
+        dictSetByCString(dict, "error", OBJ_VAL(copyString("Malformed token", 15)));
         pop();
         return OBJ_VAL(dict);
     }
@@ -156,7 +156,7 @@ Value jwtDecode(const char* token, const char* secret) {
     if (!sigValid) {
         dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
         dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
-        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Signature mismatch", 18)));
+        dictSetByCString(dict, "error", OBJ_VAL(copyString("Signature mismatch", 18)));
         pop();
         return OBJ_VAL(dict);
     }
@@ -197,7 +197,15 @@ Value jwtDecode(const char* token, const char* secret) {
             memcpy(valBuf, vStart, vLen);
             valBuf[vLen] = '\0';
             if (*p == '\"') p++;
-            dictSet(dict, OBJ_VAL(copyString(keyBuf, (int)kLen)), OBJ_VAL(copyString(valBuf, (int)vLen)));
+            {   /* KI-27 (T31): key-first rooting, both-fresh */
+                ObjString* k = copyString(keyBuf, (int)kLen);
+                push(OBJ_VAL(k));
+                Value v = OBJ_VAL(copyString(valBuf, (int)vLen));
+                push(v);
+                dictSet(dict, OBJ_VAL(k), v);
+                pop();
+                pop();
+            }
         } else if (isdigit((unsigned char)*p) || *p == '-') {
             char numBuf[64];
             int nLen = 0;
@@ -224,14 +232,14 @@ Value jwtDecode(const char* token, const char* secret) {
     // Standard metadata fallbacks
     Value dummy;
     if (!dictGetByCString(dict, "algorithm", &dummy)) {
-        dictSet(dict, OBJ_VAL(copyString("algorithm", 9)), OBJ_VAL(copyString("HS256", 5)));
+        dictSetByCString(dict, "algorithm", OBJ_VAL(copyString("HS256", 5)));
     }
     if (!dictGetByCString(dict, "subject", &dummy)) {
         Value subVal;
         if (dictGetByCString(dict, "sub", &subVal)) {
             dictSet(dict, OBJ_VAL(copyString("subject", 7)), subVal);
         } else {
-            dictSet(dict, OBJ_VAL(copyString("subject", 7)), OBJ_VAL(copyString("rudy_user", 9)));
+            dictSetByCString(dict, "subject", OBJ_VAL(copyString("rudy_user", 9)));
         }
     }
     if (!dictGetByCString(dict, "issuer", &dummy)) {
@@ -239,7 +247,7 @@ Value jwtDecode(const char* token, const char* secret) {
         if (dictGetByCString(dict, "iss", &issVal)) {
             dictSet(dict, OBJ_VAL(copyString("issuer", 6)), issVal);
         } else {
-            dictSet(dict, OBJ_VAL(copyString("issuer", 6)), OBJ_VAL(copyString("rudy_auth", 9)));
+            dictSetByCString(dict, "issuer", OBJ_VAL(copyString("rudy_auth", 9)));
         }
     }
 
@@ -252,7 +260,7 @@ Value jwtDecode(const char* token, const char* secret) {
             dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
             dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
             dictSet(dict, OBJ_VAL(copyString("expired", 7)), BOOL_VAL(true));
-            dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Token expired", 13)));
+            dictSetByCString(dict, "error", OBJ_VAL(copyString("Token expired", 13)));
             pop();
             return OBJ_VAL(dict);
         }
@@ -366,12 +374,12 @@ Value auditLogEvent(const char* event, const char* userId, const char* action, c
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
     dictSet(dict, OBJ_VAL(copyString("id", 2)), INT_VAL(entry->id));
-    dictSet(dict, OBJ_VAL(copyString("event", 5)), OBJ_VAL(copyString(entry->event, (int)strlen(entry->event))));
-    dictSet(dict, OBJ_VAL(copyString("user_id", 7)), OBJ_VAL(copyString(entry->userId, (int)strlen(entry->userId))));
-    dictSet(dict, OBJ_VAL(copyString("action", 6)), OBJ_VAL(copyString(entry->action, (int)strlen(entry->action))));
-    dictSet(dict, OBJ_VAL(copyString("resource", 8)), OBJ_VAL(copyString(entry->resource, (int)strlen(entry->resource))));
-    dictSet(dict, OBJ_VAL(copyString("hash", 4)), OBJ_VAL(copyString(entry->currentHash, 64)));
-    dictSet(dict, OBJ_VAL(copyString("prev_hash", 9)), OBJ_VAL(copyString(entry->prevHash, 64)));
+    dictSetByCString(dict, "event", OBJ_VAL(copyString(entry->event, (int)strlen(entry->event))));
+    dictSetByCString(dict, "user_id", OBJ_VAL(copyString(entry->userId, (int)strlen(entry->userId))));
+    dictSetByCString(dict, "action", OBJ_VAL(copyString(entry->action, (int)strlen(entry->action))));
+    dictSetByCString(dict, "resource", OBJ_VAL(copyString(entry->resource, (int)strlen(entry->resource))));
+    dictSetByCString(dict, "hash", OBJ_VAL(copyString(entry->currentHash, 64)));
+    dictSetByCString(dict, "prev_hash", OBJ_VAL(copyString(entry->prevHash, 64)));
     pop();
 
     return OBJ_VAL(dict);

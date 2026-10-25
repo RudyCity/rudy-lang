@@ -262,7 +262,7 @@ Value vectorCollectionSearch(VectorCollection* col, const float* query, int topK
         ObjDict* hitDict = newDict();
         push(OBJ_VAL(hitDict));
 
-        dictSet(hitDict, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString(col->records[idx].id, (int)strlen(col->records[idx].id))));
+        dictSetByCString(hitDict, "id", OBJ_VAL(copyString(col->records[idx].id, (int)strlen(col->records[idx].id))));
         dictSet(hitDict, OBJ_VAL(copyString("score", 5)), FLOAT_VAL((double)heap[i].score));
         dictSet(hitDict, OBJ_VAL(copyString("metadata", 8)), col->records[idx].metadata);
 
@@ -342,8 +342,8 @@ Value createVectorDbModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("vectordb", 8)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("1.0.0", 5)));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("vectordb", 8)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString("1.0.0", 5)));
 
     return pop();
 }

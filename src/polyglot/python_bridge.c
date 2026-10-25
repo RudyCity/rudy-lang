@@ -437,7 +437,7 @@ Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
     ObjDict* dict = newDict();
     dict->isPyHandle = true;
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("__type__", 8)), OBJ_VAL(copyString("PyObject", 8)));
+    dictSetByCString(dict, "__type__", OBJ_VAL(copyString("PyObject", 8)));
     dictSet(dict, OBJ_VAL(copyString("__handle__", 10)), INT_VAL(h));
     if (rt->PyCallable_Check && rt->PyCallable_Check(obj)) {
         dictSet(dict, OBJ_VAL(copyString("__callable__", 12)), TRUE_VAL);
@@ -446,7 +446,7 @@ Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
         PyObjectPtr strObj = rt->PyObject_Str(obj);
         if (strObj) {
             const char* s = rt->PyUnicode_AsUTF8(strObj);
-            if (s) dictSet(dict, OBJ_VAL(copyString("__repr__", 8)), OBJ_VAL(copyString(s, (int)strlen(s))));
+            if (s) dictSetByCString(dict, "__repr__", OBJ_VAL(copyString(s, (int)strlen(s))));
             rt->Py_DecRef(strObj);
         }
     }
@@ -708,9 +708,9 @@ Value pythonImportModuleNative(int argCount, Value* args) {
     if (!rt->isInitialized) {
         ObjDict* dict = newDict();
         push(OBJ_VAL(dict));
-        dictSet(dict, OBJ_VAL(copyString("__name__", 8)), OBJ_VAL(copyString(modName, (int)strlen(modName))));
-        dictSet(dict, OBJ_VAL(copyString("__doc__", 7)), OBJ_VAL(copyString("CPython dynamic module wrapper (fallback)", 41)));
-        dictSet(dict, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("3.12.3", 6)));
+        dictSetByCString(dict, "__name__", OBJ_VAL(copyString(modName, (int)strlen(modName))));
+        dictSetByCString(dict, "__doc__", OBJ_VAL(copyString("CPython dynamic module wrapper (fallback)", 41)));
+        dictSetByCString(dict, "version", OBJ_VAL(copyString("3.12.3", 6)));
         dictSet(dict, OBJ_VAL(copyString("installed", 9)), TRUE_VAL);
         Value fallbackVal = OBJ_VAL(dict);
         pyInsertModuleCache(modName, fallbackVal);
@@ -723,10 +723,10 @@ Value pythonImportModuleNative(int argCount, Value* args) {
         if (rt->PyErr_Clear) rt->PyErr_Clear();
         ObjDict* dict = newDict();
         push(OBJ_VAL(dict));
-        dictSet(dict, OBJ_VAL(copyString("__type__", 8)), OBJ_VAL(copyString("PyModule", 8)));
-        dictSet(dict, OBJ_VAL(copyString("__name__", 8)), OBJ_VAL(copyString(modName, (int)strlen(modName))));
+        dictSetByCString(dict, "__type__", OBJ_VAL(copyString("PyModule", 8)));
+        dictSetByCString(dict, "__name__", OBJ_VAL(copyString(modName, (int)strlen(modName))));
         dictSet(dict, OBJ_VAL(copyString("installed", 9)), FALSE_VAL);
-        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Module not found in Python environment", 38)));
+        dictSetByCString(dict, "error", OBJ_VAL(copyString("Module not found in Python environment", 38)));
         pop();
         return OBJ_VAL(dict);
     }
@@ -735,8 +735,8 @@ Value pythonImportModuleNative(int argCount, Value* args) {
     ObjDict* dict = newDict();
     dict->isPyHandle = true;
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("__type__", 8)), OBJ_VAL(copyString("PyModule", 8)));
-    dictSet(dict, OBJ_VAL(copyString("__name__", 8)), OBJ_VAL(copyString(modName, (int)strlen(modName))));
+    dictSetByCString(dict, "__type__", OBJ_VAL(copyString("PyModule", 8)));
+    dictSetByCString(dict, "__name__", OBJ_VAL(copyString(modName, (int)strlen(modName))));
     dictSet(dict, OBJ_VAL(copyString("__handle__", 10)), INT_VAL(h));
     dictSet(dict, OBJ_VAL(copyString("installed", 9)), TRUE_VAL);
 
@@ -744,7 +744,7 @@ Value pythonImportModuleNative(int argCount, Value* args) {
         PyObjectPtr ver = rt->PyObject_GetAttrString(mod, "__version__");
         if (ver) {
             const char* vs = rt->PyUnicode_AsUTF8 ? rt->PyUnicode_AsUTF8(ver) : NULL;
-            if (vs) dictSet(dict, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(vs, (int)strlen(vs))));
+            if (vs) dictSetByCString(dict, "version", OBJ_VAL(copyString(vs, (int)strlen(vs))));
             rt->Py_DecRef(ver);
         } else if (rt->PyErr_Clear) {
             rt->PyErr_Clear();
@@ -752,7 +752,7 @@ Value pythonImportModuleNative(int argCount, Value* args) {
         PyObjectPtr doc = rt->PyObject_GetAttrString(mod, "__doc__");
         if (doc) {
             const char* ds = rt->PyUnicode_AsUTF8 ? rt->PyUnicode_AsUTF8(doc) : NULL;
-            if (ds) dictSet(dict, OBJ_VAL(copyString("__doc__", 7)), OBJ_VAL(copyString(ds, (int)strlen(ds))));
+            if (ds) dictSetByCString(dict, "__doc__", OBJ_VAL(copyString(ds, (int)strlen(ds))));
             rt->Py_DecRef(doc);
         } else if (rt->PyErr_Clear) {
             rt->PyErr_Clear();
@@ -1003,12 +1003,12 @@ Value pythonRuntimeNative(int argCount, Value* args) {
     CPythonRuntime* rt = getCPythonRuntime();
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("CPythonDynamicBridge", 20)));
+    dictSetByCString(dict, "type", OBJ_VAL(copyString("CPythonDynamicBridge", 20)));
     dictSet(dict, OBJ_VAL(copyString("is_loaded", 9)), BOOL_VAL(rt->isLoaded));
     dictSet(dict, OBJ_VAL(copyString("is_initialized", 14)), BOOL_VAL(rt->isInitialized));
-    dictSet(dict, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(rt->versionStr, (int)strlen(rt->versionStr))));
-    dictSet(dict, OBJ_VAL(copyString("dll_path", 8)), OBJ_VAL(copyString(rt->dllPath, (int)strlen(rt->dllPath))));
-    dictSet(dict, OBJ_VAL(copyString("python_home", 11)), OBJ_VAL(copyString(rt->pythonHome, (int)strlen(rt->pythonHome))));
+    dictSetByCString(dict, "version", OBJ_VAL(copyString(rt->versionStr, (int)strlen(rt->versionStr))));
+    dictSetByCString(dict, "dll_path", OBJ_VAL(copyString(rt->dllPath, (int)strlen(rt->dllPath))));
+    dictSetByCString(dict, "python_home", OBJ_VAL(copyString(rt->pythonHome, (int)strlen(rt->pythonHome))));
     pop();
     return OBJ_VAL(dict);
 }

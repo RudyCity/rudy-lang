@@ -116,7 +116,7 @@ Value juliaArrayNative(int argCount, Value* args) {
     push(OBJ_VAL(arr));
     dictSet(arr, OBJ_VAL(copyString("data", 4)), OBJ_VAL(list));
     dictSet(arr, OBJ_VAL(copyString("length", 6)), NUMBER_VAL(list->items.count));
-    dictSet(arr, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("JuliaArray{Float64,1}", 21)));
+    dictSetByCString(arr, "type", OBJ_VAL(copyString("JuliaArray{Float64,1}", 21)));
     pop();
     return OBJ_VAL(arr);
 }

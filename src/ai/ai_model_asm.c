@@ -472,7 +472,7 @@ Value rasmLoadModel(const char* filepath) {
         ObjDict* lDict = newDict();
         push(OBJ_VAL(lDict));
 
-        dictSet(lDict, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr(layers[i].typeName)));
+        dictSetByCString(lDict, "type", OBJ_VAL(keyStr(layers[i].typeName)));
         if (layers[i].inFeatures > 0) dictSet(lDict, OBJ_VAL(keyStr("in_features")), INT_VAL(layers[i].inFeatures));
         if (layers[i].outFeatures > 0) dictSet(lDict, OBJ_VAL(keyStr("out_features")), INT_VAL(layers[i].outFeatures));
         if (layers[i].eps > 0) dictSet(lDict, OBJ_VAL(keyStr("eps")), NUMBER_VAL(layers[i].eps));
@@ -508,15 +508,15 @@ Value rasmLoadModel(const char* filepath) {
 
     ObjDict* rootModel = newDict();
     push(OBJ_VAL(rootModel));
-    dictSet(rootModel, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Sequential")));
+    dictSetByCString(rootModel, "type", OBJ_VAL(keyStr("Sequential")));
     dictSet(rootModel, OBJ_VAL(keyStr("layers")), OBJ_VAL(layersList));
     dictSet(rootModel, OBJ_VAL(keyStr("parameters")), OBJ_VAL(allParameters));
-    dictSet(rootModel, OBJ_VAL(keyStr("device")), OBJ_VAL(keyStr("cpu")));
+    dictSetByCString(rootModel, "device", OBJ_VAL(keyStr("cpu")));
     dictSet(rootModel, OBJ_VAL(keyStr("training")), BOOL_VAL(false));
-    dictSet(rootModel, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr("asm_x86_64")));
-    dictSet(rootModel, OBJ_VAL(keyStr("source_rasm")), OBJ_VAL(keyStr(filepath)));
-    dictSet(rootModel, OBJ_VAL(keyStr("model_name")), OBJ_VAL(keyStr(metaModelName)));
-    dictSet(rootModel, OBJ_VAL(keyStr("version")), OBJ_VAL(keyStr(metaVersion)));
+    dictSetByCString(rootModel, "precision", OBJ_VAL(keyStr("asm_x86_64")));
+    dictSetByCString(rootModel, "source_rasm", OBJ_VAL(keyStr(filepath)));
+    dictSetByCString(rootModel, "model_name", OBJ_VAL(keyStr(metaModelName)));
+    dictSetByCString(rootModel, "version", OBJ_VAL(keyStr(metaVersion)));
 
     Value result = OBJ_VAL(rootModel);
 
@@ -555,10 +555,10 @@ Value rasmGetModelInfo(const char* filepath) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("Rudy Neural Assembly (.rasm)")));
-    dictSet(d, OBJ_VAL(keyStr("architecture")), OBJ_VAL(keyStr("x86-64 Native (AVX2/FMA)")));
-    dictSet(d, OBJ_VAL(keyStr("model_name")), OBJ_VAL(keyStr(name)));
-    dictSet(d, OBJ_VAL(keyStr("version")), OBJ_VAL(keyStr(ver)));
+    dictSetByCString(d, "format", OBJ_VAL(keyStr("Rudy Neural Assembly (.rasm)")));
+    dictSetByCString(d, "architecture", OBJ_VAL(keyStr("x86-64 Native (AVX2/FMA)")));
+    dictSetByCString(d, "model_name", OBJ_VAL(keyStr(name)));
+    dictSetByCString(d, "version", OBJ_VAL(keyStr(ver)));
     dictSet(d, OBJ_VAL(keyStr("layer_count")), INT_VAL(layers));
     dictSet(d, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)params));
     return pop();

@@ -64,7 +64,7 @@ Value createGrpcChannel(const char* host, int port) {
     ObjDict* chan = newDict();
     push(OBJ_VAL(chan));
 
-    dictSet(chan, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSetByCString(chan, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
     dictSet(chan, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
     dictSet(chan, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
 
@@ -75,8 +75,8 @@ Value createGrpcModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("grpc", 4)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("1.62.0", 6)));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("grpc", 4)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString("1.62.0", 6)));
 
     return pop();
 }

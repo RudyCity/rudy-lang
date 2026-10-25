@@ -108,7 +108,7 @@ Value reactCreateContextNative(int argCount, Value* args) {
     Value defVal = (argCount >= 1) ? args[0] : NONE_VAL;
     ObjDict* ctx = newDict();
     push(OBJ_VAL(ctx));
-    dictSet(ctx, OBJ_VAL(copyString("$$typeof", 8)), OBJ_VAL(copyString("Symbol(react.context)", 21)));
+    dictSetByCString(ctx, "$$typeof", OBJ_VAL(copyString("Symbol(react.context)", 21)));
     dictSet(ctx, OBJ_VAL(copyString("_currentValue", 13)), defVal);
     pop();
     return OBJ_VAL(ctx);

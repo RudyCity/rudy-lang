@@ -52,3 +52,5 @@ fuzz/differential/out/
 
 # Local benchmark result files carry machine metadata (hostname/CPU); keep untracked
 benchmarks/results/
+
+build_*/

@@ -331,14 +331,13 @@ Value onnxImportFile(const char* onnxPath, char* errBuf, size_t errBufSize) {
     }
 
     // Metadata / provenance
-    dictSet(modelDict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Module", 6)));
-    dictSet(modelDict, OBJ_VAL(copyString("source", 6)), OBJ_VAL(copyString("onnx", 4)));
+    dictSetByCString(modelDict, "type", OBJ_VAL(copyString("Module", 6)));
+    dictSetByCString(modelDict, "source", OBJ_VAL(copyString("onnx", 4)));
     dictSet(modelDict, OBJ_VAL(copyString("source_path", 11)), peek(0)); // path anchor
     dictSet(modelDict, OBJ_VAL(copyString("onnx_initializer_count", 22)), INT_VAL(initCount));
     dictSet(modelDict, OBJ_VAL(copyString("onnx_node_count", 15)), INT_VAL(nodeCount));
-    dictSet(modelDict, OBJ_VAL(copyString("framework", 9)), OBJ_VAL(copyString("RudyLang", 8)));
-    dictSet(modelDict, OBJ_VAL(copyString("version", 7)),
-            OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    dictSetByCString(modelDict, "framework", OBJ_VAL(copyString("RudyLang", 8)));
+    dictSetByCString(modelDict, "version", OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
 
     while (vm.stackTop > stackBase) pop();
     free(buf);
@@ -567,8 +566,8 @@ Value rmdlToOnnxNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("ok", 2)));
-    dictSet(d, OBJ_VAL(copyString("output_onnx", 11)), OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("ok", 2)));
+    dictSetByCString(d, "output_onnx", OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
     dictSet(d, OBJ_VAL(copyString("lora_fused", 10)), BOOL_VAL(loraPath != NULL));
     dictSet(d, OBJ_VAL(copyString("dynamic_axes", 12)), BOOL_VAL(dynamicAxes));
     pop();

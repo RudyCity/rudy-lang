@@ -40,8 +40,8 @@ Value goLoadPluginNative(int argCount, Value* args) {
     const char* path = AS_CSTRING(args[0]);
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("plugin_path", 11)), OBJ_VAL(copyString(path, (int)strlen(path))));
-    dictSet(dict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("GoCGOPlugin", 11)));
+    dictSetByCString(dict, "plugin_path", OBJ_VAL(copyString(path, (int)strlen(path))));
+    dictSetByCString(dict, "type", OBJ_VAL(copyString("GoCGOPlugin", 11)));
     dictSet(dict, OBJ_VAL(copyString("loaded", 6)), TRUE_VAL);
     pop();
     return OBJ_VAL(dict);
@@ -132,12 +132,12 @@ Value goChannelNative(int argCount, Value* args) {
     push(OBJ_VAL(dict));
     dictSet(dict, OBJ_VAL(copyString("id", 2)), NUMBER_VAL(id));
     dictSet(dict, OBJ_VAL(copyString("capacity", 8)), NUMBER_VAL(cap));
-    dictSet(dict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("GoChannel", 9)));
-    dictSet(dict, OBJ_VAL(copyString("send", 4)), OBJ_VAL(newNative(chanSendNative, "send", 2)));
-    dictSet(dict, OBJ_VAL(copyString("recv", 4)), OBJ_VAL(newNative(chanRecvNative, "recv", 1)));
-    dictSet(dict, OBJ_VAL(copyString("close", 5)), OBJ_VAL(newNative(chanCloseNative, "close", 1)));
-    dictSet(dict, OBJ_VAL(copyString("len", 3)), OBJ_VAL(newNative(chanLenNative, "len", 1)));
-    dictSet(dict, OBJ_VAL(copyString("cap", 3)), OBJ_VAL(newNative(chanCapNative, "cap", 1)));
+    dictSetByCString(dict, "type", OBJ_VAL(copyString("GoChannel", 9)));
+    dictSetByCString(dict, "send", OBJ_VAL(newNative(chanSendNative, "send", 2)));
+    dictSetByCString(dict, "recv", OBJ_VAL(newNative(chanRecvNative, "recv", 1)));
+    dictSetByCString(dict, "close", OBJ_VAL(newNative(chanCloseNative, "close", 1)));
+    dictSetByCString(dict, "len", OBJ_VAL(newNative(chanLenNative, "len", 1)));
+    dictSetByCString(dict, "cap", OBJ_VAL(newNative(chanCapNative, "cap", 1)));
     pop();
     return OBJ_VAL(dict);
 }

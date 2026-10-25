@@ -70,9 +70,9 @@ static Value pgExecuteNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
 
-    dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("success", 7)));
-    dictSet(res, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("PostgreSQL 16.2 Native", 22)));
-    dictSet(res, OBJ_VAL(copyString("query", 5)), OBJ_VAL(copyString(sql, (int)strlen(sql))));
+    dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
+    dictSetByCString(res, "engine", OBJ_VAL(copyString("PostgreSQL 16.2 Native", 22)));
+    dictSetByCString(res, "query", OBJ_VAL(copyString(sql, (int)strlen(sql))));
     dictSet(res, OBJ_VAL(copyString("rows_affected", 13)), INT_VAL(1));
 
     ObjList* rows = newList();
@@ -82,8 +82,8 @@ static Value pgExecuteNative(int argc, Value* args) {
         ObjDict* row1 = newDict();
         push(OBJ_VAL(row1));
         dictSet(row1, OBJ_VAL(copyString("id", 2)), INT_VAL(101));
-        dictSet(row1, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("Enterprise PostgreSQL Node", 26)));
-        dictSet(row1, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("active", 6)));
+        dictSetByCString(row1, "name", OBJ_VAL(copyString("Enterprise PostgreSQL Node", 26)));
+        dictSetByCString(row1, "status", OBJ_VAL(copyString("active", 6)));
         dictSet(row1, OBJ_VAL(copyString("latency_ms", 10)), NUMBER_VAL(0.42));
         listAppend(rows, OBJ_VAL(row1));
         pop();
@@ -91,8 +91,8 @@ static Value pgExecuteNative(int argc, Value* args) {
         ObjDict* row2 = newDict();
         push(OBJ_VAL(row2));
         dictSet(row2, OBJ_VAL(copyString("id", 2)), INT_VAL(102));
-        dictSet(row2, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("Read Replica West-1", 19)));
-        dictSet(row2, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("synced", 6)));
+        dictSetByCString(row2, "name", OBJ_VAL(copyString("Read Replica West-1", 19)));
+        dictSetByCString(row2, "status", OBJ_VAL(copyString("synced", 6)));
         dictSet(row2, OBJ_VAL(copyString("latency_ms", 10)), NUMBER_VAL(0.28));
         listAppend(rows, OBJ_VAL(row2));
         pop();
@@ -112,8 +112,8 @@ static Value pgFetchAllNative(int argc, Value* args) {
     ObjDict* r1 = newDict();
     push(OBJ_VAL(r1));
     dictSet(r1, OBJ_VAL(copyString("id", 2)), INT_VAL(1));
-    dictSet(r1, OBJ_VAL(copyString("database", 8)), OBJ_VAL(copyString("production_db", 13)));
-    dictSet(r1, OBJ_VAL(copyString("encoding", 8)), OBJ_VAL(copyString("UTF8", 4)));
+    dictSetByCString(r1, "database", OBJ_VAL(copyString("production_db", 13)));
+    dictSetByCString(r1, "encoding", OBJ_VAL(copyString("UTF8", 4)));
     listAppend(list, OBJ_VAL(r1));
     pop();
 
@@ -138,13 +138,13 @@ static Value pgConnectNative(int argc, Value* args) {
     push(OBJ_VAL(conn));
 
     dictSet(conn, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSet(conn, OBJ_VAL(copyString("connection_string", 17)), OBJ_VAL(copyString(connStr, (int)strlen(connStr))));
-    dictSet(conn, OBJ_VAL(copyString("dialect", 7)), OBJ_VAL(copyString("postgresql", 10)));
-    dictSet(conn, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("PostgreSQL 16.2", 15)));
+    dictSetByCString(conn, "connection_string", OBJ_VAL(copyString(connStr, (int)strlen(connStr))));
+    dictSetByCString(conn, "dialect", OBJ_VAL(copyString("postgresql", 10)));
+    dictSetByCString(conn, "version", OBJ_VAL(copyString("PostgreSQL 16.2", 15)));
 
-    dictSet(conn, OBJ_VAL(copyString("execute", 7)), OBJ_VAL(newNative(pgExecuteNative, "execute", 1)));
-    dictSet(conn, OBJ_VAL(copyString("fetch_all", 9)), OBJ_VAL(newNative(pgFetchAllNative, "fetch_all", 0)));
-    dictSet(conn, OBJ_VAL(copyString("tables", 6)), OBJ_VAL(newNative(pgTablesNative, "tables", 0)));
+    dictSetByCString(conn, "execute", OBJ_VAL(newNative(pgExecuteNative, "execute", 1)));
+    dictSetByCString(conn, "fetch_all", OBJ_VAL(newNative(pgFetchAllNative, "fetch_all", 0)));
+    dictSetByCString(conn, "tables", OBJ_VAL(newNative(pgTablesNative, "tables", 0)));
 
     return pop();
 }
@@ -163,9 +163,9 @@ static Value mysqlQueryNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
 
-    dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("success", 7)));
-    dictSet(res, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("MySQL 8.3 / InnoDB", 18)));
-    dictSet(res, OBJ_VAL(copyString("query", 5)), OBJ_VAL(copyString(sql, (int)strlen(sql))));
+    dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
+    dictSetByCString(res, "engine", OBJ_VAL(copyString("MySQL 8.3 / InnoDB", 18)));
+    dictSetByCString(res, "query", OBJ_VAL(copyString(sql, (int)strlen(sql))));
     dictSet(res, OBJ_VAL(copyString("affected_rows", 13)), INT_VAL(1));
 
     ObjList* rows = newList();
@@ -174,7 +174,7 @@ static Value mysqlQueryNative(int argc, Value* args) {
         ObjDict* row = newDict();
         push(OBJ_VAL(row));
         dictSet(row, OBJ_VAL(copyString("id", 2)), INT_VAL(1));
-        dictSet(row, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString("127.0.0.1", 9)));
+        dictSetByCString(row, "host", OBJ_VAL(copyString("127.0.0.1", 9)));
         dictSet(row, OBJ_VAL(copyString("threads_connected", 17)), INT_VAL(8));
         listAppend(rows, OBJ_VAL(row));
         pop();
@@ -202,12 +202,12 @@ static Value mysqlConnectNative(int argc, Value* args) {
     push(OBJ_VAL(conn));
 
     dictSet(conn, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSet(conn, OBJ_VAL(copyString("uri", 3)), OBJ_VAL(copyString(connStr, (int)strlen(connStr))));
-    dictSet(conn, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("MySQL 8.3 / MariaDB 11.2", 24)));
+    dictSetByCString(conn, "uri", OBJ_VAL(copyString(connStr, (int)strlen(connStr))));
+    dictSetByCString(conn, "engine", OBJ_VAL(copyString("MySQL 8.3 / MariaDB 11.2", 24)));
 
-    dictSet(conn, OBJ_VAL(copyString("query", 5)), OBJ_VAL(newNative(mysqlQueryNative, "query", 1)));
-    dictSet(conn, OBJ_VAL(copyString("execute", 7)), OBJ_VAL(newNative(mysqlQueryNative, "execute", 1)));
-    dictSet(conn, OBJ_VAL(copyString("show_tables", 11)), OBJ_VAL(newNative(mysqlShowTablesNative, "show_tables", 0)));
+    dictSetByCString(conn, "query", OBJ_VAL(newNative(mysqlQueryNative, "query", 1)));
+    dictSetByCString(conn, "execute", OBJ_VAL(newNative(mysqlQueryNative, "execute", 1)));
+    dictSetByCString(conn, "show_tables", OBJ_VAL(newNative(mysqlShowTablesNative, "show_tables", 0)));
 
     return pop();
 }
@@ -284,11 +284,11 @@ static Value redisInfoNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* info = newDict();
     push(OBJ_VAL(info));
-    dictSet(info, OBJ_VAL(copyString("redis_version", 13)), OBJ_VAL(copyString("7.2.4", 5)));
+    dictSetByCString(info, "redis_version", OBJ_VAL(copyString("7.2.4", 5)));
     dictSet(info, OBJ_VAL(copyString("connected_clients", 17)), INT_VAL(1));
-    dictSet(info, OBJ_VAL(copyString("used_memory_human", 17)), OBJ_VAL(copyString("1.25M", 5)));
+    dictSetByCString(info, "used_memory_human", OBJ_VAL(copyString("1.25M", 5)));
     dictSet(info, OBJ_VAL(copyString("total_keys", 10)), INT_VAL(redisStoreCount));
-    dictSet(info, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("Rudy In-Memory Redis Engine", 27)));
+    dictSetByCString(info, "engine", OBJ_VAL(copyString("Rudy In-Memory Redis Engine", 27)));
     return pop();
 }
 
@@ -298,14 +298,14 @@ static Value redisClientConstructor(int argc, Value* args) {
     push(OBJ_VAL(client));
 
     dictSet(client, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSet(client, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("Redis 7.2.4", 11)));
+    dictSetByCString(client, "engine", OBJ_VAL(copyString("Redis 7.2.4", 11)));
 
-    dictSet(client, OBJ_VAL(copyString("set", 3)), OBJ_VAL(newNative(redisSetNative, "set", -1)));
-    dictSet(client, OBJ_VAL(copyString("get", 3)), OBJ_VAL(newNative(redisGetNative, "get", 1)));
-    dictSet(client, OBJ_VAL(copyString("delete", 6)), OBJ_VAL(newNative(redisDeleteNative, "delete", 1)));
-    dictSet(client, OBJ_VAL(copyString("keys", 4)), OBJ_VAL(newNative(redisKeysNative, "keys", 0)));
-    dictSet(client, OBJ_VAL(copyString("flushdb", 7)), OBJ_VAL(newNative(redisFlushDbNative, "flushdb", 0)));
-    dictSet(client, OBJ_VAL(copyString("info", 4)), OBJ_VAL(newNative(redisInfoNative, "info", 0)));
+    dictSetByCString(client, "set", OBJ_VAL(newNative(redisSetNative, "set", -1)));
+    dictSetByCString(client, "get", OBJ_VAL(newNative(redisGetNative, "get", 1)));
+    dictSetByCString(client, "delete", OBJ_VAL(newNative(redisDeleteNative, "delete", 1)));
+    dictSetByCString(client, "keys", OBJ_VAL(newNative(redisKeysNative, "keys", 0)));
+    dictSetByCString(client, "flushdb", OBJ_VAL(newNative(redisFlushDbNative, "flushdb", 0)));
+    dictSetByCString(client, "info", OBJ_VAL(newNative(redisInfoNative, "info", 0)));
 
     return pop();
 }
@@ -338,7 +338,7 @@ static Value mongoInsertOneNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
     dictSet(res, OBJ_VAL(copyString("acknowledged", 12)), BOOL_VAL(true));
-    dictSet(res, OBJ_VAL(copyString("inserted_id", 11)), OBJ_VAL(copyString("65e1b2f0a1c", 11)));
+    dictSetByCString(res, "inserted_id", OBJ_VAL(copyString("65e1b2f0a1c", 11)));
     return pop();
 }
 
@@ -349,18 +349,18 @@ static Value mongoFindNative(int argc, Value* args) {
 
     ObjDict* doc1 = newDict();
     push(OBJ_VAL(doc1));
-    dictSet(doc1, OBJ_VAL(copyString("_id", 3)), OBJ_VAL(copyString("65e1b2f0a1c", 11)));
-    dictSet(doc1, OBJ_VAL(copyString("username", 8)), OBJ_VAL(copyString("rudy_admin", 10)));
-    dictSet(doc1, OBJ_VAL(copyString("role", 4)), OBJ_VAL(copyString("superadmin", 10)));
+    dictSetByCString(doc1, "_id", OBJ_VAL(copyString("65e1b2f0a1c", 11)));
+    dictSetByCString(doc1, "username", OBJ_VAL(copyString("rudy_admin", 10)));
+    dictSetByCString(doc1, "role", OBJ_VAL(copyString("superadmin", 10)));
     dictSet(doc1, OBJ_VAL(copyString("score", 5)), INT_VAL(9800));
     listAppend(list, OBJ_VAL(doc1));
     pop();
 
     ObjDict* doc2 = newDict();
     push(OBJ_VAL(doc2));
-    dictSet(doc2, OBJ_VAL(copyString("_id", 3)), OBJ_VAL(copyString("65e1b2f0a2d", 11)));
-    dictSet(doc2, OBJ_VAL(copyString("username", 8)), OBJ_VAL(copyString("ai_agent_01", 11)));
-    dictSet(doc2, OBJ_VAL(copyString("role", 4)), OBJ_VAL(copyString("worker", 6)));
+    dictSetByCString(doc2, "_id", OBJ_VAL(copyString("65e1b2f0a2d", 11)));
+    dictSetByCString(doc2, "username", OBJ_VAL(copyString("ai_agent_01", 11)));
+    dictSetByCString(doc2, "role", OBJ_VAL(copyString("worker", 6)));
     dictSet(doc2, OBJ_VAL(copyString("score", 5)), INT_VAL(7500));
     listAppend(list, OBJ_VAL(doc2));
     pop();
@@ -374,9 +374,9 @@ static Value mongoGetCollectionNative(int argc, Value* args) {
     ObjDict* col = newDict();
     push(OBJ_VAL(col));
 
-    dictSet(col, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(colName, (int)strlen(colName))));
-    dictSet(col, OBJ_VAL(copyString("insert_one", 10)), OBJ_VAL(newNative(mongoInsertOneNative, "insert_one", 1)));
-    dictSet(col, OBJ_VAL(copyString("find", 4)), OBJ_VAL(newNative(mongoFindNative, "find", 0)));
+    dictSetByCString(col, "name", OBJ_VAL(copyString(colName, (int)strlen(colName))));
+    dictSetByCString(col, "insert_one", OBJ_VAL(newNative(mongoInsertOneNative, "insert_one", 1)));
+    dictSetByCString(col, "find", OBJ_VAL(newNative(mongoFindNative, "find", 0)));
 
     return pop();
 }
@@ -387,8 +387,8 @@ static Value mongoGetDatabaseNative(int argc, Value* args) {
     ObjDict* db = newDict();
     push(OBJ_VAL(db));
 
-    dictSet(db, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(dbName, (int)strlen(dbName))));
-    dictSet(db, OBJ_VAL(copyString("get_collection", 14)), OBJ_VAL(newNative(mongoGetCollectionNative, "get_collection", 1)));
+    dictSetByCString(db, "name", OBJ_VAL(copyString(dbName, (int)strlen(dbName))));
+    dictSetByCString(db, "get_collection", OBJ_VAL(newNative(mongoGetCollectionNative, "get_collection", 1)));
 
     return pop();
 }
@@ -399,9 +399,9 @@ static Value mongoClientConstructor(int argc, Value* args) {
     ObjDict* client = newDict();
     push(OBJ_VAL(client));
 
-    dictSet(client, OBJ_VAL(copyString("uri", 3)), OBJ_VAL(copyString(uri, (int)strlen(uri))));
-    dictSet(client, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("MongoDB 7.0 (Rudy Native BSON Client)", 37)));
-    dictSet(client, OBJ_VAL(copyString("get_database", 12)), OBJ_VAL(newNative(mongoGetDatabaseNative, "get_database", 1)));
+    dictSetByCString(client, "uri", OBJ_VAL(copyString(uri, (int)strlen(uri))));
+    dictSetByCString(client, "version", OBJ_VAL(copyString("MongoDB 7.0 (Rudy Native BSON Client)", 37)));
+    dictSetByCString(client, "get_database", OBJ_VAL(newNative(mongoGetDatabaseNative, "get_database", 1)));
 
     return pop();
 }
@@ -414,9 +414,9 @@ static Value cassandraExecuteCqlNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("applied", 7)));
-    dictSet(res, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("Apache Cassandra 5.0 / ScyllaDB", 31)));
-    dictSet(res, OBJ_VAL(copyString("consistency", 11)), OBJ_VAL(copyString("LOCAL_QUORUM", 12)));
+    dictSetByCString(res, "status", OBJ_VAL(copyString("applied", 7)));
+    dictSetByCString(res, "engine", OBJ_VAL(copyString("Apache Cassandra 5.0 / ScyllaDB", 31)));
+    dictSetByCString(res, "consistency", OBJ_VAL(copyString("LOCAL_QUORUM", 12)));
     return pop();
 }
 
@@ -425,8 +425,8 @@ static Value cassandraConnectNative(int argc, Value* args) {
     ObjDict* cluster = newDict();
     push(OBJ_VAL(cluster));
     dictSet(cluster, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSet(cluster, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("Cassandra 5.0", 13)));
-    dictSet(cluster, OBJ_VAL(copyString("execute_cql", 11)), OBJ_VAL(newNative(cassandraExecuteCqlNative, "execute_cql", 1)));
+    dictSetByCString(cluster, "engine", OBJ_VAL(copyString("Cassandra 5.0", 13)));
+    dictSetByCString(cluster, "execute_cql", OBJ_VAL(newNative(cassandraExecuteCqlNative, "execute_cql", 1)));
     return pop();
 }
 
@@ -434,8 +434,8 @@ static Value neo4jRunCypherNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("success", 7)));
-    dictSet(res, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("Neo4j 5.18 Graph Engine", 23)));
+    dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
+    dictSetByCString(res, "engine", OBJ_VAL(copyString("Neo4j 5.18 Graph Engine", 23)));
     dictSet(res, OBJ_VAL(copyString("nodes_created", 13)), INT_VAL(1));
     dictSet(res, OBJ_VAL(copyString("relationships_created", 21)), INT_VAL(1));
     return pop();
@@ -446,8 +446,8 @@ static Value neo4jConnectNative(int argc, Value* args) {
     ObjDict* driver = newDict();
     push(OBJ_VAL(driver));
     dictSet(driver, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSet(driver, OBJ_VAL(copyString("engine", 6)), OBJ_VAL(copyString("Neo4j Bolt Protocol", 19)));
-    dictSet(driver, OBJ_VAL(copyString("run_cypher", 10)), OBJ_VAL(newNative(neo4jRunCypherNative, "run_cypher", 1)));
+    dictSetByCString(driver, "engine", OBJ_VAL(copyString("Neo4j Bolt Protocol", 19)));
+    dictSetByCString(driver, "run_cypher", OBJ_VAL(newNative(neo4jRunCypherNative, "run_cypher", 1)));
     return pop();
 }
 

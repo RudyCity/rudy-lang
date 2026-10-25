@@ -52,9 +52,9 @@ Value csharpCompileNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("compiled", 8)));
-    dictSet(d, OBJ_VAL(copyString("assembly", 8)), OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
-    dictSet(d, OBJ_VAL(copyString("runtime", 7)), OBJ_VAL(copyString("CoreCLR", 7)));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("compiled", 8)));
+    dictSetByCString(d, "assembly", OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
+    dictSetByCString(d, "runtime", OBJ_VAL(copyString("CoreCLR", 7)));
     dictSet(d, OBJ_VAL(copyString("source_size", 11)), NUMBER_VAL((double)strlen(source)));
     dictSet(d, OBJ_VAL(copyString("exit_code", 9)), NUMBER_VAL((double)exitCode));
     pop();
@@ -128,9 +128,9 @@ Value csharpLoadAssemblyNative(int argCount, Value* args) {
     const char* path = AS_CSTRING(args[0]);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("assembly_path", 13)), OBJ_VAL(copyString(path, (int)strlen(path))));
+    dictSetByCString(d, "assembly_path", OBJ_VAL(copyString(path, (int)strlen(path))));
     dictSet(d, OBJ_VAL(copyString("loaded", 6)), TRUE_VAL);
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("DotNetAssembly", 14)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("DotNetAssembly", 14)));
     pop();
     return OBJ_VAL(d);
 }

@@ -259,7 +259,13 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
             }
             tableSet(&module->globals, copyString("__companion_loaded__", 20), BOOL_VAL(true));
             tableSet(&module->globals, copyString("__name__", 8), OBJ_VAL(name));
-            tableSet(&module->globals, copyString("__file__", 8), OBJ_VAL(copyString(resolvedPath, (int)strlen(resolvedPath))));
+            {   /* KI-27 (T31): key-first rooting - the value's
+                 * construction allocates after the key is interned. */
+                ObjString* fileKey = copyString("__file__", 8);
+                push(OBJ_VAL(fileKey));
+                tableSet(&module->globals, fileKey, OBJ_VAL(copyString(resolvedPath, (int)strlen(resolvedPath))));
+                pop();
+            }
 
             ObjFunction* function = compile(source);
             free(source);
@@ -340,6 +346,10 @@ bool vmExecuteImport(ObjString* name, ObjString* alias) {
     if (dot != NULL && !hasExplicitAlias) {
         int prefixLen = (int)(dot - name->chars);
         ObjString* topName = copyString(name->chars, prefixLen);
+        /* KI-27 (T31): root the fresh name across newModule()'s
+         * allocation - otherwise the synthetic parent's name and both
+         * tableSet targets dangle after a mid-construction GC. */
+        push(OBJ_VAL(topName));
         Value topModVal;
         ObjModule* topMod;
         if (tableGet(&vm.modules, topName, &topModVal) && IS_MODULE(topModVal)) {
@@ -351,6 +361,7 @@ bool vmExecuteImport(ObjString* name, ObjString* alias) {
             tableSet(&vm.modules, topName, OBJ_VAL(topMod));
         }
         tableSet(curGlobals, topName, OBJ_VAL(topMod));
+        pop(); /* topName */
         // Bind the last dotted component as attribute on the parent.
         const char* lastDot = strrchr(name->chars, '.');
         ObjString* subName = copyString(lastDot + 1, (int)strlen(lastDot + 1));

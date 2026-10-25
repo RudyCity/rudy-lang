@@ -316,8 +316,8 @@ Value createPkgModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("pkg", 3)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("pkg", 3)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
 
     ObjModule* m = getOrCreateModule("pkg");
     tableSet(&m->globals, copyString("name", 4), OBJ_VAL(copyString("pkg", 3)));

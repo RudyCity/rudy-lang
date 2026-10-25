@@ -34,8 +34,8 @@ Value reactTrainModelNative(int argCount, Value* args) {
     ObjDict* model = newDict();
     push(OBJ_VAL(model));
 
-    dictSet(model, OBJ_VAL(copyString("model_type", 10)), OBJ_VAL(copyString("FullstackRudyTransformer", 24)));
-    dictSet(model, OBJ_VAL(copyString("framework", 9)), OBJ_VAL(copyString("Rudy-Native-AI-Engine", 21)));
+    dictSetByCString(model, "model_type", OBJ_VAL(copyString("FullstackRudyTransformer", 24)));
+    dictSetByCString(model, "framework", OBJ_VAL(copyString("Rudy-Native-AI-Engine", 21)));
     dictSet(model, OBJ_VAL(copyString("vocab_size", 10)), INT_VAL(1024));
     dictSet(model, OBJ_VAL(copyString("hidden_dim", 10)), INT_VAL(128));
 
@@ -52,7 +52,7 @@ Value reactTrainModelNative(int argCount, Value* args) {
 
     ObjDict* denseLayer = newDict();
     push(OBJ_VAL(denseLayer));
-    dictSet(denseLayer, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("dense_projection", 16)));
+    dictSetByCString(denseLayer, "name", OBJ_VAL(copyString("dense_projection", 16)));
     dictSet(denseLayer, OBJ_VAL(copyString("weight", 6)), OBJ_VAL(wTensor));
     listAppend(layers, OBJ_VAL(denseLayer));
 
@@ -72,7 +72,7 @@ Value reactTrainModelNative(int argCount, Value* args) {
     // Export trained model to binary .rmdl format
     ObjDict* extraMeta = newDict();
     push(OBJ_VAL(extraMeta));
-    dictSet(extraMeta, OBJ_VAL(copyString("task", 4)), OBJ_VAL(copyString("fullstack_code_synthesis", 24)));
+    dictSetByCString(extraMeta, "task", OBJ_VAL(copyString("fullstack_code_synthesis", 24)));
     dictSet(extraMeta, OBJ_VAL(copyString("trained_epochs", 14)), INT_VAL(epochs));
     dictSet(extraMeta, OBJ_VAL(copyString("final_loss", 10)), FLOAT_VAL(loss));
 
@@ -82,11 +82,11 @@ Value reactTrainModelNative(int argCount, Value* args) {
     // Construct training report
     ObjDict* report = newDict();
     push(OBJ_VAL(report));
-    dictSet(report, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString(exported ? "TRAINED_AND_EXPORTED" : "TRAINED_EXPORT_FAILED", exported ? 20 : 21)));
+    dictSetByCString(report, "status", OBJ_VAL(copyString(exported ? "TRAINED_AND_EXPORTED" : "TRAINED_EXPORT_FAILED", exported ? 20 : 21)));
     dictSet(report, OBJ_VAL(copyString("epochs", 6)), INT_VAL(epochs));
     dictSet(report, OBJ_VAL(copyString("learning_rate", 13)), FLOAT_VAL(lr));
     dictSet(report, OBJ_VAL(copyString("final_loss", 10)), FLOAT_VAL(loss));
-    dictSet(report, OBJ_VAL(copyString("output_path", 11)), OBJ_VAL(copyString(outputPath, (int)strlen(outputPath))));
+    dictSetByCString(report, "output_path", OBJ_VAL(copyString(outputPath, (int)strlen(outputPath))));
     dictSet(report, OBJ_VAL(copyString("weights_exported", 16)), BOOL_VAL(exported));
 
     pop(); // report
@@ -132,9 +132,9 @@ Value reactPredictEndpointNative(int argCount, Value* args) {
 
     ObjDict* pred = newDict();
     push(OBJ_VAL(pred));
-    dictSet(pred, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(method, (int)strlen(method))));
-    dictSet(pred, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(path, (int)strlen(path))));
-    dictSet(pred, OBJ_VAL(copyString("suggested_handler", 17)), OBJ_VAL(copyString(handlerName, (int)strlen(handlerName))));
+    dictSetByCString(pred, "method", OBJ_VAL(copyString(method, (int)strlen(method))));
+    dictSetByCString(pred, "path", OBJ_VAL(copyString(path, (int)strlen(path))));
+    dictSetByCString(pred, "suggested_handler", OBJ_VAL(copyString(handlerName, (int)strlen(handlerName))));
     dictSet(pred, OBJ_VAL(copyString("confidence", 10)), FLOAT_VAL(0.965));
 
     pop();
@@ -343,10 +343,10 @@ Value reactExportFullstackGraphNative(int argCount, Value* args) {
 
         ObjDict* node = newDict();
         push(OBJ_VAL(node));
-        dictSet(node, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString(rId, (int)strlen(rId))));
-        dictSet(node, OBJ_VAL(copyString("label", 5)), OBJ_VAL(copyString(pathStr, (int)strlen(pathStr))));
-        dictSet(node, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("backend_route", 13)));
-        dictSet(node, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(methodStr, (int)strlen(methodStr))));
+        dictSetByCString(node, "id", OBJ_VAL(copyString(rId, (int)strlen(rId))));
+        dictSetByCString(node, "label", OBJ_VAL(copyString(pathStr, (int)strlen(pathStr))));
+        dictSetByCString(node, "type", OBJ_VAL(copyString("backend_route", 13)));
+        dictSetByCString(node, "method", OBJ_VAL(copyString(methodStr, (int)strlen(methodStr))));
         listAppend(nodes, OBJ_VAL(node));
         pop();
     }
@@ -371,9 +371,9 @@ Value reactExportFullstackGraphNative(int argCount, Value* args) {
 
         ObjDict* node = newDict();
         push(OBJ_VAL(node));
-        dictSet(node, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString(cId, (int)strlen(cId))));
-        dictSet(node, OBJ_VAL(copyString("label", 5)), OBJ_VAL(copyString(compName, (int)strlen(compName))));
-        dictSet(node, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("frontend_component", 18)));
+        dictSetByCString(node, "id", OBJ_VAL(copyString(cId, (int)strlen(cId))));
+        dictSetByCString(node, "label", OBJ_VAL(copyString(compName, (int)strlen(compName))));
+        dictSetByCString(node, "type", OBJ_VAL(copyString("frontend_component", 18)));
         listAppend(nodes, OBJ_VAL(node));
         pop();
 
@@ -383,9 +383,9 @@ Value reactExportFullstackGraphNative(int argCount, Value* args) {
 
             ObjDict* edge = newDict();
             push(OBJ_VAL(edge));
-            dictSet(edge, OBJ_VAL(copyString("source", 6)), OBJ_VAL(copyString(cId, (int)strlen(cId))));
-            dictSet(edge, OBJ_VAL(copyString("target", 6)), OBJ_VAL(copyString(targetId, (int)strlen(targetId))));
-            dictSet(edge, OBJ_VAL(copyString("relation", 8)), OBJ_VAL(copyString("invokes", 7)));
+            dictSetByCString(edge, "source", OBJ_VAL(copyString(cId, (int)strlen(cId))));
+            dictSetByCString(edge, "target", OBJ_VAL(copyString(targetId, (int)strlen(targetId))));
+            dictSetByCString(edge, "relation", OBJ_VAL(copyString("invokes", 7)));
             listAppend(edges, OBJ_VAL(edge));
             pop();
         }
@@ -393,7 +393,7 @@ Value reactExportFullstackGraphNative(int argCount, Value* args) {
 
     ObjDict* graph = newDict();
     push(OBJ_VAL(graph));
-    dictSet(graph, OBJ_VAL(copyString("schema", 6)), OBJ_VAL(copyString("rudy.c4.graph.v1", 16)));
+    dictSetByCString(graph, "schema", OBJ_VAL(copyString("rudy.c4.graph.v1", 16)));
     dictSet(graph, OBJ_VAL(copyString("nodes", 5)), OBJ_VAL(nodes));
     dictSet(graph, OBJ_VAL(copyString("edges", 5)), OBJ_VAL(edges));
 

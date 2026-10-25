@@ -391,8 +391,8 @@ Value luaNewStateNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("LuaState", 8)));
-    dictSet(dict, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("5.4.6", 5)));
+    dictSetByCString(dict, "type", OBJ_VAL(copyString("LuaState", 8)));
+    dictSetByCString(dict, "version", OBJ_VAL(copyString("5.4.6", 5)));
     pop();
     return OBJ_VAL(dict);
 }

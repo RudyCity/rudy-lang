@@ -22,7 +22,7 @@ Value webJsonNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
     dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL((argc >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : 200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
+    dictSetByCString(res, "type", OBJ_VAL(copyString("application/json", 16)));
     dictSet(res, OBJ_VAL(copyString("data", 4)), args[0]);
     return pop();
 }
@@ -32,7 +32,7 @@ Value webHtmlNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
     dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL((argc >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : 200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/html; charset=utf-8", 24)));
+    dictSetByCString(res, "type", OBJ_VAL(copyString("text/html; charset=utf-8", 24)));
     dictSet(res, OBJ_VAL(copyString("body", 4)), args[0]);
     return pop();
 }
@@ -42,7 +42,7 @@ Value webTextNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
     dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL((argc >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : 200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/plain", 10)));
+    dictSetByCString(res, "type", OBJ_VAL(copyString("text/plain", 10)));
     dictSet(res, OBJ_VAL(copyString("body", 4)), args[0]);
     return pop();
 }
@@ -52,7 +52,7 @@ Value webRedirectNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
     dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL((argc >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : 302));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("redirect", 8)));
+    dictSetByCString(res, "type", OBJ_VAL(copyString("redirect", 8)));
     dictSet(res, OBJ_VAL(copyString("location", 8)), args[0]);
     return pop();
 }
@@ -61,9 +61,9 @@ Value webCorsNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* middleware = newDict();
     push(OBJ_VAL(middleware));
-    dictSet(middleware, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("cors", 4)));
+    dictSetByCString(middleware, "name", OBJ_VAL(copyString("cors", 4)));
     dictSet(middleware, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
-    dictSet(middleware, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(copyString("Access-Control-Allow-Origin: *", 30)));
+    dictSetByCString(middleware, "headers", OBJ_VAL(copyString("Access-Control-Allow-Origin: *", 30)));
     return pop();
 }
 
@@ -71,7 +71,7 @@ Value webLoggerNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* middleware = newDict();
     push(OBJ_VAL(middleware));
-    dictSet(middleware, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("logger", 6)));
+    dictSetByCString(middleware, "name", OBJ_VAL(copyString("logger", 6)));
     dictSet(middleware, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
     return pop();
 }
@@ -147,18 +147,18 @@ Value webHelmetNative(int argc, Value* args) {
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
 
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("helmet", 6)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("helmet", 6)));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
 
     ObjDict* headers = newDict();
     push(OBJ_VAL(headers));
-    dictSet(headers, OBJ_VAL(copyString("X-Content-Type-Options", 22)), OBJ_VAL(copyString("nosniff", 7)));
-    dictSet(headers, OBJ_VAL(copyString("X-Frame-Options", 15)), OBJ_VAL(copyString("DENY", 4)));
-    dictSet(headers, OBJ_VAL(copyString("X-XSS-Protection", 16)), OBJ_VAL(copyString("1; mode=block", 13)));
-    dictSet(headers, OBJ_VAL(copyString("Strict-Transport-Security", 25)), OBJ_VAL(copyString("max-age=31536000; includeSubDomains", 35)));
-    dictSet(headers, OBJ_VAL(copyString("Content-Security-Policy", 23)), OBJ_VAL(copyString("default-src 'self'", 18)));
-    dictSet(headers, OBJ_VAL(copyString("Referrer-Policy", 15)), OBJ_VAL(copyString("no-referrer", 11)));
-    dictSet(headers, OBJ_VAL(copyString("X-Permitted-Cross-Domain-Policies", 33)), OBJ_VAL(copyString("none", 4)));
+    dictSetByCString(headers, "X-Content-Type-Options", OBJ_VAL(copyString("nosniff", 7)));
+    dictSetByCString(headers, "X-Frame-Options", OBJ_VAL(copyString("DENY", 4)));
+    dictSetByCString(headers, "X-XSS-Protection", OBJ_VAL(copyString("1; mode=block", 13)));
+    dictSetByCString(headers, "Strict-Transport-Security", OBJ_VAL(copyString("max-age=31536000; includeSubDomains", 35)));
+    dictSetByCString(headers, "Content-Security-Policy", OBJ_VAL(copyString("default-src 'self'", 18)));
+    dictSetByCString(headers, "Referrer-Policy", OBJ_VAL(copyString("no-referrer", 11)));
+    dictSetByCString(headers, "X-Permitted-Cross-Domain-Policies", OBJ_VAL(copyString("none", 4)));
 
     dictSet(mw, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(headers));
     pop(); // headers
@@ -186,7 +186,7 @@ Value webCsrfNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("csrf", 4)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("csrf", 4)));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
     return pop();
 }
@@ -336,8 +336,7 @@ bool webContextCookieDispatch(ObjDict* c, const char* methodName, int argCount, 
 
         Value rhVal;
         if (dictGetByCString(c, "res_headers", &rhVal) && IS_DICT(rhVal)) {
-            dictSet(AS_DICT(rhVal), OBJ_VAL(copyString("Set-Cookie", 10)),
-                    OBJ_VAL(copyString(cookieStr, (int)strlen(cookieStr))));
+            dictSetByCString(AS_DICT(rhVal), "Set-Cookie", OBJ_VAL(copyString(cookieStr, (int)strlen(cookieStr))));
         }
         *outResult = OBJ_VAL(c);
         return true;
@@ -454,7 +453,7 @@ Value webValidateNative(int argc, Value* args) {
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
         dictSet(res, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
-        dictSet(res, OBJ_VAL(copyString("errors", 6)), OBJ_VAL(newList()));
+        dictSetByCString(res, "errors", OBJ_VAL(newList()));
         return pop();
     }
     return runValidation(AS_DICT(args[0]), AS_DICT(args[1]));
@@ -468,11 +467,11 @@ ObjDict* createWebGroup(ObjDict* app, const char* prefix) {
     ObjDict* grp = newDict();
     push(OBJ_VAL(grp));
 
-    dictSet(grp, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebGroup", 8)));
-    dictSet(grp, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("WebGroup", 8)));
+    dictSetByCString(grp, "_type", OBJ_VAL(copyString("WebGroup", 8)));
+    dictSetByCString(grp, "type", OBJ_VAL(copyString("WebGroup", 8)));
     dictSet(grp, OBJ_VAL(copyString("app", 3)), OBJ_VAL(app));
-    dictSet(grp, OBJ_VAL(copyString("prefix", 6)), OBJ_VAL(copyString(prefix ? prefix : "", (int)strlen(prefix ? prefix : ""))));
-    dictSet(grp, OBJ_VAL(copyString("middlewares", 11)), OBJ_VAL(newList()));
+    dictSetByCString(grp, "prefix", OBJ_VAL(copyString(prefix ? prefix : "", (int)strlen(prefix ? prefix : ""))));
+    dictSetByCString(grp, "middlewares", OBJ_VAL(newList()));
 
     return AS_DICT(pop());
 }
@@ -499,8 +498,8 @@ static void groupAddRouteWithMiddlewares(ObjDict* grp, const char* method, const
     ObjList* rList = AS_LIST(routesVal);
     ObjDict* entry = newDict();
     push(OBJ_VAL(entry));
-    dictSet(entry, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(method, (int)strlen(method))));
-    dictSet(entry, OBJ_VAL(copyString("pattern", 7)), OBJ_VAL(copyString(fullPattern, (int)strlen(fullPattern))));
+    dictSetByCString(entry, "method", OBJ_VAL(copyString(method, (int)strlen(method))));
+    dictSetByCString(entry, "pattern", OBJ_VAL(copyString(fullPattern, (int)strlen(fullPattern))));
     dictSet(entry, OBJ_VAL(copyString("handler", 7)), handler);
 
     if (mwCount > 0 && mws) {
@@ -712,8 +711,8 @@ Value webSwaggerUiNative(int argc, Value* args) {
 static Value wrapTestResponse(Value rawRes) {
     ObjDict* tr = newDict();
     push(OBJ_VAL(tr));
-    dictSet(tr, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebTestResponse", 15)));
-    dictSet(tr, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("WebTestResponse", 15)));
+    dictSetByCString(tr, "_type", OBJ_VAL(copyString("WebTestResponse", 15)));
+    dictSetByCString(tr, "type", OBJ_VAL(copyString("WebTestResponse", 15)));
     dictSet(tr, OBJ_VAL(copyString("raw", 3)), rawRes);
 
     int st = 200;
@@ -777,8 +776,8 @@ Value webTestClientNative(int argc, Value* args) {
     }
     ObjDict* tc = newDict();
     push(OBJ_VAL(tc));
-    dictSet(tc, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebTestClient", 13)));
-    dictSet(tc, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("WebTestClient", 13)));
+    dictSetByCString(tc, "_type", OBJ_VAL(copyString("WebTestClient", 13)));
+    dictSetByCString(tc, "type", OBJ_VAL(copyString("WebTestClient", 13)));
     dictSet(tc, OBJ_VAL(copyString("app", 3)), args[0]);
     return pop();
 }
@@ -793,7 +792,7 @@ bool webTestClientDispatchMethod(Value receiver, const char* methodName, int arg
         if (argCount < 1 || !IS_STRING(args[0])) return false;
         ObjDict* req = newDict();
         push(OBJ_VAL(req));
-        dictSet(req, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(strcmp(methodName, "get") == 0 ? "GET" : "DELETE",
+        dictSetByCString(req, "method", OBJ_VAL(copyString(strcmp(methodName, "get") == 0 ? "GET" : "DELETE",
                 strcmp(methodName, "get") == 0 ? 3 : 6)));
         dictSet(req, OBJ_VAL(copyString("url", 3)), args[0]);
         if (argCount >= 2 && IS_DICT(args[1])) {
@@ -816,7 +815,7 @@ bool webTestClientDispatchMethod(Value receiver, const char* methodName, int arg
 
         ObjDict* req = newDict();
         push(OBJ_VAL(req));
-        dictSet(req, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(mStr, (int)strlen(mStr))));
+        dictSetByCString(req, "method", OBJ_VAL(copyString(mStr, (int)strlen(mStr))));
         dictSet(req, OBJ_VAL(copyString("url", 3)), args[0]);
         if (argCount >= 2) {
             dictSet(req, OBJ_VAL(copyString("body", 4)), args[1]);

@@ -774,7 +774,7 @@ Value jwtDecodeNative(int argCount, Value* args) {
     if (!sigValid) {
         dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
         dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
-        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Invalid signature", 17)));
+        dictSetByCString(dict, "error", OBJ_VAL(copyString("Invalid signature", 17)));
         pop();
         return OBJ_VAL(dict);
     }
@@ -846,7 +846,7 @@ Value jwtDecodeNative(int argCount, Value* args) {
             dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
             dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
             dictSet(dict, OBJ_VAL(copyString("expired", 7)), BOOL_VAL(true));
-            dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Token expired", 13)));
+            dictSetByCString(dict, "error", OBJ_VAL(copyString("Token expired", 13)));
             pop();
             return OBJ_VAL(dict);
         }

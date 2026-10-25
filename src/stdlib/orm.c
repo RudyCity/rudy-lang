@@ -28,7 +28,7 @@ static Value qbWhereNative(int argCount, Value* args) {
         runtimeError("where() requires a SQL condition string.");
         return NONE_VAL;
     }
-    dictSet(self, OBJ_VAL(copyString("where_clause", 12)), OBJ_VAL(copyString(cond, (int)strlen(cond))));
+    dictSetByCString(self, "where_clause", OBJ_VAL(copyString(cond, (int)strlen(cond))));
     return OBJ_VAL(self);
 }
 
@@ -96,7 +96,7 @@ static Value qbOrderByNative(int argCount, Value* args) {
     }
     char orderBuf[256];
     snprintf(orderBuf, sizeof(orderBuf), "%s %s", col, dir);
-    dictSet(self, OBJ_VAL(copyString("order_clause", 12)), OBJ_VAL(copyString(orderBuf, (int)strlen(orderBuf))));
+    dictSetByCString(self, "order_clause", OBJ_VAL(copyString(orderBuf, (int)strlen(orderBuf))));
     return OBJ_VAL(self);
 }
 
@@ -145,12 +145,12 @@ Value ormCreateQueryBuilder(int argCount, Value* args) {
     ObjDict* qb = newDict();
     push(OBJ_VAL(qb));
 
-    dictSet(qb, OBJ_VAL(copyString("table", 5)), OBJ_VAL(copyString(tableName, (int)strlen(tableName))));
-    dictSet(qb, OBJ_VAL(copyString("where", 5)), OBJ_VAL(newNative(qbWhereNative, "where", -1)));
-    dictSet(qb, OBJ_VAL(copyString("limit", 5)), OBJ_VAL(newNative(qbLimitNative, "limit", -1)));
-    dictSet(qb, OBJ_VAL(copyString("offset", 6)), OBJ_VAL(newNative(qbOffsetNative, "offset", -1)));
-    dictSet(qb, OBJ_VAL(copyString("order_by", 8)), OBJ_VAL(newNative(qbOrderByNative, "order_by", -1)));
-    dictSet(qb, OBJ_VAL(copyString("to_sql", 6)), OBJ_VAL(newNative(qbToSqlNative, "to_sql", -1)));
+    dictSetByCString(qb, "table", OBJ_VAL(copyString(tableName, (int)strlen(tableName))));
+    dictSetByCString(qb, "where", OBJ_VAL(newNative(qbWhereNative, "where", -1)));
+    dictSetByCString(qb, "limit", OBJ_VAL(newNative(qbLimitNative, "limit", -1)));
+    dictSetByCString(qb, "offset", OBJ_VAL(newNative(qbOffsetNative, "offset", -1)));
+    dictSetByCString(qb, "order_by", OBJ_VAL(newNative(qbOrderByNative, "order_by", -1)));
+    dictSetByCString(qb, "to_sql", OBJ_VAL(newNative(qbToSqlNative, "to_sql", -1)));
 
     lastCreatedQb = qb;
     return pop();
@@ -163,7 +163,7 @@ Value ormCreateField(int argCount, Value* args) {
 
     ObjDict* field = newDict();
     push(OBJ_VAL(field));
-    dictSet(field, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString(fieldType, (int)strlen(fieldType))));
+    dictSetByCString(field, "type", OBJ_VAL(copyString(fieldType, (int)strlen(fieldType))));
     dictSet(field, OBJ_VAL(copyString("primary_key", 11)), BOOL_VAL(isPk));
     dictSet(field, OBJ_VAL(copyString("nullable", 8)), BOOL_VAL(isNullable));
     return pop();
@@ -245,11 +245,14 @@ Value ormCreateModel(int argCount, Value* args) {
 
     ObjDict* model = newDict();
     push(OBJ_VAL(model));
+    push(fieldsDict); /* KI-27 (T31): the default dict is a fresh C
+                       * local across model's allocations */
 
-    dictSet(model, OBJ_VAL(copyString("table", 5)), OBJ_VAL(copyString(tableName, (int)strlen(tableName))));
+    dictSetByCString(model, "table", OBJ_VAL(copyString(tableName, (int)strlen(tableName))));
     dictSet(model, OBJ_VAL(copyString("fields", 6)), fieldsDict);
-    dictSet(model, OBJ_VAL(copyString("schema_sql", 10)), OBJ_VAL(newNative(modelSchemaSqlNative, "schema_sql", -1)));
-    dictSet(model, OBJ_VAL(copyString("query", 5)), OBJ_VAL(newNative(modelQueryNative, "query", -1)));
+    pop(); /* KI-27 (T31): fieldsDict */
+    dictSetByCString(model, "schema_sql", OBJ_VAL(newNative(modelSchemaSqlNative, "schema_sql", -1)));
+    dictSetByCString(model, "query", OBJ_VAL(newNative(modelQueryNative, "query", -1)));
 
     lastCreatedModel = model;
     return pop();

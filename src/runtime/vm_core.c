@@ -15,6 +15,7 @@ void resetStack(void) {
     vm.activeExceptionCount = 0;
     vm.exceptionRaised = false;
     vm.lastTraceback = NONE_VAL;
+    vm.kwCallDict = NONE_VAL; /* KI-27 (T31) */
     for (int i = 0; i < 32; i++) vm.activeExceptionStack[i] = NONE_VAL;
     memset(vm.frames, 0, sizeof(vm.frames));
 }

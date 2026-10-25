@@ -602,9 +602,9 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
     ObjDict* mDict = AS_DICT(loaded);
     push(loaded);
     if (!pureMode) {
-        dictSet(mDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(modelPath, (int)strlen(modelPath))));
+        dictSetByCString(mDict, "filepath", OBJ_VAL(copyString(modelPath, (int)strlen(modelPath))));
         if (loraPath && strlen(loraPath) > 0) {
-            dictSet(mDict, OBJ_VAL(copyString("lora", 4)), OBJ_VAL(copyString(loraPath, (int)strlen(loraPath))));
+            dictSetByCString(mDict, "lora", OBJ_VAL(copyString(loraPath, (int)strlen(loraPath))));
         }
         if (nvmeCacheMb > 0) {
             dictSetByCString(mDict, "nvme_cache", INT_VAL(nvmeCacheMb));
@@ -698,9 +698,9 @@ int rmdlRunTextGenerationCliSpeculative(const char* modelPath, const char* draft
     ObjDict* targetDict = AS_DICT(targetLoaded);
     push(targetLoaded);
 
-    dictSet(targetDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(modelPath, (int)strlen(modelPath))));
+    dictSetByCString(targetDict, "filepath", OBJ_VAL(copyString(modelPath, (int)strlen(modelPath))));
     if (loraPath && strlen(loraPath) > 0) {
-        dictSet(targetDict, OBJ_VAL(copyString("lora", 4)), OBJ_VAL(copyString(loraPath, (int)strlen(loraPath))));
+        dictSetByCString(targetDict, "lora", OBJ_VAL(copyString(loraPath, (int)strlen(loraPath))));
     }
     if (useGpu) {
         dictSetByCString(targetDict, "use_gpu", BOOL_VAL(true));
@@ -711,7 +711,7 @@ int rmdlRunTextGenerationCliSpeculative(const char* modelPath, const char* draft
     if (!IS_NONE(draftLoaded) && IS_DICT(draftLoaded)) {
         draftDict = AS_DICT(draftLoaded);
         push(draftLoaded);
-        dictSet(draftDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(draftPath, (int)strlen(draftPath))));
+        dictSetByCString(draftDict, "filepath", OBJ_VAL(copyString(draftPath, (int)strlen(draftPath))));
         if (useGpu) {
             dictSetByCString(draftDict, "use_gpu", BOOL_VAL(true));
         }

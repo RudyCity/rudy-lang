@@ -90,7 +90,7 @@ Value webBasicAuthNative(int argc, Value* args) {
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
 
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("basic_auth", 10)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("basic_auth", 10)));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
 
     if (argc >= 1 && IS_STRING(args[0])) {
@@ -112,7 +112,7 @@ Value webBodyLimitNative(int argc, Value* args) {
         maxBytes = AS_INT(args[0]);
     }
 
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("body_limit", 10)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("body_limit", 10)));
     dictSet(mw, OBJ_VAL(copyString("max_bytes", 9)), INT_VAL(maxBytes));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
 
@@ -128,7 +128,7 @@ Value webTimeoutNative(int argc, Value* args) {
         ms = AS_INT(args[0]);
     }
 
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("timeout", 7)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("timeout", 7)));
     dictSet(mw, OBJ_VAL(copyString("ms", 2)), INT_VAL(ms));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
 
@@ -140,7 +140,7 @@ Value webCompressNative(int argc, Value* args) {
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
 
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("compress", 8)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("compress", 8)));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
 
     return pop();
@@ -269,8 +269,8 @@ bool webContextFormDispatch(ObjDict* c, const char* methodName, int argCount, Va
         push(OBJ_VAL(fObj));
         char mockName[64];
         snprintf(mockName, sizeof(mockName), "%s_upload.dat", fieldName);
-        dictSet(fObj, OBJ_VAL(copyString("filename", 8)), OBJ_VAL(copyString(mockName, (int)strlen(mockName))));
-        dictSet(fObj, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/octet-stream", 24)));
+        dictSetByCString(fObj, "filename", OBJ_VAL(copyString(mockName, (int)strlen(mockName))));
+        dictSetByCString(fObj, "type", OBJ_VAL(copyString("application/octet-stream", 24)));
         dictSet(fObj, OBJ_VAL(copyString("size", 4)), INT_VAL(0));
         *outResult = pop();
         return true;
@@ -303,8 +303,8 @@ bool webContextDownloadDispatch(ObjDict* c, int argCount, Value* args, Value* ou
         ObjDict* nf = newDict();
         push(OBJ_VAL(nf));
         dictSet(nf, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
-        dictSet(nf, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/plain", 10)));
-        dictSet(nf, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("404 File Not Found", 18)));
+        dictSetByCString(nf, "type", OBJ_VAL(copyString("text/plain", 10)));
+        dictSetByCString(nf, "body", OBJ_VAL(copyString("404 File Not Found", 18)));
         *outResult = pop();
         return true;
     }
@@ -329,9 +329,9 @@ bool webContextDownloadDispatch(ObjDict* c, int argCount, Value* args, Value* ou
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
     dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL(200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString(mime, (int)strlen(mime))));
-    dictSet(res, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString(buf, (int)rd)));
-    dictSet(res, OBJ_VAL(copyString("Content-Disposition", 19)), OBJ_VAL(copyString(dispHdr, (int)strlen(dispHdr))));
+    dictSetByCString(res, "type", OBJ_VAL(copyString(mime, (int)strlen(mime))));
+    dictSetByCString(res, "body", OBJ_VAL(copyString(buf, (int)rd)));
+    dictSetByCString(res, "Content-Disposition", OBJ_VAL(copyString(dispHdr, (int)strlen(dispHdr))));
     free(buf);
 
     Value rhVal;
@@ -369,8 +369,7 @@ bool webContextClearCookieDispatch(ObjDict* c, int argCount, Value* args, Value*
 
     Value rhVal;
     if (dictGetByCString(c, "res_headers", &rhVal) && IS_DICT(rhVal)) {
-        dictSet(AS_DICT(rhVal), OBJ_VAL(copyString("Set-Cookie", 10)),
-                OBJ_VAL(copyString(clearCookieHdr, (int)strlen(clearCookieHdr))));
+        dictSetByCString(AS_DICT(rhVal), "Set-Cookie", OBJ_VAL(copyString(clearCookieHdr, (int)strlen(clearCookieHdr))));
     }
 
     *outResult = OBJ_VAL(c);
@@ -387,8 +386,8 @@ Value webStaticFileNative(int argc, Value* args) {
         ObjDict* nf = newDict();
         push(OBJ_VAL(nf));
         dictSet(nf, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
-        dictSet(nf, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/plain", 10)));
-        dictSet(nf, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("404 Not Found", 13)));
+        dictSetByCString(nf, "type", OBJ_VAL(copyString("text/plain", 10)));
+        dictSetByCString(nf, "body", OBJ_VAL(copyString("404 Not Found", 13)));
         return pop();
     }
     fseek(f, 0, SEEK_END);
@@ -407,8 +406,8 @@ Value webStaticFileNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
     dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL(200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString(mime, (int)strlen(mime))));
-    dictSet(res, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString(buf, (int)rd)));
+    dictSetByCString(res, "type", OBJ_VAL(copyString(mime, (int)strlen(mime))));
+    dictSetByCString(res, "body", OBJ_VAL(copyString(buf, (int)rd)));
     free(buf);
     return pop();
 }
@@ -488,7 +487,7 @@ Value webTimingNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("timing", 6)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("timing", 6)));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
     return pop();
 }
@@ -496,7 +495,7 @@ Value webTimingNative(int argc, Value* args) {
 Value webBearerAuthNative(int argc, Value* args) {
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("bearer_auth", 11)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("bearer_auth", 11)));
     if (argc >= 1 && IS_STRING(args[0])) dictSet(mw, OBJ_VAL(copyString("token", 5)), args[0]);
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
     return pop();
@@ -508,10 +507,9 @@ Value webJwtAuthNative(int argc, Value* args) {
     }
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("jwt_auth", 8)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("jwt_auth", 8)));
     dictSet(mw, OBJ_VAL(copyString("secret", 6)), args[0]);
-    dictSet(mw, OBJ_VAL(copyString("alg", 3)),
-            OBJ_VAL(copyString((argc >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "HS256",
+    dictSetByCString(mw, "alg", OBJ_VAL(copyString((argc >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "HS256",
                                (int)strlen((argc >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "HS256"))));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
     return pop();
@@ -521,7 +519,7 @@ Value webRequestIdNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("request_id", 10)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("request_id", 10)));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
     return pop();
 }
@@ -529,7 +527,7 @@ Value webRequestIdNative(int argc, Value* args) {
 Value webIpFilterNative(int argc, Value* args) {
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("ip_filter", 9)));
+    dictSetByCString(mw, "name", OBJ_VAL(copyString("ip_filter", 9)));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
 
     if (argc >= 1 && IS_DICT(args[0])) {
@@ -573,31 +571,28 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
     const char* nameStr = AS_CSTRING(nameVal);
 
     if (strcmp(nameStr, "cors") == 0) {
-        dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
-        dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Allow-Methods", 28)),
-                OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 44)));
-        dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Allow-Headers", 28)),
-                OBJ_VAL(copyString("Content-Type, Authorization, X-Requested-With, X-CSRF-Token, X-Request-Id", 73)));
-        dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Max-Age", 22)), OBJ_VAL(copyString("86400", 5)));
+        dictSetByCString(resHeaders, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
+        dictSetByCString(resHeaders, "Access-Control-Allow-Methods", OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 44)));
+        dictSetByCString(resHeaders, "Access-Control-Allow-Headers", OBJ_VAL(copyString("Content-Type, Authorization, X-Requested-With, X-CSRF-Token, X-Request-Id", 73)));
+        dictSetByCString(resHeaders, "Access-Control-Max-Age", OBJ_VAL(copyString("86400", 5)));
         return true;
     }
 
     if (strcmp(nameStr, "helmet") == 0 || strcmp(nameStr, "secure_headers") == 0) {
-        dictSet(resHeaders, OBJ_VAL(copyString("X-Content-Type-Options", 22)), OBJ_VAL(copyString("nosniff", 7)));
-        dictSet(resHeaders, OBJ_VAL(copyString("X-Frame-Options", 15)), OBJ_VAL(copyString("DENY", 4)));
-        dictSet(resHeaders, OBJ_VAL(copyString("X-XSS-Protection", 16)), OBJ_VAL(copyString("1; mode=block", 13)));
-        dictSet(resHeaders, OBJ_VAL(copyString("Strict-Transport-Security", 25)),
-                OBJ_VAL(copyString("max-age=31536000; includeSubDomains", 35)));
+        dictSetByCString(resHeaders, "X-Content-Type-Options", OBJ_VAL(copyString("nosniff", 7)));
+        dictSetByCString(resHeaders, "X-Frame-Options", OBJ_VAL(copyString("DENY", 4)));
+        dictSetByCString(resHeaders, "X-XSS-Protection", OBJ_VAL(copyString("1; mode=block", 13)));
+        dictSetByCString(resHeaders, "Strict-Transport-Security", OBJ_VAL(copyString("max-age=31536000; includeSubDomains", 35)));
         return true;
     }
 
     if (strcmp(nameStr, "timing") == 0) {
-        dictSet(resHeaders, OBJ_VAL(copyString("Server-Timing", 13)), OBJ_VAL(copyString("edge;dur=0.02", 13)));
+        dictSetByCString(resHeaders, "Server-Timing", OBJ_VAL(copyString("edge;dur=0.02", 13)));
         return true;
     }
 
     if (strcmp(nameStr, "compress") == 0) {
-        dictSet(resHeaders, OBJ_VAL(copyString("Content-Encoding", 16)), OBJ_VAL(copyString("gzip", 4)));
+        dictSetByCString(resHeaders, "Content-Encoding", OBJ_VAL(copyString("gzip", 4)));
         return true;
     }
 
@@ -606,7 +601,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
         if (dictGetByCString(mw, "ms", &msVal) && IS_INT(msVal)) {
             char tHdr[64];
             snprintf(tHdr, sizeof(tHdr), "%lldms", (long long)AS_INT(msVal));
-            dictSet(resHeaders, OBJ_VAL(copyString("X-Response-Timeout", 18)), OBJ_VAL(copyString(tHdr, (int)strlen(tHdr))));
+            dictSetByCString(resHeaders, "X-Response-Timeout", OBJ_VAL(copyString(tHdr, (int)strlen(tHdr))));
         }
         return true;
     }
@@ -626,10 +621,10 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 ObjDict* pl = newDict();
                 push(OBJ_VAL(pl));
                 dictSet(pl, OBJ_VAL(copyString("status", 6)), INT_VAL(413));
-                dictSet(pl, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                dictSet(pl, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Payload Too Large\"}", 28)));
+                dictSetByCString(pl, "type", OBJ_VAL(copyString("application/json", 16)));
+                dictSetByCString(pl, "body", OBJ_VAL(copyString("{\"error\":\"Payload Too Large\"}", 28)));
                 if (corsEnabled) {
-                    dictSet(pl, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                    dictSetByCString(pl, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                 }
                 *outEarlyResponse = pop();
                 return true;
@@ -666,11 +661,10 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 ObjDict* forb = newDict();
                 push(OBJ_VAL(forb));
                 dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
-                dictSet(forb, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                dictSet(forb, OBJ_VAL(copyString("body", 4)),
-                        OBJ_VAL(copyString("{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", 50)));
+                dictSetByCString(forb, "type", OBJ_VAL(copyString("application/json", 16)));
+                dictSetByCString(forb, "body", OBJ_VAL(copyString("{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", 50)));
                 if (corsEnabled) {
-                    dictSet(forb, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                    dictSetByCString(forb, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                 }
                 *outEarlyResponse = pop();
                 return true;
@@ -695,9 +689,9 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 ObjDict* unauth = newDict();
                 push(OBJ_VAL(unauth));
                 dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
-                dictSet(unauth, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Unauthorized\"}", 24)));
+                dictSetByCString(unauth, "body", OBJ_VAL(copyString("{\"error\":\"Unauthorized\"}", 24)));
                 if (corsEnabled) {
-                    dictSet(unauth, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                    dictSetByCString(unauth, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                 }
                 *outEarlyResponse = pop();
                 return true;
@@ -719,10 +713,10 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 ObjDict* unauth = newDict();
                 push(OBJ_VAL(unauth));
                 dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
-                dictSet(unauth, OBJ_VAL(copyString("WWW-Authenticate", 16)), OBJ_VAL(copyString("Basic realm=\"Restricted\"", 25)));
-                dictSet(unauth, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Unauthorized\"}", 24)));
+                dictSetByCString(unauth, "WWW-Authenticate", OBJ_VAL(copyString("Basic realm=\"Restricted\"", 25)));
+                dictSetByCString(unauth, "body", OBJ_VAL(copyString("{\"error\":\"Unauthorized\"}", 24)));
                 if (corsEnabled) {
-                    dictSet(unauth, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                    dictSetByCString(unauth, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                 }
                 *outEarlyResponse = pop();
                 return true;
@@ -774,10 +768,10 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 ObjDict* unauth = newDict();
                 push(OBJ_VAL(unauth));
                 dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
-                dictSet(unauth, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                dictSet(unauth, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Unauthorized: Invalid or expired JWT token\"}", 54)));
+                dictSetByCString(unauth, "type", OBJ_VAL(copyString("application/json", 16)));
+                dictSetByCString(unauth, "body", OBJ_VAL(copyString("{\"error\":\"Unauthorized: Invalid or expired JWT token\"}", 54)));
                 if (corsEnabled) {
-                    dictSet(unauth, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                    dictSetByCString(unauth, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                 }
                 *outEarlyResponse = pop();
                 return true;
@@ -807,9 +801,9 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                     ObjDict* forb = newDict();
                     push(OBJ_VAL(forb));
                     dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
-                    dictSet(forb, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                    dictSet(forb, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Forbidden: IP address is blacklisted\"}", 48)));
-                    if (corsEnabled) dictSet(forb, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                    dictSetByCString(forb, "type", OBJ_VAL(copyString("application/json", 16)));
+                    dictSetByCString(forb, "body", OBJ_VAL(copyString("{\"error\":\"Forbidden: IP address is blacklisted\"}", 48)));
+                    if (corsEnabled) dictSetByCString(forb, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                     *outEarlyResponse = pop();
                     return true;
                 }
@@ -833,9 +827,9 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                     ObjDict* forb = newDict();
                     push(OBJ_VAL(forb));
                     dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
-                    dictSet(forb, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                    dictSet(forb, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Forbidden: IP address not allowed\"}", 45)));
-                    if (corsEnabled) dictSet(forb, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                    dictSetByCString(forb, "type", OBJ_VAL(copyString("application/json", 16)));
+                    dictSetByCString(forb, "body", OBJ_VAL(copyString("{\"error\":\"Forbidden: IP address not allowed\"}", 45)));
+                    if (corsEnabled) dictSetByCString(forb, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
                     *outEarlyResponse = pop();
                     return true;
                 }

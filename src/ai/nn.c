@@ -51,7 +51,7 @@ Value nnLinearNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Linear")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("Linear")));
     dictSet(d, OBJ_VAL(keyStr("in_features")), INT_VAL(inF));
     dictSet(d, OBJ_VAL(keyStr("out_features")), INT_VAL(outF));
     dictSet(d, OBJ_VAL(keyStr("weight")), OBJ_VAL(weights));
@@ -92,7 +92,7 @@ Value nnSequentialNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Sequential")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("Sequential")));
     dictSet(d, OBJ_VAL(keyStr("layers")), OBJ_VAL(layers));
 
     ObjList* allParams = newList();
@@ -119,7 +119,7 @@ Value nnReLUNative(int argCount, Value* args) {
     if (argCount < 1) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("ReLU")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("ReLU")));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -133,7 +133,7 @@ Value nnSigmoidNative(int argCount, Value* args) {
     if (argCount < 1) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Sigmoid")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("Sigmoid")));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -147,7 +147,7 @@ Value nnTanhNative(int argCount, Value* args) {
     if (argCount < 1) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Tanh")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("Tanh")));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -161,7 +161,7 @@ Value nnSoftmaxNative(int argCount, Value* args) {
     if (argCount < 1) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Softmax")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("Softmax")));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -175,7 +175,7 @@ Value nnGELUNative(int argCount, Value* args) {
     if (argCount < 1) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("GELU")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("GELU")));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -189,7 +189,7 @@ Value nnSiLUNative(int argCount, Value* args) {
     if (argCount < 1) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("SiLU")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("SiLU")));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
@@ -210,7 +210,7 @@ Value nnLeReLUNative(int argCount, Value* args) {
     if (argCount == 0 || (argCount == 1 && IS_NUMBER(args[0]))) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("LeakyReLU")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("LeakyReLU")));
         dictSet(d, OBJ_VAL(keyStr("slope")), FLOAT_VAL(slope));
         return pop();
     }
@@ -227,7 +227,7 @@ Value nnDropoutNative(int argCount, Value* args) {
     if (argCount >= 1 && IS_NUMBER(args[0])) p = AS_NUMBER(args[0]);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Dropout")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("Dropout")));
     dictSet(d, OBJ_VAL(keyStr("p")), FLOAT_VAL(p));
     return pop();
 }
@@ -237,7 +237,7 @@ Value nnFlattenNative(int argCount, Value* args) {
         int startDim = (argCount >= 1 && IS_NUMBER(args[0])) ? (int)AS_NUMBER(args[0]) : 1;
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Flatten")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("Flatten")));
         dictSet(d, OBJ_VAL(keyStr("start_dim")), INT_VAL(startDim));
         return pop();
     }
@@ -252,7 +252,7 @@ Value nnMSELossNative(int argCount, Value* args) {
     if (argCount < 2) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("MSELoss")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("MSELoss")));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
@@ -266,7 +266,7 @@ Value nnCrossEntropyLossNative(int argCount, Value* args) {
     if (argCount < 2) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("CrossEntropyLoss")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("CrossEntropyLoss")));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
@@ -280,7 +280,7 @@ Value nnBCELossNative(int argCount, Value* args) {
     if (argCount < 2) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("BCELoss")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("BCELoss")));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
@@ -294,7 +294,7 @@ Value nnBCEWithLogitsLossNative(int argCount, Value* args) {
     if (argCount < 2) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("BCEWithLogitsLoss")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("BCEWithLogitsLoss")));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
@@ -314,7 +314,7 @@ Value nnL1LossNative(int argCount, Value* args) {
     if (argCount < 2) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("L1Loss")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("L1Loss")));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
@@ -329,7 +329,7 @@ Value nnCosineEmbeddingLossNative(int argCount, Value* args) {
         double margin = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.0;
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("CosineEmbeddingLoss")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("CosineEmbeddingLoss")));
         dictSet(d, OBJ_VAL(keyStr("margin")), FLOAT_VAL(margin));
         return pop();
     }
@@ -346,7 +346,7 @@ Value nnTripletMarginLossNative(int argCount, Value* args) {
         double margin = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 1.0;
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("TripletMarginLoss")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("TripletMarginLoss")));
         dictSet(d, OBJ_VAL(keyStr("margin")), FLOAT_VAL(margin));
         return pop();
     }
@@ -362,7 +362,7 @@ Value nnNLLLossNative(int argCount, Value* args) {
     if (argCount < 2) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("NLLLoss")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("NLLLoss")));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
@@ -376,8 +376,8 @@ Value nnModuleNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Module")));
-    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(newList()));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("Module")));
+    dictSetByCString(d, "parameters", OBJ_VAL(newList()));
     return pop();
 }
 
@@ -403,7 +403,7 @@ Value optimSGDNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("SGD")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("SGD")));
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(params));
     dictSet(d, OBJ_VAL(keyStr("lr")), FLOAT_VAL(lr));
     dictSet(d, OBJ_VAL(keyStr("momentum")), FLOAT_VAL(momentum));
@@ -443,7 +443,7 @@ Value optimAdamNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Adam")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("Adam")));
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(params));
     dictSet(d, OBJ_VAL(keyStr("lr")), FLOAT_VAL(lr));
     dictSet(d, OBJ_VAL(keyStr("beta1")), FLOAT_VAL(b1));
@@ -464,7 +464,7 @@ Value optimAdamWNative(int argCount, Value* args) {
     Value res = optimAdamNative(argCount, args);
     if (IS_DICT(res)) {
         ObjDict* d = AS_DICT(res);
-        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("AdamW")));
+        dictSetByCString(d, "type", OBJ_VAL(keyStr("AdamW")));
         if (argCount < 6) {
             dictSet(d, OBJ_VAL(keyStr("weight_decay")), FLOAT_VAL(0.01));
         }
@@ -494,7 +494,7 @@ Value optimRMSpropNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("RMSprop")));
+    dictSetByCString(d, "type", OBJ_VAL(keyStr("RMSprop")));
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(params));
     dictSet(d, OBJ_VAL(keyStr("lr")), FLOAT_VAL(lr));
     dictSet(d, OBJ_VAL(keyStr("alpha")), FLOAT_VAL(alpha));

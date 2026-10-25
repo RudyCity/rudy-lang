@@ -856,12 +856,12 @@ Value rmdlToMlxNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("ok", 2)));
-    dictSet(d, OBJ_VAL(copyString("precision", 9)), OBJ_VAL(copyString(prec, (int)strlen(prec))));
-    dictSet(d, OBJ_VAL(copyString("quantization", 12)), OBJ_VAL(copyString(prec, (int)strlen(prec))));
+    dictSetByCString(d, "status", OBJ_VAL(copyString("ok", 2)));
+    dictSetByCString(d, "precision", OBJ_VAL(copyString(prec, (int)strlen(prec))));
+    dictSetByCString(d, "quantization", OBJ_VAL(copyString(prec, (int)strlen(prec))));
     int qb = (strcmp(prec, "8bit") == 0 || strcmp(prec, "int8") == 0 || strcmp(prec, "q8") == 0) ? 8 : (strcmp(prec, "4bit") == 0 ? 4 : 16);
     dictSet(d, OBJ_VAL(copyString("quant_bits", 10)), NUMBER_VAL(qb));
-    dictSet(d, OBJ_VAL(copyString("architecture", 12)), OBJ_VAL(copyString(stats.architecture, (int)strlen(stats.architecture))));
+    dictSetByCString(d, "architecture", OBJ_VAL(copyString(stats.architecture, (int)strlen(stats.architecture))));
     dictSet(d, OBJ_VAL(copyString("layers", 6)), NUMBER_VAL(stats.totalLayers));
     dictSet(d, OBJ_VAL(copyString("tensors", 7)), NUMBER_VAL(stats.totalTensors));
     dictSet(d, OBJ_VAL(copyString("parameters", 10)), NUMBER_VAL((double)stats.totalParameters));

@@ -323,7 +323,7 @@ bool rmdlRouterTrainModel(ObjDict* model, int samples, int epochs, float lr) {
         if (wB) free(wB);
     }
 
-    dictSet(model, OBJ_VAL(copyString("router_trained", 14)), OBJ_VAL(copyString("true", 4)));
+    dictSetByCString(model, "router_trained", OBJ_VAL(copyString("true", 4)));
     dictSet(model, OBJ_VAL(copyString("num_topics", 10)), INT_VAL(numTopics));
     dictSet(model, OBJ_VAL(copyString("router_samples", 14)), INT_VAL(nSamp));
     dictSet(model, OBJ_VAL(copyString("router_topics", 13)), INT_VAL(numTopics));

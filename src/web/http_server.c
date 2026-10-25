@@ -571,13 +571,13 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
             INFERENCE_LOCK();
             ObjDict* reqDict = newDict();
             push(OBJ_VAL(reqDict));
-            dictSet(reqDict, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(req->method, (int)strlen(req->method))));
+            dictSetByCString(reqDict, "method", OBJ_VAL(copyString(req->method, (int)strlen(req->method))));
             char fullUrl[1024];
             if (req->queryString[0] != '\0') snprintf(fullUrl, sizeof(fullUrl), "%s?%s", req->path, req->queryString);
             else snprintf(fullUrl, sizeof(fullUrl), "%s", req->path);
-            dictSet(reqDict, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(fullUrl, (int)strlen(fullUrl))));
-            dictSet(reqDict, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(req->path, (int)strlen(req->path))));
-            dictSet(reqDict, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString(req->body, (int)strlen(req->body))));
+            dictSetByCString(reqDict, "url", OBJ_VAL(copyString(fullUrl, (int)strlen(fullUrl))));
+            dictSetByCString(reqDict, "path", OBJ_VAL(copyString(req->path, (int)strlen(req->path))));
+            dictSetByCString(reqDict, "body", OBJ_VAL(copyString(req->body, (int)strlen(req->body))));
             Value reqVal = OBJ_VAL(reqDict);
             Value webResVal = webAppFetch(routerObj, 1, &reqVal);
             pop(); // reqDict
@@ -641,14 +641,10 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                 push(handler);
                 ObjDict* reqDict = newDict();
                 push(OBJ_VAL(reqDict));
-                dictSet(reqDict, OBJ_VAL(copyString("method", 6)),
-                        OBJ_VAL(copyString(req->method, (int)strlen(req->method))));
-                dictSet(reqDict, OBJ_VAL(copyString("path", 4)),
-                        OBJ_VAL(copyString(req->path, (int)strlen(req->path))));
-                dictSet(reqDict, OBJ_VAL(copyString("query", 5)),
-                        OBJ_VAL(copyString(req->queryString, (int)strlen(req->queryString))));
-                dictSet(reqDict, OBJ_VAL(copyString("body", 4)),
-                        OBJ_VAL(copyString(req->body, (int)strlen(req->body))));
+                dictSetByCString(reqDict, "method", OBJ_VAL(copyString(req->method, (int)strlen(req->method))));
+                dictSetByCString(reqDict, "path", OBJ_VAL(copyString(req->path, (int)strlen(req->path))));
+                dictSetByCString(reqDict, "query", OBJ_VAL(copyString(req->queryString, (int)strlen(req->queryString))));
+                dictSetByCString(reqDict, "body", OBJ_VAL(copyString(req->body, (int)strlen(req->body))));
 
                 int initialFrameCount = vm.frameCount;
                 bool callOk = false;
@@ -968,10 +964,10 @@ static Value sslCreateCertNative(int argc, Value* args) {
     ObjDict* certObj = newDict();
     push(OBJ_VAL(certObj));
 
-    dictSet(certObj, OBJ_VAL(copyString("domain", 6)), OBJ_VAL(copyString(domain, (int)strlen(domain))));
-    dictSet(certObj, OBJ_VAL(copyString("tls_version", 11)), OBJ_VAL(copyString("TLSv1.3", 7)));
+    dictSetByCString(certObj, "domain", OBJ_VAL(copyString(domain, (int)strlen(domain))));
+    dictSetByCString(certObj, "tls_version", OBJ_VAL(copyString("TLSv1.3", 7)));
     dictSet(certObj, OBJ_VAL(copyString("valid_days", 10)), INT_VAL(365));
-    dictSet(certObj, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("valid", 5)));
+    dictSetByCString(certObj, "status", OBJ_VAL(copyString("valid", 5)));
 
     return pop();
 }
@@ -980,8 +976,8 @@ Value createSslModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("ssl", 3)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("ssl", 3)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
 
     ObjModule* m = getOrCreateModule("ssl");
     tableSet(&m->globals, copyString("name", 4), OBJ_VAL(copyString("ssl", 3)));

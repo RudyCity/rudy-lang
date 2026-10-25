@@ -14,8 +14,8 @@ Value webgpuRequestAdapterNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("WebGPU Compute Device", 21)));
-    dictSet(d, OBJ_VAL(copyString("backend", 7)), OBJ_VAL(copyString("WGSL/Vulkan/Metal", 17)));
+    dictSetByCString(d, "name", OBJ_VAL(copyString("WebGPU Compute Device", 21)));
+    dictSetByCString(d, "backend", OBJ_VAL(copyString("WGSL/Vulkan/Metal", 17)));
     dictSet(d, OBJ_VAL(copyString("max_buffer_size", 15)), INT_VAL(268435456));
     return pop();
 }
@@ -26,9 +26,9 @@ Value webgpuCreateBufferNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("GPUBuffer", 9)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("GPUBuffer", 9)));
     dictSet(d, OBJ_VAL(copyString("size", 4)), INT_VAL(size));
-    dictSet(d, OBJ_VAL(copyString("usage", 5)), OBJ_VAL(copyString(usage, (int)strlen(usage))));
+    dictSetByCString(d, "usage", OBJ_VAL(copyString(usage, (int)strlen(usage))));
     return pop();
 }
 
@@ -40,7 +40,7 @@ Value webgpuCreateShaderNative(int argCount, Value* args) {
     ObjString* code = AS_STRING(args[0]);
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("GPUShaderModule", 15)));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("GPUShaderModule", 15)));
     dictSet(d, OBJ_VAL(copyString("code", 4)), OBJ_VAL(code));
     return pop();
 }

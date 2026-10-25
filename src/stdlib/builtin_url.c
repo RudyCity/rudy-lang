@@ -224,12 +224,12 @@ static Value urlParseNative(int argCount, Value* args) {
 
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("scheme", 6)), OBJ_VAL(copyString(scheme, (int)strlen(scheme))));
-    dictSet(res, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSetByCString(res, "scheme", OBJ_VAL(copyString(scheme, (int)strlen(scheme))));
+    dictSetByCString(res, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
     dictSet(res, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
-    dictSet(res, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(path, (int)strlen(path))));
-    dictSet(res, OBJ_VAL(copyString("query", 5)), OBJ_VAL(copyString(query, (int)strlen(query))));
-    dictSet(res, OBJ_VAL(copyString("fragment", 8)), OBJ_VAL(copyString(fragment, (int)strlen(fragment))));
+    dictSetByCString(res, "path", OBJ_VAL(copyString(path, (int)strlen(path))));
+    dictSetByCString(res, "query", OBJ_VAL(copyString(query, (int)strlen(query))));
+    dictSetByCString(res, "fragment", OBJ_VAL(copyString(fragment, (int)strlen(fragment))));
 
     ObjDict* params = newDict();
     push(OBJ_VAL(params));

@@ -1,6 +1,9 @@
 #include "rudy/core/table.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
+/* KI-27 (T31): tableSet roots its key/value across growth - needs the
+ * VM stack. object_core.c already reaches the runtime layer this way. */
+#include "rudy/runtime/vm.h"
 
 #define TABLE_MAX_LOAD 0.75
 
@@ -83,8 +86,15 @@ bool tableGet(Table* table, ObjString* key, Value* value) {
 
 bool tableSet(Table* table, ObjString* key, Value value) {
     if (table->count + 1 > (table->capacity * 3) / 4) {
+        /* KI-27 (T31): growth reallocates through the GC-aware
+         * allocator; the key/value may be fresh C-side values (this
+         * also covers string interning from copyString itself). */
+        push(OBJ_VAL(key));
+        push(value);
         int capacity = GROW_CAPACITY(table->capacity);
         adjustCapacity(table, capacity);
+        pop();
+        pop();
     }
 
     Entry* entry = findEntry(table->entries, table->capacity, key);

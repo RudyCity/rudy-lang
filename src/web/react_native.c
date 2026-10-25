@@ -80,11 +80,11 @@ static Value createComponentNode(const char* tag, Value props, Value children) {
     ObjDict* node = newDict();
     push(OBJ_VAL(node));
 
-    dictSet(node, OBJ_VAL(copyString("tag", 3)), OBJ_VAL(copyString(tag, (int)strlen(tag))));
-    dictSet(node, OBJ_VAL(copyString("props", 5)), IS_NONE(props) ? OBJ_VAL(newDict()) : props);
+    dictSetByCString(node, "tag", OBJ_VAL(copyString(tag, (int)strlen(tag))));
+    dictSetByCString(node, "props", IS_NONE(props) ? OBJ_VAL(newDict()) : props);
 
     if (IS_NONE(children)) {
-        dictSet(node, OBJ_VAL(copyString("children", 8)), OBJ_VAL(newList()));
+        dictSetByCString(node, "children", OBJ_VAL(newList()));
     } else if (IS_OBJ(children) && AS_OBJ(children)->type == OBJ_LIST) {
         dictSet(node, OBJ_VAL(copyString("children", 8)), children);
     } else {
@@ -141,7 +141,7 @@ Value rnCreateActivityIndicator(Value props) {
 Value rnCreateStyleSheet(Value styles) {
     ObjDict* ss = newDict();
     push(OBJ_VAL(ss));
-    dictSet(ss, OBJ_VAL(copyString("styles", 6)), IS_NONE(styles) ? OBJ_VAL(newDict()) : styles);
+    dictSetByCString(ss, "styles", IS_NONE(styles) ? OBJ_VAL(newDict()) : styles);
     return pop();
 }
 
@@ -150,17 +150,17 @@ Value rnCreatePlatform(void) {
     push(OBJ_VAL(p));
 
 #if defined(__ANDROID__)
-    dictSet(p, OBJ_VAL(copyString("OS", 2)), OBJ_VAL(copyString("android", 7)));
+    dictSetByCString(p, "OS", OBJ_VAL(copyString("android", 7)));
 #elif defined(__APPLE__) && defined(TARGET_OS_IPHONE)
-    dictSet(p, OBJ_VAL(copyString("OS", 2)), OBJ_VAL(copyString("ios", 3)));
+    dictSetByCString(p, "OS", OBJ_VAL(copyString("ios", 3)));
 #elif defined(_WIN32) || defined(_WIN64)
-    dictSet(p, OBJ_VAL(copyString("OS", 2)), OBJ_VAL(copyString("windows", 7)));
+    dictSetByCString(p, "OS", OBJ_VAL(copyString("windows", 7)));
 #elif defined(__APPLE__)
-    dictSet(p, OBJ_VAL(copyString("OS", 2)), OBJ_VAL(copyString("macos", 5)));
+    dictSetByCString(p, "OS", OBJ_VAL(copyString("macos", 5)));
 #elif defined(__linux__)
-    dictSet(p, OBJ_VAL(copyString("OS", 2)), OBJ_VAL(copyString("linux", 5)));
+    dictSetByCString(p, "OS", OBJ_VAL(copyString("linux", 5)));
 #else
-    dictSet(p, OBJ_VAL(copyString("OS", 2)), OBJ_VAL(copyString("web", 3)));
+    dictSetByCString(p, "OS", OBJ_VAL(copyString("web", 3)));
 #endif
 
     dictSet(p, OBJ_VAL(copyString("isTV", 4)), BOOL_VAL(false));
@@ -196,14 +196,14 @@ Value rnCreateDimensions(void) {
 Value rnCreateAlert(void) {
     ObjDict* a = newDict();
     push(OBJ_VAL(a));
-    dictSet(a, OBJ_VAL(copyString("title", 5)), OBJ_VAL(copyString("Alert", 5)));
+    dictSetByCString(a, "title", OBJ_VAL(copyString("Alert", 5)));
     return pop();
 }
 
 Value rnCreateAppRegistry(void) {
     ObjDict* reg = newDict();
     push(OBJ_VAL(reg));
-    dictSet(reg, OBJ_VAL(copyString("apps", 4)), OBJ_VAL(newDict()));
+    dictSetByCString(reg, "apps", OBJ_VAL(newDict()));
     return pop();
 }
 
@@ -215,8 +215,8 @@ Value createReactNativeModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
 
-    dictSet(mod, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("react-native", 12)));
-    dictSet(mod, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(getReactNativeVersion(), (int)strlen(getReactNativeVersion()))));
+    dictSetByCString(mod, "name", OBJ_VAL(copyString("react-native", 12)));
+    dictSetByCString(mod, "version", OBJ_VAL(copyString(getReactNativeVersion(), (int)strlen(getReactNativeVersion()))));
 
     // APIs
     dictSet(mod, OBJ_VAL(copyString("Platform", 8)), rnCreatePlatform());
@@ -225,16 +225,16 @@ Value createReactNativeModule(void) {
     dictSet(mod, OBJ_VAL(copyString("AppRegistry", 11)), rnCreateAppRegistry());
 
     // Primitives
-    dictSet(mod, OBJ_VAL(copyString("View", 4)), OBJ_VAL(copyString("[ReactNativeComponent: View]", 28)));
-    dictSet(mod, OBJ_VAL(copyString("Text", 4)), OBJ_VAL(copyString("[ReactNativeComponent: Text]", 28)));
-    dictSet(mod, OBJ_VAL(copyString("Image", 5)), OBJ_VAL(copyString("[ReactNativeComponent: Image]", 29)));
-    dictSet(mod, OBJ_VAL(copyString("ScrollView", 10)), OBJ_VAL(copyString("[ReactNativeComponent: ScrollView]", 34)));
-    dictSet(mod, OBJ_VAL(copyString("TouchableOpacity", 16)), OBJ_VAL(copyString("[ReactNativeComponent: TouchableOpacity]", 40)));
-    dictSet(mod, OBJ_VAL(copyString("TextInput", 9)), OBJ_VAL(copyString("[ReactNativeComponent: TextInput]", 33)));
-    dictSet(mod, OBJ_VAL(copyString("Button", 6)), OBJ_VAL(copyString("[ReactNativeComponent: Button]", 30)));
-    dictSet(mod, OBJ_VAL(copyString("FlatList", 8)), OBJ_VAL(copyString("[ReactNativeComponent: FlatList]", 32)));
-    dictSet(mod, OBJ_VAL(copyString("ActivityIndicator", 17)), OBJ_VAL(copyString("[ReactNativeComponent: ActivityIndicator]", 41)));
-    dictSet(mod, OBJ_VAL(copyString("StyleSheet", 10)), OBJ_VAL(copyString("[ReactNativeAPI: StyleSheet]", 28)));
+    dictSetByCString(mod, "View", OBJ_VAL(copyString("[ReactNativeComponent: View]", 28)));
+    dictSetByCString(mod, "Text", OBJ_VAL(copyString("[ReactNativeComponent: Text]", 28)));
+    dictSetByCString(mod, "Image", OBJ_VAL(copyString("[ReactNativeComponent: Image]", 29)));
+    dictSetByCString(mod, "ScrollView", OBJ_VAL(copyString("[ReactNativeComponent: ScrollView]", 34)));
+    dictSetByCString(mod, "TouchableOpacity", OBJ_VAL(copyString("[ReactNativeComponent: TouchableOpacity]", 40)));
+    dictSetByCString(mod, "TextInput", OBJ_VAL(copyString("[ReactNativeComponent: TextInput]", 33)));
+    dictSetByCString(mod, "Button", OBJ_VAL(copyString("[ReactNativeComponent: Button]", 30)));
+    dictSetByCString(mod, "FlatList", OBJ_VAL(copyString("[ReactNativeComponent: FlatList]", 32)));
+    dictSetByCString(mod, "ActivityIndicator", OBJ_VAL(copyString("[ReactNativeComponent: ActivityIndicator]", 41)));
+    dictSetByCString(mod, "StyleSheet", OBJ_VAL(copyString("[ReactNativeAPI: StyleSheet]", 28)));
 
     return pop();
 }

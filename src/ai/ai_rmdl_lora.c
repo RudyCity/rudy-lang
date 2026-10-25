@@ -1064,7 +1064,7 @@ Value torchLoraLoadNative(int argCount, Value* args) {
     }
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(ad->name, (int)strlen(ad->name))));
+    dictSetByCString(d, "name", OBJ_VAL(copyString(ad->name, (int)strlen(ad->name))));
     dictSet(d, OBJ_VAL(copyString("rank", 4)), INT_VAL(ad->rank));
     dictSet(d, OBJ_VAL(copyString("alpha", 5)), NUMBER_VAL(ad->alpha));
     dictSet(d, OBJ_VAL(copyString("layers", 6)), INT_VAL(ad->n_layers));
