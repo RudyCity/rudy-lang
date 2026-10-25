@@ -26,10 +26,22 @@ static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rh
                 if (r != 0) { folded = FLOAT_VAL((double)l / (double)r); canFold = true; }
                 break;
             case TOKEN_SLASH_SLASH:
-                if (r != 0) { folded = INT_VAL(l / r); canFold = true; }
+                /* KI-15: Python `//` floors toward negative infinity; C `/`
+                 * truncates toward zero. Guard INT64_MIN / -1 (C UB). */
+                if (r != 0 && !(l == INT64_MIN && r == -1)) {
+                    int64_t q = l / r;
+                    if ((l % r) != 0 && ((l < 0) != (r < 0))) q -= 1;
+                    folded = INT_VAL(q); canFold = true;
+                }
                 break;
             case TOKEN_PERCENT:
-                if (r != 0) { folded = INT_VAL(l % r); canFold = true; }
+                /* KI-15: Python `%` takes the sign of the divisor; C `%`
+                 * takes the sign of the dividend. Guard INT64_MIN % -1 (UB). */
+                if (r != 0 && !(l == INT64_MIN && r == -1)) {
+                    int64_t m = l % r;
+                    if (m != 0 && ((m < 0) != (r < 0))) m += r;
+                    folded = INT_VAL(m); canFold = true;
+                }
                 break;
             case TOKEN_STAR_STAR:
                 if (r >= 0) { folded = INT_VAL((int64_t)pow((double)l, (double)r)); canFold = true; }

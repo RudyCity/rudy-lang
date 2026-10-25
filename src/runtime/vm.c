@@ -259,7 +259,13 @@ InterpretResult run(void) {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
                 if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) {
-                    vm.stackTop[-2] = INT_VAL(a.as.integer % b.as.integer);
+                    int64_t av = a.as.integer, bv = b.as.integer;
+                    /* KI-9: Python %% takes the divisor's sign; C %% truncates
+                     * toward zero. INT64_MIN %% -1 is mathematically 0 (C UB),
+                     * so special-case it. */
+                    int64_t m = (av == INT64_MIN && bv == -1) ? 0 : av % bv;
+                    if (m != 0 && ((m < 0) != (bv < 0))) m += bv;
+                    vm.stackTop[-2] = INT_VAL(m);
                     vm.stackTop--;
                     break;
                 }

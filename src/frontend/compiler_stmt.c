@@ -199,10 +199,26 @@ static void forStatement(void) {
             emitByte(0xff);
             exitJump = currentChunk()->count - 2;
         } else {
-            // Condition: var < stop
+            /* KI-14: a negative step must count DOWN, so the loop condition
+             * is (step < 0) ? (var > stop) : (var < stop). Previously the
+             * condition was hard-coded `var < stop`, making range(5, 0, -1)
+             * iterate zero times. Built from existing ops so the JIT sees
+             * only opcodes it already knows; stack-balanced. */
+            emitBytes(OP_GET_LOCAL, (uint8_t)stepSlot);
+            emitConstant(INT_VAL(0));
+            emitByte(OP_LESS);
+            int gtJump = emitJump(OP_JUMP_IF_FALSE);
+            emitByte(OP_POP);                       /* step < 0 is true */
+            emitBytes(OP_GET_LOCAL, (uint8_t)varSlot);
+            emitBytes(OP_GET_LOCAL, (uint8_t)stopSlot);
+            emitByte(OP_GREATER);
+            int condEnd = emitJump(OP_JUMP);
+            patchJump(gtJump);
+            emitByte(OP_POP);                       /* step < 0 is false */
             emitBytes(OP_GET_LOCAL, (uint8_t)varSlot);
             emitBytes(OP_GET_LOCAL, (uint8_t)stopSlot);
             emitByte(OP_LESS);
+            patchJump(condEnd);
             exitJump = emitJump(OP_JUMP_IF_FALSE);
             emitByte(OP_POP);
         }

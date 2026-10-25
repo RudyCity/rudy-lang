@@ -1,0 +1,95 @@
+# P1-8 / Task 23 - KI-14 negative range step + KI-15/KI-9 floor-div & mod parity
+# Every check is compared against CPython semantics.
+ok = 0
+s = 0
+for i in range(5, 0, -1):
+    s += i
+if s == 15:
+    ok += 1
+else:
+    print("FAIL ki14 sum", s)
+c = 0
+for i in range(1, 2, 2):
+    c += i
+if c == 1:
+    ok += 1
+else:
+    print("FAIL ki14 onestep", c)
+c2 = 0
+for i in range(5, 5, -1):
+    c2 += 1
+if c2 == 0:
+    ok += 1
+else:
+    print("FAIL ki14 empty", c2)
+d = ""
+for i in range(0, 5, 2):
+    d += str(i)
+if d == "024":
+    ok += 1
+else:
+    print("FAIL ki14 upstep", d)
+if -27 // 2 == -14:
+    ok += 1
+else:
+    print("FAIL ki15 fd1", -27 // 2)
+if 7 // -2 == -4:
+    ok += 1
+else:
+    print("FAIL ki15 fd2", 7 // -2)
+if -25 // 2 == -13:
+    ok += 1
+else:
+    print("FAIL ki15 fd3", -25 // 2)
+b = 0 - 25
+if b // 2 == -13:
+    ok += 1
+else:
+    print("FAIL ki15 fd4", b // 2)
+if (5 + -(30)) // 2 == -13:
+    ok += 1
+else:
+    print("FAIL ki15 fd5", (5 + -(30)) // 2)
+if -25.0 // 2 == -13.0:
+    ok += 1
+else:
+    print("FAIL ki15 ffd", -25.0 // 2)
+if -25 % 2 == 1:
+    ok += 1
+else:
+    print("FAIL ki15 m1", -25 % 2)
+if 7 % -2 == -1:
+    ok += 1
+else:
+    print("FAIL ki15 m2", 7 % -2)
+if 25 % -4 == -3:
+    ok += 1
+else:
+    print("FAIL ki15 m3", 25 % -4)
+if -25 % -4 == -1:
+    ok += 1
+else:
+    print("FAIL ki15 m4", -25 % -4)
+if b % 2 == 1:
+    ok += 1
+else:
+    print("FAIL ki9 rm", b % 2)
+t = 0
+for i in range(2000):
+    t += (i - 1000) % 7
+if t == 6000:
+    ok += 1
+else:
+    print("FAIL ki9 jitmod", t)
+t2 = 0
+for i in range(2000):
+    t2 += (i - 1000) // 7
+if t2 == -1000:
+    ok += 1
+else:
+    print("FAIL ki15 jitfd", t2)
+print("OK-COUNT", ok)
+if ok == 17:
+    print("P23-ALL-PASS")
+else:
+    print("P23-FAILED", 17 - ok)
