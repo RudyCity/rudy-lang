@@ -24,6 +24,12 @@ void* reallocate(void* pointer, size_t oldSize, size_t newSize);
 void markObject(Obj* object);
 void markValue(Value value);
 void collectGarbage(void);
+
+/* KI-25: DEBUG_STRESS_GC suppression window. initVM() suspends the forced
+ * collection during the builtin-registration boot phase (unrooted C-local
+ * table keys/values) and re-arms it once boot structures are rooted. */
+void rudySuppressStressGc(void);
+void rudyResumeStressGc(void);
 void collectNursery(void);
 void gcWriteBarrierSlow(Obj* container, Value stored);
 static inline void gcWriteBarrier(Obj* container, Value stored) {

@@ -14,24 +14,56 @@ static Value baseExceptionInit(int argCount, Value* args) {
     for (int i = 1; i < argCount; i++) {
         listAppend(argList, args[i]);
     }
-    tableSet(&self->fields, copyString("args", 4), OBJ_VAL(argList));
+    /* KI-25 follow-up (KI-27 class): tableSet's adjustCapacity can force a
+     * GC that sweeps a fresh, not-yet-stored key (DEBUG_STRESS_GC proved
+     * this on the "args" entry: heap-use-after-free in findEntry via
+     * runtimeError -> newExceptionInstance -> baseExceptionInit). The
+     * values were already rooted by the pushes below/above; root every
+     * key - and the message value - the same way. All pushes are
+     * pair-balanced, so the net stack effect for callers is zero. */
+    ObjString* argsKey = copyString("args", 4);
+    push(OBJ_VAL(argsKey));
+    tableSet(&self->fields, argsKey, OBJ_VAL(argList));
+    pop();
     pop();
 
     if (argCount > 1) {
         char* msg = valueToStringAlloc(args[1]);
-        tableSet(&self->fields, copyString("message", 7), OBJ_VAL(copyString(msg ? msg : "", (int)strlen(msg ? msg : ""))));
+        ObjString* messageKey = copyString("message", 7);
+        push(OBJ_VAL(messageKey));
+        ObjString* messageStr = copyString(msg ? msg : "", (int)strlen(msg ? msg : ""));
+        push(OBJ_VAL(messageStr));
+        tableSet(&self->fields, messageKey, OBJ_VAL(messageStr));
+        pop();
+        pop();
         if (msg) free(msg);
     } else {
-        tableSet(&self->fields, copyString("message", 7), OBJ_VAL(copyString("", 0)));
+        ObjString* messageKey = copyString("message", 7);
+        push(OBJ_VAL(messageKey));
+        ObjString* messageStr = copyString("", 0);
+        push(OBJ_VAL(messageStr));
+        tableSet(&self->fields, messageKey, OBJ_VAL(messageStr));
+        pop();
+        pop();
     }
 
     ObjList* notes = newList();
     push(OBJ_VAL(notes));
-    tableSet(&self->fields, copyString("__notes__", 9), OBJ_VAL(notes));
+    ObjString* notesKey = copyString("__notes__", 9);
+    push(OBJ_VAL(notesKey));
+    tableSet(&self->fields, notesKey, OBJ_VAL(notes));
+    pop();
     pop();
 
-    tableSet(&self->fields, copyString("__cause__", 9), NONE_VAL);
-    tableSet(&self->fields, copyString("__context__", 11), NONE_VAL);
+    ObjString* causeKey = copyString("__cause__", 9);
+    push(OBJ_VAL(causeKey));
+    tableSet(&self->fields, causeKey, NONE_VAL);
+    pop();
+
+    ObjString* contextKey = copyString("__context__", 11);
+    push(OBJ_VAL(contextKey));
+    tableSet(&self->fields, contextKey, NONE_VAL);
+    pop();
 
     return NONE_VAL;
 }
@@ -307,9 +339,28 @@ void vmRecordTraceback(Value exVal) {
 
         ObjDict* frameDict = newDict();
         push(OBJ_VAL(frameDict));
-        dictSet(frameDict, OBJ_VAL(copyString("file", 4)), OBJ_VAL(copyString(filename, (int)strlen(filename))));
-        dictSet(frameDict, OBJ_VAL(copyString("line", 4)), INT_VAL(line));
-        dictSet(frameDict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(fnName, (int)strlen(fnName))));
+        /* KI-25 follow-up (KI-27 class): dictSet growth can force a GC that
+         * sweeps fresh, not-yet-stored keys and values - root each
+         * temporary the same way frameDict itself already is. Every
+         * push/pop pair brackets the dictSet that consumes the value. */
+        ObjString* fileKey = copyString("file", 4);
+        push(OBJ_VAL(fileKey));
+        ObjString* fileVal = copyString(filename, (int)strlen(filename));
+        push(OBJ_VAL(fileVal));
+        dictSet(frameDict, OBJ_VAL(fileKey), OBJ_VAL(fileVal));
+        pop();
+        pop();
+        ObjString* lineKey = copyString("line", 4);
+        push(OBJ_VAL(lineKey));
+        dictSet(frameDict, OBJ_VAL(lineKey), INT_VAL(line));
+        pop();
+        ObjString* nameKey = copyString("name", 4);
+        push(OBJ_VAL(nameKey));
+        ObjString* nameVal = copyString(fnName, (int)strlen(fnName));
+        push(OBJ_VAL(nameVal));
+        dictSet(frameDict, OBJ_VAL(nameKey), OBJ_VAL(nameVal));
+        pop();
+        pop();
         listAppend(tbList, OBJ_VAL(frameDict));
         pop(); // frameDict
     }
@@ -318,7 +369,12 @@ void vmRecordTraceback(Value exVal) {
     pop(); // tbList
 
     if (IS_INSTANCE(exVal)) {
-        tableSet(&AS_INSTANCE(exVal)->fields, copyString("__traceback__", 13), vm.lastTraceback);
+        /* KI-25 follow-up (KI-27 class): same fresh-key hazard as above;
+         * exVal itself is rooted by raiseException()'s prologue push. */
+        ObjString* tbKey = copyString("__traceback__", 13);
+        push(OBJ_VAL(tbKey));
+        tableSet(&AS_INSTANCE(exVal)->fields, tbKey, vm.lastTraceback);
+        pop();
     }
 }
 

@@ -59,6 +59,41 @@ static int getHardwareThreadCount(void) {
 
 #define keyStr copyCString
 
+/* KI-27 (Task 30): dictSet into a rooted dict still receives its key (and
+ * often value) as fresh, unrooted C locals - the growth or write-barrier
+ * path inside dictSet can trigger a GC that sweeps them before the store
+ * lands (proven by the model-export suite: heap-use-after-free in
+ * gcWriteBarrierSlow via parseModelMetadata's metadata loop, identical on
+ * the pre-fix control build - this class bites in NORMAL builds too).
+ * Root both arguments around the call. The push/pop pair brackets dictSet
+ * exactly, so every caller's stack discipline is unchanged. */
+static void dictSetRooted(ObjDict* dict, Value key, Value value) {
+    push(key);
+    push(value);
+    dictSet(dict, key, value);
+    pop();
+    pop();
+}
+
+/* KI-27 (Task 30 v6): variant of dictSetRooted for sites whose VALUE is
+ * also freshly built inside the call. C evaluates both argument
+ * expressions before the callee runs, so dictSetRooted's own pushes come
+ * too late: the second keyStr() (string interning inside copyString ->
+ * tableSet(&vm.strings) -> adjustCapacity) can GC and sweep the first,
+ * not-yet-pushed key (heap-use-after-free in gcWriteBarrierSlow; freed
+ * from allocateStringSSO <- copyString <- copyCString - proven at
+ * parseModelMetadata after v5). Create and root the key FIRST, then build
+ * and root the value, then store. */
+#define DICT_SET_SS(dict, kexpr, vval) do { \
+    ObjString* _dk = (kexpr); \
+    push(OBJ_VAL(_dk)); \
+    Value _dv = (vval); \
+    push(_dv); \
+    dictSet((dict), OBJ_VAL(_dk), _dv); \
+    pop(); \
+    pop(); \
+} while (0)
+
 /* The .rmdl layout is packed, so scalar fields inside an mmap file can sit at
  * any byte offset. Dereferencing cast pointers is undefined behavior on
  * strict-alignment targets and trips UBSan even on x86; read via memcpy. */
@@ -624,12 +659,12 @@ static void buildModelDicts(ObjList* layersList, ObjList* allParameters,
     for (uint32_t i = 0; i < layerCount; i++) {
         ObjDict* layer = newDict();
         push(OBJ_VAL(layer));
-        dictSet(layer, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr(sLayers[i].typeName)));
-        if (sLayers[i].inFeatures > 0) { dictSet(layer, OBJ_VAL(keyStr("in_features")), INT_VAL(sLayers[i].inFeatures)); dictSet(layer, OBJ_VAL(keyStr("dim")), INT_VAL(sLayers[i].inFeatures)); dictSet(layer, OBJ_VAL(keyStr("latent_dim")), INT_VAL(sLayers[i].inFeatures)); }
-        if (sLayers[i].outFeatures > 0) { dictSet(layer, OBJ_VAL(keyStr("out_features")), INT_VAL(sLayers[i].outFeatures)); dictSet(layer, OBJ_VAL(keyStr("num_tools")), INT_VAL(sLayers[i].outFeatures)); }
-        if (sLayers[i].eps > 0) dictSet(layer, OBJ_VAL(keyStr("eps")), NUMBER_VAL(sLayers[i].eps));
-        if (sLayers[i].momentum > 0) dictSet(layer, OBJ_VAL(keyStr("momentum")), NUMBER_VAL(sLayers[i].momentum));
-        if (sLayers[i].dropoutP > 0) dictSet(layer, OBJ_VAL(keyStr("p")), NUMBER_VAL(sLayers[i].dropoutP));
+        DICT_SET_SS(layer, keyStr("type"), OBJ_VAL(keyStr(sLayers[i].typeName)));
+        if (sLayers[i].inFeatures > 0) { dictSetRooted(layer, OBJ_VAL(keyStr("in_features")), INT_VAL(sLayers[i].inFeatures)); dictSetRooted(layer, OBJ_VAL(keyStr("dim")), INT_VAL(sLayers[i].inFeatures)); dictSetRooted(layer, OBJ_VAL(keyStr("latent_dim")), INT_VAL(sLayers[i].inFeatures)); }
+        if (sLayers[i].outFeatures > 0) { dictSetRooted(layer, OBJ_VAL(keyStr("out_features")), INT_VAL(sLayers[i].outFeatures)); dictSetRooted(layer, OBJ_VAL(keyStr("num_tools")), INT_VAL(sLayers[i].outFeatures)); }
+        if (sLayers[i].eps > 0) dictSetRooted(layer, OBJ_VAL(keyStr("eps")), NUMBER_VAL(sLayers[i].eps));
+        if (sLayers[i].momentum > 0) dictSetRooted(layer, OBJ_VAL(keyStr("momentum")), NUMBER_VAL(sLayers[i].momentum));
+        if (sLayers[i].dropoutP > 0) dictSetRooted(layer, OBJ_VAL(keyStr("p")), NUMBER_VAL(sLayers[i].dropoutP));
 
         ObjList* layerParams = newList();
         push(OBJ_VAL(layerParams));
@@ -639,13 +674,13 @@ static void buildModelDicts(ObjList* layersList, ObjList* allParameters,
             if (tIdx >= 0 && (uint32_t)tIdx < tensorCount) {
                 ObjTensor* wt = loadedTensors[tIdx];
                 for (int si = 0; si < 8 && kSlots[sk][si] != NULL; si++) {
-                    dictSet(layer, OBJ_VAL(keyStr(kSlots[sk][si])), OBJ_VAL(wt));
+                    dictSetRooted(layer, OBJ_VAL(keyStr(kSlots[sk][si])), OBJ_VAL(wt));
                 }
                 listAppend(layerParams, OBJ_VAL(wt));
                 listAppend(allParameters, OBJ_VAL(wt));
             }
         }
-        dictSet(layer, OBJ_VAL(keyStr("parameters")), OBJ_VAL(layerParams));
+        dictSetRooted(layer, OBJ_VAL(keyStr("parameters")), OBJ_VAL(layerParams));
         pop(); // layerParams
         listAppend(layersList, OBJ_VAL(layer));
         pop(); // layer
@@ -654,8 +689,8 @@ static void buildModelDicts(ObjList* layersList, ObjList* allParameters,
 
 static void parseModelMetadata(ObjDict* rootModel, const char* metaBuf) {
     if (!metaBuf) return;
-    dictSet(rootModel, OBJ_VAL(keyStr("metadata")), OBJ_VAL(keyStr(metaBuf)));
-    dictSet(rootModel, OBJ_VAL(keyStr("metadata_raw")), OBJ_VAL(keyStr(metaBuf)));
+    DICT_SET_SS(rootModel, keyStr("metadata"), OBJ_VAL(keyStr(metaBuf)));
+    DICT_SET_SS(rootModel, keyStr("metadata_raw"), OBJ_VAL(keyStr(metaBuf)));
     char* copyMeta = (char*)malloc(strlen(metaBuf) + 1);
     if (copyMeta) {
         strcpy(copyMeta, metaBuf);
@@ -672,7 +707,7 @@ static void parseModelMetadata(ObjDict* rootModel, const char* metaBuf) {
             char* eq = strchr(token, '=');
             if (eq != NULL) {
                 *eq = '\0';
-                dictSet(metaDict, OBJ_VAL(keyStr(token)), OBJ_VAL(keyStr(eq + 1)));
+                DICT_SET_SS(metaDict, keyStr(token), OBJ_VAL(keyStr(eq + 1)));
             }
 #if defined(_WIN32)
             token = strtok_s(NULL, ";", &ctxPtr);
@@ -681,7 +716,7 @@ static void parseModelMetadata(ObjDict* rootModel, const char* metaBuf) {
 #endif
         }
         
-        dictSet(rootModel, OBJ_VAL(keyStr("metadata_dict")), OBJ_VAL(metaDict));
+        dictSetRooted(rootModel, OBJ_VAL(keyStr("metadata_dict")), OBJ_VAL(metaDict));
         pop(); // metaDict
         free(copyMeta);
     }
@@ -699,16 +734,16 @@ static Value assembleModelDict(const char* filepath, const RmdlHeader* header,
 
     ObjDict* rootModel = newDict();
     push(OBJ_VAL(rootModel));
-    dictSet(rootModel, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Sequential")));
-    dictSet(rootModel, OBJ_VAL(keyStr("layers")), OBJ_VAL(layersList));
-    dictSet(rootModel, OBJ_VAL(keyStr("parameters")), OBJ_VAL(allParameters));
-    dictSet(rootModel, OBJ_VAL(keyStr("device")), OBJ_VAL(keyStr("cpu")));
-    dictSet(rootModel, OBJ_VAL(keyStr("training")), BOOL_VAL(false));
+    DICT_SET_SS(rootModel, keyStr("type"), OBJ_VAL(keyStr("Sequential")));
+    dictSetRooted(rootModel, OBJ_VAL(keyStr("layers")), OBJ_VAL(layersList));
+    dictSetRooted(rootModel, OBJ_VAL(keyStr("parameters")), OBJ_VAL(allParameters));
+    DICT_SET_SS(rootModel, keyStr("device"), OBJ_VAL(keyStr("cpu")));
+    dictSetRooted(rootModel, OBJ_VAL(keyStr("training")), BOOL_VAL(false));
     const char* precName = rmdlFlagToString(header->flags);
-    dictSet(rootModel, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
-    dictSet(rootModel, OBJ_VAL(keyStr("filepath")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
-    dictSet(rootModel, OBJ_VAL(keyStr("__filepath__")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
-    dictSet(rootModel, OBJ_VAL(keyStr("flags")), INT_VAL(header->flags | (mf ? RMDL_FLAG_MMAP : 0)));
+    DICT_SET_SS(rootModel, keyStr("precision"), OBJ_VAL(keyStr(precName)));
+    DICT_SET_SS(rootModel, keyStr("filepath"), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+    DICT_SET_SS(rootModel, keyStr("__filepath__"), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+    dictSetRooted(rootModel, OBJ_VAL(keyStr("flags")), INT_VAL(header->flags | (mf ? RMDL_FLAG_MMAP : 0)));
     if (mf) {
         dictSetByCString(rootModel, "__rmdl_mmap__", INT_VAL((uintptr_t)mf));
         dictSetByCString(rootModel, "mmap", BOOL_VAL(true));
@@ -717,10 +752,10 @@ static Value assembleModelDict(const char* filepath, const RmdlHeader* header,
     ObjDict* stateDict = newDict();
     push(OBJ_VAL(stateDict));
     for (uint32_t t = 0; t < header->tensorCount; t++) {
-        dictSet(stateDict, OBJ_VAL(copyString(sTensors[t].name, (int)strlen(sTensors[t].name))), OBJ_VAL(loadedTensors[t]));
+        dictSetRooted(stateDict, OBJ_VAL(copyString(sTensors[t].name, (int)strlen(sTensors[t].name))), OBJ_VAL(loadedTensors[t]));
     }
-    dictSet(rootModel, OBJ_VAL(keyStr("state_dict")), OBJ_VAL(stateDict));
-    dictSet(rootModel, OBJ_VAL(keyStr("tensors")), OBJ_VAL(stateDict));
+    dictSetRooted(rootModel, OBJ_VAL(keyStr("state_dict")), OBJ_VAL(stateDict));
+    dictSetRooted(rootModel, OBJ_VAL(keyStr("tensors")), OBJ_VAL(stateDict));
     pop(); // stateDict
 
     parseModelMetadata(rootModel, metaBuf);
@@ -1256,12 +1291,12 @@ Value rmdlGetModelInfo(const char* filepath) {
 
                 ObjDict* info = newDict();
                 push(OBJ_VAL(info));
-                dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("gguf")));
-                dictSet(info, OBJ_VAL(keyStr("magic")), OBJ_VAL(keyStr("GGUF")));
-                dictSet(info, OBJ_VAL(keyStr("version")), INT_VAL(version));
-                dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL((int)tensorCount));
-                dictSet(info, OBJ_VAL(keyStr("metadata_count")), INT_VAL((int)metadataCount));
-                dictSet(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
+                DICT_SET_SS(info, keyStr("format"), OBJ_VAL(keyStr("gguf")));
+                DICT_SET_SS(info, keyStr("magic"), OBJ_VAL(keyStr("GGUF")));
+                dictSetRooted(info, OBJ_VAL(keyStr("version")), INT_VAL(version));
+                dictSetRooted(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL((int)tensorCount));
+                dictSetRooted(info, OBJ_VAL(keyStr("metadata_count")), INT_VAL((int)metadataCount));
+                dictSetRooted(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
                 return pop();
             }
             fclose(f);
@@ -1284,9 +1319,9 @@ Value rmdlGetModelInfo(const char* filepath) {
                         fclose(f);
                         ObjDict* info = newDict();
                         push(OBJ_VAL(info));
-                        dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("safetensors")));
-                        dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(count));
-                        dictSet(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
+                        DICT_SET_SS(info, keyStr("format"), OBJ_VAL(keyStr("safetensors")));
+                        dictSetRooted(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(count));
+                        dictSetRooted(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
                         return pop();
                     }
                 } else {
@@ -1305,12 +1340,12 @@ Value rmdlGetModelInfo(const char* filepath) {
 
                             ObjDict* info = newDict();
                             push(OBJ_VAL(info));
-                            dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("safetensors")));
-                            dictSet(info, OBJ_VAL(keyStr("header_bytes")), NUMBER_VAL((double)headerLen));
-                            dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
-                            dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
-                            dictSet(info, OBJ_VAL(keyStr("dtypes")), OBJ_VAL(keyStr(dtypesBuf[0] ? dtypesBuf : "F32")));
-                            dictSet(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
+                            DICT_SET_SS(info, keyStr("format"), OBJ_VAL(keyStr("safetensors")));
+                            dictSetRooted(info, OBJ_VAL(keyStr("header_bytes")), NUMBER_VAL((double)headerLen));
+                            dictSetRooted(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
+                            dictSetRooted(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
+                            DICT_SET_SS(info, keyStr("dtypes"), OBJ_VAL(keyStr(dtypesBuf[0] ? dtypesBuf : "F32")));
+                            dictSetRooted(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
                             return pop();
                         }
                         if (jsonBuf) free(jsonBuf);
@@ -1358,11 +1393,11 @@ Value rmdlGetModelInfo(const char* filepath) {
 
             ObjDict* info = newDict();
             push(OBJ_VAL(info));
-            dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("onnx")));
-            dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
-            dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
-            dictSet(info, OBJ_VAL(keyStr("layer_count")), INT_VAL(layerCount));
-            dictSet(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
+            DICT_SET_SS(info, keyStr("format"), OBJ_VAL(keyStr("onnx")));
+            dictSetRooted(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
+            dictSetRooted(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
+            dictSetRooted(info, OBJ_VAL(keyStr("layer_count")), INT_VAL(layerCount));
+            dictSetRooted(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
             return pop();
         }
     }
@@ -1383,7 +1418,7 @@ Value rmdlGetModelInfo(const char* filepath) {
 
                 ObjDict* info = newDict();
                 push(OBJ_VAL(info));
-                dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("mlx")));
+                DICT_SET_SS(info, keyStr("format"), OBJ_VAL(keyStr("mlx")));
 
                 // Scan weights safetensors in mlx directory
                 char stPath[512];
@@ -1406,8 +1441,8 @@ Value rmdlGetModelInfo(const char* filepath) {
                                 uint64_t totalParams = 0;
                                 char dtBuf[64] = {0};
                                 parseSafetensorsHeaderInfo(jBuf, hLen, &tCount, &totalParams, dtBuf, sizeof(dtBuf));
-                                dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
-                                dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
+                                dictSetRooted(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
+                                dictSetRooted(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
                                 free(jBuf);
                             }
                         }
@@ -1441,19 +1476,19 @@ Value rmdlGetModelInfo(const char* filepath) {
 
     ObjDict* info = newDict();
     push(OBJ_VAL(info));
-    dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("rmdl")));
-    dictSet(info, OBJ_VAL(keyStr("magic")), OBJ_VAL(keyStr("RMDL")));
-    dictSet(info, OBJ_VAL(keyStr("version")), INT_VAL(header.version));
-    dictSet(info, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
-    dictSet(info, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(rmdlFlagToString(header.flags))));
-    dictSet(info, OBJ_VAL(keyStr("layer_count")), INT_VAL(header.layerCount));
-    dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(header.tensorCount));
-    dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)header.totalElements));
-    dictSet(info, OBJ_VAL(keyStr("weights_bytes")), NUMBER_VAL((double)header.weightsLen));
-    dictSet(info, OBJ_VAL(keyStr("timestamp")), NUMBER_VAL((double)header.timestamp));
+    DICT_SET_SS(info, keyStr("format"), OBJ_VAL(keyStr("rmdl")));
+    DICT_SET_SS(info, keyStr("magic"), OBJ_VAL(keyStr("RMDL")));
+    dictSetRooted(info, OBJ_VAL(keyStr("version")), INT_VAL(header.version));
+    dictSetRooted(info, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
+    DICT_SET_SS(info, keyStr("precision"), OBJ_VAL(keyStr(rmdlFlagToString(header.flags))));
+    dictSetRooted(info, OBJ_VAL(keyStr("layer_count")), INT_VAL(header.layerCount));
+    dictSetRooted(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(header.tensorCount));
+    dictSetRooted(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)header.totalElements));
+    dictSetRooted(info, OBJ_VAL(keyStr("weights_bytes")), NUMBER_VAL((double)header.weightsLen));
+    dictSetRooted(info, OBJ_VAL(keyStr("timestamp")), NUMBER_VAL((double)header.timestamp));
 
     if (metaBuf) {
-        dictSet(info, OBJ_VAL(keyStr("metadata_raw")), OBJ_VAL(keyStr(metaBuf)));
+        DICT_SET_SS(info, keyStr("metadata_raw"), OBJ_VAL(keyStr(metaBuf)));
         free(metaBuf);
     }
 

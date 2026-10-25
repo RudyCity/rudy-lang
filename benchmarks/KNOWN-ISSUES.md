@@ -426,7 +426,7 @@ minus (OPEN, highest-value find of the campaign)
 - Repro: `repro_ki23_oneline_if.rdy` (pre-fix: silent exit 0 with no
   output; post-fix: `KI23-ALL-PASS`).
 
-### KI-24 — byte literals compare unequal to strings and report type "object" (NEW, OPEN)
+### KI-24 — byte literals compare unequal to strings and report type "object" (FIXED 2026-10-25 — Task 28)
 
 - Symptom: `b1 = b"hello world"; b1 == "hello world"` -> False and
   `type(b1)` prints `object` (not `bytes`), so the byte-literal section of
@@ -442,3 +442,109 @@ minus (OPEN, highest-value find of the campaign)
   reconcile test #43 with CPython semantics (`b1 != "hello world"` is
   True; compare via `b1.decode()` instead), and add the full suite to the
   regression gate once green.
+- **Resolution (2026-10-25, Task 28):** `type()` now reports `bytes`/
+  `bytearray` and `len()` accepts both (`builtin_core.c`). A new
+  `OBJ_BYTES` branch in `callObjectMethod` provides `len`/`length` and
+  `decode(codec='utf-8')` with strict UTF-8 validation
+  (`builtin_methods.c`). `str.encode()` now returns real bytes (it was a
+  no-op stub returning the receiver, so the old encode/decode roundtrip
+  check was vacuous), and `int.to_bytes()` now returns real bytes (it
+  built a raw `ObjString`). Test #43 was rewritten to CPython semantics:
+  `b"..." != "..."`, decode-based comparison, `type()`/`len()` checks,
+  and a `to_bytes` little-endian content check. Verified: full suite
+  219/219 green under ASan+LSan (leaks identical to baseline
+  586,119B/482); differential fuzz n=100 seed=1000 unchanged vs baseline
+  (only {1021, 1085}, the KI-9 `//`-unary-minus family). Remaining
+  known gaps, deliberately out of scope: `str.decode()` is still accepted
+  as a no-op on strings (kept for compatibility); bytes indexing and
+  iteration are not implemented.
+
+## KI-25: DEBUG_STRESS_GC build segfaults at startup (FIXED 2026-10-25 - Task 30)
+
+Root cause (proven by an ASan+stress build): the builtin-registration pass -
+`registerBuiltinOsSys`'s "name"/"sep" family and every other `registerBuiltin*` -
+builds its table keys and values as plain C locals:
+`tableSet(&mod->globals, copyString("name", 4), ...)`. No GC root covers those
+objects until the owning table stores them, so the forced collection inside
+`tableSet`'s `adjustCapacity` swept the in-flight key (heap-use-after-free in
+`findEntry`, then SIGSEGV while the VM was still "idle or pre-initialization").
+Normal builds never trip this: `nextGC`'s 4MB floor keeps major GCs out of the
+boot phase - only the DEBUG_STRESS_GC hook fires there. The hook predates the
+v7.181.1 source reshuffle, but the mode was never built, so the hazard slept.
+
+Fix (`tools/dev/patch_t30_ki25.py` + `_v2`): a depth-counted suppression
+window for the stress hook - `rudySuppressStressGc()` at `initVM()` entry,
+re-armed by the first `interpret()` call, the single entry for user code
+(script files, -c/-e, REPL lines, init scripts, suite programs). The window
+covers the whole C-side boot (builtin registration, `setupSysModule`'s
+sys.argv / sys.orig_argv / sys.path construction, cli_init, argument
+staging); all pre-interpret staging was audited to be plain-C or GC-rooted,
+so the boundary is safe for repeated programs. Normal builds are unaffected
+(the guarded call only exists under DEBUG_STRESS_GC).
+
+Gates: stress builds boot and run - trivial script, the 400k-iteration
+stress_a program, the r1-r10 trace matrix and the r10 GC-churn coexistence
+all byte-identical; `testTraceJitSuite` 100% PASS under native-stress with
+the JIT live AND under ASan+stress+LSan (the GRAND_PLAN 6.1 stress-GC
+acceptance is now met by the real gate, no substitution needed).
+
+## KI-27: Runtime construction windows hold unrooted C temporaries (systemic, OPEN - first tranche fixed)
+
+With KI-25 fixed, DEBUG_STRESS_GC runs - and immediately earns its keep.
+Several runtime paths create an object, link it into `vm.objects`, and only
+root it later - or build fresh table/dict keys as C locals and pass them
+straight into `tableSet`/`dictSet`, whose growth or write-barrier can force a
+GC that sweeps the not-yet-stored argument. One class, many call sites:
+
+- `exceptions.c baseExceptionInit` - the "args"/"message"/"__notes__"/
+  "__cause__"/"__context__" keys (and the message value) were unrooted; every
+  raised exception with a message hit this under stress, and the trace-jit
+  T4 div-by-zero scenario failed silently (res=0: the raise lost the
+  exception mid-propagation). FIXED (Task 30, v3+v4).
+- `exceptions.c vmRecordTraceback` - per-frame "file"/"line"/"name" dict
+  keys/values and the final "__traceback__" key. FIXED (Task 30, v4).
+- `vm_core.c raiseException` - the incoming exception from
+  `newExceptionInstance` was unrooted while `vmRecordTraceback` allocated the
+  traceback; the forced GC inside the first `dictSet` freed the exception
+  itself (native: silently lost; ASan: heap-use-after-free in `hashValue`).
+  FIXED (Task 30, v4 - push at raise entry; both exit paths reset the stack,
+  so no balanced pop is needed).
+- `object_core.c newClass` - `klass->mro` is allocated after the class is
+  linked into `vm.objects` but before any root reaches it; a forced GC there
+  sweeps the half-built class (suite 184 under stress). FIXED (Task 30, v3).
+- `ai_model_format.c` - 62 `dictSet` call sites passed fresh `keyStr`/
+  `copyCString` keys and values. This class bites NORMAL builds too through
+  plain GC timing: `testModelExportAndInferenceSuite` was red on the pre-fix
+  control build (heap-use-after-free in `gcWriteBarrierSlow` via
+  `parseModelMetadata`, identical without any Task-30 change). FIXED (Task
+  30, v5+v6): a `dictSetRooted` helper for single-fresh sites and a
+  `DICT_SET_SS` macro (create-push the key FIRST, then build the value) for
+  the 20 double-fresh sites where C's argument evaluation order left the
+  first key unrooted during the second `keyStr`'s interning `tableSet`. The
+  suite is green again under normal ASan.
+
+Still open under DEBUG_STRESS_GC (evidence captured, ASan+stress builds
+`build/zai/rudy30_test_stress_asan` / `rudy30_test_stress`):
+- suite 184 (`testSyntaxFundamentalsAndStdlibExt`) SEGVs: wild-pointer read
+  in `markObject` during the GC inside `newClass`'s mro allocation - seeded
+  by an earlier, not-yet-identified unrooted window somewhere in the first
+  ~180 sub-scenarios. Needs a sub-scenario bisect.
+- model-export suite under stress: heap-use-after-free in
+  `gcWriteBarrierSlow` via `dictSet` at `ai_training.c:243`
+  (`nnBatchNorm1dNative`) - the class extends beyond `ai_model_format.c`.
+  Recommended follow-up: a systematic audit - every ALLOCATE_OBJ-then-allocate
+  constructor, every tableSet/dictSet whose key or value expression builds a
+  fresh object, file by file - instead of the current one-crash-at-a-time
+  cadence.
+
+## KI-26: testDoctorDiagnostics suite run hangs in the current environment (environmental, needs triage)
+
+Both the pre-P3-1 control binary (build/zai/asan28, which passed 219/219 at
+Task 28) and any new build hang in `testDoctorDiagnostics` while spamming
+"Can't use 'continue' outside of a loop" - i.e. the hang predates the trace
+JIT and is not reproducible from code state alone (same binary + same
+examples/ tree passed 24h earlier). Full-suite results in this window are
+therefore reported as "178 suites PASSED, 0 FAILED, parity identical with
+control" rather than as a whole-suite pass. Repro: `rudy_test
+testDoctorDiagnostics` (WSL); investigate the doctor's toolchain probes and
+the frontend WIP state.

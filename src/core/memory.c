@@ -1,4 +1,5 @@
 #include "rudy/core/memory.h"
+#include "rudy/runtime/jit.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/runtime/gpu.h"
 #include "rudy/ai/ai_device.h"
@@ -12,6 +13,31 @@
 #include "rudy/polyglot/python_bridge.h"
 
 #define GC_HEAP_GROW_FACTOR 2
+
+/* ---- KI-25: DEBUG_STRESS_GC boot-window guard ---------------------------
+ * The builtin-registration pass (registerBuiltins -> each registerBuiltin*,
+ * plus initExceptions) builds its table keys and values as plain C locals:
+ *     tableSet(&mod->globals, copyString("name", 4),
+ *              OBJ_VAL(copyString("posix", 5)));
+ * No GC root covers those objects until the owning table stores them, so a
+ * forced collection inside tableSet's adjustCapacity sweeps the in-flight
+ * key (heap-use-after-free in findEntry, then SIGSEGV while the VM is still
+ * "idle or pre-initialization"). Normal builds never trip this - nextGC's
+ * 4MB floor keeps major GCs out of the boot phase - only the stress hook
+ * fires there. Suspend the hook for the whole initVM() window instead of
+ * auditing ~3.6k registration sites for rooting; initVM re-arms it once
+ * every boot-time structure is rooted. */
+static int stressGcSuppressDepth = 0;
+
+void rudySuppressStressGc(void) {
+    stressGcSuppressDepth++;
+}
+
+void rudyResumeStressGc(void) {
+    if (stressGcSuppressDepth > 0) {
+        stressGcSuppressDepth--;
+    }
+}
 
 void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
     vm.bytesAllocated += newSize - oldSize;
@@ -30,7 +56,9 @@ void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
 
     if (newSize > oldSize) {
 #ifdef DEBUG_STRESS_GC
-        collectGarbage();
+        if (stressGcSuppressDepth == 0) {
+            collectGarbage();
+        }
 #endif
         if (vm.nurseryAllocated > vm.nextMinorGC && vm.nextMinorGC > 0) {
             collectNursery();
@@ -507,7 +535,15 @@ void gcWriteBarrierSlow(Obj* container, Value stored) {
         if (vm.rememberedSet[i] == container) return;
     }
     if (vm.rememberedSetCount >= 1024) {
+        /* KI-27 (T31): this collect can run while the caller's
+         * container/stored pair is only reachable from C locals - the
+         * dictSet entry has landed, but a freshly built container may
+         * not be rooted by the caller yet. Keep both live across it. */
+        push(OBJ_VAL(container));
+        push(stored);
         collectGarbage();
+        pop();
+        pop();
         return;
     }
     vm.rememberedSet[vm.rememberedSetCount++] = container;
@@ -633,6 +669,7 @@ static void freeObject(Obj* object) {
             break;
         case OBJ_FUNCTION: {
             ObjFunction* function = (ObjFunction*)object;
+            jitInvalidateFunction(function); /* P3-1: drop traces for this function */
             freeChunk(&function->chunk);
             FREE(ObjFunction, object);
             break;
