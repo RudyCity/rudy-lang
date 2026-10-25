@@ -521,7 +521,7 @@ all byte-identical; `testTraceJitSuite` 100% PASS under native-stress with
 the JIT live AND under ASan+stress+LSan (the GRAND_PLAN 6.1 stress-GC
 acceptance is now met by the real gate, no substitution needed).
 
-## KI-27: Runtime construction windows hold unrooted C temporaries (systemic; tranche 1 + systemic tranche 2 landed - long tail remains)
+## KI-27: Runtime construction windows hold unrooted C temporaries (systemic; tranches 1-3 landed - long tail remains)
 
 With KI-25 fixed, DEBUG_STRESS_GC runs - and immediately earns its keep.
 Several runtime paths create an object, link it into `vm.objects`, and only
@@ -622,6 +622,31 @@ The fix discipline is established and mechanical (root each fresh local /
 convert to `dictSetByCString`); the sweep tool enumerates the candidate
 sites per file. Expected effort: one focused session with the
 stress-battery loop as the oracle.
+
+### Task 25 (2026-10-25): tranche 3 - the six ASan-evidenced failure suites fixed; battery 169 -> 180/220
+
+Full-battery rerun (same protocol, `build/zai/t25_b_<suite>.log`):
+
+- `newNative` roots the ObjNative across its name interning (`copyString`
+  allocates -> GC may run). This one fix also freed suites 51/147/148/152/160
+  (stdlib-registration paths one GC tick away from the same UAF).
+- `optimAdamNative` roots the fresh exp_avg/exp_avg_sq tensors across the
+  paired allocations (suite 207; `optimAdamWNative` delegates to it).
+- `blackenObject`'s ring-buffer case skips a NULL buffer (`newRingBuffer`
+  sets capacity before allocating the buffer; a GC inside that allocation
+  used to mark `NULL[i]` - SEGV at zero page, suite 209).
+- LSan suppression `leak:libpython3` via `__lsan_default_suppressions()`
+  in the test runner: the python-bridge suites' ~580 KB "leaks" are
+  CPython's own immortal interned-string/module-dict caches, not rudy
+  allocations (suites 80/90/212).
+
+Result: **180/220 suites clean under ASan+stress** (was 169/220); the
+failure set strictly shrank (no suite regressed - the T25 ASan set is a
+strict subset of T31's). Remaining tail: 38 suites with memory-error
+windows (markRoots UAF family, `vmExecuteUnpackEx` SEGV,
+`gcWriteBarrierSlow` UAF, `isObjType` UAF, ...) plus 2 assertion failures
+(26, 77) - evidence per suite in `build/zai/t25_b_<suite>.log`, same fix
+discipline.
 
 ## KI-26: testDoctorDiagnostics suite run hangs in the current environment (FIXED 2026-10-25 — Task 24, not environmental)
 

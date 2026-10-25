@@ -486,8 +486,12 @@ static void blackenObject(Obj* object) {
         }
         case OBJ_RING_BUFFER: {
             ObjRingBuffer* rb = (ObjRingBuffer*)object;
-            for (int i = 0; i < rb->capacity; i++) {
-                markValue(rb->buffer[i]);
+            /* KI-27 (T25): capacity is set before the buffer allocation;
+             * GC inside that allocation must not mark a NULL buffer. */
+            if (rb->buffer != NULL) {
+                for (int i = 0; i < rb->capacity; i++) {
+                    markValue(rb->buffer[i]);
+                }
             }
             break;
         }

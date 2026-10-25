@@ -496,3 +496,21 @@ int main(int argc, char* argv[]) {
 
     return 0;
 }
+
+/* KI-27 (T25): CPython runtime caches (interned strings, module dicts)
+ * are immortal by design; when the python bridge loads libpython, LSan
+ * reports them as leaks and drowns rudy-side findings. Suppress the
+ * libpython module so real leaks stay visible. No-op without ASan. */
+#if defined(__SANITIZE_ADDRESS__)
+#define RUDY_T25_LSAN 1
+#endif
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define RUDY_T25_LSAN 1
+#endif
+#endif
+#ifdef RUDY_T25_LSAN
+const char* __lsan_default_suppressions(void) {
+    return "leak:libpython3\n";
+}
+#endif

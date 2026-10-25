@@ -435,9 +435,13 @@ Value optimAdamNative(int argCount, Value* args) {
         if (IS_TENSOR(params->items.values[i])) {
             ObjTensor* p = AS_TENSOR(params->items.values[i]);
             ObjTensor* m = (p->onGpu && cudaAutogradIsAvailable()) ? tensorZerosGpu(p->ndim, p->shape) : tensorZeros(p->ndim, p->shape);
+            push(OBJ_VAL(m)); /* KI-27 (T25): m unrooted while v allocates -> GC */
             ObjTensor* v = (p->onGpu && cudaAutogradIsAvailable()) ? tensorZerosGpu(p->ndim, p->shape) : tensorZeros(p->ndim, p->shape);
+            push(OBJ_VAL(v)); /* KI-27 (T25): v unrooted until appended */
             listAppend(mList, OBJ_VAL(m));
             listAppend(vList, OBJ_VAL(v));
+            pop();
+            pop();
         }
     }
 

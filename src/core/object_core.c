@@ -717,9 +717,11 @@ ObjUpvalue* newUpvalue(Value* slot) {
 
 ObjNative* newNative(NativeFn function, const char* name, int arity) {
     ObjNative* native = ALLOCATE_OBJ(ObjNative, OBJ_NATIVE);
+    push(OBJ_VAL(native)); /* KI-27 (T25): name interning allocates -> GC may run */
     native->function = function;
     native->name = copyString(name, (int)strlen(name));
     native->arity = arity;
+    pop();
     return native;
 }
 
