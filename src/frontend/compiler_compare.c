@@ -118,14 +118,17 @@ void comparison(bool canAssign) {
     // If next token is not a comparison operator, this is a standard binary comparison
     if (!isComparisonToken(parser.current.type)) {
         if (tryFoldComparison(firstOp, currentChunk(), lhsStartOffset, rhsStartOffset)) {
+            current->lastCmpOffset = -1;
             return;
         }
         emitComparisonOp(firstOp);
+        current->lastCmpOffset = currentChunk()->count - 1;
         return;
     }
 
     // --- Chained Comparison (e.g. 0 <= tok < len(out)) ---
     // Stack currently has [..., A, B]
+    current->lastCmpOffset = -1; /* landing pads follow; nothing fusable */
     int falseJumps[16];
     int falseJumpCount = 0;
 

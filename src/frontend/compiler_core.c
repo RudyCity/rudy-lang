@@ -192,6 +192,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->explicitGlobalCount = 0;
     compiler->explicitNonlocalCount = 0;
     compiler->exprStartChunkOffset = 0;
+    compiler->lastCmpOffset = -1;
     compiler->function = newFunction();
     current = compiler;
 

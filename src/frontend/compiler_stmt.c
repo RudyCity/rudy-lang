@@ -402,6 +402,16 @@ static void forStatement(void) {
 }
 
 static int emitConditionJump(void) {
+    /* KI-16: fuse the trailing comparison only while the comparison
+     * opcode emitted by THIS condition is still the last byte. A bare
+     * last-byte sniff misreads a folded constant's pool index (e.g.
+     * False at slot 45 == OP_EQUAL) as an opcode and corrupts the
+     * stream: the branch loses its condition, dead code executes, and
+     * every later local slot shifts ("no method 'len'", SEGV, hang). */
+    if (current->lastCmpOffset != currentChunk()->count - 1) {
+        return emitJump(OP_POP_JUMP_IF_FALSE);
+    }
+    current->lastCmpOffset = -1;
     if (!current->hasLogicalOp && currentChunk()->count > 0) {
         uint8_t lastByte = currentChunk()->code[currentChunk()->count - 1];
         if (lastByte == OP_GREATER) {

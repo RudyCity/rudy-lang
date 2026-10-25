@@ -171,7 +171,11 @@ Source: fuzz/differential/ harness (400 seeded random twin programs, seeds
 (390/400 PASS). Every item below has a deterministic repro under
 fuzz/differential/out/fail_s<seed>.rdy or fuzz/differential/probes/.
 
-### KI-9 — `%` uses C-style truncated remainder for negative operands (OPEN)
+### KI-9 — `%` uses C-style truncated remainder for negative operands (FIXED 2026-10-25 — P1-8)
+- **Resolution (P1-8, commit 0bf702c):** runtime OP_MODULO now uses
+  sign-of-divisor remainder with an INT64_MIN/-1 guard; jit.c OP_MODULO
+  side-exits to the interpreter for negative operands. Covered by
+  benchmarks/repro_p23_range_floordiv.rdy and fuzz parity 100%.
 - Rudy: `-7 % 3` = -1, `7 % -3` = 1, `(0-7) % 3` = -1 (sign follows DIVIDEND, C99)
 - Python: 2 / -2 / 2 (sign follows DIVISOR)
 - Note: `//` floors (-7 // 3 = -3, matches Python) but the pair is then
@@ -198,12 +202,20 @@ fuzz/differential/out/fail_s<seed>.rdy or fuzz/differential/probes/.
 - Python compares lexicographically. Equality `==` on strings works.
 - Repro: probes/p20_strcmp.rdy
 
-### KI-14 — `range()` with negative step iterates zero times (OPEN)
+### KI-14 — `range()` with negative step iterates zero times (FIXED 2026-10-25 — P1-8)
+- **Resolution (P1-8, commit 0bf702c):** 3-arg for-range now picks the
+  comparison direction from the step sign ((step<0) ? var>stop : var<stop),
+  emitted from existing opcodes (JIT-safe, stack-balanced). Covered by
+  benchmarks/repro_p23_range_floordiv.rdy.
 - `for i in range(5, 0, -1)` runs 0 iterations (sum 0 vs Python 15).
 - Repro: probes/p29_negrange.rdy
 
 ### KI-15 — `//` truncates toward zero when the dividend passes through unary
-minus (OPEN, highest-value find of the campaign)
+minus (FIXED 2026-10-25 — P1-8)
+- **Resolution (P1-8, commit 0bf702c):** tryFoldBinary now floors `//` and
+  `%` correctly (matching the runtime path) with an INT64_MIN/-1 guard; the
+  old doc note that the literal path was correct was wrong - both paths
+  truncated before the fix. Covered by benchmarks/repro_p23_range_floordiv.rdy.
 - `(5 + -(30)) // 2` -> Rudy -12, Python -13 (floor).
 - Constant/literal and binary-subtraction paths floor CORRECTLY:
   `-25 // 2` = -13, `b = 0 - 25; b // 2` = -13. Only the unary-minus result
@@ -218,12 +230,33 @@ minus (OPEN, highest-value find of the campaign)
   out/fail_s1380.rdy line 79, out/fail_s1021.rdy line 64,
   out/fail_s1085.rdy line 40 (path divergence).
 
-### KI-16 — `for-in` over a list of strings crashes (NEW, OPEN)
+### KI-16 — `for-in` over a list of strings crashes (FIXED 2026-10-25 — Task 24, root cause)
+- **Root cause (Task 24):** `emitConditionJump()` fused a trailing
+  comparison by sniffing the LAST BYTE of the chunk. When an if-condition
+  folded to a constant (`not (32 >= 31)` -> `[OP_CONSTANT <False>]`) and
+  the constant's pool index numerically equaled a comparison opcode
+  (False interned at index 45 == OP_EQUAL), the fusion rewrote the INDEX
+  byte into OP_JUMP_IF_NOT_EQUAL + 0xff 0xff. The stream corrupted: the
+  branch lost its condition, DEAD CODE executed at runtime (leaking its
+  expression temporaries, +2 stack), and every later local slot shifted -
+  the next for-in read garbage slots (`no method 'len'`, SIGSEGV, or
+  hangs depending on freed-memory reuse). The def+bigif+v17 preamble in
+  the minimized repro merely tuned the constant pool so False landed at
+  index 45. Flaky in normal builds (pool layout shifts with tiny source
+  changes); 100% deterministic under DEBUG_STRESS_GC.
+- **Fix (tools/dev/patch_t24_ki16_condition_fusion.py):** the fusion is
+  now offset-guarded (`current->lastCmpOffset`), set only immediately
+  after a raw comparison is emitted and fused only while it is still the
+  last byte. regen_s1122/t23_ki16_min: 20/20 clean (was 17x exit 70 +
+  3x SIGSEGV); differential fuzz parity 100%; 220/220 suites green.
 - seed 1122, exit code 70 (unhandled exception), line 128: `for v50 in v49`
   where v49 is a 1-element list of strings built via str concat.
 - Python iterates fine. Repro: out/fail_s1122.rdy (line 123-131)
 
-### KI-17 — TypeError crash (exit 70) in valid program near a range-loop (NEW, OPEN)
+### KI-17 — TypeError crash (exit 70) in valid program near a range-loop (FIXED 2026-10-25 — Task 24, same root as KI-16)
+- **Resolution (Task 24):** same emitConditionJump() constant-index/opcode
+  collision as KI-16. regen_s1279.rdy now runs clean (rc 0) on the fixed
+  binary; no separate fix needed.
 - seed 1279, exit 70, "[0] line 178": `for v58 in range(1, 2, 2)` region,
   AI-Remediation hints operand-type error; twin program is valid CPython.
 - Needs a minimal repro (reduce from out/fail_s1279.rdy). Feed P2-1.
@@ -523,21 +556,74 @@ GC that sweeps the not-yet-stored argument. One class, many call sites:
   first key unrooted during the second `keyStr`'s interning `tableSet`. The
   suite is green again under normal ASan.
 
-Still open under DEBUG_STRESS_GC (evidence captured, ASan+stress builds
-`build/zai/rudy30_test_stress_asan` / `rudy30_test_stress`):
-- suite 184 (`testSyntaxFundamentalsAndStdlibExt`) SEGVs: wild-pointer read
-  in `markObject` during the GC inside `newClass`'s mro allocation - seeded
-  by an earlier, not-yet-identified unrooted window somewhere in the first
-  ~180 sub-scenarios. Needs a sub-scenario bisect.
-- model-export suite under stress: heap-use-after-free in
-  `gcWriteBarrierSlow` via `dictSet` at `ai_training.c:243`
-  (`nnBatchNorm1dNative`) - the class extends beyond `ai_model_format.c`.
-  Recommended follow-up: a systematic audit - every ALLOCATE_OBJ-then-allocate
-  constructor, every tableSet/dictSet whose key or value expression builds a
-  fresh object, file by file - instead of the current one-crash-at-a-time
-  cadence.
+### Task 31 (2026-10-25): the systematic audit ran; the class is real, wide,
+and now largely paid down
 
-## KI-26: testDoctorDiagnostics suite run hangs in the current environment (environmental, needs triage)
+A static sweep (tools/dev/sweep_t31_ki27.py, kept as a dev tool) enumerated
+the whole surface: 919 both-fresh `dictSet` call sites (key AND value
+expressions allocate), 1317 fresh-key-only sites, and 469+ unrooted C-local
+construction windows across src/. Layers landed (all uncommitted for review,
+`tools/dev/patch_t31_ki27_layer*.py`):
+
+- **Central rooting (the systemic fix)**: `dictSet`/`tableSet`/`setSet`/
+  `listAppend`/`listInsert`/`writeValueArray` now root their key/value around
+  exactly the growth reallocation, and `gcWriteBarrierSlow` brackets its
+  remembered-set-overflow `collectGarbage()` - zero steady-state cost (the
+  pushes only run on the amortized-rare growth path). Covers every
+  fresh-key-only site without touching call sites, and makes string
+  interning (`copyString`'s internal `tableSet`) self-safe.
+- **`allocateObject` fresh-path zeroing**: the freelist path always
+  `memset(0)`ed recycled objects but the fresh path did not - breaking the
+  zeroed-object invariant every push-early constructor relies on. This was
+  the REAL root cause of the suite-184 "wild pointer seeded upstream"
+  mystery: `newClass` (tranche 1) pushed the class before assigning
+  `mro`/`mroCount`/`initializer`, and a GC in the mro allocation blackened
+  the half-built class with recycled-heap garbage - nondeterministic by heap
+  history, which is why it dodged every bisect. `newClass` now also assigns
+  all fields before the push.
+- **856 both-fresh `dictSet` sites converted** to the already-proven
+  `dictSetByCString` (literal keys) across 79 files (mechanical transform,
+  `patch_t31_ki27_layer2.py`), plus key-first rooting for the 7
+  variable-key sites (ai_training state_dict, FSDP sharding/schedule,
+  enterprise JSON parser, node process.env).
+- **Proven-path windows**: `nnBatchNorm1dNative`/Dropout/BatchNorm forward
+  tensor rooting; `vmExecuteInherit` installs the (bases, baseCount) pair
+  atomically (the old order assigned the count first, so a GC in the bases
+  allocation blackened `(bases=NULL, baseCount=N>0)` - SEGV at address
+  zero) and `calculateMRO` shrinks the count before swapping the pointer;
+  the generator call path copies the slot window into raw memory BEFORE
+  creating+rooting the generator (the old order wrote `gen->frameSlots`
+  into a swept generator); `callValue`'s `__call__`/`forward` lookup keys;
+  `vmExecuteImport`'s synthetic parent name and the `__file__` key;
+  `vmExecuteCallKw` parks the popped kwargs dict in a VM-slot root
+  (`vm.kwCallDict`, marked unconditionally like `lastTraceback`, bounded
+  retention of the most recent dict); and the multi-allocation constructors
+  `newRegexMatch`/`allocateBytes`/`allocateByteArray`/`newRecordDef`/
+  `newRecord`/`newRingBuffer` bracket their payload allocations.
+
+Measured (ASan+stress, per-suite battery, identical protocol):
+
+- Pre-T31 control (`rudy30_stress_asan`): **0/220 suites pass** - every
+  suite in the corpus crashed under stress; the two known evidence sites
+  were just the tip.
+- T31 tree: **169/220 pass**, including the two evidence suites (184 green
+  x8 runs, model-export green). 51 suites still fail; **zero regressions**
+  (every remaining failure also fails on the control; normal-mode battery
+  unchanged at 220/220 functional, fuzz n=100 at 100/100 parity, JIT
+  bench 112ms = baseline).
+
+Remaining long tail (deterministic per-suite windows, evidence captured in
+`build/zai/t31_s3_<suite>.log`): constructor-style natives holding fresh
+tensors/objects in C locals across later allocations - the same shapes fixed
+above, in `nn_extra.c`/`nn.c` (the `nnBatchNorm1dNative` siblings),
+`autograd_ops.c`, `torch_*_ops.c`, `object_tensor.c` callers, the web/
+enterprise/polyglot module builders, and a `builtinNext` iterator path.
+The fix discipline is established and mechanical (root each fresh local /
+convert to `dictSetByCString`); the sweep tool enumerates the candidate
+sites per file. Expected effort: one focused session with the
+stress-battery loop as the oracle.
+
+## KI-26: testDoctorDiagnostics suite run hangs in the current environment (FIXED 2026-10-25 — Task 24, not environmental)
 
 Both the pre-P3-1 control binary (build/zai/asan28, which passed 219/219 at
 Task 28) and any new build hang in `testDoctorDiagnostics` while spamming
@@ -548,3 +634,15 @@ therefore reported as "178 suites PASSED, 0 FAILED, parity identical with
 control" rather than as a whole-suite pass. Repro: `rudy_test
 testDoctorDiagnostics` (WSL); investigate the doctor's toolchain probes and
 the frontend WIP state.
+- **Resolution (Task 24, commit 9f4d311 + the KI-16 session):** the hang
+  was NOT environmental. `rudy doctor`'s project audit compiles every
+  .rdy under the repo (depth<=4, untracked fuzz artifacts included); one
+  untracked Task-23 ddmin artifact (fuzz/differential/out/t23_dd.rdy,
+  a stray top-level `continue`) hit a parser non-progress loop:
+  statement() dispatches break/continue via check(), the outside-a-loop
+  error path returned WITHOUT consuming the token, and synchronize()
+  bailed instantly on previous==DEDENT - the same token re-dispatched
+  forever, printing ~6.8M identical diagnostics (GB-scale logs).
+  Fixed in 9f4d311 (advance() in both error paths); the doctor suite
+  and the full 220-suite run are green since. The ddmin artifact has
+  since become the KI-16 regression input.

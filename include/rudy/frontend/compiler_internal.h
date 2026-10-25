@@ -108,6 +108,11 @@ typedef struct Compiler {
     int explicitNonlocalCount;
 
     int exprStartChunkOffset;
+    /* KI-16: chunk offset of the comparison opcode emitted by the
+     * current condition expression, or -1. emitConditionJump() may
+     * fuse it into a fused jump only while it is still the last
+     * byte; a stale or folded-away comparison must never fuse. */
+    int lastCmpOffset;
 } Compiler;
 
 extern Parser parser;
