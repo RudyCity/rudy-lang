@@ -21,6 +21,7 @@ void raiseStatement(void) {
 void breakStatement(void) {
     if (current->currentLoop == NULL) {
         error("Can't use 'break' outside of a loop.");
+        advance(); /* consume stray token: keep the parser moving (KI-26) */
         return;
     }
 
@@ -47,6 +48,7 @@ void breakStatement(void) {
 void continueStatement(void) {
     if (current->currentLoop == NULL) {
         error("Can't use 'continue' outside of a loop.");
+        advance(); /* consume stray token: keep the parser moving (KI-26) */
         return;
     }
 
