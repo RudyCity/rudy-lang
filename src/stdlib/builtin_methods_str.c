@@ -35,7 +35,25 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
-        if (strcmp(methodName, "encode") == 0 || strcmp(methodName, "decode") == 0) {
+        if (strcmp(methodName, "encode") == 0) {
+            const char* codec = "utf-8";
+            if (argCount >= 1) {
+                if (!IS_STRING(args[0])) {
+                    runtimeError("str.encode() codec must be a string.");
+                    return false;
+                }
+                codec = AS_CSTRING(args[0]);
+            }
+            if (strcmp(codec, "utf-8") != 0 && strcmp(codec, "utf8") != 0) {
+                runtimeError("str.encode() unsupported codec '%s' (only 'utf-8').", codec);
+                return false;
+            }
+            *outResult = OBJ_VAL(allocateBytes((const uint8_t*)str->chars, str->length));
+            return true;
+        }
+        /* KI-24 note: str.decode() stays a compatibility no-op returning the
+           receiver (pre-existing behavior); real decoding lives on bytes. */
+        if (strcmp(methodName, "decode") == 0) {
             *outResult = receiver;
             return true;
         }

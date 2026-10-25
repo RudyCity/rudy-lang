@@ -35,6 +35,8 @@ static Value builtinLen(int argCount, Value* args) {
     if (argCount != 1) { runtimeError("len() takes exactly 1 argument (%d given).", argCount); return NONE_VAL; }
     Value val = args[0];
     if (IS_STRING(val)) return INT_VAL(AS_STRING(val)->length);
+    if (IS_BYTES(val)) return INT_VAL(AS_BYTES(val)->length);
+    if (IS_BYTEARRAY(val)) return INT_VAL(AS_BYTEARRAY(val)->count);
     if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);
     if (IS_TUPLE(val)) return INT_VAL(AS_TUPLE(val)->items.count);
     if (IS_SET(val)) return INT_VAL(AS_SET(val)->count);
@@ -163,6 +165,8 @@ static Value builtinType(int argCount, Value* args) {
                 case OBJ_BOUND_METHOD: typeName = "method"; break;
                 case OBJ_MODULE:       typeName = "module"; break;
                 case OBJ_TENSOR:       typeName = "tensor"; break;
+                case OBJ_BYTES:        typeName = "bytes"; break;
+                case OBJ_BYTEARRAY:    typeName = "bytearray"; break;
                 default:               typeName = "object"; break;
             }
             break;

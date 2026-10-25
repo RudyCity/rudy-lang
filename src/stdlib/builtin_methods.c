@@ -1,5 +1,29 @@
 #include "rudy/stdlib/builtin_internal.h"
 
+/* KI-24: strict UTF-8 validation for bytes.decode(). */
+static bool utf8BytesValid(const uint8_t* s, int len) {
+    int i = 0;
+    while (i < len) {
+        uint8_t c = s[i];
+        if (c < 0x80) { i++; continue; }
+        if ((c & 0xE0) == 0xC0) {
+            if (c < 0xC2 || i + 1 >= len || (s[i + 1] & 0xC0) != 0x80) return false;
+            i += 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            if (i + 2 >= len || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80) return false;
+            if ((c == 0xE0 && s[i + 1] < 0xA0) || (c == 0xED && s[i + 1] > 0x9F)) return false;
+            i += 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            if (i + 3 >= len || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80 || (s[i + 3] & 0xC0) != 0x80) return false;
+            if (c > 0xF4 || (c == 0xF0 && s[i + 1] < 0x90) || (c == 0xF4 && s[i + 1] > 0x8F)) return false;
+            i += 4;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args, Value* outResult) {
     const char* methodName = name->chars;
 
@@ -9,6 +33,34 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
     if (IS_TUPLE(receiver)) {
         if (strcmp(methodName, "len") == 0 || strcmp(methodName, "size") == 0) {
             *outResult = INT_VAL(AS_TUPLE(receiver)->items.count);
+            return true;
+        }
+        return false;
+    }
+    if (IS_BYTES(receiver)) {
+        ObjBytes* bytes = AS_BYTES(receiver);
+        if (strcmp(methodName, "len") == 0 || strcmp(methodName, "length") == 0) {
+            *outResult = INT_VAL(bytes->length);
+            return true;
+        }
+        if (strcmp(methodName, "decode") == 0) {
+            const char* codec = "utf-8";
+            if (argCount >= 1) {
+                if (!IS_STRING(args[0])) {
+                    runtimeError("bytes.decode() codec must be a string.");
+                    return false;
+                }
+                codec = AS_CSTRING(args[0]);
+            }
+            if (strcmp(codec, "utf-8") != 0 && strcmp(codec, "utf8") != 0) {
+                runtimeError("bytes.decode() unsupported codec '%s' (only 'utf-8').", codec);
+                return false;
+            }
+            if (bytes->length > 0 && !utf8BytesValid(bytes->bytes, bytes->length)) {
+                runtimeError("bytes.decode(): invalid utf-8 byte sequence.");
+                return false;
+            }
+            *outResult = OBJ_VAL(copyString((const char*)bytes->bytes, bytes->length));
             return true;
         }
         return false;
@@ -83,17 +135,13 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 runtimeError("to_bytes() byteorder must be 'little' or 'big'.");
                 return false;
             }
-            char* buf = (char*)malloc(length > 0 ? (size_t)length : 1);
-            if (!buf) {
-                runtimeError("Out of memory in to_bytes().");
-                return false;
-            }
+            uint8_t stackBuf[1024];
             uint64_t uval = (uint64_t)val;
             for (int i = 0; i < length; i++) {
                 int byteIdx = isLittle ? i : (length - 1 - i);
-                buf[byteIdx] = (char)((uval >> (i * 8)) & 0xFF);
+                stackBuf[byteIdx] = (uint8_t)((uval >> (i * 8)) & 0xFF);
             }
-            *outResult = OBJ_VAL(takeString(buf, length));
+            *outResult = OBJ_VAL(allocateBytes(stackBuf, length));
             return true;
         }
         if (strcmp(methodName, "bit_length") == 0) {
