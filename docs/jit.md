@@ -11,6 +11,63 @@ out). The implementation is in `src/jit.c`.
 > source disagrees with this file, this file wins — open a
 > `docs:` PR to fix the source.
 
+## Tier 2: Trace JIT for hot bytecode loops (P3-1)
+
+`src/runtime/jit.c` adds a **trace JIT** that turns hot bytecode loops
+into native x86-64 loops. It is active automatically (no `import jit`
+needed) whenever `RUDY_JIT_X86_64` is set and the kill-switch is off.
+
+### Mechanism
+
+1. The interpreter counts back-edges at `OP_LOOP` / `OP_INCR_LOOP`
+   (`src/runtime/vm.c`). At 128 hits the recorder is armed at the loop
+   header.
+2. One linear iteration is recorded as a list of byte ranges. Only an
+   allow-list of opcodes may appear: int/float arithmetic
+   (incl. `OP_CONCAT_LOCAL` add-chains), local slots, global name
+   reads/writes, comparisons, truthy tests, fused conditional jumps and
+   the loop back-edges. Calls, collections, upvalue/exception edges and
+   everything else reject that loop header permanently (sticky).
+3. A static type simulation validates the body: entry types are snapshotted
+   from the live frame, and every value must be type-stable across the
+   back edge (fixpoint check).
+4. The body is lowered to a self-contained x86-64 function: entry type
+   guards, a native operand stack at `[rsp+d*16]`, direct `frame->slots`
+   access, baked resolved globals-table entries (guarded by
+   `vm.globalsVersion`), fused compare+conditional-jump loop exits, and a
+   native back-jump. `INCR_LOOP`-terminated (for-range) loops are rotated
+   so the committed counter increment runs before the body.
+5. Any guard miss (type change, division by zero, NaN compare, taken
+   loop-exit) branches to a side-exit trampoline that flushes the native
+   stack to the VM stack, sets the exact resume `ip`, and returns to the
+   interpreter with byte-identical VM state. One native call runs the
+   whole remaining loop; there is no per-iteration interpreter traffic.
+
+### Invalidation & safety
+
+- Traces are dropped when their `ObjFunction` is freed
+  (`freeObject(OBJ_FUNCTION)` -> `jitInvalidateFunction`) and when any
+  global define/set-miss bumps `vm.globalsVersion`.
+- Sanitizer builds compile every hook down to a no-op
+  (`RUDY_JIT_X86_64` is 0 under ASan/TSan), so the ASan suite stays a
+  scalar oracle.
+- Traces never allocate, never call out, and never touch the GC heap,
+  so they cannot trigger or observe a collection mid-flight.
+
+### Control & diagnostics
+
+- `rudy -X no-jit` or `rudy --no-jit` disables tier 2 entirely (honored
+  across VM re-initializations).
+- `RUDY_JIT_DEBUG=1` dumps trace compilation/rejection/execution details
+  to stderr (compiled code hex, reject reasons, side-exit offsets).
+
+### Measured effect (Task 29, WSL gcc-13 -O1)
+
+- `benchmarks/loop10m.rdy`: loop clock 415ms -> 112ms (~3.7x).
+- `benchmarks/06_jit_loop.rdy` (for-range, `s + i*i`): traced, correct.
+- Controls (`fib27` recursion, `string_build` string loop): neutral.
+- Differential fuzz (n=100, seed=1000) with the JIT live: 100/100 parity.
+
 ## When is the JIT active?
 
 The runtime checks three conditions:

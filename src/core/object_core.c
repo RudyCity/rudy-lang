@@ -89,6 +89,13 @@ Obj* allocateObject(size_t size, ObjType type) {
     Obj* object = popObjFromFreelist(type);
     if (object == NULL) {
         object = (Obj*)reallocate(NULL, 0, size);
+        /* KI-27 (T31): the freelist path below promises zeroed memory;
+         * the fresh path must too. A constructor that makes the object
+         * GC-reachable before every field is assigned (newClass pushes
+         * before mro/mroCount/initializer) lets blackenObject read
+         * recycled-heap garbage - the nondeterministic suite-184 stress
+         * SEGV (markObject <- blackenObject <- newClass's mro ALLOC). */
+        if (object != NULL) memset(object, 0, size);
     } else {
         memset(object, 0, size);
     }
@@ -293,9 +300,13 @@ ObjList* newList(void) {
 ObjTuple* newTuple(int count) {
     ObjTuple* tuple = ALLOCATE_OBJ(ObjTuple, OBJ_TUPLE);
     initValueArray(&tuple->items);
+    /* KI-27 (T31): the fill loop grows the value array while the fresh
+     * tuple is not yet reachable from any root - bracket it. */
+    push(OBJ_VAL(tuple));
     for (int i = 0; i < count; i++) {
         writeValueArray(&tuple->items, NONE_VAL);
     }
+    pop();
     return tuple;
 }
 
@@ -303,7 +314,11 @@ void listAppend(ObjList* list, Value value) {
     if (list->items.count < list->items.capacity) {
         list->items.values[list->items.count++] = value;
     } else {
+        /* KI-27 (T31): growth path reallocates through the GC-aware
+         * allocator; the caller's value may be a fresh unrooted object. */
+        push(value);
         writeValueArray(&list->items, value);
+        pop();
     }
     /* C-1: barrier — record the list if old and the value is young. */
     gcWriteBarrier((Obj*)list, value);
@@ -322,11 +337,15 @@ bool listInsert(ObjList* list, int index, Value value) {
     if (index < 0) index = 0;
     if (index > list->items.count) index = list->items.count;
 
+    /* KI-27 (T31): the capacity growth below reallocates while the
+     * caller's value has not landed yet - keep it rooted throughout. */
+    push(value);
     writeValueArray(&list->items, NONE_VAL);
     for (int i = list->items.count - 1; i > index; i--) {
         list->items.values[i] = list->items.values[i - 1];
     }
     list->items.values[index] = value;
+    pop(); /* KI-27 (T31): listInsert */
     gcWriteBarrier((Obj*)list, value);
     return true;
 }
@@ -438,6 +457,9 @@ static void adjustDictCapacity(ObjDict* dict, int capacity) {
 
 bool setSet(ObjSet* set, Value key) {
     if (set->count + 1 > (set->capacity * 3) / 4) {
+        /* KI-27 (T31): entry-array growth reallocates through the GC
+         * allocator; the caller's key may be a fresh unrooted value. */
+        push(key);
         int capacity = GROW_CAPACITY(set->capacity);
         SetEntry* entries = ALLOCATE(SetEntry, capacity);
         memset(entries, 0, sizeof(SetEntry) * (size_t)capacity);
@@ -465,6 +487,7 @@ bool setSet(ObjSet* set, Value key) {
         FREE_ARRAY(SetEntry, set->entries, set->capacity);
         set->entries = entries;
         set->capacity = capacity;
+        pop(); /* KI-27 (T31): setSet */
     }
 
     uint32_t hash = hashValue(key);
@@ -532,8 +555,16 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
         if (dk->length == 5 && memcmp(dk->chars, "_type", 5) == 0) dict->dequeState = 0;
     }
     if (dict->count + 1 > (dict->capacity * 3) / 4) {
+        /* KI-27 (T31): the growth reallocates through the GC-aware
+         * allocator; key/value may be fresh, unrooted C-side values
+         * (the sweep found ~1300 such call sites). Keep them live
+         * across the collect so the entry cannot land dangling. */
+        push(key);
+        push(value);
         int capacity = GROW_CAPACITY(dict->capacity);
         adjustDictCapacity(dict, capacity);
+        pop();
+        pop();
     }
 
     uint32_t hash = hashValue(key);
@@ -700,15 +731,30 @@ ObjFile* newFile(FILE* handle, const char* path, const char* mode) {
 
 ObjClass* newClass(ObjString* name) {
     ObjClass* klass = ALLOCATE_OBJ(ObjClass, OBJ_CLASS);
+    /* KI-25 follow-up (KI-27 class): the mro array is allocated AFTER the
+     * class is linked into vm.objects but BEFORE any root reaches it - a
+     * forced GC there sweeps the half-built class and the next GC walks
+     * the corrupted vm.objects node (DEBUG_STRESS_GC proved this in
+     * suite 184's class-statement path). Root the class for the whole
+     * construction window; the push/pop pair is balanced so every caller
+     * sees an unchanged stack (same discipline the string/intern
+     * constructors in this file already follow). */
+    /* KI-27 (T31): assign every GC-visible field BEFORE the push - the
+     * mro allocation below can GC, and blackenObject(OBJ_CLASS) reads
+     * name/methods/superclass/bases/mro/mroCount/initializer. */
     klass->name = name;
     initTable(&klass->methods);
     klass->superclass = NULL;
     klass->bases = NULL;
     klass->baseCount = 0;
+    klass->mro = NULL;
+    klass->mroCount = 0;
+    klass->initializer = NULL;
+    push(OBJ_VAL(klass));
     klass->mro = ALLOCATE(ObjClass*, 1);
     klass->mro[0] = klass;
     klass->mroCount = 1;
-    klass->initializer = NULL;
+    pop();
     return klass;
 }
 

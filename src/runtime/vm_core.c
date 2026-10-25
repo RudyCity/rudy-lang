@@ -20,6 +20,19 @@ void resetStack(void) {
 }
 
 void raiseException(Value exceptionVal) {
+    /* KI-25 follow-up (KI-27 class): the incoming exception is not rooted
+     * yet - runtimeError() receives it straight from newExceptionInstance(),
+     * whose internal root is popped before returning. vmRecordTraceback()
+     * then allocates (traceback list + per-frame dicts), and under
+     * DEBUG_STRESS_GC the very first dictSet growth sweeps the instance:
+     * the raise continues with a freed exception (native builds lose the
+     * exception silently - trace-jit T4 ended with res=0; ASan reports
+     * heap-use-after-free in hashValue via dictSet). Root it for the
+     * whole raise window. Both exit paths reset the stack - the handler
+     * match restores stackTop before re-pushing the exception, the
+     * unhandled path ends in resetStack() - so no balanced pop is needed. */
+    push(exceptionVal);
+
     // Record execution traceback and active exception before handler search
     vmRecordTraceback(exceptionVal);
 
@@ -115,6 +128,13 @@ void initVM(void) {
      * lifetime's GC objects are still alive - their closers deref
      * ObjTensors - before the object reclaim below tears the heap down.
      * On a fresh boot this is a no-op (the static registry starts NULL). */
+    /* KI-25: suspend the DEBUG_STRESS_GC hook for the whole C-side boot
+     * window. The builtin-registration pass (and the CLI boot that
+     * follows initVM: setupSysModule's sys.argv / sys.orig_argv / sys.path
+     * construction, init-script lookup, argument staging) holds unrooted
+     * C-local table keys and values - see the guard in memory.c. The
+     * first interpret() call re-arms the hook (see interpret() below). */
+    rudySuppressStressGc();
     closeVmResources();
     if (vm.objects != NULL) {
         freeVM();
@@ -255,6 +275,12 @@ void push(Value value) {
 }
 
 InterpretResult interpret(const char* source) {
+    /* KI-25: first user program after boot re-arms the DEBUG_STRESS_GC
+     * hook - every C-side boot path (builtin registration, sys-module
+     * setup, CLI staging) has now finished holding unrooted C-local
+     * temporaries. Depth-guarded and idempotent: REPL lines, repeated
+     * suite programs and init-script entries are all no-ops here. */
+    rudyResumeStressGc();
     /* Anonymous code (no file context staged by the caller): attribute
      * errors to <script> instead of whatever file ran last, and stage the
      * source so diagnostics can quote the offending line. File-backed

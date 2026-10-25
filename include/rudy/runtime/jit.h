@@ -3,6 +3,7 @@
 
 #include "rudy/common.h"
 #include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 // Raw executable-page JITs are incompatible with sanitizer-instrumented
 // processes (AddressSanitizer's shadow mappings and interceptors); the
@@ -48,5 +49,44 @@ void freeExecutableMemory(void* ptr, size_t size);
 
 JitIntBinaryFn jitCompileBinaryOp(char op);
 JitIntLoopSumFn jitCompileLoopSum(void);
+
+/* ===================================================================== *
+ * P3-1: Trace JIT for hot bytecode loops (GRAND_PLAN 6.1)
+ *
+ * The interpreter counts loop back-edges (OP_LOOP / OP_INCR_LOOP); past
+ * JIT_HOT_THRESHOLD it records one linear iteration and lowers it to a
+ * native x86-64 loop with entry type guards and side-exits back to the
+ * interpreter. Sanitizer builds compile every hook down to a no-op so
+ * the ASan suite keeps its scalar oracle. The -X no-jit / --no-jit CLI
+ * kill-switch is honored across VM re-initializations.
+ * ===================================================================== */
+
+/* Reset the trace tables/counters (called by initJit). */
+void jitTraceReset(void);
+/* Drop every compiled trace without releasing pages (freeJit releases them). */
+void jitTraceClearAll(void);
+
+/* CLI kill-switch (-X no-jit / --no-jit). Persists across initJit(). */
+void jitSetEnabled(bool enabled);
+bool jitIsEnabled(void);
+
+/* vm.c integration hooks. */
+bool jitBackEdgeHook(CallFrame* frame, uint8_t* headerIp);
+void jitRecordHook(CallFrame* frame);
+
+/* Called from freeObject(OBJ_FUNCTION) so freed functions drop their
+ * traces (and any in-flight recording for them aborts). ObjFunction is
+ * the typedef from rudy/core/object.h (pulled in via vm.h). */
+void jitInvalidateFunction(ObjFunction* fn);
+
+/* Counters for tests and diagnostics. */
+uint32_t jitTraceCount(void);       /* compiled traces, lifetime */
+uint32_t jitTraceRejectCount(void); /* loops permanently rejected  */
+uint32_t jitTraceExecCount(void);   /* native trace executions     */
+
+/* vm.c gates its hot-loop hooks on these two globals (one compare each,
+ * zero when the JIT is off so hot dispatch paths stay untouched). */
+extern int g_jitEnabled;        /* effective master switch          */
+extern int g_jitRecorderState; /* 0 idle, 1 armed, 2 recording     */
 
 #endif // RUDY_JIT_H

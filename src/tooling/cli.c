@@ -86,6 +86,7 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
             if (strcmp(arg, "--help-xoptions") == 0) { opts->printHelpXOptions = true; return 1; }
             if (strcmp(arg, "--help-all") == 0) { opts->printHelpAll = true; return 1; }
             if (strcmp(arg, "--version") == 0) { opts->printVersion = true; return 1; }
+            if (strcmp(arg, "--no-jit") == 0) { opts->xNoJit = true; i++; continue; }
             if (strcmp(arg, "--skills") == 0) { opts->printSkills = true; return 1; }
             if (strcmp(arg, "--skill") == 0) {
                 if (i + 1 >= argc) { fprintf(stderr, "Argument expected for the --skill option\n"); return -1; }
@@ -471,7 +472,7 @@ void setupSysModule(const RudyCliOptions* opts) {
 
     /* 9. sys.implementation */
     ObjDict* implDict = newDict();
-    dictSet(implDict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("rudy", 4)));
+    dictSetByCString(implDict, "name", OBJ_VAL(copyString("rudy", 4)));
     dictSet(implDict, OBJ_VAL(copyString("version", 7)), OBJ_VAL(vinfo));
     tableSet(&sysMod->globals, copyString("implementation", 14), OBJ_VAL(implDict));
     pop();
@@ -791,7 +792,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
                "  -X faulthandler     : Enable crash fault handler\n"
                "  -X profile          : Enable execution profiler summary at exit\n"
                "  -X jit              : Force Tier-2 JIT compilation\n"
-               "  -X no-jit           : Disable Tier-2 JIT compilation\n");
+               "  -X no-jit / --no-jit : Disable the JIT (trace tier + binary synthesis)\n");
         return;
     }
 

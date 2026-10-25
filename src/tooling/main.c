@@ -11,6 +11,7 @@
 #include "rudy/tooling/flutter_engine.h"
 #include "rudy/web/react_native.h"
 #include "rudy/runtime/hot_reload.h"
+#include "rudy/runtime/jit.h"
 #include "rudy/web/http_server.h"
 #include "rudy/tooling/pkg_manager.h"
 #include "rudy/tooling/lsp_server.h"
@@ -1042,6 +1043,8 @@ int main(int argc, const char* argv[]) {
         freeVM();
         return 2;
     }
+    /* P3-1: -X no-jit / --no-jit disables the trace JIT before any code runs. */
+    if (opts.xNoJit) jitSetEnabled(false);
 
     int exitCode = executeCli(&opts);
     freeVM();

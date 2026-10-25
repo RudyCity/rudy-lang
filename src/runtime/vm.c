@@ -1,5 +1,6 @@
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/core/exceptions.h"
+#include "rudy/runtime/jit.h"
 
 InterpretResult run(void) {
     int targetFrameCount = vm.frameCount - 1;
@@ -35,6 +36,7 @@ InterpretResult run(void) {
         if (UNLIKELY(vm.stackTop >= vm.stack + STACK_MAX - 4)) {
             RUNTIME_ERROR("Stack overflow: Maximum stack depth exceeded (%d).", STACK_MAX);
         }
+        if (UNLIKELY(g_jitRecorderState != 0)) jitRecordHook(frame);
         uint8_t instruction = READ_BYTE();
         switch (instruction) {
             case OP_CONSTANT: *vm.stackTop++ = READ_CONSTANT(); break;
@@ -422,6 +424,8 @@ InterpretResult run(void) {
             }
             case OP_LOOP: {
                 uint16_t offset = READ_SHORT();
+                /* P3-1: hot-loop counter / trace execution. */
+                if (UNLIKELY(g_jitEnabled) && jitBackEdgeHook(frame, frame->ip - offset)) break;
                 frame->ip -= offset;
                 break;
             }
@@ -438,6 +442,8 @@ InterpretResult run(void) {
                 uint8_t varSlot = READ_BYTE();
                 uint8_t stopSlot = READ_BYTE();
                 uint16_t offset = READ_SHORT();
+                /* P3-1: hot-loop counter / trace execution. */
+                if (UNLIKELY(g_jitEnabled) && jitBackEdgeHook(frame, frame->ip - offset)) break;
                 if (++frame->slots[varSlot].as.integer < frame->slots[stopSlot].as.integer) {
                     frame->ip -= offset;
                 }

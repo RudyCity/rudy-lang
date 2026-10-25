@@ -385,6 +385,7 @@ add_executable(rudy_test
     tests/test_suite_8.c
     tests/test_doctor.c
     tests/test_suite_syntax_ext.c
+    tests/test_suite_trace_jit.c
     tests/test_suite_oop_and_dx.c
     tests/test_suite_kwargs_and_params.c
     tests/test_suite_diagnostic.c

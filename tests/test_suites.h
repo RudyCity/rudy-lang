@@ -187,6 +187,7 @@ void testPythonBlockersSuite(void);
 void testEnterpriseWebGuardsSuite(void);
 void testSuperagentBlockersRemediationSuite(void);
 void testSyntaxFundamentalsAndStdlibExtSuite(void);
+void testTraceJitSuite(void);
 void testOopProtocolsAndDxSuite(void);
 void testKwargsAndLargeParamClassSuite(void);
 void testAiErrorDiagnosticsSuite(void);
