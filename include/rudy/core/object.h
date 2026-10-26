@@ -87,9 +87,11 @@ typedef struct {
 
 typedef struct {
     Obj obj;
-    int count;
-    int capacity;
-    DictEntry* entries;
+    int count;          /* live key-value pairs */
+    int used;           /* KI-11 (P2-8): dense slots consumed (live + holes) */
+    int capacity;       /* dense entries + indices allocation (power of 2) */
+    DictEntry* entries; /* KI-11 (P2-8): DENSE array in insertion order */
+    int32_t* indices;   /* KI-11 (P2-8): 0=empty -1=tombstone n=entries[n-1]+1 */
     bool isPyHandle;
     uint8_t dequeState; /* P1-7: memoized _type=="deque" check; 0=unknown 1=no 2=yes */
 } ObjDict;

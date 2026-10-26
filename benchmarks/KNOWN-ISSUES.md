@@ -191,11 +191,22 @@ fuzz/differential/out/fail_s<seed>.rdy or fuzz/differential/probes/.
   oversized repeats now raise a clean runtimeError instead of silent
   UB). Repro: benchmarks/repro_p27_ki10_ki13_string_ops.rdy
 
-### KI-11 — dict printing/iteration is hash-ordered, not insertion-ordered (OPEN)
+### KI-11 — dict printing/iteration is hash-ordered, not insertion-ordered (FIXED 2026-10-26 — P2-8)
 - `print(d)` after a,b,c inserts -> `{'c': 3, 'a': 1, 'b': 2}` (hash order)
 - Python 3.7+: insertion order. Breaks any diff-test that prints dicts and
   any user code relying on deterministic dict order.
-- Repro: probes/p18_printdict.rdy
+- Repro: benchmarks/repro_p28_ki11_dict_order.rdy (replaces the
+  stale probes/p18_printdict.rdy path, which no longer exists)
+- FIXED (P2-8): compact insertion-ordered dict (CPython 3.7+ layout).
+  entries is a dense array in insertion order (holes compacted on
+  rehash), a separate power-of-2 indices table serves hash lookup,
+  and dictRehash preserves order by walking the old dense array.
+  All iteration sites (print, json, keys/values/items, list(),
+  update, polyglot bridges) walk the dense array, so order is
+  insertion order everywhere: overwrite keeps the original
+  position, delete preserves relative order, reinsertion appends
+  at the end. Repro green on the MSVC build with full regression
+  (suite 220, P23, P2E, fuzz parity) before landing.
 
 ### KI-12 — int64 overflow silently produces 0, no bignum (OPEN, by design?)
 - `x = 2 ** 40; y = x * x` -> y prints `0` (expected 1208925819614629174706176).
@@ -533,7 +544,7 @@ all byte-identical; `testTraceJitSuite` 100% PASS under native-stress with
 the JIT live AND under ASan+stress+LSan (the GRAND_PLAN 6.1 stress-GC
 acceptance is now met by the real gate, no substitution needed).
 
-## KI-27: Runtime construction windows hold unrooted C temporaries (CLOSED 2026-10-26 - Task 33: stress tail green; tranches 1-4 landed)
+## KI-27: Runtime construction windows hold unrooted C temporaries (CLOSED 2026-10-26 - Tasks 33-34: stress battery 220/221, phantom only; tranches 1-5 landed)
 
 With KI-25 fixed, DEBUG_STRESS_GC runs - and immediately earns its keep.
 Several runtime paths create an object, link it into `vm.objects`, and only
@@ -765,6 +776,51 @@ Measured (final tree, `build/zai/t33f_f_<suite>.log` / `t33n_<suite>.log`):
   per-op fprintf debug is gone from the tree; JIT 115-131 ms) - the no-JIT
   benchmark is meaningful again. CI runs still do not start jobs (account
   billing).
+
+### Task 34 (2026-10-26): the battery is fully green - stress 220/221 with the phantom as the only fail
+
+The last stress reds fell in one remote session, and one of them was not even a
+source bug:
+
+- **Suite 26 (`testBase64AndCsv`) - stack-overflow in `printCollectionValue`
+  (`src/core/object_print.c:17`), output `['Bob', ['Bob', ['Bob', ...` to
+  exhaustion.** `csvReaderNative` (`src/stdlib/builtin_text.c`) built the `rows`
+  list and each `row` list as unrooted C locals across many allocation windows
+  (`newList` per row, `copyString` per field). Under `DEBUG_STRESS_GC` every one
+  of those allocations collects, so the containers were swept mid-build and the
+  freelist recycled their slots - `row` aliased `rows`, the printed CSV became a
+  self-containing list, and the recursive printer exhausted the C stack. The fix
+  roots `rows` for the whole build and each `row` per iteration with the file's
+  own proven push/pop pattern (4 anchors, CRLF-aware byte patch, idempotent:
+  `tools/dev/patch_t34_ki27_text.py`). Deterministic green x6; the paired
+  suite 77 (`testPolymorphicInlineCache`) re-verified green x6.
+- **Suite 200 (`testFullstackReactUltimate`) - a stale-object ghost, not a
+  regression.** The failing assertion was `final_health_score == 100.0` with no
+  ASan/LSan signal (the Task 33 "silent freelist corruption" signature), but
+  `react.self_heal` called from RUDY was correct while only the C-to-C call
+  through `run_self_healing_cycle` corrupted - and recompiling
+  `audit_auto_heal.c` made the bug vanish (heisenbug). The real cause: the
+  staged stress binary still carried **pre-Task-33 objects** for
+  `src/runtime/vm.c`, `src/tooling/audit_auto_heal.c` and
+  `src/web/react_reconciler.c` (sources had moved on without recompiles; the
+  ASan build held 6 more stale objects: `builtin_core`, `memory`,
+  `vm_ops_collections`, `ai_generation`, `builtin_stdlib_itertools`,
+  `react_reconciler`). An object-freshness sweep (`cmp` of a fresh compile
+  against every staged `.o`) found them; after rebuild+relink suite 200 is
+  deterministically green. **Gate-discipline lesson: incremental gate builds
+  must verify object freshness, or a stale binary will burn a session on
+  phantom regressions.**
+- **Re-verified full gates on the cleaned binaries**: stress battery 220/221
+  (fail list: the phantom 221 list entry only - the first battery in which
+  every real suite 1..220 is green), normal battery 220/221 (phantom only),
+  differential fuzz n=100 seed=1000 = 100/100 parity 100% (CLI rebuilt with the
+  patched `builtin_text.c`).
+
+Evidence: `build/zai/t34_f_*.log` (stress per-suite), `build/zai/t34_n_*.log`
+(normal per-suite), `build/zai/t34_post_*.log`, `build/zai/t34_s200_*.log` /
+`t34_c200_*.log` / `t34_r192.log` (isolation + control runs), harness +
+instrumented probes in `build/zai/t34_*.sh`. KI-27 tranches 1-5 complete; the
+only remaining battery noise is the pre-existing phantom 221 list entry.
 
 ## KI-26: testDoctorDiagnostics suite run hangs in the current environment (FIXED 2026-10-25 — Task 24, not environmental)
 

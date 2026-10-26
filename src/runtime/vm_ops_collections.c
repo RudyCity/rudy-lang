@@ -55,6 +55,8 @@ void vmExecuteBuildDict(int count) {
         while (cap < needed) cap *= 2;
         dict->entries = ALLOCATE(DictEntry, cap);
         memset(dict->entries, 0, sizeof(DictEntry) * (size_t)cap);
+        dict->indices = ALLOCATE(int32_t, cap); /* KI-11 (P2-8): compact dict */
+        memset(dict->indices, 0, sizeof(int32_t) * (size_t)cap);
         dict->capacity = cap;
     }
     for (int i = count; i > 0; i--) {

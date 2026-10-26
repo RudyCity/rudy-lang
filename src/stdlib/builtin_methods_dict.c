@@ -1463,6 +1463,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 dict->entries[i].isTombstone = false;
             }
             dict->count = 0;
+            dict->used = 0; /* KI-11 (P2-8): compact dict reset */
+            if (dict->indices) {
+                memset(dict->indices, 0, sizeof(int32_t) * (size_t)dict->capacity);
+            }
             *outResult = NONE_VAL;
             return true;
         }

@@ -755,6 +755,7 @@ static void freeObject(Obj* object) {
         case OBJ_DICT: {
             ObjDict* dict = (ObjDict*)object;
             FREE_ARRAY(DictEntry, dict->entries, dict->capacity);
+            if (dict->indices) FREE_ARRAY(int32_t, dict->indices, dict->capacity); /* KI-11 (P2-8) */
             if (pushObjToFreelist(object)) break;
             FREE(ObjDict, object);
             break;

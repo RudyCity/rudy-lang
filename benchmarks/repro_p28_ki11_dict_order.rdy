@@ -1,0 +1,220 @@
+# P2-8 / Task 28 - KI-11 dict insertion order (CPython 3.7+ semantics)
+# Every check compares against the exact order CPython produces.
+ok = 0
+
+# 1. dict literal preserves written order
+d = {"z": 1, "y": 2, "x": 3}
+ks = d.keys()
+s = ks[0] + ks[1] + ks[2]
+if s == "zyx":
+    ok += 1
+else:
+    print("FAIL literal order", s)
+
+# 2. insertion order (non-alphabetical)
+e = {}
+e["b"] = 1
+e["a"] = 2
+e["c"] = 3
+k = e.keys()
+s = k[0] + "," + k[1] + "," + k[2]
+if s == "b,a,c":
+    ok += 1
+else:
+    print("FAIL insert order", s)
+
+# 3. overwrite keeps first position
+e["b"] = 99
+k = e.keys()
+s = k[0] + "," + k[1] + "," + k[2]
+if s == "b,a,c":
+    ok += 1
+else:
+    print("FAIL overwrite order", s)
+
+# 4. overwrite updates value in place
+if e["b"] == 99:
+    ok += 1
+else:
+    print("FAIL overwrite value", e["b"])
+
+# 5. values() order follows insertion
+v = e.values()
+if v[0] == 99:
+    if v[1] == 2:
+        if v[2] == 3:
+            ok += 1
+        else:
+            print("FAIL values v2", v[2])
+    else:
+        print("FAIL values v1", v[1])
+else:
+    print("FAIL values v0", v[0])
+
+# 6. delete preserves relative order of the rest
+del e["a"]
+k = e.keys()
+s = k[0] + "," + k[1]
+if s == "b,c":
+    ok += 1
+else:
+    print("FAIL delete order", s)
+
+# 7. insert after delete appends at the end
+e["x"] = 4
+k = e.keys()
+s = k[0] + "," + k[1] + "," + k[2]
+if s == "b,c,x":
+    ok += 1
+else:
+    print("FAIL append after del", s)
+
+# 8. reinserting a deleted key appends at the end (CPython)
+e["a"] = 7
+k = e.keys()
+s = k[0] + "," + k[1] + "," + k[2] + "," + k[3]
+if s == "b,c,x,a":
+    ok += 1
+else:
+    print("FAIL reinsert order", s)
+
+# 9. len() through the churn
+if len(e) == 4:
+    ok += 1
+else:
+    print("FAIL len e", len(e))
+
+# 10. growth + delete churn + rehash compaction preserve order
+big = {}
+big["k01"] = 1
+big["k02"] = 2
+big["k03"] = 3
+big["k04"] = 4
+big["k05"] = 5
+big["k06"] = 6
+big["k07"] = 7
+big["k08"] = 8
+big["k09"] = 9
+big["k10"] = 10
+big["k11"] = 11
+big["k12"] = 12
+del big["k02"]
+del big["k04"]
+del big["k06"]
+del big["k08"]
+big["m1"] = 41
+big["m2"] = 42
+big["m3"] = 43
+big["m4"] = 44
+big["m5"] = 45
+kb = big.keys()
+s = kb[0]
+s += "," + kb[1]
+s += "," + kb[2]
+s += "," + kb[3]
+s += "," + kb[4]
+s += "," + kb[5]
+s += "," + kb[6]
+s += "," + kb[7]
+s += "," + kb[8]
+s += "," + kb[9]
+s += "," + kb[10]
+s += "," + kb[11]
+s += "," + kb[12]
+if s == "k01,k03,k05,k07,k09,k10,k11,k12,m1,m2,m3,m4,m5":
+    ok += 1
+else:
+    print("FAIL churn order", s)
+
+# 11. len after churn
+if len(big) == 13:
+    ok += 1
+else:
+    print("FAIL len big", len(big))
+
+# 12. lookups still correct after compaction
+if big["k03"] == 3:
+    if big["m4"] == 44:
+        if big["k12"] == 12:
+            ok += 1
+        else:
+            print("FAIL lookup k12", big["k12"])
+    else:
+        print("FAIL lookup m4", big["m4"])
+else:
+    print("FAIL lookup k03", big["k03"])
+
+# 13. deleted key reported missing via get default
+if big.get("k02", "MISS") == "MISS":
+    ok += 1
+else:
+    print("FAIL get missing", big.get("k02", "MISS"))
+
+# 14. int keys keep insertion order too
+n = {}
+n[2] = "two"
+n[1] = "one"
+n[3] = "three"
+vn = n.values()
+s = vn[0] + vn[1] + vn[2]
+if s == "twoonethree":
+    ok += 1
+else:
+    print("FAIL int key order", s)
+
+# 15. int-key overwrite keeps position
+n[2] = "TWO"
+vn = n.values()
+s = vn[0] + vn[1] + vn[2]
+if s == "TWOonethree":
+    ok += 1
+else:
+    print("FAIL int overwrite", s)
+
+# 16. int-key delete + reinsert appends at end
+del n[1]
+n[1] = "ONE"
+vn = n.values()
+s = vn[0] + vn[1] + vn[2]
+if s == "TWOthreeONE":
+    ok += 1
+else:
+    print("FAIL int reinsert", s)
+
+# 17. clear() resets fully; dict reusable afterwards
+c = {"a": 1, "b": 2}
+c.clear()
+c["q"] = 1
+kc = c.keys()
+if len(c) == 1:
+    if kc[0] == "q":
+        if c.get("a", "MISS") == "MISS":
+            ok += 1
+        else:
+            print("FAIL clear stale", c.get("a", "MISS"))
+    else:
+        print("FAIL clear key", kc[0])
+else:
+    print("FAIL clear len", len(c))
+
+# 18. update() keeps receiver's key position
+u = {"a": 1, "b": 2}
+u.update({"b": 9})
+ku = u.keys()
+s = ku[0] + "," + ku[1]
+if s == "a,b":
+    if u["b"] == 9:
+        ok += 1
+    else:
+        print("FAIL update value", u["b"])
+else:
+    print("FAIL update order", s)
+
+# insertion-ordered print smoke (visual, deterministic)
+print(e)
+
+print("OK-COUNT", ok)
+if ok == 18:
+    print("P28-ALL-PASS")
+else:
+    print("P28-FAIL")

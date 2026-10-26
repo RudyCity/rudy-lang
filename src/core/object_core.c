@@ -374,8 +374,10 @@ bool listRemove(ObjList* list, int index, Value* outValue) {
 ObjDict* newDict(void) {
     ObjDict* dict = ALLOCATE_OBJ(ObjDict, OBJ_DICT);
     dict->count = 0;
+    dict->used = 0;       /* KI-11 (P2-8): compact dict */
     dict->capacity = 0;
     dict->entries = NULL;
+    dict->indices = NULL; /* KI-11 (P2-8): compact dict */
     dict->isPyHandle = false;
     dict->dequeState = 0; /* P1-7: memoized deque-view check, unknown yet */
     return dict;
@@ -389,77 +391,85 @@ ObjSet* newSet(void) {
     return set;
 }
 
-static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value key, uint32_t hash) {
-    if (capacity == 0) return NULL;
-    uint32_t mask = (uint32_t)(capacity - 1);
-    uint32_t index = hash & mask;
-    DictEntry* tombstone = NULL;
-    bool isStr = (key.type == VAL_OBJ && key.as.obj != NULL && key.as.obj->type == OBJ_STRING);
-    ObjString* keyStr = isStr ? (ObjString*)key.as.obj : NULL;
-    bool isInt = (key.type == VAL_INT);
-    int64_t keyInt = isInt ? key.as.integer : 0;
+/* ---- KI-11 (P2-8): compact insertion-ordered dict ----------------------
+ * entries is a DENSE array kept in insertion order (deletions leave
+ * holes that are compacted on the next rehash); indices is a
+ * power-of-2 open-addressing table mapping hash -> dense position.
+ * Slot encoding: 0 = empty, -1 = tombstone, n > 0 = entries[n - 1].
+ * Every iteration site (print, json, keys/values/items, list(),
+ * update, bridges, ...) walks the dense array, so dicts iterate in
+ * insertion order: CPython 3.7+ semantics. */
 
-    for (;;) {
-        DictEntry* entry = &entries[index];
-        if (!entry->isOccupied) {
-            if (!entry->isTombstone) {
-                return tombstone != NULL ? tombstone : entry;
-            } else if (tombstone == NULL) {
-                tombstone = entry;
-            }
-        } else if (entry->hash == hash) {
-            if (isStr) {
-                if (entry->key.type == VAL_OBJ && entry->key.as.obj != NULL) {
-                    if (entry->key.as.obj == (Obj*)keyStr) return entry;
-                    if (entry->key.as.obj->type == OBJ_STRING) {
-                        ObjString* s1 = (ObjString*)entry->key.as.obj;
-                        if (s1->length == keyStr->length && (s1->length == 0 || (s1->chars[0] == keyStr->chars[0] && memcmp(s1->chars, keyStr->chars, (size_t)s1->length) == 0))) {
-                            return entry;
-                        }
-                    }
-                }
-            } else if (isInt) {
-                if (entry->key.type == VAL_INT && entry->key.as.integer == keyInt) return entry;
-            } else if (valuesEqual(entry->key, key)) {
-                return entry;
+static bool dictKeyMatches(DictEntry* entry, Value key, uint32_t hash) {
+    if (entry->hash != hash) return false;
+    if (key.type == VAL_OBJ && key.as.obj != NULL && key.as.obj->type == OBJ_STRING) {
+        ObjString* keyStr = (ObjString*)key.as.obj;
+        if (entry->key.type != VAL_OBJ || entry->key.as.obj == NULL ||
+            entry->key.as.obj->type != OBJ_STRING) return false;
+        ObjString* s1 = (ObjString*)entry->key.as.obj;
+        if (s1->length != keyStr->length) return false;
+        if (s1->length == 0) return true;
+        if (s1->chars[0] != keyStr->chars[0]) return false;
+        return memcmp(s1->chars, keyStr->chars, (size_t)s1->length) == 0;
+    }
+    if (key.type == VAL_INT) {
+        return entry->key.type == VAL_INT && entry->key.as.integer == key.as.integer;
+    }
+    return valuesEqual(entry->key, key);
+}
+
+/* Probe the indices table for `key`. Returns the dense index or -1.
+ * outSlot (optional) receives the indices-table slot position so
+ * dictDelete can tombstone it. Probe count is capped at capacity so a
+ * tombstone-dense table between rehashes still terminates. */
+static int dictFindIdx(ObjDict* dict, Value key, uint32_t hash, int* outSlot) {
+    if (dict->indices == NULL || dict->capacity == 0) return -1;
+    uint32_t mask = (uint32_t)(dict->capacity - 1);
+    uint32_t i = hash & mask;
+    for (uint32_t probes = 0; probes < (uint32_t)dict->capacity; probes++) {
+        int32_t v = dict->indices[i];
+        if (v == 0) return -1; /* empty: key absent */
+        if (v > 0) {
+            DictEntry* entry = &dict->entries[v - 1];
+            if (!entry->isOccupied) {
+                dict->indices[i] = 0; /* stale slot: heal, keep probing */
+            } else if (dictKeyMatches(entry, key, hash)) {
+                if (outSlot) *outSlot = (int)i;
+                return v - 1;
             }
         }
-
-        index = (index + 1) & mask;
+        i = (i + 1) & mask;
     }
+    return -1;
 }
 
-static inline DictEntry* findDictEntryForResize(DictEntry* entries, int capacity, uint32_t hash) {
-    uint32_t mask = (uint32_t)(capacity - 1);
-    uint32_t index = hash & mask;
-    for (;;) {
-        DictEntry* entry = &entries[index];
-        if (!entry->isOccupied) return entry;
-        index = (index + 1) & mask;
-    }
-}
+/* Rebuild the table at `capacity` (power of 2), compacting holes and
+ * PRESERVING insertion order by walking the old dense array in order.
+ * Caller keeps dict/key/value GC-safe across the allocations. */
+static void dictRehash(ObjDict* dict, int capacity) {
+    DictEntry* dense = ALLOCATE(DictEntry, capacity);
+    memset(dense, 0, sizeof(DictEntry) * (size_t)capacity);
+    int32_t* indices = ALLOCATE(int32_t, capacity);
+    memset(indices, 0, sizeof(int32_t) * (size_t)capacity);
 
-static void adjustDictCapacity(ObjDict* dict, int capacity) {
-    DictEntry* entries = ALLOCATE(DictEntry, capacity);
-    memset(entries, 0, sizeof(DictEntry) * (size_t)capacity);
-
-    dict->count = 0;
-    for (int i = 0; i < dict->capacity; i++) {
-        DictEntry* entry = &dict->entries[i];
-        if (!entry->isOccupied) continue;
-
-        DictEntry* dest = findDictEntryForResize(entries, capacity, entry->hash);
-        dest->key = entry->key;
-        dest->value = entry->value;
-        dest->hash = entry->hash;
-        dest->isOccupied = true;
-        dest->isTombstone = false;
-        dict->count++;
+    int used = 0;
+    for (int i = 0; i < dict->used; i++) {
+        DictEntry* e = &dict->entries[i];
+        if (!e->isOccupied) continue;
+        uint32_t mask = (uint32_t)(capacity - 1);
+        uint32_t j = e->hash & mask;
+        while (indices[j] != 0) j = (j + 1) & mask;
+        indices[j] = used + 1;
+        dense[used] = *e;
+        used++;
     }
 
     FREE_ARRAY(DictEntry, dict->entries, dict->capacity);
-    dict->entries = entries;
+    if (dict->indices) FREE_ARRAY(int32_t, dict->indices, dict->capacity);
+    dict->entries = dense;
+    dict->indices = indices;
     dict->capacity = capacity;
+    dict->used = used; /* compacted; dict->count unchanged */
 }
 
 bool setSet(ObjSet* set, Value key) {
@@ -563,47 +573,60 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
         ObjString* dk = AS_STRING(key);
         if (dk->length == 5 && memcmp(dk->chars, "_type", 5) == 0) dict->dequeState = 0;
     }
-    if (dict->count + 1 > (dict->capacity * 3) / 4) {
-        /* KI-27 (T31): the growth reallocates through the GC-aware
-         * allocator; key/value may be fresh, unrooted C-side values
-         * (the sweep found ~1300 such call sites). Keep them live
-         * across the collect so the entry cannot land dangling. */
+    /* KI-11 (P2-8): compact-dict growth triggers: load factor on live
+     * keys, dense-array exhaustion, or hole (tombstone) pressure. */
+    int holes = dict->used - dict->count;
+    if (dict->count + 1 > (dict->capacity * 3) / 4 ||
+        dict->used + 1 > dict->capacity ||
+        holes * 4 > dict->capacity) {
+        /* KI-27 (T31/T33): growth reallocates through the GC-aware
+         * allocator; keep key/value/dict live across the collect. */
         push(key);
         push(value);
-        push(OBJ_VAL(dict)); /* KI-27 (T33): the dict itself may be a fresh
-                              * unrooted C local; its own growth must not
-                              * sweep it mid-resize (entries freed/leaked) */
-        int capacity = GROW_CAPACITY(dict->capacity);
-        adjustDictCapacity(dict, capacity);
+        push(OBJ_VAL(dict));
+        dictRehash(dict, GROW_CAPACITY(dict->capacity));
         pop();
         pop();
         pop();
     }
 
     uint32_t hash = hashValue(key);
-    DictEntry* entry = findDictEntry(dict->entries, dict->capacity, key, hash);
-    bool isNewKey = !entry->isOccupied;
-    if (isNewKey && !entry->isTombstone) dict->count++;
+    int slot = -1;
+    int idx = dictFindIdx(dict, key, hash, &slot);
+    if (idx >= 0) { /* existing key: update in place, order unchanged */
+        dict->entries[idx].value = value;
+        if (IS_OBJ(value)) gcWriteBarrier((Obj*)dict, value);
+        return false;
+    }
 
+    /* New key: append to the DENSE array (insertion order), then claim
+     * the first empty-or-tombstone slot in the indices table. */
+    DictEntry* entry = &dict->entries[dict->used];
     entry->key = key;
     entry->value = value;
     entry->hash = hash;
     entry->isOccupied = true;
     entry->isTombstone = false;
-    /* C-1: barrier — dict is a container, key+value may be young. */
+    uint32_t mask = (uint32_t)(dict->capacity - 1);
+    uint32_t j = hash & mask;
+    while (dict->indices[j] > 0) j = (j + 1) & mask;
+    dict->indices[j] = dict->used + 1;
+    dict->used++;
+    dict->count++;
+    /* C-1: barrier - dict is a container, key+value may be young. */
     if (IS_OBJ(key)) gcWriteBarrier((Obj*)dict, key);
     if (IS_OBJ(value)) gcWriteBarrier((Obj*)dict, value);
-    return isNewKey;
+    return true;
 }
 
 bool dictGet(ObjDict* dict, Value key, Value* outValue) {
-    if (dict->count == 0 || dict->capacity == 0) return false;
+    if (dict == NULL || dict->count == 0 || dict->capacity == 0) return false;
 
     uint32_t hash = hashValue(key);
-    DictEntry* entry = findDictEntry(dict->entries, dict->capacity, key, hash);
-    if (entry == NULL || !entry->isOccupied) return false;
+    int idx = dictFindIdx(dict, key, hash, NULL);
+    if (idx < 0) return false;
 
-    *outValue = entry->value;
+    if (outValue) *outValue = dict->entries[idx].value;
     return true;
 }
 
@@ -611,43 +634,54 @@ bool dictGetByCString(ObjDict* dict, const char* strKey, Value* outValue) {
     if (dict == NULL || dict->count == 0 || dict->capacity == 0 || strKey == NULL) return false;
     int len = (int)strlen(strKey);
     uint32_t hash = hashString(strKey, len);
-    uint32_t index = hash & (dict->capacity - 1);
-    for (;;) {
-        DictEntry* entry = &dict->entries[index];
-        if (!entry->isOccupied) {
-            if (!entry->isTombstone) return false;
-        } else if (entry->hash == hash && IS_STRING(entry->key)) {
-            ObjString* s = AS_STRING(entry->key);
-            if (s->length == len && memcmp(s->chars, strKey, (size_t)len) == 0) {
-                if (outValue) *outValue = entry->value;
-                return true;
+    uint32_t mask = (uint32_t)(dict->capacity - 1);
+    uint32_t i = hash & mask;
+    for (uint32_t probes = 0; probes < (uint32_t)dict->capacity; probes++) {
+        int32_t v = dict->indices[i];
+        if (v == 0) return false;
+        if (v > 0) {
+            DictEntry* entry = &dict->entries[v - 1];
+            if (!entry->isOccupied) {
+                dict->indices[i] = 0; /* stale slot: heal */
+            } else if (entry->hash == hash && IS_STRING(entry->key)) {
+                ObjString* s = AS_STRING(entry->key);
+                if (s->length == len && memcmp(s->chars, strKey, (size_t)len) == 0) {
+                    if (outValue) *outValue = entry->value;
+                    return true;
+                }
             }
         }
-        index = (index + 1) & (dict->capacity - 1);
+        i = (i + 1) & mask;
     }
+    return false;
 }
 
 bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
     if (dict == NULL || strKey == NULL) return false;
     /* P1-7: "_type" writes invalidate the memoized deque-view check. */
     if (strcmp(strKey, "_type") == 0) dict->dequeState = 0;
-    if (dict->capacity > 0) {
+    if (dict->capacity > 0 && dict->count > 0) {
         int len = (int)strlen(strKey);
         uint32_t hash = hashString(strKey, len);
-        uint32_t index = hash & (dict->capacity - 1);
-        for (;;) {
-            DictEntry* entry = &dict->entries[index];
-            if (!entry->isOccupied) {
-                if (!entry->isTombstone) break;
-            } else if (entry->hash == hash && IS_STRING(entry->key)) {
-                ObjString* s = AS_STRING(entry->key);
-                if (s->length == len && memcmp(s->chars, strKey, (size_t)len) == 0) {
-                    entry->value = value;
-                    gcWriteBarrier((Obj*)dict, value);
-                    return true;
+        uint32_t mask = (uint32_t)(dict->capacity - 1);
+        uint32_t i = hash & mask;
+        for (uint32_t probes = 0; probes < (uint32_t)dict->capacity; probes++) {
+            int32_t v = dict->indices[i];
+            if (v == 0) break;
+            if (v > 0) {
+                DictEntry* entry = &dict->entries[v - 1];
+                if (!entry->isOccupied) {
+                    dict->indices[i] = 0; /* stale slot: heal */
+                } else if (entry->hash == hash && IS_STRING(entry->key)) {
+                    ObjString* s = AS_STRING(entry->key);
+                    if (s->length == len && memcmp(s->chars, strKey, (size_t)len) == 0) {
+                        entry->value = value;
+                        gcWriteBarrier((Obj*)dict, value);
+                        return true;
+                    }
                 }
             }
-            index = (index + 1) & (dict->capacity - 1);
+            i = (i + 1) & mask;
         }
     }
     push(value);
@@ -660,7 +694,7 @@ bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
 }
 
 bool dictDelete(ObjDict* dict, Value key) {
-    if (dict->count == 0) return false;
+    if (dict->count == 0 || dict->capacity == 0) return false;
     /* P1-7: "_type" deletes invalidate the memoized deque-view check. */
     if (IS_STRING(key)) {
         ObjString* dk = AS_STRING(key);
@@ -668,13 +702,15 @@ bool dictDelete(ObjDict* dict, Value key) {
     }
 
     uint32_t hash = hashValue(key);
-    DictEntry* entry = findDictEntry(dict->entries, dict->capacity, key, hash);
-    if (!entry->isOccupied) return false;
+    int slot = -1;
+    int idx = dictFindIdx(dict, key, hash, &slot);
+    if (idx < 0) return false;
 
-    entry->key = NONE_VAL;
-    entry->value = NONE_VAL;
-    entry->isOccupied = false;
-    entry->isTombstone = true;
+    dict->entries[idx].key = NONE_VAL;
+    dict->entries[idx].value = NONE_VAL;
+    dict->entries[idx].isOccupied = false;
+    dict->entries[idx].isTombstone = true;
+    if (slot >= 0) dict->indices[slot] = -1;
     dict->count--;
     return true;
 }
