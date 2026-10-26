@@ -69,6 +69,10 @@ bool vmExecuteGreater(void) {
         push(BOOL_VAL(AS_INT(a) > AS_INT(b)));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
         push(BOOL_VAL(AS_NUMBER(a) > AS_NUMBER(b)));
+    } else if (IS_STRING(a) && IS_STRING(b)) {
+        /* KI-13: Python compares strings lexicographically by code point;
+         * UTF-8 byte order (strcmp) preserves code-point order. */
+        push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) > 0));
     } else {
         runtimeError("Operands must be numbers.");
         return false;
@@ -90,6 +94,9 @@ bool vmExecuteGreaterEqual(void) {
         push(BOOL_VAL(AS_INT(a) >= AS_INT(b)));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
         push(BOOL_VAL(AS_NUMBER(a) >= AS_NUMBER(b)));
+    } else if (IS_STRING(a) && IS_STRING(b)) {
+        /* KI-13: lexicographic <= */
+        push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) >= 0));
     } else {
         runtimeError("Operands must be numbers.");
         return false;
@@ -111,6 +118,9 @@ bool vmExecuteLess(void) {
         push(BOOL_VAL(AS_INT(a) < AS_INT(b)));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
         push(BOOL_VAL(AS_NUMBER(a) < AS_NUMBER(b)));
+    } else if (IS_STRING(a) && IS_STRING(b)) {
+        /* KI-13: lexicographic < */
+        push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) < 0));
     } else {
         runtimeError("Operands must be numbers.");
         return false;
@@ -132,6 +142,9 @@ bool vmExecuteLessEqual(void) {
         push(BOOL_VAL(AS_INT(a) <= AS_INT(b)));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
         push(BOOL_VAL(AS_NUMBER(a) <= AS_NUMBER(b)));
+    } else if (IS_STRING(a) && IS_STRING(b)) {
+        /* KI-13: lexicographic <= on the flipped pair */
+        push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) <= 0));
     } else {
         runtimeError("Operands must be numbers.");
         return false;
@@ -398,6 +411,32 @@ bool vmExecuteMultiply(void) {
             vm.stackTop--;
             vm.stackTop[-1] = OBJ_VAL(copyString("", 0));
         } else {
+            if (str->length > 0 && count > 2147483647 / (int64_t)str->length) {
+                runtimeError("String repetition result too large.");
+                return false;
+            }
+            int length = (int)(str->length * count);
+            char* chars = ALLOCATE(char, length + 1);
+            for (int64_t i = 0; i < count; i++) {
+                memcpy(chars + (i * str->length), str->chars, str->length);
+            }
+            chars[length] = '\0';
+            ObjString* result = takeDynamicString(chars, length);
+            vm.stackTop--;
+            vm.stackTop[-1] = OBJ_VAL(result);
+        }
+    } else if (IS_INT(a) && IS_STRING(b)) {
+        /* KI-10: Python accepts int * str in both operand orders. */
+        ObjString* str = AS_STRING(b);
+        int64_t count = AS_INT(a);
+        if (count <= 0) {
+            vm.stackTop--;
+            vm.stackTop[-1] = OBJ_VAL(copyString("", 0));
+        } else {
+            if (str->length > 0 && count > 2147483647 / (int64_t)str->length) {
+                runtimeError("String repetition result too large.");
+                return false;
+            }
             int length = (int)(str->length * count);
             char* chars = ALLOCATE(char, length + 1);
             for (int64_t i = 0; i < count; i++) {

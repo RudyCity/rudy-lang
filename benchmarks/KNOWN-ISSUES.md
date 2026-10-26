@@ -183,9 +183,13 @@ fuzz/differential/out/fail_s<seed>.rdy or fuzz/differential/probes/.
   (-7 == (-3)*3 + (-1) is false). Python satisfies it by construction.
 - Repro: probes/p16_negmod.rdy, probes/q03_mod_runtime.rdy
 
-### KI-10 — `int * str` order unsupported (OPEN)
+### KI-10 — `int * str` order unsupported (FIXED 2026-10-26 — P2-7)
 - `"ab" * 3` works (matches Python); `3 * "ab"` raises TypeError E0201.
 - Python allows both orders. Repro: probes/p17_strmul.rdy
+- FIXED (P2-7): vmExecuteMultiply handles IS_INT(a) && IS_STRING(b)
+  (mirrored repeat path; both orders share an INT_MAX overflow guard -
+  oversized repeats now raise a clean runtimeError instead of silent
+  UB). Repro: benchmarks/repro_p27_ki10_ki13_string_ops.rdy
 
 ### KI-11 — dict printing/iteration is hash-ordered, not insertion-ordered (OPEN)
 - `print(d)` after a,b,c inserts -> `{'c': 3, 'a': 1, 'b': 2}` (hash order)
@@ -197,10 +201,18 @@ fuzz/differential/out/fail_s<seed>.rdy or fuzz/differential/probes/.
 - `x = 2 ** 40; y = x * x` -> y prints `0` (expected 1208925819614629174706176).
 - Silent wrap-to-zero is worse than an overflow error. Repro: probes/p19_bigint.rdy
 
-### KI-13 — relational comparison of strings raises TypeError (OPEN)
+### KI-13 — relational comparison of strings raises TypeError (FIXED 2026-10-26 — P2-7)
 - `"abc" < "abd"` -> TypeError E0201 "Operands must be numbers".
 - Python compares lexicographically. Equality `==` on strings works.
 - Repro: probes/p20_strcmp.rdy
+- FIXED (P2-7): vmExecute{Greater,GreaterEqual,Less,LessEqual} compare
+  strings with strcmp (UTF-8 byte order preserves code-point order).
+  The fused condition-jump opcodes (FUSED_JUMP_OP) needed the same fix:
+  their valuesEqual fallback judged every non-equal non-number pair
+  "condition false" (e.g. `if "a" > "":` always took the else branch).
+  The JIT trace simulator already rejects non-numeric compares, so
+  compiled traces are unaffected. Repro:
+  benchmarks/repro_p27_ki10_ki13_string_ops.rdy
 
 ### KI-14 — `range()` with negative step iterates zero times (FIXED 2026-10-25 — P1-8)
 - **Resolution (P1-8, commit 0bf702c):** 3-arg for-range now picks the

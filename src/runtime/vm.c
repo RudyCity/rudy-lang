@@ -382,7 +382,7 @@ InterpretResult run(void) {
                 }
                 break;
             }
-#define FUSED_JUMP_OP(op, cond, numCond) \
+#define FUSED_JUMP_OP(op, cond, numCond, strCond) \
             case op: { \
                 uint16_t offset = READ_SHORT(); \
                 Value b = *(--vm.stackTop); \
@@ -391,15 +391,21 @@ InterpretResult run(void) {
                     if (cond) frame->ip += offset; \
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) { \
                     if (numCond) frame->ip += offset; \
+                } else if (IS_STRING(a) && IS_STRING(b)) { \
+                    /* KI-13: lexicographic compare in the fused path too */ \
+                    const char* sa = AS_CSTRING(a); \
+                    const char* sb = AS_CSTRING(b); \
+                    if (strCond) frame->ip += offset; \
                 } else if (!valuesEqual(a, b)) { \
                     frame->ip += offset; \
                 } \
                 break; \
             }
-            FUSED_JUMP_OP(OP_JUMP_IF_NOT_GREATER, a.as.integer <= b.as.integer, AS_NUMBER(a) <= AS_NUMBER(b))
-            FUSED_JUMP_OP(OP_JUMP_IF_NOT_LESS, a.as.integer >= b.as.integer, AS_NUMBER(a) >= AS_NUMBER(b))
-            FUSED_JUMP_OP(OP_JUMP_IF_NOT_GREATER_EQUAL, a.as.integer < b.as.integer, AS_NUMBER(a) < AS_NUMBER(b))
-            FUSED_JUMP_OP(OP_JUMP_IF_NOT_LESS_EQUAL, a.as.integer > b.as.integer, AS_NUMBER(a) > AS_NUMBER(b))
+            /* KI-13: strCond is the negation of the relational test on strcmp */
+            FUSED_JUMP_OP(OP_JUMP_IF_NOT_GREATER, a.as.integer <= b.as.integer, AS_NUMBER(a) <= AS_NUMBER(b), strcmp(sa, sb) <= 0)
+            FUSED_JUMP_OP(OP_JUMP_IF_NOT_LESS, a.as.integer >= b.as.integer, AS_NUMBER(a) >= AS_NUMBER(b), strcmp(sa, sb) >= 0)
+            FUSED_JUMP_OP(OP_JUMP_IF_NOT_GREATER_EQUAL, a.as.integer < b.as.integer, AS_NUMBER(a) < AS_NUMBER(b), strcmp(sa, sb) < 0)
+            FUSED_JUMP_OP(OP_JUMP_IF_NOT_LESS_EQUAL, a.as.integer > b.as.integer, AS_NUMBER(a) > AS_NUMBER(b), strcmp(sa, sb) > 0)
 #undef FUSED_JUMP_OP
             case OP_JUMP_IF_NOT_EQUAL: {
                 uint16_t offset = READ_SHORT();

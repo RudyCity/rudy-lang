@@ -1,0 +1,140 @@
+# P2-7 / Task 27 - KI-10 int*str both orders + KI-13 string relational compare
+# Every check is compared against CPython 3 semantics (literal expected values).
+ok = 0
+
+# --- KI-13: string relational comparisons (lexicographic, code-point order) ---
+if "abc" < "abd":
+    ok += 1
+else:
+    print("FAIL ki13 lt")
+
+if "abc" <= "abc":
+    ok += 1
+else:
+    print("FAIL ki13 le-eq")
+
+if "abc" <= "abd":
+    ok += 1
+else:
+    print("FAIL ki13 le-lt")
+
+if "abd" > "abc":
+    ok += 1
+else:
+    print("FAIL ki13 gt")
+
+if "abc" >= "abc":
+    ok += 1
+else:
+    print("FAIL ki13 ge-eq")
+
+if "abd" >= "abc":
+    ok += 1
+else:
+    print("FAIL ki13 ge-gt")
+
+if "ab" < "abc":
+    ok += 1
+else:
+    print("FAIL ki13 prefix")
+
+if "" < "a":
+    ok += 1
+else:
+    print("FAIL ki13 empty")
+
+if "a" > "":
+    ok += 1
+else:
+    print("FAIL ki13 empty2")
+
+if "B" < "a":
+    ok += 1
+else:
+    print("FAIL ki13 case")
+
+if not ("b" < "a"):
+    ok += 1
+else:
+    print("FAIL ki13 case2")
+
+if not ("abc" > "abd"):
+    ok += 1
+else:
+    print("FAIL ki13 inv")
+
+# min-via-compare over a loop (heap strings, not just literals)
+lo = "mango"
+for w in ["kiwi", "apple", "pear", "banana"]:
+    if w < lo:
+        lo = w
+if lo == "apple":
+    ok += 1
+else:
+    print("FAIL ki13 loopmin", lo)
+
+# JIT-hot string compare loop (compares stay interpreted; state must not corrupt)
+n = 0
+i = 0
+while i < 100000:
+    if "abc" < "abd":
+        n += 1
+    i += 1
+if n == 100000:
+    ok += 1
+else:
+    print("FAIL ki13 hot", n)
+
+# --- KI-10: int * str both orders ---
+r = 3 * "ab"
+r2 = "ab" * 3
+if r == "ababab":
+    if r2 == "ababab":
+        ok += 1
+    else:
+        print("FAIL ki10 strside", r2)
+else:
+    print("FAIL ki10 mul3", r)
+
+if 1 * "xy" == "xy":
+    ok += 1
+else:
+    print("FAIL ki10 mul1")
+
+if 0 * "xyz" == "":
+    ok += 1
+else:
+    print("FAIL ki10 mul0")
+
+if (-2) * "x" == "":
+    ok += 1
+else:
+    print("FAIL ki10 mulneg")
+
+if 2 * "" == "":
+    ok += 1
+else:
+    print("FAIL ki10 mulempty")
+
+total = ""
+for j in range(5):
+    total = total + 2 * "#"
+if total == "##########":
+    ok += 1
+else:
+    print("FAIL ki10 loop", total)
+
+# numeric multiply unaffected by the new branches
+if 6 * 7 == 42:
+    if 2.5 * 4 == 10.0:
+        ok += 1
+    else:
+        print("FAIL sanity float")
+else:
+    print("FAIL sanity int")
+
+print("OK-COUNT", ok)
+if ok == 21:
+    print("P27-ALL-PASS")
+else:
+    print("P27-FAIL")
