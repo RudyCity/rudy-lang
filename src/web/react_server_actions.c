@@ -22,6 +22,12 @@
 
 static Table serverActionRegistry;
 static bool serverActionRegistryInitialized = false;
+
+/* KI-27 (T33): exposed so markRoots can keep the registry's registered ids and
+ * closures alive; a C-static Table is otherwise invisible to the GC. */
+Table* reactGetServerActionRegistry(void) {
+    return &serverActionRegistry;
+}
 static uint32_t suspenseCounter = 1000;
 static char activeHeadBuffer[4096] = "";
 
@@ -121,6 +127,8 @@ Value reactDispatchActionNative(int argCount, Value* args) {
     Value payload = (argCount >= 2) ? args[1] : NONE_VAL;
     Value callArgs[1] = { payload };
     Value resVal = callRudyFunction(fnVal, (argCount >= 2) ? 1 : 0, (argCount >= 2) ? callArgs : NULL);
+    gcProtectTemp(resVal); /* KI-27 (T33): the action result is an unrooted C local
+                            * across okRes construction (stored dangling) */
 
     ObjDict* okRes = newDict();
     push(OBJ_VAL(okRes));
@@ -128,6 +136,7 @@ Value reactDispatchActionNative(int argCount, Value* args) {
     dictSet(okRes, OBJ_VAL(copyString("action_id", 9)), OBJ_VAL(idObj));
     dictSet(okRes, OBJ_VAL(copyString("data", 4)), resVal);
     pop();
+    gcPopTemps(1); /* KI-27 (T33) */
 
     return OBJ_VAL(okRes);
 }

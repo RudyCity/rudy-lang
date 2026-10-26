@@ -59,7 +59,10 @@ static void appAddRouteWithMiddlewares(ObjDict* app, const char* method, const c
         Value staticRoutesVal;
         if (!dictGetByCString(app, "_static_routes", &staticRoutesVal) || !IS_DICT(staticRoutesVal)) {
             staticRoutesVal = OBJ_VAL(newDict());
+            gcProtectTemp(staticRoutesVal); /* KI-27 (T33): root across key interning
+                                             * + growth (swept mid-build) */
             dictSet(app, OBJ_VAL(copyString("_static_routes", 14)), staticRoutesVal);
+            gcPopTemps(1); /* KI-27 (T33) */
         }
         ObjDict* staticDict = AS_DICT(staticRoutesVal);
         char fastKey[300];

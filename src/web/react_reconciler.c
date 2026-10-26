@@ -66,8 +66,8 @@ static void diffProps(ObjDict* oldProps, ObjDict* newProps, const char* path, Ob
     if (hasDiff) {
         ObjDict* patch = newDict();
         push(OBJ_VAL(patch));
-        dictSet(patch, OBJ_VAL(rStr("type")), OBJ_VAL(rStr("UPDATE_PROPS")));
-        dictSet(patch, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(path)));
+        { ObjString* _k = rStr("type"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr("UPDATE_PROPS"))); pop(); }
+        { ObjString* _k = rStr("path"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr(path))); pop(); }
         dictSet(patch, OBJ_VAL(rStr("set_props")), OBJ_VAL(setProps));
         dictSet(patch, OBJ_VAL(rStr("remove_props")), OBJ_VAL(removeProps));
         listAppend(patches, OBJ_VAL(patch));
@@ -95,8 +95,8 @@ static void diffChildren(ObjList* oldChildren, ObjList* newChildren, const char*
         for (int i = oldCount; i < newCount; i++) {
             ObjDict* patch = newDict();
             push(OBJ_VAL(patch));
-            dictSet(patch, OBJ_VAL(rStr("type")), OBJ_VAL(rStr("INSERT_CHILD")));
-            dictSet(patch, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(path)));
+            { ObjString* _k = rStr("type"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr("INSERT_CHILD"))); pop(); }
+            { ObjString* _k = rStr("path"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr(path))); pop(); }
             dictSet(patch, OBJ_VAL(rStr("index")), NUMBER_VAL(i));
             dictSet(patch, OBJ_VAL(rStr("node")), newChildren->items.values[i]);
             listAppend(patches, OBJ_VAL(patch));
@@ -109,8 +109,8 @@ static void diffChildren(ObjList* oldChildren, ObjList* newChildren, const char*
         for (int i = newCount; i < oldCount; i++) {
             ObjDict* patch = newDict();
             push(OBJ_VAL(patch));
-            dictSet(patch, OBJ_VAL(rStr("type")), OBJ_VAL(rStr("REMOVE_CHILD")));
-            dictSet(patch, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(path)));
+            { ObjString* _k = rStr("type"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr("REMOVE_CHILD"))); pop(); }
+            { ObjString* _k = rStr("path"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr(path))); pop(); }
             dictSet(patch, OBJ_VAL(rStr("index")), NUMBER_VAL(i));
             listAppend(patches, OBJ_VAL(patch));
             pop(); // patch
@@ -124,8 +124,8 @@ static void diffRecursive(Value oldVal, Value newVal, const char* path, ObjList*
         if (!valuesEqual(oldVal, newVal)) {
             ObjDict* patch = newDict();
             push(OBJ_VAL(patch));
-            dictSet(patch, OBJ_VAL(rStr("type")), OBJ_VAL(rStr("UPDATE_TEXT")));
-            dictSet(patch, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(path)));
+            { ObjString* _k = rStr("type"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr("UPDATE_TEXT"))); pop(); }
+            { ObjString* _k = rStr("path"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr(path))); pop(); }
             dictSet(patch, OBJ_VAL(rStr("old_val")), oldVal);
             dictSet(patch, OBJ_VAL(rStr("new_val")), newVal);
             listAppend(patches, OBJ_VAL(patch));
@@ -146,8 +146,8 @@ static void diffRecursive(Value oldVal, Value newVal, const char* path, ObjList*
     if (!valuesEqual(oldType, newType)) {
         ObjDict* patch = newDict();
         push(OBJ_VAL(patch));
-        dictSet(patch, OBJ_VAL(rStr("type")), OBJ_VAL(rStr("REPLACE_NODE")));
-        dictSet(patch, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(path)));
+        { ObjString* _k = rStr("type"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr("REPLACE_NODE"))); pop(); }
+        { ObjString* _k = rStr("path"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(patch, OBJ_VAL(_k), OBJ_VAL(rStr(path))); pop(); }
         dictSet(patch, OBJ_VAL(rStr("old_type")), oldType);
         dictSet(patch, OBJ_VAL(rStr("new_type")), newType);
         dictSet(patch, OBJ_VAL(rStr("new_node")), newVal);
@@ -344,23 +344,23 @@ Value reactTestRequestNative(int argCount, Value* args) {
     if (matchedRoute != NULL) {
         dictSet(response, OBJ_VAL(rStr("status")), NUMBER_VAL(200));
         dictSet(response, OBJ_VAL(rStr("ok")), BOOL_VAL(true));
-        dictSet(response, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(path)));
-        dictSet(response, OBJ_VAL(rStr("method")), OBJ_VAL(rStr(method)));
+        { ObjString* _k = rStr("path"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(response, OBJ_VAL(_k), OBJ_VAL(rStr(path))); pop(); }
+        { ObjString* _k = rStr("method"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(response, OBJ_VAL(_k), OBJ_VAL(rStr(method))); pop(); }
 
         ObjDict* data = newDict();
         push(OBJ_VAL(data));
-        dictSet(data, OBJ_VAL(rStr("message")), OBJ_VAL(rStr("Request processed successfully")));
-        dictSet(data, OBJ_VAL(rStr("endpoint")), OBJ_VAL(rStr(path)));
+        { ObjString* _k = rStr("message"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(data, OBJ_VAL(_k), OBJ_VAL(rStr("Request processed successfully"))); pop(); }
+        { ObjString* _k = rStr("endpoint"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(data, OBJ_VAL(_k), OBJ_VAL(rStr(path))); pop(); }
         dictSet(response, OBJ_VAL(rStr("data")), OBJ_VAL(data));
         pop(); // data
     } else if (pathFound) {
         dictSet(response, OBJ_VAL(rStr("status")), NUMBER_VAL(405));
         dictSet(response, OBJ_VAL(rStr("ok")), BOOL_VAL(false));
-        dictSet(response, OBJ_VAL(rStr("error")), OBJ_VAL(rStr("Method Not Allowed (405)")));
+        { ObjString* _k = rStr("error"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(response, OBJ_VAL(_k), OBJ_VAL(rStr("Method Not Allowed (405)"))); pop(); }
     } else {
         dictSet(response, OBJ_VAL(rStr("status")), NUMBER_VAL(404));
         dictSet(response, OBJ_VAL(rStr("ok")), BOOL_VAL(false));
-        dictSet(response, OBJ_VAL(rStr("error")), OBJ_VAL(rStr("Route Not Found (404)")));
+        { ObjString* _k = rStr("error"); push(OBJ_VAL(_k)); /* KI-27 (T33): key-first (arg-eval window) */ dictSet(response, OBJ_VAL(_k), OBJ_VAL(rStr("Route Not Found (404)"))); pop(); }
     }
 
     pop(); // response

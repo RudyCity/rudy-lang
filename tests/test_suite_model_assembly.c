@@ -120,11 +120,10 @@ void testNeuralAssemblySuite(void) {
     }
 
     // 10. Native Rudy torch.rmdl_to_asm Verification
-    Value rmdlArgs[2] = {
-        OBJ_VAL(copyString("build/test_model_export.rmdl", 28)),
-        OBJ_VAL(copyString("build/test_converted_native.rasm", 32))
-    };
-    push(rmdlArgs[0]);
+    Value rmdlArgs[2];
+    rmdlArgs[0] = OBJ_VAL(copyString("build/test_model_export.rmdl", 28));
+    push(rmdlArgs[0]); /* KI-27 (T33): root before building the next fresh arg */
+    rmdlArgs[1] = OBJ_VAL(copyString("build/test_converted_native.rasm", 32));
     push(rmdlArgs[1]);
     Value rmdlConvRes = torchConvertRmdlToAsmNative(2, rmdlArgs);
     pop();

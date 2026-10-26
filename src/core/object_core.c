@@ -321,7 +321,10 @@ void listAppend(ObjList* list, Value value) {
         /* KI-27 (T31): growth path reallocates through the GC-aware
          * allocator; the caller's value may be a fresh unrooted object. */
         push(value);
+        push(OBJ_VAL(list)); /* KI-27 (T33): the list itself may be a fresh
+                              * unrooted C local being built by append */
         writeValueArray(&list->items, value);
+        pop();
         pop();
     }
     /* C-1: barrier — record the list if old and the value is young. */
@@ -464,6 +467,7 @@ bool setSet(ObjSet* set, Value key) {
         /* KI-27 (T31): entry-array growth reallocates through the GC
          * allocator; the caller's key may be a fresh unrooted value. */
         push(key);
+        push(OBJ_VAL(set)); /* KI-27 (T33): the set itself may be a fresh unrooted C local */
         int capacity = GROW_CAPACITY(set->capacity);
         SetEntry* entries = ALLOCATE(SetEntry, capacity);
         memset(entries, 0, sizeof(SetEntry) * (size_t)capacity);
@@ -492,6 +496,7 @@ bool setSet(ObjSet* set, Value key) {
         set->entries = entries;
         set->capacity = capacity;
         pop(); /* KI-27 (T31): setSet */
+        pop(); /* KI-27 (T33): set container */
     }
 
     uint32_t hash = hashValue(key);
@@ -565,8 +570,12 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
          * across the collect so the entry cannot land dangling. */
         push(key);
         push(value);
+        push(OBJ_VAL(dict)); /* KI-27 (T33): the dict itself may be a fresh
+                              * unrooted C local; its own growth must not
+                              * sweep it mid-resize (entries freed/leaked) */
         int capacity = GROW_CAPACITY(dict->capacity);
         adjustDictCapacity(dict, capacity);
+        pop();
         pop();
         pop();
     }

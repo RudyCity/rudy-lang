@@ -533,7 +533,7 @@ all byte-identical; `testTraceJitSuite` 100% PASS under native-stress with
 the JIT live AND under ASan+stress+LSan (the GRAND_PLAN 6.1 stress-GC
 acceptance is now met by the real gate, no substitution needed).
 
-## KI-27: Runtime construction windows hold unrooted C temporaries (systemic; tranches 1-3 landed - long tail remains)
+## KI-27: Runtime construction windows hold unrooted C temporaries (CLOSED 2026-10-26 - Task 33: stress tail green; tranches 1-4 landed)
 
 With KI-25 fixed, DEBUG_STRESS_GC runs - and immediately earns its keep.
 Several runtime paths create an object, link it into `vm.objects`, and only
@@ -703,6 +703,68 @@ full-battery `t32_fs_<suite>.log`):
   double-free). These need full-dump per-suite analysis (freed-object
   allocation sites several frames deep); one more focused session with the
   battery as the oracle.
+
+### Task 33 (2026-10-26): the hard tail closed - stress battery 219/221 (flaky pair + phantom only)
+
+A second remote session (web agent over the MCP tunnel, concurrent with the
+Superagent's tranche 4) picked up the 12-suite hard core with fresh per-suite
+ASan evidence on the tranche-4 build (`build/zai/t33_r_<suite>.log`) and
+closed it in six evidence-driven rounds (`tools/dev/patch_t33_ki27_4{b..g}.py`):
+
+- **Central hole: the T31 container brackets rooted key/value but not the
+  container itself.** A dict/list/set being built in a C local was swept by
+  its own growth collection - UAF at `adjustDictCapacity:446`, or, when the
+  freed object was recycled through the freelist, a silently orphaned
+  320-byte entries array (the leak signature suites 162/174/182 carried).
+  `dictSet`, `setSet` and `listAppend` now root the container across the
+  growth path.
+- Suite 23: `vmExecuteUnpackEx` roots the popped unpacked value across the
+  `newList()`/`listAppend()` windows (the SEGV read a freelist-recycled list).
+- Suite 85: `parsePathComponents` roots `*outName` (allocated first, never
+  pushed - the only unrooted one of the four components).
+- Suite 24: the sqlite SELECT/DELETE loops root each row value across
+  `valueToStringAlloc`; the INSERT branch roots rowDict + tNameStr and
+  builds each key first (C argument-evaluation window); the DELETE branch
+  roots tNameStr across its whole WHERE loop (it was stored dangling into
+  db->tables and crashed the next markTable walk).
+- Suite 128: the tombstone test's raw C-side `Table` is invisible to the GC -
+  its 40 fresh keys were swept by the next copyString and the resize walked
+  freed keys. The test now keeps its keys alive for the table's lifetime.
+- Suites 162/174/182: `appAddRouteWithMiddlewares` roots the fresh
+  `_static_routes` dict across key interning (plus the central container fix).
+- Suite 199: `reactDispatchActionNative` roots the `callRudyFunction` result
+  across the response construction; the C-static `serverActionRegistry` is
+  now traced from `markRoots` via a getter (pattern:
+  `getHttpServerRouter`) so registered ids/closures cannot dangle.
+- Suites 192/203: `modelDispatchGenerate` caches the default tokenizer in
+  the (rooted) model dict - rooting it across the generate window and a
+  perf win; the speculative runner roots its fresh prompt string; the
+  export/assembly/serving test call sites root their fresh native args
+  (evidence walked :796 -> :900 -> :944 -> test_request).
+- Suite 210: `builtinNext` roots the generator across `run()` (OP_YIELD's
+  `GROW_ARRAY` freed frameSlots mid-realloc); `builtinList` roots the
+  iterator between `builtinNext` calls; the itertools constructors root
+  fresh `instanceDefineField` keys and values (6 mechanical sites).
+- Suite 200: `reactRunSelfHealingCycleNative` held its first/second-pass
+  results in unrooted C locals across `rStr` windows - under stress the
+  freelist recycled the dict silently (no ASan signal) and the convergence
+  report ended with final_health_score < 100. Rooted; the onion then
+  surfaced test_request's own window, fixed by:
+- **react_reconciler.c carried 16 both-fresh `dictSet(rStr, rStr)` sites** -
+  the one react file T32's rStr/eStr conversion missed (`rStr` is a plain
+  `copyCString` alias). All converted key-first.
+
+Measured (final tree, `build/zai/t33f_f_<suite>.log` / `t33n_<suite>.log`):
+
+- Stress-GC battery: **219/221 pass** - the fail list is the flaky-LSan 26
+  plus the phantom 221; every real suite is green (was 206/221 after
+  tranche 4, 202/220 after Task 32).
+- Normal battery **220/221** (phantom only); differential fuzz n=100
+  seed=1000 100/100 parity; no new LSan sources.
+- Bookkeeping: `loop10m --no-jit` measures 480-545 ms again (the T24
+  per-op fprintf debug is gone from the tree; JIT 115-131 ms) - the no-JIT
+  benchmark is meaningful again. CI runs still do not start jobs (account
+  billing).
 
 ## KI-26: testDoctorDiagnostics suite run hangs in the current environment (FIXED 2026-10-25 — Task 24, not environmental)
 

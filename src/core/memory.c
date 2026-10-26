@@ -651,6 +651,12 @@ static void markRoots(void) {
     if (!IS_NONE(httpRouter)) {
         markValue(httpRouter);
     }
+    /* KI-27 (T33): C-static registries hold GC objects (keys/values); keep them
+     * rooted like the http router above. */
+    {
+        extern Table* reactGetServerActionRegistry(void); /* react_server_actions.c */
+        markTable(reactGetServerActionRegistry());
+    }
     pyMarkRoots();
 
     /* C-1: Re-mark containers in the remembered set so their young

@@ -794,19 +794,25 @@ void testModelExportAndInferenceSuite(void) {
 
         // 31a. Export to ONNX
         Value expArgsOnnx[2] = { baseModel, OBJ_VAL(copyCString("build/test_sym_exp.onnx")) };
+        push(expArgsOnnx[1]); /* KI-27 (T33): root fresh native args across the call */
         Value resOnnx = torchExportModelNative(2, expArgsOnnx);
+        pop();
         (void)resOnnx;
         assert(IS_BOOL(resOnnx) && AS_BOOL(resOnnx) && "torch.export_model to ONNX must succeed");
 
         // 31b. Export to SafeTensors
         Value expArgsSafe[2] = { baseModel, OBJ_VAL(copyCString("build/test_sym_exp.safetensors")) };
+        push(expArgsSafe[1]); /* KI-27 (T33): root fresh native args */
         Value resSafe = torchExportModelNative(2, expArgsSafe);
+        pop();
         (void)resSafe;
         assert(IS_BOOL(resSafe) && AS_BOOL(resSafe) && "torch.export_model to SafeTensors must succeed");
 
         // 31c. Export to GGUF
         Value expArgsGguf[2] = { baseModel, OBJ_VAL(copyCString("build/test_sym_exp.gguf")) };
+        push(expArgsGguf[1]); /* KI-27 (T33): root fresh native args */
         Value resGguf = torchExportModelNative(2, expArgsGguf);
+        pop();
         (void)resGguf;
         assert(IS_BOOL(resGguf) && AS_BOOL(resGguf) && "torch.export_model to GGUF must succeed");
 
@@ -895,19 +901,33 @@ void testModelExportAndInferenceSuite(void) {
 
     // 35. Step 35: Test OpenAI Serving JSON Mode & Stream Usage Chunk
     {
-        Value srvArgs[5] = { NONE_VAL, NONE_VAL, INT_VAL(8000), OBJ_VAL(copyCString("127.0.0.1")), OBJ_VAL(copyCString("test-model")) };
+        Value srvArgs[5];
+        srvArgs[0] = NONE_VAL;
+        srvArgs[1] = NONE_VAL;
+        srvArgs[2] = INT_VAL(8000);
+        srvArgs[3] = OBJ_VAL(copyCString("127.0.0.1"));
+        push(srvArgs[3]); /* KI-27 (T33): root fresh native args */
+        srvArgs[4] = OBJ_VAL(copyCString("test-model"));
+        push(srvArgs[4]); /* KI-27 (T33) */
         Value srvVal = torchServingCreateServerNative(5, srvArgs);
+        pop();
+        pop();
         push(srvVal);
 
         // Test Chat Completion JSON request with tools / stream / json_mode
         const char* reqJson = "{\"model\":\"test-model\",\"messages\":[{\"role\":\"user\",\"content\":\"Generate JSON summary\"}],\"response_format\":{\"type\":\"json_object\"}}";
-        Value hReqArgs[4] = {
-            srvVal,
-            OBJ_VAL(copyCString("POST")),
-            OBJ_VAL(copyCString("/v1/chat/completions")),
-            OBJ_VAL(copyCString(reqJson))
-        };
+        Value hReqArgs[4];
+        hReqArgs[0] = srvVal;
+        hReqArgs[1] = OBJ_VAL(copyCString("POST"));
+        push(hReqArgs[1]); /* KI-27 (T33): root fresh native args */
+        hReqArgs[2] = OBJ_VAL(copyCString("/v1/chat/completions"));
+        push(hReqArgs[2]); /* KI-27 (T33) */
+        hReqArgs[3] = OBJ_VAL(copyCString(reqJson));
+        push(hReqArgs[3]); /* KI-27 (T33) */
         Value respVal = torchServingHandleRequestNative(4, hReqArgs);
+        pop();
+        pop();
+        pop();
         (void)respVal;
         assert(IS_STRING(respVal) && "Serving request must return response string");
         const char* respStr = AS_CSTRING(respVal);
@@ -917,12 +937,14 @@ void testModelExportAndInferenceSuite(void) {
 
         // Test Stream Options with include_usage
         const char* streamReq = "{\"model\":\"test-model\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
-        Value streamArgs[4] = {
-            srvVal,
-            OBJ_VAL(copyCString("POST")),
-            OBJ_VAL(copyCString("/v1/chat/completions")),
-            OBJ_VAL(copyCString(streamReq))
-        };
+        Value streamArgs[4];
+        streamArgs[0] = srvVal;
+        streamArgs[1] = OBJ_VAL(copyCString("POST"));
+        push(streamArgs[1]); /* KI-27 (T33): root fresh native args */
+        streamArgs[2] = OBJ_VAL(copyCString("/v1/chat/completions"));
+        push(streamArgs[2]); /* KI-27 (T33): root fresh native args */
+        streamArgs[3] = OBJ_VAL(copyCString(streamReq));
+        push(streamArgs[3]); /* KI-27 (T33): root fresh native args */
         Value streamRespVal = torchServingHandleRequestNative(4, streamArgs);
         (void)streamRespVal;
         assert(IS_STRING(streamRespVal) && "Streaming request must return SSE string");

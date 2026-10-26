@@ -224,6 +224,8 @@ Value reactRunSelfHealingCycleNative(int argCount, Value* args) {
     Value firstPassArgs[2] = { currentRoutes, components };
     Value firstPassRes = reactSelfHealNative(2, firstPassArgs);
     if (!IS_DICT(firstPassRes)) return NONE_VAL;
+    gcProtectTemp(firstPassRes); /* KI-27 (T33): root across the rStr windows and
+                                   * the second heal pass below */
 
     Value issuesVal = NONE_VAL;
     dictGet(AS_DICT(firstPassRes), OBJ_VAL(rStr("total_issues")), &issuesVal);
@@ -241,10 +243,13 @@ Value reactRunSelfHealingCycleNative(int argCount, Value* args) {
     dictGet(AS_DICT(firstPassRes), OBJ_VAL(rStr("healed_routes")), &healedRoutesVal);
     Value patchesVal = NONE_VAL;
     dictGet(AS_DICT(firstPassRes), OBJ_VAL(rStr("patches")), &patchesVal);
+    gcProtectTemp(healedRoutesVal); /* KI-27 (T33) */
+    gcProtectTemp(patchesVal); /* KI-27 (T33) */
 
     // Step 2: Verify Convergence on Healed Routes
     Value secondPassArgs[2] = { healedRoutesVal, components };
     Value secondPassRes = reactSelfHealNative(2, secondPassArgs);
+    gcProtectTemp(secondPassRes); /* KI-27 (T33) */
     int remainingIssues = 0;
     if (IS_DICT(secondPassRes)) {
         Value remVal = NONE_VAL;
@@ -266,6 +271,7 @@ Value reactRunSelfHealingCycleNative(int argCount, Value* args) {
     dictSetByCString(convergenceReport, "healed_routes", healedRoutesVal); /* T32 */
 
     pop(); // convergenceReport
+    gcPopTemps(4); /* KI-27 (T33): firstPassRes, healedRoutesVal, patchesVal, secondPassRes */
     return OBJ_VAL(convergenceReport);
 }
 

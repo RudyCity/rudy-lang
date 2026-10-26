@@ -531,7 +531,14 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
             tokDict = AS_DICT(tokVal);
         } else {
             Value defTok = torchTokenizerDefaultNative(0, NULL);
-            if (IS_DICT(defTok)) tokDict = AS_DICT(defTok);
+            if (IS_DICT(defTok)) {
+                tokDict = AS_DICT(defTok);
+                /* KI-27 (T33): cache the fresh tokenizer in the (rooted) model dict;
+                 * an unrooted C local is swept by the generate window below
+                 * (stress evidence: freed at newDict ai_bpe.c:161, entries at
+                 * ai_bpe.c:229, read later by bpeEncodeText). */
+                dictSetByCString(dict, "tokenizer", defTok);
+            }
         }
     }
 
@@ -719,8 +726,11 @@ int rmdlRunTextGenerationCliSpeculative(const char* modelPath, const char* draft
 
     clock_t t0 = clock();
     Value genArgs[3] = { OBJ_VAL(copyString(prompt, (int)strlen(prompt))), INT_VAL(maxTokens), NUMBER_VAL(temp) };
+    gcProtectTemp(genArgs[0]); /* KI-27 (T33): the fresh prompt string is an unrooted
+                                * C local across the dispatch window */
     Value resultVal = NONE_VAL;
     bool ok = modelDispatchGenerate(targetDict, "generate", 3, genArgs, &resultVal);
+    gcPopTemps(1); /* KI-27 (T33) */
     clock_t t1 = clock();
     double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
 

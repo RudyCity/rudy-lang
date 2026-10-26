@@ -249,6 +249,8 @@ cuBLAS path live with fallback; RMDL spec frozen and enforced; hardened server b
   - **Update (2026-10-26, Task 32): KI-27's stress tail shrank 38 -> 18 suites; the battery is 202/220 clean.** An evidence-driven remote session classified every failing suite by freed-by stack and landed 30+ roots across 21 files (push/pop windows for fresh C locals + `dictSetByCString` for both-fresh literal-key pairs, including the full autograd chains and the `rStr`/`eStr` macro families). Normal 220/220, fuzz 100/100 parity. The remaining 18-suite hard core (SEGV trio + cross-function windows) is evidenced per suite in `build/zai/t32_fs_*.log`; next step is full-dump analysis, one focused session.
 
 
+  - **Update (2026-10-26, Task 33): KI-27's stress tail is closed - 219/221, every real suite green (flaky-LSan 26 + phantom 221 remain).** The second remote session found the central hole the T31 brackets left (containers were not rooted across their own growth) and closed the 12-suite hard core evidence-first in six rounds (`tools/dev/patch_t33_ki27_4{b..g}.py`); normal stays 220/220 and fuzz 100/100 parity. KI-27 as a class is done; what remains in the stress battery is the pre-existing flaky-LSan pair (26/77), tracked separately.
+
 ### 6.2 P3-2 — Package registry v2 (effort: L)
 
 - **Files:** `rudy pkg` implementation under `src/tooling/`, `rudy.lock` handling, new `docs/package-manager.md` update, optional registry repo (git-backed static index).

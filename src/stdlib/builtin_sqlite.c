@@ -97,6 +97,7 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
             while (*p == ' ' || *p == '(') p++;
 
             ObjDict* rowDict = newDict();
+            push(OBJ_VAL(rowDict)); /* KI-27 (T33): root across the VALUES loop */
             int valIdx = 0;
             while (*p && *p != ')') {
                 while (*p == ' ' || *p == ',') p++;
@@ -113,7 +114,10 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
                     const char* colKey = (valIdx < colCount) ? cols[valIdx] : "col";
                     char autoCol[32];
                     if (valIdx >= colCount) { snprintf(autoCol, sizeof(autoCol), "col%d", valIdx + 1); colKey = autoCol; }
-                    dictSet(rowDict, OBJ_VAL(copyString(colKey, (int)strlen(colKey))), OBJ_VAL(copyString(strVal, slen)));
+                    ObjString* colKeyStr = copyString(colKey, (int)strlen(colKey));
+                    push(OBJ_VAL(colKeyStr)); /* KI-27 (T33): key-first (arg-eval window) */
+                    dictSet(rowDict, OBJ_VAL(colKeyStr), OBJ_VAL(copyString(strVal, slen)));
+                    pop();
                 } else {
                     char numBuf[64];
                     int nlen = 0;
@@ -126,13 +130,17 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
                     const char* colKey = (valIdx < colCount) ? cols[valIdx] : "col";
                     char autoCol[32];
                     if (valIdx >= colCount) { snprintf(autoCol, sizeof(autoCol), "col%d", valIdx + 1); colKey = autoCol; }
-                    dictSet(rowDict, OBJ_VAL(copyString(colKey, (int)strlen(colKey))), v);
+                    ObjString* colKeyStr = copyString(colKey, (int)strlen(colKey));
+                    push(OBJ_VAL(colKeyStr)); /* KI-27 (T33): key-first (arg-eval window) */
+                    dictSet(rowDict, OBJ_VAL(colKeyStr), v);
+                    pop();
                 }
                 valIdx++;
                 while (*p == ' ') p++;
             }
 
             ObjString* tNameStr = copyString(tableName, tlen);
+            push(OBJ_VAL(tNameStr)); /* KI-27 (T33): root across the store window */
             Value tblVal;
             if (tableGet(&db->tables, tNameStr, &tblVal) && IS_LIST(tblVal)) {
                 listAppend(AS_LIST(tblVal), OBJ_VAL(rowDict));
@@ -141,6 +149,8 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
                 listAppend(list, OBJ_VAL(rowDict));
                 tableSet(&db->tables, tNameStr, OBJ_VAL(list));
             }
+            pop(); /* KI-27 (T33): tNameStr */
+            pop(); /* KI-27 (T33): rowDict */
             if (outAffected) *outAffected = 1;
             return true;
         }
@@ -156,6 +166,7 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
         }
         tableName[tlen] = '\0';
         ObjString* tNameStr = copyString(tableName, tlen);
+        push(OBJ_VAL(tNameStr)); /* KI-27 (T33): root across the WHERE loop */
         Value tblVal;
         int count = 0;
         if (tableGet(&db->tables, tNameStr, &tblVal) && IS_LIST(tblVal)) {
@@ -186,6 +197,7 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
                 push(OBJ_VAL(retained));
                 for (int i = 0; i < l->items.count; i++) {
                     Value rowVal = l->items.values[i];
+                    push(rowVal); /* KI-27 (T33): root across valueToStringAlloc */
                     bool match = false;
                     if (IS_DICT(rowVal)) {
                         ObjDict* d = AS_DICT(rowVal);
@@ -202,12 +214,14 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
                     } else {
                         listAppend(retained, rowVal);
                     }
+                    pop(); /* KI-27 (T33): rowVal */
                 }
                 tableSet(&db->tables, tNameStr, OBJ_VAL(retained));
                 pop(); // retained
                 pop(); // condColObj
             }
         }
+        pop(); /* KI-27 (T33): tNameStr */
         if (outAffected) *outAffected = count;
         return true;
     }
@@ -270,6 +284,7 @@ Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
                 push(OBJ_VAL(res));
                 for (int i = 0; i < srcList->items.count; i++) {
                     Value rowVal = srcList->items.values[i];
+                    push(rowVal); /* KI-27 (T33): root across valueToStringAlloc */
                     if (IS_DICT(rowVal)) {
                         ObjDict* d = AS_DICT(rowVal);
                         Value colVal;
@@ -282,6 +297,7 @@ Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
                             if (match) listAppend(res, rowVal);
                         }
                     }
+                    pop(); /* KI-27 (T33): rowVal */
                 }
                 pop(); // res
                 pop(); // condColObj

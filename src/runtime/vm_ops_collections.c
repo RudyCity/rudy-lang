@@ -590,6 +590,8 @@ bool vmExecuteUnpack(uint8_t count) {
 
 bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
     Value val = pop();
+    gcProtectTemp(val); /* KI-27 (T33): the unpacked value must survive the
+                         * newList()/listAppend()/copyString windows below */
     int minNeeded = (int)before + (int)after;
 
     if (IS_LIST(val)) {
@@ -597,6 +599,7 @@ bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
         int total = list->items.count;
         if (total < minNeeded) {
             runtimeError("not enough values to unpack (expected at least %d, got %d)", minNeeded, total);
+            gcPopTemps(1); /* KI-27 (T33) */
             return false;
         }
 
@@ -618,12 +621,14 @@ bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
         for (int i = (int)before - 1; i >= 0; i--) {
             push(list->items.values[i]);
         }
+        gcPopTemps(1); /* KI-27 (T33) */
         return true;
     } else if (IS_TUPLE(val)) {
         ObjTuple* tuple = AS_TUPLE(val);
         int total = tuple->items.count;
         if (total < minNeeded) {
             runtimeError("not enough values to unpack (expected at least %d, got %d)", minNeeded, total);
+            gcPopTemps(1); /* KI-27 (T33) */
             return false;
         }
 
@@ -645,12 +650,14 @@ bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
         for (int i = (int)before - 1; i >= 0; i--) {
             push(tuple->items.values[i]);
         }
+        gcPopTemps(1); /* KI-27 (T33) */
         return true;
     } else if (IS_STRING(val)) {
         ObjString* str = AS_STRING(val);
         int total = str->length;
         if (total < minNeeded) {
             runtimeError("not enough values to unpack (expected at least %d, got %d)", minNeeded, total);
+            gcPopTemps(1); /* KI-27 (T33) */
             return false;
         }
 
@@ -676,10 +683,12 @@ bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
             push(OBJ_VAL(copyString(buf, 1)));
         }
 
+        gcPopTemps(1); /* KI-27 (T33) */
         return true;
     }
 
     runtimeError("cannot unpack non-iterable object");
+    gcPopTemps(1); /* KI-27 (T33) */
     return false;
 }
 

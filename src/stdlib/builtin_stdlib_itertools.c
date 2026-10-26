@@ -56,8 +56,8 @@ static Value itertoolsCount(int argCount, Value* args) {
     push(OBJ_VAL(inst));
     /* P1-4 adaptation: fieldKeys starts NULL (exact-fit heap storage);
      * the helper grows it on demand and maintains fieldCount. */
-    instanceDefineField(inst, copyString("current", 7), start);
-    instanceDefineField(inst, copyString("step", 4), step);
+    { ObjString* _fk = copyString("current", 7); push(OBJ_VAL(_fk)); /* KI-27 (T33): root fresh instance field keys */ Value _fv = start; push(_fv); instanceDefineField(inst, _fk, _fv); pop(); pop(); }
+    { ObjString* _fk = copyString("step", 4); push(OBJ_VAL(_fk)); /* KI-27 (T33): root fresh instance field keys */ Value _fv = step; push(_fv); instanceDefineField(inst, _fk, _fv); pop(); pop(); }
     pop();
     return OBJ_VAL(inst);
 }
@@ -105,8 +105,8 @@ static Value itertoolsCycle(int argCount, Value* args) {
     push(OBJ_VAL(inst));
     /* P1-4 adaptation: fieldKeys starts NULL (exact-fit heap storage);
      * the helper grows it on demand and maintains fieldCount. */
-    instanceDefineField(inst, copyString("list", 4), OBJ_VAL(list));
-    instanceDefineField(inst, copyString("index", 5), INT_VAL(0));
+    { ObjString* _fk = copyString("list", 4); push(OBJ_VAL(_fk)); /* KI-27 (T33): root fresh instance field keys */ Value _fv = OBJ_VAL(list); push(_fv); instanceDefineField(inst, _fk, _fv); pop(); pop(); }
+    { ObjString* _fk = copyString("index", 5); push(OBJ_VAL(_fk)); /* KI-27 (T33): root fresh instance field keys */ Value _fv = INT_VAL(0); push(_fv); instanceDefineField(inst, _fk, _fv); pop(); pop(); }
     pop(); // inst
     pop(); // list
     return OBJ_VAL(inst);
@@ -151,8 +151,8 @@ static Value itertoolsRepeat(int argCount, Value* args) {
     push(OBJ_VAL(inst));
     /* P1-4 adaptation: fieldKeys starts NULL (exact-fit heap storage);
      * the helper grows it on demand and maintains fieldCount. */
-    instanceDefineField(inst, copyString("val", 3), val);
-    instanceDefineField(inst, copyString("rem", 3), INT_VAL(rem));
+    { ObjString* _fk = copyString("val", 3); push(OBJ_VAL(_fk)); /* KI-27 (T33): root fresh instance field keys */ Value _fv = val; push(_fv); instanceDefineField(inst, _fk, _fv); pop(); pop(); }
+    { ObjString* _fk = copyString("rem", 3); push(OBJ_VAL(_fk)); /* KI-27 (T33): root fresh instance field keys */ Value _fv = INT_VAL(rem); push(_fv); instanceDefineField(inst, _fk, _fv); pop(); pop(); }
     pop();
     return OBJ_VAL(inst);
 }

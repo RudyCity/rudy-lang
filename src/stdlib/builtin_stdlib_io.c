@@ -208,6 +208,8 @@ static void parsePathComponents(const char* pStr, ObjString** outName, ObjString
     const char* namePart = (lastSlash >= 0) ? (pStr + lastSlash + 1) : pStr;
     int nameLen = (int)strlen(namePart);
     *outName = copyString(namePart, nameLen);
+    push(OBJ_VAL(*outName)); /* KI-27 (T33): root across sibling allocations
+                              * (stem/suffix/parent copyStrings sweep it) */
 
     int lastDot = -1;
     for (int i = nameLen - 1; i > 0; i--) {
@@ -236,7 +238,7 @@ static void parsePathComponents(const char* pStr, ObjString** outName, ObjString
         *outParent = copyString(".", 1);
     }
     push(OBJ_VAL(*outParent)); /* T32 */
-    pop(); pop(); pop(); /* T32: parent, suffix, stem */
+    pop(); pop(); pop(); pop(); /* T32+T33: parent, suffix, stem, name */
 }
 
 Value makePathObj(ObjString* pathStr) {

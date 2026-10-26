@@ -584,6 +584,9 @@ Value builtinNext(int argc, Value* args) {
     frame->ip = gen->closure->function->chunk.code + gen->ipOffset;
     frame->slots = vm.stackTop;
     frame->globals = (gen->closure->module != NULL) ? &gen->closure->module->globals : &vm.globals;
+    gcProtectTemp(args[0]); /* KI-27 (T33): the generator may live in an unrooted
+                               * C local (builtinList loop); OP_YIELD growth
+                               * would free frameSlots mid-realloc */
     if (gen->frameSlots != NULL) {
         for (int i = 0; i < gen->slotCount; i++) push(gen->frameSlots[i]);
     } else {
@@ -591,6 +594,7 @@ Value builtinNext(int argc, Value* args) {
         for (int i = 1; i < gen->closure->function->arity; i++) push(NONE_VAL);
     }
     InterpretResult res = run();
+    gcPopTemps(1); /* KI-27 (T33) */
     if (res == INTERPRET_OK) return pop();
     if (argc >= 2) return args[1];
     return NONE_VAL;
@@ -720,23 +724,27 @@ Value builtinList(int argCount, Value* args) {
         } else if (IS_INSTANCE(v)) {
             Value it = builtinIter(1, &v);
             if (IS_GENERATOR(it)) {
+                push(it); /* KI-27 (T33): root the iterator across listAppend growths */
                 ObjGenerator* gen = AS_GENERATOR(it);
                 while (!gen->isCompleted) {
                     Value item = builtinNext(1, &it);
                     if (!gen->isCompleted) listAppend(list, item);
                 }
+                pop();
             } else if (IS_LIST(it) && it.as.obj != (Obj*)list) {
                 ObjList* src = AS_LIST(it);
                 for (int i = 0; i < src->items.count; i++) listAppend(list, src->items.values[i]);
             } else if (IS_INSTANCE(it)) {
                 Value sentinel = OBJ_VAL(copyString("__STOP__", 8));
                 push(sentinel);
+                push(it); /* KI-27 (T33): root the iterator across the loop */
                 for (;;) {
                     Value callArgs[2] = { it, sentinel };
                     Value item = builtinNext(2, callArgs);
                     if (valuesEqual(item, sentinel)) break;
                     listAppend(list, item);
                 }
+                pop();
                 pop();
             }
         }

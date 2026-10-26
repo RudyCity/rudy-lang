@@ -536,15 +536,22 @@ void testAuditRemediation(void) {
     // Direct hash table tombstone lookup safety check
     Table t;
     initTable(&t);
+    /* KI-27 (T33): a raw C-side Table is invisible to the GC; without rooting, the
+     * keys are swept by the next copyString and the tombstone resize walks
+     * freed keys (stress evidence: findEntrySimple UAF, suite 128). */
     for (int i = 0; i < 20; i++) {
         char kbuf[32];
         snprintf(kbuf, sizeof(kbuf), "key_%d", i);
-        tableSet(&t, copyString(kbuf, (int)strlen(kbuf)), INT_VAL(i));
+        ObjString* tkey = copyString(kbuf, (int)strlen(kbuf));
+        gcProtectTemp(OBJ_VAL(tkey));
+        tableSet(&t, tkey, INT_VAL(i));
     }
     for (int i = 0; i < 20; i++) {
         char kbuf[32];
         snprintf(kbuf, sizeof(kbuf), "key_%d", i);
-        tableDelete(&t, copyString(kbuf, (int)strlen(kbuf)));
+        ObjString* dkey = copyString(kbuf, (int)strlen(kbuf));
+        gcProtectTemp(OBJ_VAL(dkey)); /* KI-27 (T33) */
+        tableDelete(&t, dkey);
     }
     // Searching for non-existent key on tombstone-filled table must terminate immediately
     ObjString* nonExistent = tableFindString(&t, "missing_key", 11, hashString("missing_key", 11));
@@ -552,6 +559,7 @@ void testAuditRemediation(void) {
         printf("Tombstone lookup failed!\n");
         exit(1);
     }
+    gcPopTemps(40); /* KI-27 (T33): release the 40 protected keys */
     freeTable(&t);
     freeVM();
     printf("Passed!\n\n");
