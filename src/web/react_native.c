@@ -173,22 +173,21 @@ Value rnCreateDimensions(void) {
 
     ObjDict* windowDims = newDict();
     push(OBJ_VAL(windowDims));
-    dictSet(windowDims, OBJ_VAL(copyString("width", 5)), INT_VAL(414));
-    dictSet(windowDims, OBJ_VAL(copyString("height", 6)), INT_VAL(896));
-    dictSet(windowDims, OBJ_VAL(copyString("scale", 5)), FLOAT_VAL(3.0));
-    dictSet(windowDims, OBJ_VAL(copyString("fontScale", 9)), FLOAT_VAL(1.0));
-    pop();
+    dictSetByCString(windowDims, "width", INT_VAL(414)); /* T32 */
+    dictSetByCString(windowDims, "height", INT_VAL(896)); /* T32 */
+    dictSetByCString(windowDims, "scale", FLOAT_VAL(3.0)); /* T32 */
+    dictSetByCString(windowDims, "fontScale", FLOAT_VAL(1.0)); /* T32 */
 
     ObjDict* screenDims = newDict();
     push(OBJ_VAL(screenDims));
-    dictSet(screenDims, OBJ_VAL(copyString("width", 5)), INT_VAL(414));
-    dictSet(screenDims, OBJ_VAL(copyString("height", 6)), INT_VAL(896));
-    dictSet(screenDims, OBJ_VAL(copyString("scale", 5)), FLOAT_VAL(3.0));
-    dictSet(screenDims, OBJ_VAL(copyString("fontScale", 9)), FLOAT_VAL(1.0));
-    pop();
+    dictSetByCString(screenDims, "width", INT_VAL(414)); /* T32 */
+    dictSetByCString(screenDims, "height", INT_VAL(896)); /* T32 */
+    dictSetByCString(screenDims, "scale", FLOAT_VAL(3.0)); /* T32 */
+    dictSetByCString(screenDims, "fontScale", FLOAT_VAL(1.0)); /* T32 */
 
-    dictSet(dims, OBJ_VAL(copyString("window", 6)), OBJ_VAL(windowDims));
-    dictSet(dims, OBJ_VAL(copyString("screen", 6)), OBJ_VAL(screenDims));
+    dictSetByCString(dims, "window", OBJ_VAL(windowDims)); /* T32: keep rooted until stored */
+    dictSetByCString(dims, "screen", OBJ_VAL(screenDims)); /* T32 */
+    pop(); pop(); /* T32: screenDims, windowDims */
 
     return pop();
 }
@@ -219,10 +218,10 @@ Value createReactNativeModule(void) {
     dictSetByCString(mod, "version", OBJ_VAL(copyString(getReactNativeVersion(), (int)strlen(getReactNativeVersion()))));
 
     // APIs
-    dictSet(mod, OBJ_VAL(copyString("Platform", 8)), rnCreatePlatform());
-    dictSet(mod, OBJ_VAL(copyString("Dimensions", 10)), rnCreateDimensions());
-    dictSet(mod, OBJ_VAL(copyString("Alert", 5)), rnCreateAlert());
-    dictSet(mod, OBJ_VAL(copyString("AppRegistry", 11)), rnCreateAppRegistry());
+    dictSetByCString(mod, "Platform", rnCreatePlatform()); /* T32 */
+    dictSetByCString(mod, "Dimensions", rnCreateDimensions()); /* T32 */
+    dictSetByCString(mod, "Alert", rnCreateAlert()); /* T32 */
+    dictSetByCString(mod, "AppRegistry", rnCreateAppRegistry()); /* T32 */
 
     // Primitives
     dictSetByCString(mod, "View", OBJ_VAL(copyString("[ReactNativeComponent: View]", 28)));

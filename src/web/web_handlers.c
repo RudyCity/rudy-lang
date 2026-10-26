@@ -537,7 +537,7 @@ Value webIpFilterNative(int argc, Value* args) {
             dictSet(mw, OBJ_VAL(copyString("allow", 5)), allowVal);
         }
         if (dictGetByCString(opts, "deny", &denyVal)) {
-            dictSet(mw, OBJ_VAL(copyString("deny", 4)), denyVal);
+            dictSetByCString(mw, "deny", denyVal); /* T32 */
         }
     }
     return pop();
@@ -552,7 +552,7 @@ static ObjDict* getOrCreateVarsDict(ObjDict* cDict) {
     }
     ObjDict* vd = newDict();
     push(OBJ_VAL(vd));
-    dictSet(cDict, OBJ_VAL(copyString("_vars", 5)), OBJ_VAL(vd));
+    dictSetByCString(cDict, "_vars", OBJ_VAL(vd)); /* T32 */
     pop();
     return vd;
 }
@@ -745,6 +745,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                         pop(); // decodeArgs[0]
 
                         if (IS_DICT(decodedVal)) {
+                        push(decodedVal); /* T32: root payload across vars-dict GC */
                         ObjDict* payload = AS_DICT(decodedVal);
                         Value vVal;
                         bool isValid = false;
@@ -754,12 +755,15 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                         if (isValid) {
                             authed = true;
                             ObjDict* varsDict = getOrCreateVarsDict(cDict);
-                            dictSet(varsDict, OBJ_VAL(copyString("jwt_payload", 11)), decodedVal);
+                            push(OBJ_VAL(varsDict)); /* T32 */
+                            dictSetByCString(varsDict, "jwt_payload", decodedVal); /* T32 */
                             Value subVal;
                             if (dictGetByCString(payload, "sub", &subVal)) {
-                                dictSet(varsDict, OBJ_VAL(copyString("user_id", 7)), subVal);
+                                dictSetByCString(varsDict, "user_id", subVal); /* T32 */
                             }
+                            pop(); /* T32: varsDict */
                         }
+                        pop(); /* T32: decodedVal */
                     }
                     }
                 }

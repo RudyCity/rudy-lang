@@ -290,6 +290,7 @@ Value ggufLoadNative(int argCount, Value* args) {
     }
 
     ObjGGUFModel* model = newGGUFModel(path, 32000, 512, 6, 8, 2048);
+    push(OBJ_VAL(model)); /* T32: root across newLlamaModel/newLlamaContext GC */
     model->version = version;
     model->tensorCount = tensorCount;
     model->metadataCount = metadataCount;
@@ -309,6 +310,7 @@ Value ggufLoadNative(int argCount, Value* args) {
         model->nativeHardwareContext = (void*)hwCtx;
     }
 
+    pop(); /* T32 */
     return OBJ_VAL(model);
 }
 

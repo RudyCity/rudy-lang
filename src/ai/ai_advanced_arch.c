@@ -1071,9 +1071,13 @@ bool nnForwardAdvancedArch(const char* typeName, ObjDict* dict, int argCount, Va
                 memcpy(concat_sa->data, s->data, (size_t)s_dim * sizeof(double));
                 memcpy(concat_sa->data + s_dim, a->data, (size_t)a_dim * sizeof(double));
             }
+            push(OBJ_VAL(concat_sa)); /* T32: root across autograd allocations */
             ObjTensor* h = autogradReLU(autogradMatMul(concat_sa, AS_TENSOR(w1V)));
+            push(OBJ_VAL(h)); /* T32 */
             ObjTensor* delta_s = autogradMatMul(h, AS_TENSOR(w2V));
+            push(OBJ_VAL(delta_s)); /* T32 */
             ObjTensor* next_s = autogradAdd(s, delta_s); // residual transition s_t+1 = s_t + delta
+            pop(); pop(); pop(); /* T32: delta_s, h, concat_sa */
             *outResult = OBJ_VAL(next_s);
             return true;
         }

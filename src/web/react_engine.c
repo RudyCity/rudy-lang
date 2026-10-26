@@ -99,10 +99,10 @@ Value reactCreateElementNative(int argCount, Value* args) {
     ObjDict* element = newDict();
     push(OBJ_VAL(element));
 
-    dictSet(element, OBJ_VAL(rStr("$$typeof")), OBJ_VAL(rStr("Symbol(react.element)")));
-    dictSet(element, OBJ_VAL(rStr("type")), tagVal);
-    dictSet(element, OBJ_VAL(rStr("props")), OBJ_VAL(propsDict));
-    dictSet(element, OBJ_VAL(rStr("children")), OBJ_VAL(childrenList));
+    dictSetByCString(element, "$$typeof", OBJ_VAL(rStr("Symbol(react.element)"))); /* T32 */
+    dictSetByCString(element, "type", tagVal); /* T32 */
+    dictSetByCString(element, "props", OBJ_VAL(propsDict)); /* T32 */
+    dictSetByCString(element, "children", OBJ_VAL(childrenList)); /* T32 */
 
     pop(); // element
     pop(); // childrenList
@@ -468,13 +468,13 @@ Value reactValidateIntegrityNative(int argCount, Value* args) {
         if (!foundExact) {
             ObjDict* missingItem = newDict();
             push(OBJ_VAL(missingItem));
-            dictSet(missingItem, OBJ_VAL(rStr("component")), nameVal);
-            dictSet(missingItem, OBJ_VAL(rStr("endpoint")), actionVal);
-            dictSet(missingItem, OBJ_VAL(rStr("method")), methodVal);
+            dictSetByCString(missingItem, "component", nameVal); /* T32 */
+            dictSetByCString(missingItem, "endpoint", actionVal); /* T32 */
+            dictSetByCString(missingItem, "method", methodVal); /* T32 */
             if (foundPath) {
-                dictSet(missingItem, OBJ_VAL(rStr("status")), OBJ_VAL(rStr("METHOD_MISMATCH_405")));
+                dictSetByCString(missingItem, "status", OBJ_VAL(rStr("METHOD_MISMATCH_405"))); /* T32 */
             } else {
-                dictSet(missingItem, OBJ_VAL(rStr("status")), OBJ_VAL(rStr("DISCONNECTED_404")));
+                dictSetByCString(missingItem, "status", OBJ_VAL(rStr("DISCONNECTED_404"))); /* T32 */
             }
             listAppend(missingEndpoints, OBJ_VAL(missingItem));
             pop(); // missingItem
@@ -495,13 +495,13 @@ Value reactValidateIntegrityNative(int argCount, Value* args) {
     bool passed = (missingEndpoints->items.count == 0);
     int connectedCount = components->items.count - missingEndpoints->items.count;
     if (connectedCount < 0) connectedCount = 0;
-    dictSet(result, OBJ_VAL(rStr("passed")), BOOL_VAL(passed));
-    dictSet(result, OBJ_VAL(rStr("status")), OBJ_VAL(rStr(passed ? "PASSED" : "ANOMALIES_FOUND")));
-    dictSet(result, OBJ_VAL(rStr("total_routes")), INT_VAL(routes->items.count));
-    dictSet(result, OBJ_VAL(rStr("total_components")), INT_VAL(components->items.count));
-    dictSet(result, OBJ_VAL(rStr("connected_count")), INT_VAL(connectedCount));
-    dictSet(result, OBJ_VAL(rStr("missing_endpoints")), OBJ_VAL(missingEndpoints));
-    dictSet(result, OBJ_VAL(rStr("ghost_endpoints")), OBJ_VAL(ghostEndpoints));
+    dictSetByCString(result, "passed", BOOL_VAL(passed)); /* T32 */
+    dictSetByCString(result, "status", OBJ_VAL(rStr(passed ? "PASSED" : "ANOMALIES_FOUND"))); /* T32 */
+    dictSetByCString(result, "total_routes", INT_VAL(routes->items.count)); /* T32 */
+    dictSetByCString(result, "total_components", INT_VAL(components->items.count)); /* T32 */
+    dictSetByCString(result, "connected_count", INT_VAL(connectedCount)); /* T32 */
+    dictSetByCString(result, "missing_endpoints", OBJ_VAL(missingEndpoints)); /* T32 */
+    dictSetByCString(result, "ghost_endpoints", OBJ_VAL(ghostEndpoints)); /* T32 */
 
     pop(); // result
     pop(); // ghostEndpoints
@@ -527,17 +527,17 @@ Value reactExportForAiNative(int argCount, Value* args) {
     ObjDict* exportObj = newDict();
     push(OBJ_VAL(exportObj));
 
-    dictSet(exportObj, OBJ_VAL(rStr("schema")), OBJ_VAL(rStr("rudy.unified.fullstack.ai.v1")));
-    dictSet(exportObj, OBJ_VAL(rStr("runtime")), OBJ_VAL(rStr("Rudy Native C11 + QuickJS React SSR (Zero-Node)")));
-    dictSet(exportObj, OBJ_VAL(rStr("version")), OBJ_VAL(rStr(RUDY_VERSION)));
-    dictSet(exportObj, OBJ_VAL(rStr("metadata")), metaVal);
-    dictSet(exportObj, OBJ_VAL(rStr("backend_routes")), routesVal);
-    dictSet(exportObj, OBJ_VAL(rStr("frontend_components")), componentsVal);
+    dictSetByCString(exportObj, "schema", OBJ_VAL(rStr("rudy.unified.fullstack.ai.v1"))); /* T32 */
+    dictSetByCString(exportObj, "runtime", OBJ_VAL(rStr("Rudy Native C11 + QuickJS React SSR (Zero-Node)"))); /* T32 */
+    dictSetByCString(exportObj, "version", OBJ_VAL(rStr(RUDY_VERSION))); /* T32 */
+    dictSetByCString(exportObj, "metadata", metaVal); /* T32 */
+    dictSetByCString(exportObj, "backend_routes", routesVal); /* T32 */
+    dictSetByCString(exportObj, "frontend_components", componentsVal); /* T32 */
 
     // Run integrity audit for the export
     Value integrity = reactValidateIntegrityNative(2, args);
     push(integrity);
-    dictSet(exportObj, OBJ_VAL(rStr("integrity_audit")), integrity);
+    dictSetByCString(exportObj, "integrity_audit", integrity); /* T32 */
     pop(); // integrity
 
     // Generate prompt-completion fine-tuning pairs
@@ -563,14 +563,14 @@ Value reactExportForAiNative(int argCount, Value* args) {
 
             ObjDict* pair = newDict();
             push(OBJ_VAL(pair));
-            dictSet(pair, OBJ_VAL(rStr("prompt")), OBJ_VAL(rStr(promptBuf)));
-            dictSet(pair, OBJ_VAL(rStr("component")), cVal);
+            dictSetByCString(pair, "prompt", OBJ_VAL(rStr(promptBuf))); /* T32 */
+            dictSetByCString(pair, "component", cVal); /* T32 */
             listAppend(pairs, OBJ_VAL(pair));
             pop(); // pair
         }
     }
 
-    dictSet(exportObj, OBJ_VAL(rStr("ai_training_pairs")), OBJ_VAL(pairs));
+    dictSetByCString(exportObj, "ai_training_pairs", OBJ_VAL(pairs)); /* T32 */
     pop(); // pairs
 
     // Stringify to JSON

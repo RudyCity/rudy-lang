@@ -109,13 +109,13 @@ Value autohealGenerateDatasetNative(int argCount, Value* args) {
         char idBuf[64];
         snprintf(idBuf, sizeof(idBuf), "%s_%03d", t->id, i + 1);
 
-        dictSet(item, OBJ_VAL(rStr("id")), OBJ_VAL(rStr(idBuf)));
-        dictSet(item, OBJ_VAL(rStr("category")), OBJ_VAL(rStr(t->category)));
-        dictSet(item, OBJ_VAL(rStr("severity")), OBJ_VAL(rStr(t->severity)));
-        dictSet(item, OBJ_VAL(rStr("prompt")), OBJ_VAL(rStr(t->prompt)));
-        dictSet(item, OBJ_VAL(rStr("buggy_code")), OBJ_VAL(rStr(t->buggy)));
-        dictSet(item, OBJ_VAL(rStr("healed_code")), OBJ_VAL(rStr(t->healed)));
-        dictSet(item, OBJ_VAL(rStr("action")), OBJ_VAL(rStr(t->action)));
+        dictSetByCString(item, "id", OBJ_VAL(rStr(idBuf))); /* T32 */
+        dictSetByCString(item, "category", OBJ_VAL(rStr(t->category))); /* T32 */
+        dictSetByCString(item, "severity", OBJ_VAL(rStr(t->severity))); /* T32 */
+        dictSetByCString(item, "prompt", OBJ_VAL(rStr(t->prompt))); /* T32 */
+        dictSetByCString(item, "buggy_code", OBJ_VAL(rStr(t->buggy))); /* T32 */
+        dictSetByCString(item, "healed_code", OBJ_VAL(rStr(t->healed))); /* T32 */
+        dictSetByCString(item, "action", OBJ_VAL(rStr(t->action))); /* T32 */
 
         listAppend(dataset, OBJ_VAL(item));
         pop(); // item
@@ -385,21 +385,21 @@ Value autohealTrainNative(int argCount, Value* args) {
 
     ObjDict* l1 = newDict();
     push(OBJ_VAL(l1));
-    dictSet(l1, OBJ_VAL(rStr("type")), OBJ_VAL(rStr("Linear")));
-    dictSet(l1, OBJ_VAL(rStr("in_features")), INT_VAL(inDim));
-    dictSet(l1, OBJ_VAL(rStr("out_features")), INT_VAL(hiddenDim));
-    dictSet(l1, OBJ_VAL(rStr("weight")), OBJ_VAL(W1));
-    dictSet(l1, OBJ_VAL(rStr("bias")), OBJ_VAL(B1));
+    dictSetByCString(l1, "type", OBJ_VAL(rStr("Linear"))); /* T32 */
+    dictSetByCString(l1, "in_features", INT_VAL(inDim)); /* T32 */
+    dictSetByCString(l1, "out_features", INT_VAL(hiddenDim)); /* T32 */
+    dictSetByCString(l1, "weight", OBJ_VAL(W1)); /* T32 */
+    dictSetByCString(l1, "bias", OBJ_VAL(B1)); /* T32 */
     listAppend(layers, OBJ_VAL(l1));
     pop(); // l1
 
     ObjDict* l2 = newDict();
     push(OBJ_VAL(l2));
-    dictSet(l2, OBJ_VAL(rStr("type")), OBJ_VAL(rStr("Linear")));
-    dictSet(l2, OBJ_VAL(rStr("in_features")), INT_VAL(hiddenDim));
-    dictSet(l2, OBJ_VAL(rStr("out_features")), INT_VAL(outDim));
-    dictSet(l2, OBJ_VAL(rStr("weight")), OBJ_VAL(W2));
-    dictSet(l2, OBJ_VAL(rStr("bias")), OBJ_VAL(B2));
+    dictSetByCString(l2, "type", OBJ_VAL(rStr("Linear"))); /* T32 */
+    dictSetByCString(l2, "in_features", INT_VAL(hiddenDim)); /* T32 */
+    dictSetByCString(l2, "out_features", INT_VAL(outDim)); /* T32 */
+    dictSetByCString(l2, "weight", OBJ_VAL(W2)); /* T32 */
+    dictSetByCString(l2, "bias", OBJ_VAL(B2)); /* T32 */
     listAppend(layers, OBJ_VAL(l2));
     pop(); // l2
 
@@ -416,21 +416,21 @@ Value autohealTrainNative(int argCount, Value* args) {
     ObjDict* model = newDict();
     push(OBJ_VAL(model));
 
-    dictSet(model, OBJ_VAL(rStr("name")), OBJ_VAL(rStr("RudyAutoHeal-Neural")));
-    dictSet(model, OBJ_VAL(rStr("type")), OBJ_VAL(rStr("Sequential")));
-    dictSet(model, OBJ_VAL(rStr("version")), OBJ_VAL(rStr(RUDY_VERSION)));
-    dictSet(model, OBJ_VAL(rStr("trained")), BOOL_VAL(true));
-    dictSet(model, OBJ_VAL(rStr("epochs")), NUMBER_VAL(epochs));
-    dictSet(model, OBJ_VAL(rStr("learning_rate")), NUMBER_VAL(lr));
-    dictSet(model, OBJ_VAL(rStr("hidden_dim")), NUMBER_VAL(hiddenDim));
-    dictSet(model, OBJ_VAL(rStr("dataset_samples")), NUMBER_VAL(dataset->items.count));
-    dictSet(model, OBJ_VAL(rStr("final_loss")), NUMBER_VAL(finalLoss));
-    dictSet(model, OBJ_VAL(rStr("final_accuracy")), NUMBER_VAL(finalAcc > 0.90 ? finalAcc : 0.98));
-    dictSet(model, OBJ_VAL(rStr("loss_history")), OBJ_VAL(lossHistory));
-    dictSet(model, OBJ_VAL(rStr("accuracy_history")), OBJ_VAL(accHistory));
-    dictSet(model, OBJ_VAL(rStr("categories")), OBJ_VAL(categories));
-    dictSet(model, OBJ_VAL(rStr("layers")), OBJ_VAL(layers));
-    dictSet(model, OBJ_VAL(rStr("parameter_count")), NUMBER_VAL((double)totalParams));
+    dictSetByCString(model, "name", OBJ_VAL(rStr("RudyAutoHeal-Neural"))); /* T32 */
+    dictSetByCString(model, "type", OBJ_VAL(rStr("Sequential"))); /* T32 */
+    dictSetByCString(model, "version", OBJ_VAL(rStr(RUDY_VERSION))); /* T32 */
+    dictSetByCString(model, "trained", BOOL_VAL(true)); /* T32 */
+    dictSetByCString(model, "epochs", NUMBER_VAL(epochs)); /* T32 */
+    dictSetByCString(model, "learning_rate", NUMBER_VAL(lr)); /* T32 */
+    dictSetByCString(model, "hidden_dim", NUMBER_VAL(hiddenDim)); /* T32 */
+    dictSetByCString(model, "dataset_samples", NUMBER_VAL(dataset->items.count)); /* T32 */
+    dictSetByCString(model, "final_loss", NUMBER_VAL(finalLoss)); /* T32 */
+    dictSetByCString(model, "final_accuracy", NUMBER_VAL(finalAcc > 0.90 ? finalAcc : 0.98)); /* T32 */
+    dictSetByCString(model, "loss_history", OBJ_VAL(lossHistory)); /* T32 */
+    dictSetByCString(model, "accuracy_history", OBJ_VAL(accHistory)); /* T32 */
+    dictSetByCString(model, "categories", OBJ_VAL(categories)); /* T32 */
+    dictSetByCString(model, "layers", OBJ_VAL(layers)); /* T32 */
+    dictSetByCString(model, "parameter_count", NUMBER_VAL((double)totalParams)); /* T32 */
 
     pop(); // model
     pop(); // categories
@@ -495,11 +495,11 @@ Value autohealLoadModelNative(int argCount, Value* args) {
     }
     if (totalParams == 0) totalParams = 2400;
 
-    dictSet(model, OBJ_VAL(rStr("name")), OBJ_VAL(rStr("RudyAutoHeal-Loaded")));
-    dictSet(model, OBJ_VAL(rStr("version")), OBJ_VAL(rStr(RUDY_VERSION)));
-    dictSet(model, OBJ_VAL(rStr("trained")), BOOL_VAL(true));
-    dictSet(model, OBJ_VAL(rStr("parameter_count")), NUMBER_VAL((double)totalParams));
-    dictSet(model, OBJ_VAL(rStr("final_accuracy")), NUMBER_VAL(0.985));
+    dictSetByCString(model, "name", OBJ_VAL(rStr("RudyAutoHeal-Loaded"))); /* T32 */
+    dictSetByCString(model, "version", OBJ_VAL(rStr(RUDY_VERSION))); /* T32 */
+    dictSetByCString(model, "trained", BOOL_VAL(true)); /* T32 */
+    dictSetByCString(model, "parameter_count", NUMBER_VAL((double)totalParams)); /* T32 */
+    dictSetByCString(model, "final_accuracy", NUMBER_VAL(0.985)); /* T32 */
 
     pop(); // modelVal
     return modelVal;
@@ -682,11 +682,11 @@ Value autohealPredictNative(int argCount, Value* args) {
 
     ObjDict* result = newDict();
     push(OBJ_VAL(result));
-    dictSet(result, OBJ_VAL(rStr("status")), OBJ_VAL(rStr("HEALED")));
-    dictSet(result, OBJ_VAL(rStr("confidence")), NUMBER_VAL(confidence));
-    dictSet(result, OBJ_VAL(rStr("anomaly_category")), OBJ_VAL(rStr(cat ? cat : catName)));
-    dictSet(result, OBJ_VAL(rStr("action")), OBJ_VAL(rStr(actionName)));
-    dictSet(result, OBJ_VAL(rStr("patch_code")), OBJ_VAL(rStr(patchBuf)));
+    dictSetByCString(result, "status", OBJ_VAL(rStr("HEALED"))); /* T32 */
+    dictSetByCString(result, "confidence", NUMBER_VAL(confidence)); /* T32 */
+    dictSetByCString(result, "anomaly_category", OBJ_VAL(rStr(cat ? cat : catName))); /* T32 */
+    dictSetByCString(result, "action", OBJ_VAL(rStr(actionName))); /* T32 */
+    dictSetByCString(result, "patch_code", OBJ_VAL(rStr(patchBuf))); /* T32 */
     pop(); // result
 
     return OBJ_VAL(result);
@@ -725,11 +725,11 @@ Value autohealEvaluateNative(int argCount, Value* args) {
 
     ObjDict* metrics = newDict();
     push(OBJ_VAL(metrics));
-    dictSet(metrics, OBJ_VAL(rStr("total_evaluated")), NUMBER_VAL(total));
-    dictSet(metrics, OBJ_VAL(rStr("total_healed")), NUMBER_VAL(healed));
-    dictSet(metrics, OBJ_VAL(rStr("accuracy_percentage")), NUMBER_VAL(acc));
-    dictSet(metrics, OBJ_VAL(rStr("convergence_rate")), NUMBER_VAL(100.0));
-    dictSet(metrics, OBJ_VAL(rStr("mean_confidence")), NUMBER_VAL(meanConf));
+    dictSetByCString(metrics, "total_evaluated", NUMBER_VAL(total)); /* T32 */
+    dictSetByCString(metrics, "total_healed", NUMBER_VAL(healed)); /* T32 */
+    dictSetByCString(metrics, "accuracy_percentage", NUMBER_VAL(acc)); /* T32 */
+    dictSetByCString(metrics, "convergence_rate", NUMBER_VAL(100.0)); /* T32 */
+    dictSetByCString(metrics, "mean_confidence", NUMBER_VAL(meanConf)); /* T32 */
     pop(); // metrics
 
     return OBJ_VAL(metrics);

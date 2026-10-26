@@ -58,12 +58,12 @@ static void astIndexAddEntity(AstEmbedIndex* idx, const AstEntity* ent) {
     // Insert into VectorCollection
     ObjDict* meta = newDict();
     push(OBJ_VAL(meta));
-    dictSet(meta, OBJ_VAL(sStr("name")), OBJ_VAL(sStr(ent->name)));
-    dictSet(meta, OBJ_VAL(sStr("type")), NUMBER_VAL((double)ent->type));
-    dictSet(meta, OBJ_VAL(sStr("path")), OBJ_VAL(sStr(ent->path)));
-    dictSet(meta, OBJ_VAL(sStr("method")), OBJ_VAL(sStr(ent->method)));
-    dictSet(meta, OBJ_VAL(sStr("file")), OBJ_VAL(sStr(ent->filePath)));
-    dictSet(meta, OBJ_VAL(sStr("line")), NUMBER_VAL((double)ent->line));
+    dictSetByCString(meta, "name", OBJ_VAL(sStr(ent->name))); /* T32 */
+    dictSetByCString(meta, "type", NUMBER_VAL((double)ent->type)); /* T32 */
+    dictSetByCString(meta, "path", OBJ_VAL(sStr(ent->path))); /* T32 */
+    dictSetByCString(meta, "method", OBJ_VAL(sStr(ent->method))); /* T32 */
+    dictSetByCString(meta, "file", OBJ_VAL(sStr(ent->filePath))); /* T32 */
+    dictSetByCString(meta, "line", NUMBER_VAL((double)ent->line)); /* T32 */
 
     vectorCollectionInsert(idx->vectorCol, ent->id, ent->embedding, OBJ_VAL(meta));
     pop(); // meta
@@ -515,21 +515,21 @@ Value astEmbedCorrelate(AstEmbedIndex* idx) {
                     matched = true;
                     ObjDict* pair = newDict();
                     push(OBJ_VAL(pair));
-                    dictSet(pair, OBJ_VAL(sStr("client")), OBJ_VAL(sStr(client->name)));
-                    dictSet(pair, OBJ_VAL(sStr("server")), OBJ_VAL(sStr(server->name)));
-                    dictSet(pair, OBJ_VAL(sStr("path")), OBJ_VAL(sStr(client->path)));
-                    dictSet(pair, OBJ_VAL(sStr("method")), OBJ_VAL(sStr(client->method)));
-                    dictSet(pair, OBJ_VAL(sStr("similarity")), NUMBER_VAL((double)sim));
+                    dictSetByCString(pair, "client", OBJ_VAL(sStr(client->name))); /* T32 */
+                    dictSetByCString(pair, "server", OBJ_VAL(sStr(server->name))); /* T32 */
+                    dictSetByCString(pair, "path", OBJ_VAL(sStr(client->path))); /* T32 */
+                    dictSetByCString(pair, "method", OBJ_VAL(sStr(client->method))); /* T32 */
+                    dictSetByCString(pair, "similarity", NUMBER_VAL((double)sim)); /* T32 */
                     listAppend(matches, OBJ_VAL(pair));
                     pop(); // pair
                     break;
                 } else {
                     ObjDict* m = newDict();
                     push(OBJ_VAL(m));
-                    dictSet(m, OBJ_VAL(sStr("client_component")), OBJ_VAL(sStr(client->name)));
-                    dictSet(m, OBJ_VAL(sStr("path")), OBJ_VAL(sStr(client->path)));
-                    dictSet(m, OBJ_VAL(sStr("client_method")), OBJ_VAL(sStr(client->method)));
-                    dictSet(m, OBJ_VAL(sStr("server_method")), OBJ_VAL(sStr(server->method)));
+                    dictSetByCString(m, "client_component", OBJ_VAL(sStr(client->name))); /* T32 */
+                    dictSetByCString(m, "path", OBJ_VAL(sStr(client->path))); /* T32 */
+                    dictSetByCString(m, "client_method", OBJ_VAL(sStr(client->method))); /* T32 */
+                    dictSetByCString(m, "server_method", OBJ_VAL(sStr(server->method))); /* T32 */
                     listAppend(methodMismatches, OBJ_VAL(m));
                     pop(); // m
                     matched = true;
@@ -541,11 +541,11 @@ Value astEmbedCorrelate(AstEmbedIndex* idx) {
         if (!matched) {
             ObjDict* miss = newDict();
             push(OBJ_VAL(miss));
-            dictSet(miss, OBJ_VAL(sStr("client_component")), OBJ_VAL(sStr(client->name)));
-            dictSet(miss, OBJ_VAL(sStr("path")), OBJ_VAL(sStr(client->path)));
-            dictSet(miss, OBJ_VAL(sStr("method")), OBJ_VAL(sStr(client->method)));
-            dictSet(miss, OBJ_VAL(sStr("file")), OBJ_VAL(sStr(client->filePath)));
-            dictSet(miss, OBJ_VAL(sStr("line")), NUMBER_VAL((double)client->line));
+            dictSetByCString(miss, "client_component", OBJ_VAL(sStr(client->name))); /* T32 */
+            dictSetByCString(miss, "path", OBJ_VAL(sStr(client->path))); /* T32 */
+            dictSetByCString(miss, "method", OBJ_VAL(sStr(client->method))); /* T32 */
+            dictSetByCString(miss, "file", OBJ_VAL(sStr(client->filePath))); /* T32 */
+            dictSetByCString(miss, "line", NUMBER_VAL((double)client->line)); /* T32 */
             listAppend(missingRoutes, OBJ_VAL(miss));
             pop(); // miss
         }

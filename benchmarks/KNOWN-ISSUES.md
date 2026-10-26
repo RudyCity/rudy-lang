@@ -648,6 +648,50 @@ windows (markRoots UAF family, `vmExecuteUnpackEx` SEGV,
 (26, 77) - evidence per suite in `build/zai/t25_b_<suite>.log`, same fix
 discipline.
 
+### Task 32 (2026-10-26): tail tranche via evidence-driven remote session - 180 -> 202/220
+
+A remote session re-ran the battery evidence extractor over
+`build/zai/t25_b_*.log`, classified all 38 failing suites by freed-by /
+allocated-by stacks, and landed rooting fixes at 30+ sites across 21 files
+(`tools/dev/patch_t32_round1*.py`, `round2*.py`, `round3.py`):
+
+- Push/pop VM-stack windows for fresh C locals spanning later allocations:
+  `jsEvalJsx` (attrName/tagStr), `sqliteExecuteInternal` row shapes,
+  `webAppFetch` finalResponse, `webContextDispatchMethod` json/text/html res,
+  web_handlers jwt payload/varsDict, `reactHydratePageNative`
+  htmlVal/jsonProps, `rnCreateDimensions` window/screen dims,
+  `nnBitLinearNative` weight, `createReactNativeModule` API dicts,
+  `ggufLoadNative` model, `OP_RAISE_FROM` instance+cause+key,
+  `qjsBootstrapNodeEnv` module dicts, and the autograd chains
+  (LatentWorldModel concat/h/delta, ComplexLinear matmul temps,
+  MultiheadAttention Q/K/V/Kt/scores/attn/context).
+- `dictSetByCString` conversions for both-fresh fresh-key sites:
+  `qjsValueToRudy`, `parseHttpHeadersString`, `urlDecodeQueryNative` (x4),
+  `prologQueryNative`, `wrapTestResponse`, `getOrCreateVarsDict`,
+  semantic_ast_embed sStr pairs, and the `rStr`/`eStr` macro families in
+  react_engine / audit_auto_heal / ai_autoheal_engine / e2e_runner
+  (92 mechanical lines), react_server_actions action_id, web status/deny.
+- `parsePathComponents` keeps its four results rooted until the caller
+  pushes them; `rnCreateDimensions` holds its dims dicts until stored.
+
+Measured (same battery protocol, per-suite `build/zai/t32_s_<suite>.log`,
+full-battery `t32_fs_<suite>.log`):
+
+- Stress-GC battery: **202/220 pass** (was 180/220; 22 suites fixed, zero
+  regressions - every remaining failure also fails pre-T32; suites 26/77
+  are flaky-LSan reports present in both the pre and post runs).
+- Normal battery 220/220; differential fuzz n=100 seed=1000 at 100/100
+  parity; no new LSan sources.
+- Remaining 18-suite hard core: the SEGV trio (23 `vmExecuteUnpackEx`,
+  46/48 `blackenObject:452`) plus cross-function windows (24 sqlite query
+  result items, 85 pathlib caller, 128 intern-table key lifetime,
+  162 webAppFetch sibling, 174/182 web jwt chain, 192 llama context,
+  193/194 latent/complex forwards, 199 server-action registry probe,
+  200 autoheal SEGV, 203 bpe/rmdl context, 210 generator yield
+  double-free). These need full-dump per-suite analysis (freed-object
+  allocation sites several frames deep); one more focused session with the
+  battery as the oracle.
+
 ## KI-26: testDoctorDiagnostics suite run hangs in the current environment (FIXED 2026-10-25 — Task 24, not environmental)
 
 Both the pre-P3-1 control binary (build/zai/asan28, which passed 219/219 at

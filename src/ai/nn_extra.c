@@ -828,19 +828,20 @@ Value nnBitLinearNative(int argCount, Value* args) {
     int64_t shape[] = {in_f, out_f};
     ObjTensor* weight = tensorRandn(2, shape);
     weight->requiresGrad = true;
+    push(OBJ_VAL(weight)); /* T32: root across dict/keyStr allocations */
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSetByCString(d, "type", OBJ_VAL(keyStr("BitLinear")));
-    dictSet(d, OBJ_VAL(keyStr("in_features")), INT_VAL(in_f));
-    dictSet(d, OBJ_VAL(keyStr("out_features")), INT_VAL(out_f));
-    dictSet(d, OBJ_VAL(keyStr("weight")), OBJ_VAL(weight));
+    dictSetByCString(d, "in_features", INT_VAL(in_f)); /* T32 */
+    dictSetByCString(d, "out_features", INT_VAL(out_f)); /* T32 */
+    dictSetByCString(d, "weight", OBJ_VAL(weight)); /* T32 */
 
     ObjList* p = newList();
     push(OBJ_VAL(p));
     listAppend(p, OBJ_VAL(weight));
-    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
-    pop(); pop(); // p, d
+    dictSetByCString(d, "parameters", OBJ_VAL(p)); /* T32 */
+    pop(); pop(); pop(); // p, d, weight (T32)
     return OBJ_VAL(d);
 }
 
@@ -1725,17 +1726,26 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         ObjTensor* o_w = AS_TENSOR(dictGet(dict, OBJ_VAL(keyStr("out_weight")), &oVal) ? oVal : qVal);
 
         ObjTensor* Q = autogradMatMul(x, q_w);
+        push(OBJ_VAL(Q)); /* T32: root the attention chain */
         ObjTensor* K = autogradMatMul(x, k_w);
+        push(OBJ_VAL(K)); /* T32 */
         ObjTensor* V = autogradMatMul(x, v_w);
+        push(OBJ_VAL(V)); /* T32 */
 
         ObjTensor* Kt = tensorTranspose(K);
+        push(OBJ_VAL(Kt)); /* T32 */
         ObjTensor* scores = autogradMatMul(Q, Kt);
+        push(OBJ_VAL(scores)); /* T32 */
         double scale = 1.0 / sqrt((double)q_w->shape[1]);
         ObjTensor* scaledScores = autogradScalarMul(scores, scale);
+        push(OBJ_VAL(scaledScores)); /* T32 */
         ObjTensor* attnWeights = autogradSoftmax(scaledScores, -1);
+        push(OBJ_VAL(attnWeights)); /* T32 */
         ObjTensor* context = autogradMatMul(attnWeights, V);
+        push(OBJ_VAL(context)); /* T32 */
         ObjTensor* out = autogradMatMul(context, o_w);
 
+        pop(); pop(); pop(); pop(); pop(); pop(); pop(); pop(); /* T32: context, attnWeights, scaledScores, scores, Kt, V, K, Q */
         *outResult = OBJ_VAL(out);
         return true;
     }

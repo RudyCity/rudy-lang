@@ -216,7 +216,7 @@ Value qjsValueToRudy(JSContext* ctx, JSValue val) {
             const char* name = JS_ToCString(ctx, propName);
             if (name) {
                 Value rudyVal = qjsValueToRudy(ctx, propVal);
-                dictSet(dict, OBJ_VAL(copyString(name, (int)strlen(name))), rudyVal);
+                dictSetByCString(dict, name, rudyVal);
             }
             if (name) JS_FreeCString(ctx, name);
             JS_FreeValue(ctx, propName);

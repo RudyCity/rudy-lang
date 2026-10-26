@@ -218,10 +218,14 @@ static void parsePathComponents(const char* pStr, ObjString** outName, ObjString
     }
     if (lastDot > 0) {
         *outStem = copyString(namePart, lastDot);
+        push(OBJ_VAL(*outStem)); /* T32 */
         *outSuffix = copyString(namePart + lastDot, nameLen - lastDot);
+        push(OBJ_VAL(*outSuffix)); /* T32 */
     } else {
         *outStem = copyString(namePart, nameLen);
+        push(OBJ_VAL(*outStem)); /* T32 */
         *outSuffix = copyString("", 0);
+        push(OBJ_VAL(*outSuffix)); /* T32 */
     }
 
     if (lastSlash > 0) {
@@ -231,6 +235,8 @@ static void parsePathComponents(const char* pStr, ObjString** outName, ObjString
     } else {
         *outParent = copyString(".", 1);
     }
+    push(OBJ_VAL(*outParent)); /* T32 */
+    pop(); pop(); pop(); /* T32: parent, suffix, stem */
 }
 
 Value makePathObj(ObjString* pathStr) {

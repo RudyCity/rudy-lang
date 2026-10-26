@@ -47,6 +47,7 @@ Value jsEvalJsx(const char* jsxSource) {
     while (*p && (isalnum((unsigned char)*p) || *p == '_' || *p == '-')) p++;
     int tagLen = (int)(p - tagStart);
     ObjString* tagStr = copyString(tagStart, tagLen);
+    push(OBJ_VAL(tagStr)); /* T32: root across attr/children parsing */
 
     ObjDict* propsDict = newDict();
     push(OBJ_VAL(propsDict));
@@ -58,6 +59,7 @@ Value jsEvalJsx(const char* jsxSource) {
         while (*p && (isalnum((unsigned char)*p) || *p == '_' || *p == '-')) p++;
         int attrLen = (int)(p - attrStart);
         ObjString* attrName = copyString(attrStart, attrLen);
+        push(OBJ_VAL(attrName)); /* T32: root across attrVal construction */
 
         p = skipWs(p);
         Value attrVal = BOOL_VAL(true);
@@ -85,6 +87,7 @@ Value jsEvalJsx(const char* jsxSource) {
             }
         }
         dictSet(propsDict, OBJ_VAL(attrName), attrVal);
+        pop(); /* T32: attrName */
         p = skipWs(p);
     }
 
@@ -143,6 +146,7 @@ Value jsEvalJsx(const char* jsxSource) {
     pop(); // vnode
     pop(); // childrenList
     pop(); // propsDict
+    pop(); // tagStr (T32)
     return OBJ_VAL(vnode);
 }
 

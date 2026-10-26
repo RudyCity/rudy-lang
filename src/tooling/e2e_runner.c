@@ -206,10 +206,10 @@ Value e2eDiscoverNative(int argCount, Value* args) {
     for (int i = 0; i < count; i++) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(eStr("id")), OBJ_VAL(eStr(journeys[i].id)));
-        dictSet(d, OBJ_VAL(eStr("title")), OBJ_VAL(eStr(journeys[i].title)));
-        dictSet(d, OBJ_VAL(eStr("description")), OBJ_VAL(eStr(journeys[i].description)));
-        dictSet(d, OBJ_VAL(eStr("steps")), NUMBER_VAL((double)journeys[i].stepCount));
+        dictSetByCString(d, "id", OBJ_VAL(eStr(journeys[i].id))); /* T32 */
+        dictSetByCString(d, "title", OBJ_VAL(eStr(journeys[i].title))); /* T32 */
+        dictSetByCString(d, "description", OBJ_VAL(eStr(journeys[i].description))); /* T32 */
+        dictSetByCString(d, "steps", NUMBER_VAL((double)journeys[i].stepCount)); /* T32 */
         listAppend(list, OBJ_VAL(d));
         pop(); // d
     }
@@ -238,12 +238,12 @@ Value e2eRunNative(int argCount, Value* args) {
 
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(eStr("total_journeys")), NUMBER_VAL((double)g_lastE2eReport.totalJourneys));
-    dictSet(res, OBJ_VAL(eStr("passed_journeys")), NUMBER_VAL((double)g_lastE2eReport.passedJourneys));
-    dictSet(res, OBJ_VAL(eStr("failed_journeys")), NUMBER_VAL((double)g_lastE2eReport.failedJourneys));
-    dictSet(res, OBJ_VAL(eStr("total_steps")), NUMBER_VAL((double)g_lastE2eReport.totalSteps));
-    dictSet(res, OBJ_VAL(eStr("avg_latency_ms")), NUMBER_VAL(g_lastE2eReport.avgLatencyMs));
-    dictSet(res, OBJ_VAL(eStr("success_rate")), NUMBER_VAL(g_lastE2eReport.successRate));
+    dictSetByCString(res, "total_journeys", NUMBER_VAL((double)g_lastE2eReport.totalJourneys)); /* T32 */
+    dictSetByCString(res, "passed_journeys", NUMBER_VAL((double)g_lastE2eReport.passedJourneys)); /* T32 */
+    dictSetByCString(res, "failed_journeys", NUMBER_VAL((double)g_lastE2eReport.failedJourneys)); /* T32 */
+    dictSetByCString(res, "total_steps", NUMBER_VAL((double)g_lastE2eReport.totalSteps)); /* T32 */
+    dictSetByCString(res, "avg_latency_ms", NUMBER_VAL(g_lastE2eReport.avgLatencyMs)); /* T32 */
+    dictSetByCString(res, "success_rate", NUMBER_VAL(g_lastE2eReport.successRate)); /* T32 */
     pop(); // res
 
     return OBJ_VAL(res);
@@ -253,9 +253,9 @@ Value e2eReportNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(eStr("total_journeys")), NUMBER_VAL((double)g_lastE2eReport.totalJourneys));
-    dictSet(res, OBJ_VAL(eStr("passed_journeys")), NUMBER_VAL((double)g_lastE2eReport.passedJourneys));
-    dictSet(res, OBJ_VAL(eStr("success_rate")), NUMBER_VAL(g_lastE2eReport.successRate));
+    dictSetByCString(res, "total_journeys", NUMBER_VAL((double)g_lastE2eReport.totalJourneys)); /* T32 */
+    dictSetByCString(res, "passed_journeys", NUMBER_VAL((double)g_lastE2eReport.passedJourneys)); /* T32 */
+    dictSetByCString(res, "success_rate", NUMBER_VAL(g_lastE2eReport.successRate)); /* T32 */
     pop(); // res
     return OBJ_VAL(res);
 }

@@ -1,4 +1,5 @@
 #include "rudy/polyglot/quickjs_internal.h"
+#include "rudy/runtime/vm.h" /* T32: push/pop for rooting windows */
 
 void qjsBootstrapNodeEnv(QuickJSRuntime* qrt) {
     if (!qrt || !qrt->ctx || qrt->nodeEnvBootstrapped) return;
@@ -12,13 +13,17 @@ void qjsBootstrapNodeEnv(QuickJSRuntime* qrt) {
 
     // 2. process object
     Value processMod = nodeCreateProcessModule();
+    push(processMod); /* T32 */
     JSValue processObj = rudyValueToQjs(ctx, processMod);
     JS_SetPropertyStr(ctx, globalObj, "process", processObj);
+    pop(); /* T32 */
 
     // 3. Buffer object & methods
     Value bufferMod = nodeCreateBufferModule();
+    push(bufferMod); /* T32 */
     JSValue bufferObj = rudyValueToQjs(ctx, bufferMod);
     JS_SetPropertyStr(ctx, globalObj, "Buffer", bufferObj);
+    pop(); /* T32 */
 
     // 4. Enhanced console and Node.js built-in polyfills
     const char* nodePolyfill =

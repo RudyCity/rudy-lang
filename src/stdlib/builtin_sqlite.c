@@ -51,7 +51,9 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
         tableName[tlen] = '\0';
 
         ObjString* tNameStr = copyString(tableName, tlen);
+        push(OBJ_VAL(tNameStr)); /* T32: root across newList */
         ObjList* rowList = newList();
+        pop();
         tableSet(&db->tables, tNameStr, OBJ_VAL(rowList));
         if (outAffected) *outAffected = 0;
         return true;

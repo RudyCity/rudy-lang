@@ -69,18 +69,17 @@ Value reactServerActionNative(int argCount, Value* args) {
     snprintf(actionId, sizeof(actionId), "$ACTION_%s_%u", actionName, ++actionSeq);
 
     ObjString* idObj = copyString(actionId, (int)strlen(actionId));
-    push(OBJ_VAL(idObj));
+    push(OBJ_VAL(idObj)); /* T32: keep rooted until stored in actionDesc */
     tableSet(&serverActionRegistry, idObj, fnVal);
-    pop(); // idObj
 
     // Return Server Action descriptor object
     ObjDict* actionDesc = newDict();
     push(OBJ_VAL(actionDesc));
     dictSetByCString(actionDesc, "$$typeof", OBJ_VAL(copyString("react.server_action", 19)));
-    dictSet(actionDesc, OBJ_VAL(copyString("action_id", 9)), OBJ_VAL(idObj));
-    dictSetByCString(actionDesc, "name", OBJ_VAL(copyString(actionName, (int)strlen(actionName))));
-    dictSet(actionDesc, OBJ_VAL(copyString("execute", 7)), fnVal);
-    pop(); // actionDesc
+    dictSetByCString(actionDesc, "action_id", OBJ_VAL(idObj)); /* T32 */
+    dictSetByCString(actionDesc, "name", OBJ_VAL(copyString(actionName, (int)strlen(actionName)))); /* T32 */
+    dictSetByCString(actionDesc, "execute", fnVal); /* T32 */
+    pop(); pop(); /* T32: actionDesc, idObj */
 
     return OBJ_VAL(actionDesc);
 }

@@ -246,14 +246,14 @@ static Value urlParseNative(int argCount, Value* args) {
                 int kDecLen = 0, vDecLen = 0;
                 char* kDec = percentDecode(token, (int)strlen(token), true, &kDecLen);
                 char* vDec = percentDecode(eq + 1, (int)strlen(eq + 1), true, &vDecLen);
-                dictSet(params, OBJ_VAL(copyString(kDec, kDecLen)),
-                                OBJ_VAL(copyString(vDec, vDecLen)));
+                dictSetByCString(params, kDec, /* T32: push value first, then key */
+                                 OBJ_VAL(copyString(vDec, vDecLen)));
                 free(kDec);
                 free(vDec);
             } else {
                 int kDecLen = 0;
                 char* kDec = percentDecode(token, (int)strlen(token), true, &kDecLen);
-                dictSet(params, OBJ_VAL(copyString(kDec, kDecLen)), BOOL_VAL(true));
+                dictSetByCString(params, kDec, BOOL_VAL(true)); /* T32 */
                 free(kDec);
             }
             token = strtok(NULL, "&");
@@ -333,14 +333,14 @@ static Value urlDecodeQueryNative(int argCount, Value* args) {
                 int kDecLen = 0, vDecLen = 0;
                 char* kDec = percentDecode(pairStart, kLen, true, &kDecLen);
                 char* vDec = percentDecode(eq + 1, vLen, true, &vDecLen);
-                dictSet(params, OBJ_VAL(copyString(kDec, kDecLen)),
-                                OBJ_VAL(copyString(vDec, vDecLen)));
+                dictSetByCString(params, kDec, /* T32: push value first, then key */
+                                 OBJ_VAL(copyString(vDec, vDecLen)));
                 free(kDec);
                 free(vDec);
             } else {
                 int kDecLen = 0;
                 char* kDec = percentDecode(pairStart, pairLen, true, &kDecLen);
-                dictSet(params, OBJ_VAL(copyString(kDec, kDecLen)), BOOL_VAL(true));
+                dictSetByCString(params, kDec, BOOL_VAL(true)); /* T32 */
                 free(kDec);
             }
         }

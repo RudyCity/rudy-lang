@@ -417,8 +417,8 @@ static void parseHttpHeadersString(const char* headerStr, ObjDict* dict) {
                         kBuf[i] = (char)tolower((unsigned char)line[i]);
                     }
                     kBuf[kLen] = '\0';
-                    dictSet(dict, OBJ_VAL(copyString(kBuf, kLen)),
-                                  OBJ_VAL(copyString(vStart, vLen)));
+                    dictSetByCString(dict, kBuf, /* T32: push value first, then key */
+                                     OBJ_VAL(copyString(vStart, vLen)));
                 }
             }
         }

@@ -147,17 +147,20 @@ Value reactHydratePageNative(int argCount, Value* args) {
     // 1. Generate SSR HTML
     Value ssrArgs[1] = { rootVal };
     Value htmlVal = reactRenderToStringNative(1, ssrArgs);
+    push(htmlVal); /* T32: root across qjsStringify/bootstrap GC */
     const char* ssrHtml = IS_STRING(htmlVal) ? AS_STRING(htmlVal)->chars : "";
 
     // 2. Serialize initial props to JSON
     QuickJSRuntime* qrt = qjsGetDefaultRuntime();
     Value jsonPropsVal = qjsStringify(qrt, propsVal, 0);
+    push(jsonPropsVal); /* T32 */
     const char* jsonProps = IS_STRING(jsonPropsVal) ? AS_STRING(jsonPropsVal)->chars : "{}";
 
     // 3. Assemble complete HTML5 isomorphic document
     size_t cap = strlen(title) + strlen(ssrHtml) + strlen(jsonProps) + strlen(bundleUrl) + 1024;
     char* doc = (char*)malloc(cap);
     if (!doc) {
+        pop(); pop(); /* T32: jsonPropsVal, htmlVal */
         runtimeError("Out of memory allocating hydration document buffer.");
         return NONE_VAL;
     }
@@ -185,6 +188,7 @@ Value reactHydratePageNative(int argCount, Value* args) {
         "</html>",
         title, ssrHtml, jsonProps, bundleUrl, bundleUrl);
 
+    pop(); pop(); /* T32: jsonPropsVal, htmlVal */
     ObjString* res = takeString(doc, (int)strlen(doc));
     return OBJ_VAL(res);
 }

@@ -147,14 +147,14 @@ Value prologQueryNative(int argCount, Value* args) {
             if (varInA2 && strcmp(f->arg1, a1) == 0) {
                 ObjDict* dict = newDict();
                 push(OBJ_VAL(dict));
-                dictSet(dict, OBJ_VAL(copyString(a2, (int)strlen(a2))), OBJ_VAL(copyString(f->arg2, (int)strlen(f->arg2))));
+                dictSetByCString(dict, a2, OBJ_VAL(copyString(f->arg2, (int)strlen(f->arg2)))); /* T32 */
                 pop();
                 return OBJ_VAL(dict);
             }
             if (varInA1 && strcmp(f->arg2, a2) == 0) {
                 ObjDict* dict = newDict();
                 push(OBJ_VAL(dict));
-                dictSet(dict, OBJ_VAL(copyString(a1, (int)strlen(a1))), OBJ_VAL(copyString(f->arg1, (int)strlen(f->arg1))));
+                dictSetByCString(dict, a1, OBJ_VAL(copyString(f->arg1, (int)strlen(f->arg1)))); /* T32 */
                 pop();
                 return OBJ_VAL(dict);
             }

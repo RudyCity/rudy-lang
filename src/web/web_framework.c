@@ -398,6 +398,9 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
         }
     }
 
+    bool t32RootRes = IS_DICT(finalResponse);
+    if (t32RootRes) push(finalResponse); /* T32: root across body/CORS/header-copy growth */
+
     if (strcmp(method, "HEAD") == 0 && IS_DICT(finalResponse)) {
         dictSetByCString(AS_DICT(finalResponse), "body", OBJ_VAL(copyString("", 0)));
     }
@@ -414,6 +417,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
         }
     }
 
+    if (t32RootRes) pop(); /* T32: finalResponse */
     pop(); // cDict
     return finalResponse;
 }
@@ -660,6 +664,7 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
 
     if (strcmp(methodName, "json") == 0) {
         Value res = webJsonNative(argCount, args);
+        push(res); /* T32: root across header-copy growth */
         if (IS_DICT(res)) {
             Value rhVal;
             if (dictGetByCString(c, "res_headers", &rhVal) && IS_DICT(rhVal)) {
@@ -671,12 +676,14 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
                 }
             }
         }
+        pop(); /* T32: res */
         *outResult = res;
         return true;
     }
 
     if (strcmp(methodName, "text") == 0) {
         Value res = webTextNative(argCount, args);
+        push(res); /* T32: root across header-copy growth */
         if (IS_DICT(res)) {
             Value rhVal;
             if (dictGetByCString(c, "res_headers", &rhVal) && IS_DICT(rhVal)) {
@@ -688,12 +695,14 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
                 }
             }
         }
+        pop(); /* T32: res */
         *outResult = res;
         return true;
     }
 
     if (strcmp(methodName, "html") == 0) {
         Value res = webHtmlNative(argCount, args);
+        push(res); /* T32: root across header-copy growth */
         if (IS_DICT(res)) {
             Value rhVal;
             if (dictGetByCString(c, "res_headers", &rhVal) && IS_DICT(rhVal)) {
@@ -705,6 +714,7 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
                 }
             }
         }
+        pop(); /* T32: res */
         *outResult = res;
         return true;
     }
@@ -727,7 +737,7 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
 
     if (strcmp(methodName, "status") == 0) {
         if (argCount >= 1 && IS_INT(args[0])) {
-            dictSet(c, OBJ_VAL(copyString("res_status", 10)), args[0]);
+            dictSetByCString(c, "res_status", args[0]); /* T32 */
         }
         *outResult = receiver;
         return true;

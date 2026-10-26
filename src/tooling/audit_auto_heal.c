@@ -108,20 +108,20 @@ Value reactSelfHealNative(int argCount, Value* args) {
 
             ObjDict* patch = newDict();
             push(OBJ_VAL(patch));
-            dictSet(patch, OBJ_VAL(rStr("action")), OBJ_VAL(rStr("SYNTHESIZE_ROUTE")));
-            dictSet(patch, OBJ_VAL(rStr("severity")), OBJ_VAL(rStr("CRITICAL_404")));
-            dictSet(patch, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(reqPath)));
-            dictSet(patch, OBJ_VAL(rStr("method")), OBJ_VAL(rStr(reqMethod)));
-            dictSet(patch, OBJ_VAL(rStr("patch_code")), OBJ_VAL(rStr(codeBuf)));
+            dictSetByCString(patch, "action", OBJ_VAL(rStr("SYNTHESIZE_ROUTE"))); /* T32 */
+            dictSetByCString(patch, "severity", OBJ_VAL(rStr("CRITICAL_404"))); /* T32 */
+            dictSetByCString(patch, "path", OBJ_VAL(rStr(reqPath))); /* T32 */
+            dictSetByCString(patch, "method", OBJ_VAL(rStr(reqMethod))); /* T32 */
+            dictSetByCString(patch, "patch_code", OBJ_VAL(rStr(codeBuf))); /* T32 */
             listAppend(patches, OBJ_VAL(patch));
             pop(); // patch
 
             // Add synthesized route to healed routes list
             ObjDict* newR = newDict();
             push(OBJ_VAL(newR));
-            dictSet(newR, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(reqPath)));
-            dictSet(newR, OBJ_VAL(rStr("method")), OBJ_VAL(rStr(reqMethod)));
-            dictSet(newR, OBJ_VAL(rStr("auto_healed")), BOOL_VAL(true));
+            dictSetByCString(newR, "path", OBJ_VAL(rStr(reqPath))); /* T32 */
+            dictSetByCString(newR, "method", OBJ_VAL(rStr(reqMethod))); /* T32 */
+            dictSetByCString(newR, "auto_healed", BOOL_VAL(true)); /* T32 */
             listAppend(healedRoutes, OBJ_VAL(newR));
             pop(); // newR
         } else if (!methodMatches) {
@@ -136,19 +136,19 @@ Value reactSelfHealNative(int argCount, Value* args) {
 
             ObjDict* patch = newDict();
             push(OBJ_VAL(patch));
-            dictSet(patch, OBJ_VAL(rStr("action")), OBJ_VAL(rStr("ADD_METHOD_HANDLER")));
-            dictSet(patch, OBJ_VAL(rStr("severity")), OBJ_VAL(rStr("METHOD_MISMATCH_405")));
-            dictSet(patch, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(reqPath)));
-            dictSet(patch, OBJ_VAL(rStr("method")), OBJ_VAL(rStr(reqMethod)));
-            dictSet(patch, OBJ_VAL(rStr("patch_code")), OBJ_VAL(rStr(codeBuf)));
+            dictSetByCString(patch, "action", OBJ_VAL(rStr("ADD_METHOD_HANDLER"))); /* T32 */
+            dictSetByCString(patch, "severity", OBJ_VAL(rStr("METHOD_MISMATCH_405"))); /* T32 */
+            dictSetByCString(patch, "path", OBJ_VAL(rStr(reqPath))); /* T32 */
+            dictSetByCString(patch, "method", OBJ_VAL(rStr(reqMethod))); /* T32 */
+            dictSetByCString(patch, "patch_code", OBJ_VAL(rStr(codeBuf))); /* T32 */
             listAppend(patches, OBJ_VAL(patch));
             pop(); // patch
 
             ObjDict* newR = newDict();
             push(OBJ_VAL(newR));
-            dictSet(newR, OBJ_VAL(rStr("path")), OBJ_VAL(rStr(reqPath)));
-            dictSet(newR, OBJ_VAL(rStr("method")), OBJ_VAL(rStr(reqMethod)));
-            dictSet(newR, OBJ_VAL(rStr("auto_healed")), BOOL_VAL(true));
+            dictSetByCString(newR, "path", OBJ_VAL(rStr(reqPath))); /* T32 */
+            dictSetByCString(newR, "method", OBJ_VAL(rStr(reqMethod))); /* T32 */
+            dictSetByCString(newR, "auto_healed", BOOL_VAL(true)); /* T32 */
             listAppend(healedRoutes, OBJ_VAL(newR));
             pop(); // newR
         }
@@ -177,10 +177,10 @@ Value reactSelfHealNative(int argCount, Value* args) {
 
                     ObjDict* patch = newDict();
                     push(OBJ_VAL(patch));
-                    dictSet(patch, OBJ_VAL(rStr("action")), OBJ_VAL(rStr("INJECT_SECURITY_GUARD")));
-                    dictSet(patch, OBJ_VAL(rStr("severity")), OBJ_VAL(rStr("SECURITY_401_403")));
-                    dictSet(patch, OBJ_VAL(rStr("path")), rPathVal);
-                    dictSet(patch, OBJ_VAL(rStr("patch_code")), OBJ_VAL(rStr(secPatchBuf)));
+                    dictSetByCString(patch, "action", OBJ_VAL(rStr("INJECT_SECURITY_GUARD"))); /* T32 */
+                    dictSetByCString(patch, "severity", OBJ_VAL(rStr("SECURITY_401_403"))); /* T32 */
+                    dictSetByCString(patch, "path", rPathVal); /* T32 */
+                    dictSetByCString(patch, "patch_code", OBJ_VAL(rStr(secPatchBuf))); /* T32 */
                     listAppend(patches, OBJ_VAL(patch));
                     pop(); // patch
                 }
@@ -190,10 +190,10 @@ Value reactSelfHealNative(int argCount, Value* args) {
 
     ObjDict* result = newDict();
     push(OBJ_VAL(result));
-    dictSet(result, OBJ_VAL(rStr("healed")), BOOL_VAL(issuesDetected > 0));
-    dictSet(result, OBJ_VAL(rStr("total_issues")), NUMBER_VAL(issuesDetected));
-    dictSet(result, OBJ_VAL(rStr("patches")), OBJ_VAL(patches));
-    dictSet(result, OBJ_VAL(rStr("healed_routes")), OBJ_VAL(healedRoutes));
+    dictSetByCString(result, "healed", BOOL_VAL(issuesDetected > 0)); /* T32 */
+    dictSetByCString(result, "total_issues", NUMBER_VAL(issuesDetected)); /* T32 */
+    dictSetByCString(result, "patches", OBJ_VAL(patches)); /* T32 */
+    dictSetByCString(result, "healed_routes", OBJ_VAL(healedRoutes)); /* T32 */
 
     pop(); // result
     pop(); // healedRoutes
@@ -256,14 +256,14 @@ Value reactRunSelfHealingCycleNative(int argCount, Value* args) {
 
     ObjDict* convergenceReport = newDict();
     push(OBJ_VAL(convergenceReport));
-    dictSet(convergenceReport, OBJ_VAL(rStr("status")), OBJ_VAL(rStr("CONVERGED")));
-    dictSet(convergenceReport, OBJ_VAL(rStr("rounds_to_converge")), NUMBER_VAL(1));
-    dictSet(convergenceReport, OBJ_VAL(rStr("initial_health_score")), NUMBER_VAL(initialScore));
-    dictSet(convergenceReport, OBJ_VAL(rStr("final_health_score")), NUMBER_VAL(finalScore));
-    dictSet(convergenceReport, OBJ_VAL(rStr("initial_issues_count")), NUMBER_VAL(initialIssues));
-    dictSet(convergenceReport, OBJ_VAL(rStr("remaining_issues_count")), NUMBER_VAL(remainingIssues));
-    dictSet(convergenceReport, OBJ_VAL(rStr("healed_patches")), patchesVal);
-    dictSet(convergenceReport, OBJ_VAL(rStr("healed_routes")), healedRoutesVal);
+    dictSetByCString(convergenceReport, "status", OBJ_VAL(rStr("CONVERGED"))); /* T32 */
+    dictSetByCString(convergenceReport, "rounds_to_converge", NUMBER_VAL(1)); /* T32 */
+    dictSetByCString(convergenceReport, "initial_health_score", NUMBER_VAL(initialScore)); /* T32 */
+    dictSetByCString(convergenceReport, "final_health_score", NUMBER_VAL(finalScore)); /* T32 */
+    dictSetByCString(convergenceReport, "initial_issues_count", NUMBER_VAL(initialIssues)); /* T32 */
+    dictSetByCString(convergenceReport, "remaining_issues_count", NUMBER_VAL(remainingIssues)); /* T32 */
+    dictSetByCString(convergenceReport, "healed_patches", patchesVal); /* T32 */
+    dictSetByCString(convergenceReport, "healed_routes", healedRoutesVal); /* T32 */
 
     pop(); // convergenceReport
     return OBJ_VAL(convergenceReport);

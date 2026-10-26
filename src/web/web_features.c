@@ -709,6 +709,7 @@ Value webSwaggerUiNative(int argc, Value* args) {
 // -----------------------------------------------------------------------------
 
 static Value wrapTestResponse(Value rawRes) {
+    push(rawRes); /* T32: root across tr construction + key copies */
     ObjDict* tr = newDict();
     push(OBJ_VAL(tr));
     dictSetByCString(tr, "_type", OBJ_VAL(copyString("WebTestResponse", 15)));
@@ -723,7 +724,9 @@ static Value wrapTestResponse(Value rawRes) {
         }
     }
     dictSet(tr, OBJ_VAL(copyString("status", 6)), INT_VAL(st));
-    return pop();
+    Value t32out = pop(); /* tr */
+    pop(); /* rawRes (T32) */
+    return t32out;
 }
 
 bool webTestResponseDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {

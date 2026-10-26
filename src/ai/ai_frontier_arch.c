@@ -634,9 +634,17 @@ bool nnForwardFrontierArch(const char* typeName, ObjDict* dict, int argCount, Va
             }
 
             // (Xr Wr - Xi Wi) + i(Xr Wi + Xi Wr)
-            ObjTensor* yr = autogradSub(autogradMatMul(xr, wr), autogradMatMul(xi, wi));
+            ObjTensor* t32mmR = autogradMatMul(xr, wr); /* T32: root each temp */
+            push(OBJ_VAL(t32mmR));
+            ObjTensor* t32mmI = autogradMatMul(xi, wi);
+            push(OBJ_VAL(t32mmI));
+            ObjTensor* yr = autogradSub(t32mmR, t32mmI);
             push(OBJ_VAL(yr));
-            ObjTensor* yi = autogradAdd(autogradMatMul(xr, wi), autogradMatMul(xi, wr));
+            ObjTensor* t32mmR2 = autogradMatMul(xr, wi);
+            push(OBJ_VAL(t32mmR2));
+            ObjTensor* t32mmI2 = autogradMatMul(xi, wr);
+            push(OBJ_VAL(t32mmI2));
+            ObjTensor* yi = autogradAdd(t32mmR2, t32mmI2);
             push(OBJ_VAL(yi));
 
             // Concatenate real and imag outputs
@@ -649,8 +657,7 @@ bool nnForwardFrontierArch(const char* typeName, ObjDict* dict, int argCount, Va
                     out->data[b * out_f + half_out + j] = yi->data[b * half_out + j];
                 }
             }
-            pop(); // yi
-            pop(); // yr
+            pop(); pop(); pop(); pop(); pop(); pop(); /* T32: yi, mmI2, mmR2, yr, mmI, mmR */
             pop(); // xi
             pop(); // xr
             *outResult = OBJ_VAL(out);

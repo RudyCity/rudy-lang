@@ -869,7 +869,12 @@ InterpretResult run(void) {
                 Value cause = pop();
                 Value exVal = pop();
                 if (IS_INSTANCE(exVal)) {
-                    tableSet(&AS_INSTANCE(exVal)->fields, copyString("__cause__", 9), cause);
+                    push(exVal); /* T32: root instance+cause across key copy + growth */
+                    push(cause); /* T32 */
+                    ObjString* t32causeKey = copyString("__cause__", 9); /* T32 */
+                    push(OBJ_VAL(t32causeKey)); /* T32 */
+                    tableSet(&AS_INSTANCE(exVal)->fields, t32causeKey, cause);
+                    pop(); pop(); pop(); /* T32 */
                 }
                 raiseException(exVal);
                 if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR;
