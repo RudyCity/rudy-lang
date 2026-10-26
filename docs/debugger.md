@@ -1,99 +1,107 @@
-# Rudy Debugger (`rudy --debug`)
+# Rudy Debugger (`rudy dap` — Debug Adapter Protocol)
 
-The Rudy interactive debugger (codename `rdb`) lets you step through a script
-line by line, inspect variables, and set breakpoints. It is built into the
-interpreter — no external debugger process is required.
+Rudy ships a **Debug Adapter Protocol** adapter: `rudy dap <script.rdy>` speaks
+the DAP base protocol (Content-Length framing over stdio, JSON payloads) that
+VS Code, Neovim and other DAP clients attach to directly. Breakpoints,
+stepping, stack frames, scopes and variable inspection run against the real
+VM through a debug hook — there is no separate interpreter.
+
+> Historical note: earlier revisions of this document described an
+> interactive terminal debugger (`rudy --debug` with an `(rdb)` prompt).
+> That tool never shipped; the DAP adapter is the real, tested
+> implementation of the same introspection contract. The `rdb` command
+> summary lives on in spirit: `continue`/`next`/`stepIn`/`stepOut`,
+> `evaluate` (globals lookup) and `variables` mirror the old `c`/`n`/`s`/
+> `p` commands.
 
 ## Launching
 
 ```sh
-rudy --debug examples/02_control_flow.rdy
+rudy dap examples/02_control_flow.rdy
 ```
 
-You will see a `(rdb)` prompt:
+The process then speaks DAP on stdio. From VS Code (with the Rudy extension
+from `editors/vscode/` installed):
 
-```
-[RUDY DEBUGGER] Starting script in debug mode: examples/02_control_flow.rdy
-(rdb)
-```
-
-## Commands
-
-| Command | Effect |
-|---------|--------|
-| `c`     | **Continue** execution until the next breakpoint or script end. |
-| `s`     | **Step into** the current line (function calls included). |
-| `n`     | **Next** — run the current line, but don't descend into calls. |
-| `p <name>` | **Print** the value of a local or global variable. |
-| `l`     | **List** the current source line plus 3 lines of context. |
-| `b <line>` | Set a **breakpoint** at the given source line. |
-| `q`     | **Quit** — abort execution immediately. |
-| `h`     | **Help** — print the command summary. |
-
-## Programmatic breakpoints
-
-Inside a script you can also request a breakpoint from source:
-
-```python
-def search(arr, target):
-    for i in range(0, len(arr)):
-        if arr[i] == target:
-            breakpoint()    # drops into the debugger here
-            return i
-    return -1
+```json
+{
+  "type": "rudy",
+  "request": "launch",
+  "name": "Debug Rudy script",
+  "program": "${workspaceFolder}/examples/02_control_flow.rdy"
+}
 ```
 
-`breakpoint()` is a no-op unless you launched with `--debug`.
+The extension's `debugAdapter.js` bridges VS Code to `rudy dap`.
 
-## Sample session
+## Capabilities (v1)
 
-```text
-$ rudy --debug examples/02_control_flow.rdy
-[RUDY DEBUGGER] Starting script in debug mode: examples/02_control_flow.rdy
-(rdb) b 12
-Breakpoint 1 set at line 12
-(rdb) c
--> line 12:    if i % 3 == 0:
-(rdb) p i
-i = 9
-(rdb) n
--> line 14:    print(i)
-(rdb) c
-9
--> line 12:    if i % 3 == 0:
-(rdb) q
-Aborted by user.
+| Area | Supported |
+|------|-----------|
+| Launch | single-file `launch` (script path from argv or `program` arg) |
+| Breakpoints | line breakpoints (`setBreakpoints`), settable any time, up to 64 |
+| Stepping | `continue`, `next`, `stepIn`, `stepOut` |
+| Stack | `threads`, `stackTrace` (real VM frames, function names) |
+| Scopes | `Locals` (frame slots) and `Globals` (named table entries) |
+| Evaluate | `evaluate` resolves globals by exact name (the old `p <name>`) |
+| Output | the debuggee's `print` output is forwarded as `output` events — it never corrupts the protocol stream |
+| Lifecycle | `configurationDone`, `disconnect`, `terminate`, `exited` + `terminated` events |
+
+### Self-test gates
+
+```sh
+rudy dap --selftest                          # 10 in-process checks: bp/step/locals/globals
+python tools/dev/dap_session_test.py         # 18-check end-to-end DAP session on
+                                             # examples/27_asyncio_coroutines.rdy
 ```
 
-## Limitations
+The session test proves the acceptance path end to end: `initialize` →
+`launch` → `setBreakpoints(line 33)` → `configurationDone` → `stopped`
+(breakpoint) → `stackTrace` (top frame at line 33) → `scopes`/`variables`
+(`task1` visible in Globals) → `evaluate` → clear breakpoints → `continue` →
+`exited(0)` + `terminated` → `disconnect`.
 
-* The debugger does not yet support **conditional breakpoints** (`b 12 if i > 50`).
-* Inspecting **closure-captured variables** (upvalues) requires naming them
-  exactly as they appear in the enclosing function; there is no `up`/`down`
-  frame navigation yet.
-* **Watchpoints** (break when a variable is written) are not implemented.
-* Source-line reporting is approximate when a line contains multiple statements
-  on the same physical line (e.g. `x = 1; y = 2`).
-* The debugger prints only **named** variables; transient stack slots
-  (intermediate results of expressions) are not introspectable.
+## Semantics
 
-## How it works (implementation note)
+- **Arrival semantics**: the current line is tracked on every instruction;
+  a breakpoint or step stops on the *first* instruction of each new-line
+  arrival. Loop-body re-entries and returns from nested calls to the same
+  statement line stop again.
+- **Zero overhead when off**: the interpreter's dispatch loop pays one
+  well-predicted branch on `vm.isDebugging` per instruction; with no
+  debugger attached nothing else runs.
+- **Breakpoints are line-based across the launched source**: any chunk
+  (module code or function body) whose current line matches stops.
 
-The compiler emits an `OP_LINE` opcode at the start of every statement. When
-the debugger is active, the VM consults a line→address map and compares the
-current `ip` against the breakpoint set on every `OP_LINE`. Stepping
-increments a "last reported line" counter and re-enters the prompt whenever
-the line changes.
+## Limitations (v1)
 
-This means **breakpointing has zero overhead** when the debugger is off —
-the `OP_LINE` opcode is the only thing emitted, and the debugger dispatch is
-guarded by `vm.isDebugging`.
+- **Locals are presented per slot** (`slot N` plus the value; slot 0 shows
+  the function name): the compiler does not persist local variable names.
+  Named variables are fully available in the Globals scope.
+- **`def` statements are attributed to the line following their body** by
+  the compiler (see KNOWN-ISSUES KI-28), so a breakpoint set exactly on the
+  `def` line binds to whatever the chunk attributes there; put breakpoints
+  on executable body lines instead.
+- Re-arriving at a breakpoint line through a *return* stops again — this is
+  correct arrival semantics, but means a breakpoint on a call line may fire
+  more than once when the callee's machinery re-enters the line.
+- Conditional breakpoints, watchpoints and frame navigation (`up`/`down`)
+  are not implemented yet.
+
+## How it works
+
+The compiler keeps a per-byte line map (`chunk.lines`). While
+`vm.isDebugging` is set, the interpreter's dispatch loop calls
+`vmDebugHook(frame)` once per instruction; the hook reads the current line,
+decides whether the pending breakpoint/step request matches, and if so
+serves DAP requests synchronously (the debuggee is stopped) before letting
+the VM resume. Breakpoint/step state lives in the adapter
+(`src/tooling/dap_server.c`); the VM only knows the two-line contract:
+`isDebugging` + `dbgState`.
 
 ## Roadmap
 
-Planned for v7.4+:
-
-- `w <name>` — **watch** a variable (read or write).
-- `bt` — backtrace with upvalue access.
-- `eval <expr>` — evaluate an arbitrary expression in the current frame.
-- `rudy --debug --remote` — attach to a running script over TCP.
+- Named locals (compiler debug info: persist local names per chunk).
+- Conditional breakpoints (`b 12 if i > 50`).
+- Watchpoints and `up`/`down` frame navigation.
+- Multi-file breakpoint filtering (bind breakpoints per imported module).

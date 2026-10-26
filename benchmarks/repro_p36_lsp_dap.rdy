@@ -1,0 +1,59 @@
+# =============================================================================
+# P3-3 (Task 36) repro: LSP + DAP engine probes, CPython-diff style
+# =============================================================================
+# Covers the `import lsp` stdlib module (docs/lsp.md section 3): the check()
+# entrypoint must compile source in memory (never execute it) and classify
+# valid vs broken sources, including the fuzzer's historical crash classes.
+# Process-level protocol acceptance lives in:
+#   rudy lsp --selftest            (LSP framing/JSON/diagnostics/hover/etc)
+#   rudy dap --selftest            (breakpoints/step/stack/locals via the VM hook)
+#   python tools/dev/dap_session_test.py   (end-to-end DAP on example 27)
+# =============================================================================
+
+ok = 0
+total = 0
+
+def check(name, cond):
+    global ok, total
+    total = total + 1
+    if cond:
+        ok = ok + 1
+        print("PASS:", name)
+    else:
+        print("FAIL:", name)
+
+import lsp
+
+# --- module surface ---------------------------------------------------------
+check("lsp module name", lsp.name == "lsp")
+check("lsp version present", lsp.version != None)
+
+# --- valid sources (must compile) -------------------------------------------
+check("check: empty source", lsp.check("") == True)
+check("check: hello", lsp.check("print(\"hello\")\n") == True)
+check("check: def+return", lsp.check("def compute(x):\n    return x * 2\n") == True)
+check("check: class", lsp.check("class Greeter:\n    def greet(self):\n        return 1\n") == True)
+check("check: for loop", lsp.check("for i in range(3):\n    print(i)\n") == True)
+check("check: dict literal", lsp.check("d = {'a': 1, 'b': 2}\n") == True)
+check("check: try/except", lsp.check("try:\n    x = 1\nexcept Exception:\n    x = 2\n") == True)
+
+# --- broken sources (diagnostics BEFORE runtime) -----------------------------
+check("diag: broken def paren", lsp.check("def broken(\n    return\n") == False)
+check("diag: double assign", lsp.check("x = = 1\n") == False)
+check("diag: missing colon", lsp.check("if True\n    pass\n") == False)
+check("diag: unterminated string", lsp.check("s = \"unterminated\n") == False)
+check("diag: bad dedent", lsp.check("def f():\n  pass\n pass\n") == False)
+check("diag: class paren", lsp.check("class C(\n    pass\n") == False)
+check("diag: for paren", lsp.check("for i in range(10\n    print(i)\n") == False)
+check("diag: bracket mismatch", lsp.check("xs = [1, 2,\n") == False)
+
+# --- string/dict crash-class shapes from the fuzz corpus --------------------
+check("diag: str-mult shape still valid", lsp.check("s = \"ab\" * 3\n") == True)
+check("diag: cmp chain valid", lsp.check("print(\"a\" < \"b\")\n") == True)
+check("diag: deep dict nesting valid",
+      lsp.check("d = {'a': {'b': {'c': {'d': [1, 2, 3]}}}}\n") == True)
+
+if ok == total and total == 20:
+    print("P36-ALL-PASS (ok == 20)")
+else:
+    print("P36-FAIL: ok =", ok, "total =", total)

@@ -496,9 +496,62 @@ static void printJsonEscaped(FILE* stream, const char* s) {
     }
 }
 
+/* ---- P3-3 (Task 36): compile-error collector --------------------- */
+#define DIAG_COLLECT_MAX 64
+typedef struct { int line; int col; char* msg; } DiagCollected;
+static bool g_diagCollectorActive = false;
+static DiagCollected g_diagCollected[DIAG_COLLECT_MAX];
+static int g_diagCollectedCount = 0;
+
+static bool diagCollectorActive(void) { return g_diagCollectorActive; }
+
+static void diagCollectorAppend(int line, int col, const char* rawMsg) {
+    if (g_diagCollectedCount >= DIAG_COLLECT_MAX) return;
+    DiagCollected* slot = &g_diagCollected[g_diagCollectedCount];
+    slot->line = line;
+    slot->col = col;
+    if (rawMsg != NULL) {
+        size_t n = strlen(rawMsg) + 1;
+        slot->msg = (char*)malloc(n);
+        if (slot->msg != NULL) memcpy(slot->msg, rawMsg, n);
+    } else {
+        slot->msg = NULL;
+    }
+    g_diagCollectedCount++;
+}
+
+void diagnosticCollectorBegin(void) {
+    for (int i = 0; i < g_diagCollectedCount; i++) free(g_diagCollected[i].msg);
+    g_diagCollectedCount = 0;
+    g_diagCollectorActive = true;
+}
+
+void diagnosticCollectorEnd(void) { g_diagCollectorActive = false; }
+
+int diagnosticCollectorCount(void) { return g_diagCollectedCount; }
+
+bool diagnosticCollectorGet(int index, int* line, int* col,
+                            char* msgBuf, size_t msgCap) {
+    if (index < 0 || index >= g_diagCollectedCount) return false;
+    DiagCollected* c = &g_diagCollected[index];
+    if (line != NULL) *line = c->line;
+    if (col != NULL) *col = c->col;
+    if (msgBuf != NULL && msgCap > 0) {
+        if (c->msg != NULL) snprintf(msgBuf, msgCap, "%s", c->msg);
+        else msgBuf[0] = '\0';
+    }
+    return true;
+}
+
 void diagnosticReportCompileError(const char* file, int line, int col,
                                   const char* tokenStr, int tokenLen, const char* rawMsg) {
     diagnosticInit();
+    /* P3-3 (Task 36): when the tooling collector is active, capture
+     * the structured error instead of rendering it to stderr. */
+    if (diagCollectorActive()) {
+        diagCollectorAppend(line, col, rawMsg);
+        return;
+    }
     const char* filename = (file && file[0]) ? file : currentFileBuf;
     DiagnosticCategory cat = diagnosticClassify(rawMsg);
     const char* catName = diagnosticCategoryName(cat);

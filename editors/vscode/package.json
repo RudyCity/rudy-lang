@@ -1,21 +1,29 @@
 {
   "name": "rudy-language-support",
   "displayName": "Rudy Language Support",
-  "description": "Rich language support, syntax highlighting, and LSP integration for Rudy (RudyLang).",
-  "version": "7.54.0",
+  "description": "Rich language support, syntax highlighting, LSP integration, and DAP debugging for Rudy (RudyLang).",
+  "version": "7.256.1",
   "publisher": "rudylang",
   "author": {
     "name": "Rudy Hermawan",
     "email": "82188919+RudyCity@users.noreply.github.com"
   },
+  "license": "MIT",
   "engines": {
     "vscode": "^1.75.0"
   },
   "categories": [
     "Programming Languages",
     "Linters",
-    "Snippets"
+    "Snippets",
+    "Debuggers"
   ],
+  "activationEvents": [
+    "onLanguage:rudy",
+    "onDebug",
+    "onCommand:rudy.showServerLog"
+  ],
+  "main": "./extension.js",
   "contributes": {
     "languages": [
       {
@@ -36,6 +44,63 @@
       {
         "language": "rudy",
         "path": "./snippets/rudy.json"
+      }
+    ],
+    "configuration": {
+      "title": "Rudy",
+      "properties": {
+        "rudy.serverPath": {
+          "type": "string",
+          "default": "rudy",
+          "description": "Path to the rudy binary (or 'rudy' on PATH) used to spawn `rudy lsp` / `rudy dap`."
+        },
+        "rudy.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "Trace the communication between VS Code and the Rudy language server."
+        }
+      }
+    },
+    "breakpoints": [
+      {
+        "language": "rudy"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "rudy",
+        "label": "Rudy Debug (rdb)",
+        "program": "./debugAdapter.js",
+        "runtime": "node",
+        "languages": ["rudy"],
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Absolute path to the .rdy script to debug."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop at the first line after launch."
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Rudy: Launch current script",
+            "body": {
+              "type": "rudy",
+              "request": "launch",
+              "name": "Debug Rudy script",
+              "program": "^\"\\${workspaceFolder}/\\${file}\""
+            }
+          }
+        ]
       }
     ]
   }

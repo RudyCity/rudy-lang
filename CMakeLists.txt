@@ -351,6 +351,7 @@ set(RUDY_CORE_SOURCES
     src/tooling/format.c
     src/tooling/repl.c
     src/tooling/lsp_server.c
+    src/tooling/dap_server.c # P3-3 (Task 36)
     src/tooling/pkg_manager.c
     src/tooling/pkg_registry.c
     src/tooling/doctor.c

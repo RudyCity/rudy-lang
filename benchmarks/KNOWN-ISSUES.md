@@ -932,3 +932,9 @@ the frontend WIP state.
   Fixed in 9f4d311 (advance() in both error paths); the doctor suite
   and the full 220-suite run are green since. The ddmin artifact has
   since become the KI-16 regression input.
+
+## KI-28 — compiler attributes `def` statements to the line after their body — **OPEN** (found by P3-3/DAP)
+
+- Disassembling `def f():\n    return 5\nx = f()\nprint(x)\n` shows the module chunk's `OP_CLOSURE <f>` tagged line 3 (the next statement's line), not line 1: the def-statement emit happens after the nested function body was compiled, so the parser's current token has advanced. Consequences: breakpoints on the `def` line bind to the following statement's chunk position, DAP stack frames inside module code report the shifted line, and error positions for hoisted definitions are offset.
+- Repro: `rudy --disassemble _probe.rdy` on the 4-line file above; also visible in `rudy dap --selftest` (first STEP_IN stop is line 3, documented in docs/debugger.md).
+- Fix belongs in the declaration compiler: capture the `def`/`class` keyword token's line before descending into the body and pass it to the closure-emit. Deferred from Task 36 to keep the debugger tranche VM-only; touches compiler_decl.c and re-baselines every line-number expectation (suite + repros must be re-verified).

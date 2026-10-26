@@ -37,6 +37,7 @@ InterpretResult run(void) {
             RUNTIME_ERROR("Stack overflow: Maximum stack depth exceeded (%d).", STACK_MAX);
         }
         if (UNLIKELY(g_jitRecorderState != 0)) jitRecordHook(frame);
+        if (UNLIKELY(vm.isDebugging)) vmDebugHook(frame); /* P3-3 (Task 36): DAP hook */
         uint8_t instruction = READ_BYTE();
         switch (instruction) {
             case OP_CONSTANT: *vm.stackTop++ = READ_CONSTANT(); break;

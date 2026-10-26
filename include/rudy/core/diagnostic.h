@@ -57,4 +57,14 @@ char* diagnosticSuggestDictKey(ObjDict* dict, const char* target);
 void diagnosticReportCompileError(const char* file, int line, int col, const char* tokenStr, int tokenLen, const char* rawMsg);
 void diagnosticReportRuntimeError(const char* rawMsg, Value exVal);
 
+/* P3-3 (Task 36): compile-error collector for the tooling servers.
+ * While active, diagnosticReportCompileError captures structured
+ * (line, col, message) tuples instead of rendering to stderr. Not
+ * reentrant; one capture window at a time. */
+void diagnosticCollectorBegin(void);
+void diagnosticCollectorEnd(void);
+int  diagnosticCollectorCount(void);
+bool diagnosticCollectorGet(int index, int* line, int* col,
+                            char* msgBuf, size_t msgCap);
+
 #endif /* RUDY_DIAGNOSTIC_H */

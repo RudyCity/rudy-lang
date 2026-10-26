@@ -149,6 +149,8 @@ void initVM(void) {
     vm.grayStack = NULL;
     vm.isRepl = false;
     vm.isProfiling = false;
+    vm.isDebugging = false; /* P3-3 (Task 36) */
+    vm.dbgState = NULL;
     vm.peakAllocated = 0;
     vm.gcCollections = 0;
     vm.minorGCCollections = 0;

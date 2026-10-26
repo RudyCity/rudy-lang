@@ -15,6 +15,7 @@
 #include "rudy/web/http_server.h"
 #include "rudy/tooling/pkg_manager.h"
 #include "rudy/tooling/lsp_server.h"
+#include "rudy/tooling/dap_server.h" /* P3-3 (Task 36) */
 #include "rudy/web/web_framework.h"
 #include "rudy/tooling/mobile_toolchain.h"
 #include "rudy/enterprise/edge_worker.h"
@@ -975,6 +976,13 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && (strcmp(argv[1], "lsp") == 0 || strcmp(argv[1], "--lsp") == 0)) {
         int r = handleLspCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    /* P3-3 (Task 36): DAP debugger adapter over stdio. */
+    if (argc >= 2 && (strcmp(argv[1], "dap") == 0 || strcmp(argv[1], "--dap") == 0)) {
+        int r = handleDapCommand(argc, (const char**)argv);
         freeVM();
         return r;
     }

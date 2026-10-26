@@ -133,6 +133,11 @@ typedef struct {
 
     bool isRepl;
     bool isProfiling;
+    /* P3-3 (Task 36): debugger attach state. isDebugging gates the
+     * per-instruction debug dispatch in run(); dbgState is opaque and
+     * owned by the DAP adapter (dap_server.c). */
+    bool isDebugging;
+    void* dbgState;
     uint64_t opcodeCounts[256];
 
 #ifdef _WIN32
@@ -146,6 +151,7 @@ void initVM(void);
 void freeVM(void);
 InterpretResult interpret(const char* source);
 InterpretResult run(void);
+void vmDebugHook(CallFrame* frame); /* P3-3 (Task 36): DAP suspend/resume */
 bool vmCall(ObjClosure* closure, int argCount);
 void vmInvalidateMethodCaches(void);
 MicMethodEntry* vmMicMethodProbe(ObjClass* klass, ObjString* name);
