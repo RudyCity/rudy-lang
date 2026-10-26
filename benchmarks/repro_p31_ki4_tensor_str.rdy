@@ -1,0 +1,29 @@
+# repro_p31_ki4_tensor_str.rdy - KI-4 (P2-11): str(t) must agree with print(t)
+# Covers all four renderer branches: 1-D values, 2-D multiline, ndim>2 shape
+# form, plus str() stability across calls. With the old code, str(t) returned
+# the placeholder "<tensor N elements>" so checks 1-2 failed while print(t)
+# already rendered values.
+import tensor
+
+ok = 0
+
+t = tensor.ones([1])
+print(t)
+st = str(t)
+print(st)
+if st == "tensor([1])": ok += 1
+
+m = tensor.ones([2, 2])
+sm = str(m)
+print(sm)
+if sm == "tensor([\n  [1, 1],\n  [1, 1]\n])": ok += 1
+
+c = tensor.ones([2, 2, 2])
+sc = str(c)
+print(sc)
+if sc == "<tensor 8 elements, shape (2, 2, 2)>": ok += 1
+
+if str(t) == st: ok += 1
+
+print("P31-KI4:", ok, "/ 4")
+if ok == 4: print("P31-ALL-PASS")

@@ -777,6 +777,7 @@ ObjFile* newFile(FILE* handle, const char* path, const char* mode) {
     file->path = _strdup(path);
     file->mode = _strdup(mode);
     file->encoding = _strdup("utf-8");
+    file->deleteOnClose = false; /* KI-5: opt-in via tempfile.NamedTemporaryFile */
     return file;
 }
 

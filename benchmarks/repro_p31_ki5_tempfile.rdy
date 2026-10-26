@@ -1,0 +1,13 @@
+# repro_p31_ki5_tempfile.rdy - KI-5 (P2-11): NamedTemporaryFile hygiene
+# Exercises the API; the filesystem facts are asserted by the host launcher:
+#   1. the returned name points INSIDE the system temp dir (never CWD-relative)
+#   2. no rudy_tmp_*.tmp is left behind in the CWD (old code leaked one per run)
+#   3. the temp file is removed on close (delete=True), i.e. gone from tempdir
+# Old binary printed a bare "rudy_tmp_<clock>.tmp" name and leaked the file.
+import tempfile
+
+f = tempfile.NamedTemporaryFile()
+print("NAME:", f.name())
+f.write("ki5 tempfile line\n")
+f.close()
+print("CLOSED-OK")

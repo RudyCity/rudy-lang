@@ -198,6 +198,7 @@ typedef struct {
     char* path;
     char* mode;
     char* encoding;
+    bool deleteOnClose; /* KI-5: tempfile.NamedTemporaryFile removes on close */
 } ObjFile;
 
 typedef struct ObjClass {

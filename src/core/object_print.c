@@ -20,6 +20,64 @@ static void printCollectionValue(Value val) {
     }
 }
 
+/* KI-4 (P2-11): single tensor renderer shared by print and str().
+   Byte-identical to the historical printObject tensor output so benchmark
+   tokens and regression expectations are unchanged. */
+static char* tensorToStringAlloc(ObjTensor* t) {
+    size_t cap = 256, len = 0;
+    char* buf = (char*)malloc(cap);
+    if (buf == NULL) return NULL;
+#define T29_APP(...) do { \
+        char t29tmp[160]; \
+        int t29n = snprintf(t29tmp, sizeof(t29tmp), __VA_ARGS__); \
+        if (t29n > 0) { \
+            if (len + (size_t)t29n + 1 > cap) { \
+                size_t t29cap2 = cap; \
+                while (len + (size_t)t29n + 1 > t29cap2) t29cap2 *= 2; \
+                char* t29nb = (char*)realloc(buf, t29cap2); \
+                if (t29nb == NULL) { free(buf); return NULL; } \
+                buf = t29nb; cap = t29cap2; \
+            } \
+            memcpy(buf + len, t29tmp, (size_t)t29n); \
+            len += (size_t)t29n; \
+        } \
+    } while (0)
+    const double* tData = t->data ? t->data : tensorGetDataOrDequant(t);
+    if (!tData) {
+        T29_APP("<quantized_tensor %lld elements, flags=0x%x>",
+                (long long)t->totalElements, (unsigned int)t->intParam1);
+    } else if (t->ndim == 1) {
+        T29_APP("tensor([");
+        for (int64_t i = 0; i < t->shape[0]; i++) {
+            T29_APP("%.4g", tData[i]);
+            if (i < t->shape[0] - 1) T29_APP(", ");
+        }
+        T29_APP("])");
+    } else if (t->ndim == 2) {
+        T29_APP("tensor([\n");
+        for (int64_t r = 0; r < t->shape[0]; r++) {
+            T29_APP("  [");
+            for (int64_t c = 0; c < t->shape[1]; c++) {
+                T29_APP("%.4g", tData[r * t->shape[1] + c]);
+                if (c < t->shape[1] - 1) T29_APP(", ");
+            }
+            T29_APP("]");
+            if (r < t->shape[0] - 1) T29_APP(",\n");
+        }
+        T29_APP("\n])");
+    } else {
+        T29_APP("<tensor %lld elements, shape (", (long long)t->totalElements);
+        for (int i = 0; i < t->ndim; i++) {
+            T29_APP("%lld", (long long)t->shape[i]);
+            if (i < t->ndim - 1) T29_APP(", ");
+        }
+        T29_APP(")>");
+    }
+    buf[len] = '\0';
+#undef T29_APP
+    return buf;
+}
+
 void printObject(Value value) {
     switch (OBJ_TYPE(value)) {
         case OBJ_BYTES: {
@@ -216,38 +274,12 @@ void printObject(Value value) {
             break;
         }
         case OBJ_TENSOR: {
-            ObjTensor* t = AS_TENSOR(value);
-            const double* tData = t->data ? t->data : tensorGetDataOrDequant(t);
-            if (!tData) {
-                printf("<quantized_tensor %lld elements, flags=0x%x>", (long long)t->totalElements, (unsigned int)t->intParam1);
-                break;
-            }
-            if (t->ndim == 1) {
-                printf("tensor([");
-                for (int64_t i = 0; i < t->shape[0]; i++) {
-                    printf("%.4g", tData[i]);
-                    if (i < t->shape[0] - 1) printf(", ");
-                }
-                printf("])");
-            } else if (t->ndim == 2) {
-                printf("tensor([\n");
-                for (int64_t r = 0; r < t->shape[0]; r++) {
-                    printf("  [");
-                    for (int64_t c = 0; c < t->shape[1]; c++) {
-                        printf("%.4g", tData[r * t->shape[1] + c]);
-                        if (c < t->shape[1] - 1) printf(", ");
-                    }
-                    printf("]");
-                    if (r < t->shape[0] - 1) printf(",\n");
-                }
-                printf("\n])");
-            } else {
-                printf("<tensor %lld elements, shape (", (long long)t->totalElements);
-                for (int i = 0; i < t->ndim; i++) {
-                    printf("%lld", (long long)t->shape[i]);
-                    if (i < t->ndim - 1) printf(", ");
-                }
-                printf(")>");
+            /* KI-4 (P2-11): print and str() share one renderer; the exact
+               historical printObject format is preserved byte-for-byte. */
+            char* ts = tensorToStringAlloc(AS_TENSOR(value));
+            if (ts != NULL) {
+                fputs(ts, stdout);
+                free(ts);
             }
             break;
         }
@@ -690,10 +722,8 @@ char* objectToStringAlloc(Value value) {
             return buffer;
         }
         case OBJ_TENSOR: {
-            ObjTensor* t = AS_TENSOR(value);
-            char* buffer = (char*)malloc(128);
-            sprintf(buffer, "<tensor %lld elements>", (long long)t->totalElements);
-            return buffer;
+            /* KI-4 (P2-11): str() must agree with print() - same renderer. */
+            return tensorToStringAlloc(AS_TENSOR(value));
         }
         case OBJ_GENERATOR: {
             ObjGenerator* gen = AS_GENERATOR(value);

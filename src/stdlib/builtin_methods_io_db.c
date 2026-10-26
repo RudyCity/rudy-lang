@@ -222,6 +222,10 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 file->handle = NULL;
                 file->isOpen = false;
             }
+            if (file->deleteOnClose && file->path != NULL) {
+                remove(file->path); /* KI-5: close deletes */
+                file->deleteOnClose = false;
+            }
             *outResult = NONE_VAL;
             return true;
         }
@@ -236,6 +240,10 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 fclose(file->handle);
                 file->handle = NULL;
                 file->isOpen = false;
+            }
+            if (file->deleteOnClose && file->path != NULL) {
+                remove(file->path); /* KI-5: __exit__ deletes */
+                file->deleteOnClose = false;
             }
             *outResult = NONE_VAL;
             return true;

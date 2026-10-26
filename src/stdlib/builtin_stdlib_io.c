@@ -627,16 +627,37 @@ bool ioDispatchMethod(Value receiver, const char* methodName, int argCount, Valu
 }
 
 // 41. tempfile module
+static Value tempfileGetTempDirNative(int argCount, Value* args); /* KI-5 fwd */
+
 static Value tempfileNamedFileNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    char path[128];
-    snprintf(path, sizeof(path), "rudy_tmp_%ld.tmp", (long)clock());
-    FILE* f = fopen(path, "w+");
-    if (f != NULL) {
-        ObjFile* fileObj = newFile(f, path, "w+");
-        return OBJ_VAL(fileObj);
+    /* KI-5 (P2-11): Python's NamedTemporaryFile(delete=True, dir=gettempdir())
+       must not leak rudy_tmp_*.tmp into the current working directory. The
+       file now lives in the system temp dir and is removed on close (the
+       ObjFile carries deleteOnClose; honored by close(), __exit__() and the
+       GC free path in memory.c). */
+    static unsigned seq = 0;
+#ifdef _WIN32
+    const char* sep = "\\";
+#define T29_KI5_GETPID _getpid
+#else
+    const char* sep = "/";
+#define T29_KI5_GETPID getpid
+#endif
+    Value dirVal = tempfileGetTempDirNative(0, NULL);
+    if (!IS_STRING(dirVal)) return NONE_VAL;
+    const char* dir = AS_CSTRING(dirVal);
+    char path[1024];
+    FILE* f = NULL;
+    for (int attempt = 0; attempt < 64 && f == NULL; attempt++) {
+        snprintf(path, sizeof(path), "%s%srudy_tmp_%ld_%u_%u.tmp",
+                 dir, sep, (long)clock(), (unsigned)T29_KI5_GETPID(), seq++);
+        f = fopen(path, "w+");
     }
-    return NONE_VAL;
+    if (f == NULL) return NONE_VAL;
+    ObjFile* fileObj = newFile(f, path, "w+");
+    fileObj->deleteOnClose = true;
+    return OBJ_VAL(fileObj);
 }
 
 static Value tempfileGetTempDirNative(int argCount, Value* args) {

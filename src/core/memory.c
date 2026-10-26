@@ -766,6 +766,10 @@ static void freeObject(Obj* object) {
                 fclose(file->handle);
                 file->isOpen = false;
             }
+            if (file->deleteOnClose && file->path != NULL) {
+                remove(file->path); /* KI-5: NamedTemporaryFile delete=True */
+                file->deleteOnClose = false;
+            }
             if (file->path) free(file->path);
             if (file->mode) free(file->mode);
             if (file->encoding) free(file->encoding);
