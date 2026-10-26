@@ -1,6 +1,8 @@
 # RFC — Linear String Concatenation (KI-3 / Grand Plan P1-7 full)
 
-- **Status:** PROPOSED — decision requested from the author
+- **Status:** ACCEPTED (2026-10-26) — option C Phase 1 landed as P2-12
+  (representation + flatten-on-access); Phase 2 items (depth balancing,
+  AVX2 flatten kernel, `RUDY_NO_ROPE`) remain optional future work
 - **Date:** 2026-10-26
 - **Evidence session:** Task 29 (tranche P2-11)
 - **Scope:** `s = s + x` / `s += x` accumulation in loops; string values only
@@ -127,3 +129,20 @@ industry precedent, D is the zero-action fallback, and E is a future
 complement. Approving C unblocks the P1-7 exit criterion "string
 accumulation is linear" and closes the last performance item in the
 KNOWN-ISSUES ledger.
+
+## 6. Outcome (2026-10-26 — P2-12, option C Phase 1 landed)
+
+`ObjString` grew `isCons` + two child pointers (64 -> 80 bytes);
+`newConsString()` keeps results eager-flat below `RUDY_CONS_EAGER_MAX`
+(64 bytes) and `objStringFlattenSlow()` walks the tree iteratively (no C
+recursion on deep chains), mutating the node to flat in place with
+identical content. `AS_CSTRING`/`objStringChars` flatten on access;
+`hashValue`/`objStringHash` flatten before hashing; `blackenObject`
+marks both children; interning stays flat-only; the JIT is untouched
+(string ops already JREJ out of traces). The mechanical consumer sweep
+rewrote 1,169 direct `->chars` reads across the tree to the
+flatten-aware accessor. Measured loop-only accumulation:
+0.50/2.53/17.5 ms at N=5k/20k/100k vs CPython 1.03/6.08/103.5 ms —
+linear scaling, 0.17x of CPython at 100k (gate: within 3x). Gates:
+suite 220/220, differential fuzz 100% parity (seeds 1000/2000/3000),
+P27/P28/P29/P23/P31 repros green, P30 diff-test green on both builds.

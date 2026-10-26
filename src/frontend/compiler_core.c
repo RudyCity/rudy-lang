@@ -218,7 +218,7 @@ ObjFunction* endCompiler(void) {
 
 #ifdef DEBUG_PRINT_CODE
     if (!parser.hadError) {
-        printf("=== %s ===\n", function->name != NULL ? function->name->chars : "<script>");
+        printf("=== %s ===\n", function->name != NULL ? objStringChars(function->name) : "<script>");
     }
 #endif
 

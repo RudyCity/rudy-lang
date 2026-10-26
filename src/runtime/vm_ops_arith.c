@@ -218,26 +218,20 @@ bool vmExecuteAdd(void) {
         vm.stackTop--;
         vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b));
     } else if (IS_STRING(a) && IS_STRING(b)) {
+        /* KI-3 (P1-7 full): small results materialize eagerly (flat, identical
+           to the historical code); larger results become an immutable cons
+           cell flattened lazily on first byte access. Observational behavior
+           of flat strings is unchanged; aliasing stays safe because nothing
+           is ever mutated. strA/strB stay rooted on the VM stack. */
         ObjString* strA = AS_STRING(a);
         ObjString* strB = AS_STRING(b);
-        int length = strA->length + strB->length;
-        if (length <= RUDY_SSO_MAX) {
-            char ssoBuf[16];
-            if (strA->length > 0) memcpy(ssoBuf, strA->chars, strA->length);
-            if (strB->length > 0) memcpy(ssoBuf + strA->length, strB->chars, strB->length);
-            ssoBuf[length] = '\0';
-            ObjString* result = copyDynamicString(ssoBuf, length);
-            vm.stackTop--;
-            vm.stackTop[-1] = OBJ_VAL(result);
-        } else {
-            char* chars = ALLOCATE(char, length + 1);
-            memcpy(chars, strA->chars, strA->length);
-            memcpy(chars + strA->length, strB->chars, strB->length);
-            chars[length] = '\0';
-            ObjString* result = takeDynamicString(chars, length);
-            vm.stackTop--;
-            vm.stackTop[-1] = OBJ_VAL(result);
+        ObjString* result = newConsString(strA, strB);
+        if (result == NULL) {
+            runtimeError("String result too long.");
+            return false;
         }
+        vm.stackTop--;
+        vm.stackTop[-1] = OBJ_VAL(result);
     } else if (IS_STRING(a) && IS_INT(b)) {
         ObjString* strA = AS_STRING(a);
         char buf[32];
@@ -245,7 +239,7 @@ bool vmExecuteAdd(void) {
         int length = strA->length + bLen;
         if (length <= RUDY_SSO_MAX) {
             char ssoBuf[16];
-            if (strA->length > 0) memcpy(ssoBuf, strA->chars, strA->length);
+            if (strA->length > 0) memcpy(ssoBuf, objStringChars(strA), strA->length);
             if (bLen > 0) memcpy(ssoBuf + strA->length, buf, bLen);
             ssoBuf[length] = '\0';
             ObjString* result = copyDynamicString(ssoBuf, length);
@@ -253,7 +247,7 @@ bool vmExecuteAdd(void) {
             vm.stackTop[-1] = OBJ_VAL(result);
         } else {
             char* chars = ALLOCATE(char, length + 1);
-            memcpy(chars, strA->chars, strA->length);
+            memcpy(chars, objStringChars(strA), strA->length);
             memcpy(chars + strA->length, buf, bLen);
             chars[length] = '\0';
             ObjString* result = takeDynamicString(chars, length);
@@ -266,7 +260,7 @@ bool vmExecuteAdd(void) {
         ObjString* strA = AS_STRING(a);
         int length = strA->length + bLen;
         char* chars = ALLOCATE(char, length + 1);
-        memcpy(chars, strA->chars, strA->length);
+        memcpy(chars, objStringChars(strA), strA->length);
         memcpy(chars + strA->length, strB, bLen);
         chars[length] = '\0';
         free(strB);
@@ -280,7 +274,7 @@ bool vmExecuteAdd(void) {
         int length = aLen + strB->length;
         char* chars = ALLOCATE(char, length + 1);
         memcpy(chars, strA, aLen);
-        memcpy(chars + aLen, strB->chars, strB->length);
+        memcpy(chars + aLen, objStringChars(strB), strB->length);
         chars[length] = '\0';
         free(strA);
         ObjString* result = takeDynamicString(chars, length);
@@ -418,7 +412,7 @@ bool vmExecuteMultiply(void) {
             int length = (int)(str->length * count);
             char* chars = ALLOCATE(char, length + 1);
             for (int64_t i = 0; i < count; i++) {
-                memcpy(chars + (i * str->length), str->chars, str->length);
+                memcpy(chars + (i * str->length), objStringChars(str), str->length);
             }
             chars[length] = '\0';
             ObjString* result = takeDynamicString(chars, length);
@@ -440,7 +434,7 @@ bool vmExecuteMultiply(void) {
             int length = (int)(str->length * count);
             char* chars = ALLOCATE(char, length + 1);
             for (int64_t i = 0; i < count; i++) {
-                memcpy(chars + (i * str->length), str->chars, str->length);
+                memcpy(chars + (i * str->length), objStringChars(str), str->length);
             }
             chars[length] = '\0';
             ObjString* result = takeDynamicString(chars, length);
@@ -910,10 +904,57 @@ bool vmExecuteConcatLocal(Value left, int count) {
             return false;
         }
 
+        /* KI-3 (P1-7 full): linear fold. If the accumulator or any string part
+           is a cons cell, or the result exceeds the eager threshold, build an
+           immutable cons tree instead of one big buffer. Each step is O(1), so
+           repeated concat chains accumulate in linear total time. Every
+           intermediate stays rooted on the VM stack across allocations. */
+        {
+            bool consPath = acc->isCons || total > RUDY_CONS_EAGER_MAX;
+            if (!consPath) {
+                for (j = 0; j < count; j++) {
+                    Value p = parts[j];
+                    if (IS_STRING(p) && AS_STRING(p)->isCons) { consPath = true; break; }
+                }
+            }
+            if (consPath) {
+                ObjString* head = acc;
+                ObjString* part;
+                push(OBJ_VAL(head)); /* root the chain head; parts stays valid (fixed stack array) */
+                for (j = 0; j < count; j++) {
+                    Value p = parts[j];
+                    if (IS_STRING(p)) {
+                        part = AS_STRING(p);
+                    } else if (IS_INT(p)) {
+                        char scratch[40];
+                        int pLen = fastIntToStr(AS_INT(p), scratch);
+                        part = copyDynamicString(scratch, pLen);
+                        push(OBJ_VAL(part)); /* root the fresh leaf before the next allocation */
+                    } else {
+                        part = takeDynamicString(conv[j], (int)strlen(conv[j]));
+                        conv[j] = NULL;
+                        push(OBJ_VAL(part));
+                    }
+                    head = newConsString(AS_STRING(vm.stackTop[-2]), part);
+                    if (head == NULL) {
+                        int k;
+                        for (k = 0; k < count; k++) free(conv[k]);
+                        runtimeError("String result too long.");
+                        return false; /* runtimeError resets the stack */
+                    }
+                    vm.stackTop[-2] = OBJ_VAL(head); /* replace the stale head slot */
+                    vm.stackTop--;                   /* drop the leaf slot */
+                }
+                vm.stackTop[-1 - count] = vm.stackTop[-1]; /* move head over parts[0] */
+                vm.stackTop -= count;
+                return true;
+            }
+        }
+
         char* buf = ALLOCATE(char, (size_t)total + 1);
         int64_t off = 0;
         if (acc->length > 0) {
-            memcpy(buf, acc->chars, (size_t)acc->length);
+            memcpy(buf, objStringChars(acc), (size_t)acc->length);
             off = acc->length;
         }
         for (j = 0; j < count; j++) {
@@ -921,7 +962,7 @@ bool vmExecuteConcatLocal(Value left, int count) {
             if (IS_STRING(p)) {
                 ObjString* sp = AS_STRING(p);
                 if (sp->length > 0) {
-                    memcpy(buf + off, sp->chars, (size_t)sp->length);
+                    memcpy(buf + off, objStringChars(sp), (size_t)sp->length);
                     off += sp->length;
                 }
             } else if (IS_INT(p)) {

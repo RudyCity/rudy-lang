@@ -58,15 +58,15 @@ Value reactServerActionNative(int argCount, Value* args) {
 
     const char* actionName = "anonymous_action";
     if (argCount >= 2 && IS_STRING(args[1])) {
-        actionName = AS_STRING(args[1])->chars;
+        actionName = objStringChars(AS_STRING(args[1]));
     } else if (IS_CLOSURE(fnVal)) {
         ObjClosure* cl = AS_CLOSURE(fnVal);
         if (cl->function && cl->function->name) {
-            actionName = cl->function->name->chars;
+            actionName = objStringChars(cl->function->name);
         }
     } else if (IS_FUNCTION(fnVal)) {
         ObjFunction* fn = AS_FUNCTION(fnVal);
-        if (fn->name) actionName = fn->name->chars;
+        if (fn->name) actionName = objStringChars(fn->name);
     }
 
     // Generate unique action ID: $ACTION_<name>_<counter>
@@ -169,7 +169,7 @@ static void appendStreamChunk(ObjList* chunks, const char* str) {
 
 static void renderStreamNode(Value nodeVal, ObjList* chunks) {
     if (IS_STRING(nodeVal)) {
-        appendStreamChunk(chunks, AS_STRING(nodeVal)->chars);
+        appendStreamChunk(chunks, objStringChars(AS_STRING(nodeVal)));
         return;
     }
 
@@ -191,7 +191,7 @@ static void renderStreamNode(Value nodeVal, ObjList* chunks) {
     dictGet(nodeDict, OBJ_VAL(copyString("props", 5)), &propsVal);
 
     if (IS_STRING(typeVal)) {
-        const char* tagName = AS_STRING(typeVal)->chars;
+        const char* tagName = objStringChars(AS_STRING(typeVal));
 
         // Suspense Boundary Handling
         if (strcmp(tagName, "Suspense") == 0) {
@@ -213,7 +213,7 @@ static void renderStreamNode(Value nodeVal, ObjList* chunks) {
             if (!IS_NONE(fallbackVal)) {
                 Value fbArg[1] = { fallbackVal };
                 Value fbHtml = reactRenderToStringNative(1, fbArg);
-                if (IS_STRING(fbHtml)) appendStreamChunk(chunks, AS_STRING(fbHtml)->chars);
+                if (IS_STRING(fbHtml)) appendStreamChunk(chunks, objStringChars(AS_STRING(fbHtml)));
             }
             appendStreamChunk(chunks, "</div>");
 
@@ -261,13 +261,13 @@ static void renderStreamNode(Value nodeVal, ObjList* chunks) {
                     Value k = pDict->entries[i].key;
                     Value v = pDict->entries[i].value;
                     if (!IS_STRING(k)) continue;
-                    const char* propName = AS_STRING(k)->chars;
+                    const char* propName = objStringChars(AS_STRING(k));
                     if (strcmp(propName, "children") == 0) continue;
                     if (strcmp(propName, "fallback") == 0) continue;
 
                     char attrBuf[512];
                     if (IS_STRING(v)) {
-                        snprintf(attrBuf, sizeof(attrBuf), " %s=\"%s\"", propName, AS_STRING(v)->chars);
+                        snprintf(attrBuf, sizeof(attrBuf), " %s=\"%s\"", propName, objStringChars(AS_STRING(v)));
                     } else if (IS_INT(v)) {
                         snprintf(attrBuf, sizeof(attrBuf), " %s=\"%lld\"", propName, (long long)AS_INT(v));
                     } else if (IS_BOOL(v) && AS_BOOL(v)) {
@@ -340,7 +340,7 @@ Value reactCreateHeadNative(int argCount, Value* args) {
     Value titleVal;
     if (dictGet(meta, OBJ_VAL(copyString("title", 5)), &titleVal) && IS_STRING(titleVal)) {
         offset += (size_t)snprintf(activeHeadBuffer + offset, sizeof(activeHeadBuffer) - offset,
-                                   "  <title>%s</title>\n", AS_STRING(titleVal)->chars);
+                                   "  <title>%s</title>\n", objStringChars(AS_STRING(titleVal)));
     }
 
     Value metaList;
@@ -360,11 +360,11 @@ Value reactCreateHeadNative(int argCount, Value* args) {
             if (IS_STRING(nameVal) && IS_STRING(contVal)) {
                 offset += (size_t)snprintf(activeHeadBuffer + offset, sizeof(activeHeadBuffer) - offset,
                                            "  <meta name=\"%s\" content=\"%s\" />\n",
-                                           AS_STRING(nameVal)->chars, AS_STRING(contVal)->chars);
+                                           objStringChars(AS_STRING(nameVal)), objStringChars(AS_STRING(contVal)));
             } else if (IS_STRING(propVal) && IS_STRING(contVal)) {
                 offset += (size_t)snprintf(activeHeadBuffer + offset, sizeof(activeHeadBuffer) - offset,
                                            "  <meta property=\"%s\" content=\"%s\" />\n",
-                                           AS_STRING(propVal)->chars, AS_STRING(contVal)->chars);
+                                           objStringChars(AS_STRING(propVal)), objStringChars(AS_STRING(contVal)));
             }
         }
     }

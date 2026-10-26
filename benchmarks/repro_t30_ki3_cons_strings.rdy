@@ -1,0 +1,264 @@
+# benchmarks/repro_t30_ki3_cons_strings.rdy
+# KI-3 (P1-7 full): cons-string representation must be observationally
+# identical to flat strings. These checks are a semantics diff-test: they run
+# green on the historical eager-concat build AND on the cons build. Any FAIL
+# on the cons build is a semantic regression introduced by the rope.
+# Covers: accumulation (OP_ADD / += / OP_CONCAT_LOCAL / STRING+INT fused),
+# aliasing immutability, dict keys + lazy hash, natives, equality (both
+# compare paths), GC stress, SSO/threshold boundaries.
+
+ok = 0
+
+# 1. OP_ADD accumulation loop, cons-backed beyond threshold
+s = ""
+for i in range(2000):
+    s = s + "x"
+if len(s) == 2000:
+    ok = ok + 1
+else:
+    print("FAIL 1 len(s)=", len(s))
+
+# 2. content identical to flat repetition
+flat = "x" * 2000
+if s == flat:
+    ok = ok + 1
+else:
+    print("FAIL 2 s != flat")
+
+# 3. aliasing immutability: t = s must never observe later appends
+t = s
+u = s + "y"
+if len(t) == 2000:
+    if t == s:
+        if u == flat + "y":
+            ok = ok + 1
+        else:
+            print("FAIL 3c u content")
+    else:
+        print("FAIL 3b t mutated")
+else:
+    print("FAIL 3a t len=", len(t))
+
+# 4. += accumulation
+w = ""
+for i in range(1500):
+    w = w + "ab"
+if len(w) == 3000:
+    if w == "ab" * 1500:
+        ok = ok + 1
+    else:
+        print("FAIL 4b w content")
+else:
+    print("FAIL 4a len(w)=", len(w))
+
+# 5. cons strings as dict keys (hash lazily computed on flatten)
+d = {}
+d[s] = 1
+d[s + "!"] = 2
+if len(d) == 2:
+    if d[s] == 1:
+        if d[s + "!"] == 2:
+            ok = ok + 1
+        else:
+            print("FAIL 5c d[s+!]=", d[s + "!"])
+    else:
+        print("FAIL 5b d[s]=", d[s])
+else:
+    print("FAIL 5a len(d)=", len(d))
+
+# 6. repeated lookups: hash stable across flatten
+d2 = {}
+d2[u] = 5
+if d2[u] == 5:
+    if d2[s + "y"] == 5:
+        ok = ok + 1
+    else:
+        print("FAIL 6b second lookup")
+else:
+    print("FAIL 6a first lookup")
+
+# 7. equality symmetric cons vs flat
+if s == flat:
+    if flat == s:
+        ok = ok + 1
+    else:
+        print("FAIL 7b flat == s")
+else:
+    print("FAIL 7a s == flat")
+
+# 8. native methods flatten transparently
+if s.upper() == flat.upper():
+    ok = ok + 1
+else:
+    print("FAIL 8 upper")
+
+# 9. find on cons and on cons-of-cons
+if s.find("xxxxx") == 0:
+    if (s + "abc").find("abc") == 2000:
+        ok = ok + 1
+    else:
+        print("FAIL 9b find tail")
+else:
+    print("FAIL 9a find head")
+
+# 10. fused compare paths (KI-13) on large cons operands
+bigA = "a" * 300
+bigB = "b" * 300
+if bigA < bigB:
+    if bigB > bigA:
+        if bigA <= bigA:
+            ok = ok + 1
+        else:
+            print("FAIL 10c <=")
+    else:
+        print("FAIL 10b >")
+else:
+    print("FAIL 10a <")
+
+# 11. OP_CONCAT_LOCAL chain: three-way concat of a big cons
+z = s + s + s
+if len(z) == 6000:
+    if z == "x" * 6000:
+        ok = ok + 1
+    else:
+        print("FAIL 11b z content")
+else:
+    print("FAIL 11a len(z)=", len(z))
+
+# 12. STRING+INT fused append on cons accumulator
+# digits 0..9 = 10 chars, 10..99 = 180 chars -> 190
+m = ""
+for i in range(100):
+    m = m + str(i)
+if len(m) == 190:
+    if m.find("01234") == 0:
+        ok = ok + 1
+    else:
+        print("FAIL 12b m head")
+else:
+    print("FAIL 12a len(m)=", len(m))
+
+# 13. SSO boundary unchanged: small results stay exact
+a1 = "ab" + "cd"
+if a1 == "abcd":
+    if len(a1) == 4:
+        ok = ok + 1
+    else:
+        print("FAIL 13b len")
+else:
+    print("FAIL 13a content")
+
+# 14. eager threshold boundary: 64 eager, 65 cons — both exact
+b64 = "x" * 63 + "y"
+b65 = "x" * 64 + "y"
+if b64 == "x" * 63 + "y":
+    if b65 == "x" * 64 + "y":
+        if len(b64) == 64:
+            if len(b65) == 65:
+                ok = ok + 1
+            else:
+                print("FAIL 14d len65")
+        else:
+            print("FAIL 14c len64")
+    else:
+        print("FAIL 14b b65 content")
+else:
+    print("FAIL 14a b64 content")
+
+# 15. GC stress: build and drop cons chains repeatedly, keep the last
+q = ""
+for i in range(3000):
+    q = s + "q" + s
+if len(q) == 4001:
+    if q == flat + "q" + flat:
+        ok = ok + 1
+    else:
+        print("FAIL 15b q content")
+else:
+    print("FAIL 15a len(q)=", len(q))
+
+# 16. strip/join/replace flatten their receivers
+h = "  " + "h" * 200 + "  "
+if h.strip() == "h" * 200:
+    lst = ["a", "b"]
+    j = ("x" * 150) + ","
+    if ("y" * 150).join(lst) == "a" + "y" * 150 + "b":
+        ok = ok + 1
+    else:
+        print("FAIL 16b join")
+else:
+    print("FAIL 16a strip")
+
+# 17. lower/replace round-trip on cons
+r = ("A" * 500) + "b"
+if r.lower() == "a" * 500 + "b":
+    if (r + "b").replace("A", "z") == "z" * 500 + "bb":
+        ok = ok + 1
+    else:
+        print("FAIL 17b replace")
+else:
+    print("FAIL 17a lower")
+
+# 18. JIT-eligible hot loop stays correct (strings exit traces)
+hot = ""
+for i in range(20000):
+    hot = hot + "z"
+if len(hot) == 20000:
+    if hot == "z" * 20000:
+        ok = ok + 1
+    else:
+        print("FAIL 18b content")
+else:
+    print("FAIL 18a len=", len(hot))
+
+# 19. deeply mixed tree: cons of cons with flat leaves
+p = ((s + "1") + (s + "2")) + ((s + "3") + (s + "4"))
+if len(p) == 8004:
+    if p.find("x") == 0:
+        if p == flat + "1" + flat + "2" + flat + "3" + flat + "4":
+            ok = ok + 1
+        else:
+            print("FAIL 19b content")
+    else:
+        print("FAIL 19c find")
+else:
+    print("FAIL 19a len=", len(p))
+
+# 20. negation sanity: unequal cons vs flat really differ
+if s != ("y" * 2000):
+    if (s + "x") != s:
+        ok = ok + 1
+    else:
+        print("FAIL 20b s+x == s ?!")
+else:
+    print("FAIL 20a s == y*2000 ?!")
+
+# 21. empty-string and single-char corner cases
+e = ""
+e = e + ""
+e = e + "a"
+if e == "a":
+    e2 = "" + ""
+    if e2 == "":
+        ok = ok + 1
+    else:
+        print("FAIL 21b empty concat")
+else:
+    print("FAIL 21a single char")
+
+# 22. str() of a dict holding cons keys/values prints the content
+dd = {}
+dd["k" + "1"] = s
+txt = str(dd)
+if txt.find("x") >= 0:
+    if len(txt) > 2000:
+        ok = ok + 1
+    else:
+        print("FAIL 22b len(txt)=", len(txt))
+else:
+    print("FAIL 22a cons value missing in str(dd)")
+
+if ok == 22:
+    print("P30-ALL-PASS")
+else:
+    print("P30-INCOMPLETE ok=", ok)

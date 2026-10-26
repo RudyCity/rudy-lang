@@ -28,7 +28,7 @@ Value reactTrainModelNative(int argCount, Value* args) {
     int epochs = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 3;
     if (epochs < 1) epochs = 1;
     double lr = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.001;
-    const char* outputPath = (argCount >= 4 && IS_STRING(args[3])) ? AS_STRING(args[3])->chars : "fullstack_model.rmdl";
+    const char* outputPath = (argCount >= 4 && IS_STRING(args[3])) ? objStringChars(AS_STRING(args[3])) : "fullstack_model.rmdl";
 
     // Build the neural model container
     ObjDict* model = newDict();
@@ -100,8 +100,8 @@ Value reactPredictEndpointNative(int argCount, Value* args) {
         runtimeError("react.predict_endpoint requires a component name string.");
         return NONE_VAL;
     }
-    const char* comp = AS_STRING(args[0])->chars;
-    const char* intent = (argCount >= 2 && IS_STRING(args[1])) ? AS_STRING(args[1])->chars : "action";
+    const char* comp = objStringChars(AS_STRING(args[0]));
+    const char* intent = (argCount >= 2 && IS_STRING(args[1])) ? objStringChars(AS_STRING(args[1])) : "action";
 
     char path[256];
     char method[16] = "GET";
@@ -146,8 +146,8 @@ Value reactGenerateBackendStubNative(int argCount, Value* args) {
         runtimeError("react.generate_backend_stub requires an endpoint path string.");
         return NONE_VAL;
     }
-    const char* path = AS_STRING(args[0])->chars;
-    const char* method = (argCount >= 2 && IS_STRING(args[1])) ? AS_STRING(args[1])->chars : "POST";
+    const char* path = objStringChars(AS_STRING(args[0]));
+    const char* method = (argCount >= 2 && IS_STRING(args[1])) ? objStringChars(AS_STRING(args[1])) : "POST";
 
     char fnName[128] = "handle";
     size_t fi = 6;
@@ -193,7 +193,7 @@ Value reactSemanticRouteSearchNative(int argCount, Value* args) {
         return NONE_VAL;
     }
 
-    const char* query = AS_STRING(args[0])->chars;
+    const char* query = objStringChars(AS_STRING(args[0]));
     ObjList* routes = AS_LIST(args[1]);
     int topK = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 5;
     if (topK < 1) topK = 1;
@@ -226,7 +226,7 @@ Value reactSemanticRouteSearchNative(int argCount, Value* args) {
         if (IS_NONE(pathVal)) dictGet(rDict, OBJ_VAL(copyString("url", 3)), &pathVal);
 
         if (!IS_STRING(pathVal)) continue;
-        const char* pathStr = AS_STRING(pathVal)->chars;
+        const char* pathStr = objStringChars(AS_STRING(pathVal));
 
         // Tokenize path into words
         char rWords[32][32];
@@ -335,8 +335,8 @@ Value reactExportFullstackGraphNative(int argCount, Value* args) {
         Value pVal, mVal;
         dictGet(rDict, OBJ_VAL(copyString("path", 4)), &pVal);
         dictGet(rDict, OBJ_VAL(copyString("method", 6)), &mVal);
-        const char* pathStr = IS_STRING(pVal) ? AS_STRING(pVal)->chars : "/route";
-        const char* methodStr = IS_STRING(mVal) ? AS_STRING(mVal)->chars : "GET";
+        const char* pathStr = IS_STRING(pVal) ? objStringChars(AS_STRING(pVal)) : "/route";
+        const char* methodStr = IS_STRING(mVal) ? objStringChars(AS_STRING(mVal)) : "GET";
 
         char rId[256];
         snprintf(rId, sizeof(rId), "route:%s:%s", methodStr, pathStr);
@@ -362,9 +362,9 @@ Value reactExportFullstackGraphNative(int argCount, Value* args) {
         if (IS_NONE(aVal)) dictGet(cDict, OBJ_VAL(copyString("endpoint", 8)), &aVal);
         dictGet(cDict, OBJ_VAL(copyString("method", 6)), &mVal);
 
-        const char* compName = IS_STRING(nVal) ? AS_STRING(nVal)->chars : "Component";
-        const char* actionStr = IS_STRING(aVal) ? AS_STRING(aVal)->chars : "";
-        const char* methodStr = IS_STRING(mVal) ? AS_STRING(mVal)->chars : "POST";
+        const char* compName = IS_STRING(nVal) ? objStringChars(AS_STRING(nVal)) : "Component";
+        const char* actionStr = IS_STRING(aVal) ? objStringChars(AS_STRING(aVal)) : "";
+        const char* methodStr = IS_STRING(mVal) ? objStringChars(AS_STRING(mVal)) : "POST";
 
         char cId[256];
         snprintf(cId, sizeof(cId), "comp:%s", compName);

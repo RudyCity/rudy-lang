@@ -483,7 +483,7 @@ static ObjRegexMatch* executeMatch(const char* pattern, ObjString* textStr, bool
     const ReProg* prog = getOrCreateRegex(pattern, &fallback, &needFree);
     if (!prog) return NULL;
 
-    const char* text = textStr->chars;
+    const char* text = objStringChars(textStr);
     int textLen = textStr->length;
     int saves[MAX_RE_GROUPS * 2];
     for (int i = 0; i < MAX_RE_GROUPS * 2; i++) saves[i] = -1;
@@ -650,7 +650,7 @@ static Value reFindallNative(int argc, Value* args) {
     }
     const char* pattern = AS_CSTRING(args[0]);
     ObjString* textStr = AS_STRING(args[1]);
-    const char* text = textStr->chars;
+    const char* text = objStringChars(textStr);
     int textLen = textStr->length;
 
     ReProg fallback;
@@ -720,7 +720,7 @@ static Value reSubNative(int argc, Value* args) {
     const char* pattern = AS_CSTRING(args[0]);
     const char* repl = AS_CSTRING(args[1]);
     ObjString* textStr = AS_STRING(args[2]);
-    const char* text = textStr->chars;
+    const char* text = objStringChars(textStr);
     int textLen = textStr->length;
     int replLen = (int)strlen(repl);
 
@@ -818,7 +818,7 @@ static Value reSplitNative(int argc, Value* args) {
     }
     const char* pattern = AS_CSTRING(args[0]);
     ObjString* textStr = AS_STRING(args[1]);
-    const char* text = textStr->chars;
+    const char* text = objStringChars(textStr);
     int textLen = textStr->length;
 
     ReProg fallback;

@@ -269,7 +269,7 @@ JSValue rudyValueToQjs(JSContext* ctx, Value val) {
         switch (AS_OBJ(val)->type) {
             case OBJ_STRING: {
                 ObjString* s = AS_STRING(val);
-                return JS_NewStringLen(ctx, s->chars, s->length);
+                return JS_NewStringLen(ctx, objStringChars(s), s->length);
             }
             case OBJ_LIST: {
                 ObjList* list = AS_LIST(val);
@@ -290,7 +290,7 @@ JSValue rudyValueToQjs(JSContext* ctx, Value val) {
                         if (IS_STRING(key)) {
                             ObjString* ks = AS_STRING(key);
                             JSValue jsVal = rudyValueToQjs(ctx, v);
-                            JS_SetPropertyStr(ctx, obj, ks->chars, jsVal);
+                            JS_SetPropertyStr(ctx, obj, objStringChars(ks), jsVal);
                         }
                     }
                 }
@@ -305,9 +305,9 @@ JSValue rudyValueToQjs(JSContext* ctx, Value val) {
                 box->rudyVal = val;
                 const char* fnName = "rudyCallback";
                 if (IS_CLOSURE(val) && AS_CLOSURE(val)->function->name) {
-                    fnName = AS_CLOSURE(val)->function->name->chars;
+                    fnName = objStringChars(AS_CLOSURE(val)->function->name);
                 } else if (IS_FUNCTION(val) && AS_FUNCTION(val)->name) {
-                    fnName = AS_FUNCTION(val)->name->chars;
+                    fnName = objStringChars(AS_FUNCTION(val)->name);
                 }
                 return JS_NewCClosure(ctx, jsRudyCallback, fnName, jsRudyCallbackFinalize, 0, 0, box);
             }

@@ -98,7 +98,7 @@ static Value socketSend(int argc, Value* args) {
     }
     int sock = (int)AS_INT(args[0]);
     ObjString* str = AS_STRING(args[1]);
-    int sent = send(sock, str->chars, str->length, 0);
+    int sent = send(sock, objStringChars(str), str->length, 0);
     return INT_VAL((int64_t)sent);
 }
 
@@ -109,7 +109,7 @@ static Value socketSendAll(int argc, Value* args) {
     }
     int sock = (int)AS_INT(args[0]);
     ObjString* str = AS_STRING(args[1]);
-    const char* buf = str->chars;
+    const char* buf = objStringChars(str);
     int total = str->length;
     int sentTotal = 0;
 
@@ -779,7 +779,7 @@ static Value executeHttpRequest(const char* method, const char* rawUrl, Value bo
 
     if (IS_STRING(bodyVal)) {
         ObjString* s = AS_STRING(bodyVal);
-        bodyStr = s->chars;
+        bodyStr = objStringChars(s);
         bodyLen = s->length;
     } else if (IS_DICT(bodyVal) || IS_LIST(bodyVal)) {
         bodyStr = valueToStringAlloc(bodyVal);

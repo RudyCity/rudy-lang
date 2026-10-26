@@ -223,11 +223,11 @@ char* diagnosticSuggestGlobal(const char* target) {
     /* Check VM global table symbols */
     for (int i = 0; i < vm.globals.capacity; i++) {
         Entry* entry = &vm.globals.entries[i];
-        if (entry->key != NULL && entry->key->chars != NULL) {
-            int d = diagnosticLevenshtein(target, entry->key->chars);
+        if (entry->key != NULL && objStringChars(entry->key) != NULL) {
+            int d = diagnosticLevenshtein(target, objStringChars(entry->key));
             if (d < bestDist && d <= 2) {
                 bestDist = d;
-                bestCandidate = entry->key->chars;
+                bestCandidate = objStringChars(entry->key);
             }
         }
     }
@@ -277,11 +277,11 @@ char* diagnosticSuggestProperty(Value receiver, const char* target) {
         /* Check instance fields */
         for (int i = 0; i < inst->fields.capacity; i++) {
             Entry* e = &inst->fields.entries[i];
-            if (e->key != NULL && e->key->chars != NULL) {
-                int d = diagnosticLevenshtein(target, e->key->chars);
+            if (e->key != NULL && objStringChars(e->key) != NULL) {
+                int d = diagnosticLevenshtein(target, objStringChars(e->key));
                 if (d < bestDist && d <= 2) {
                     bestDist = d;
-                    bestName = e->key->chars;
+                    bestName = objStringChars(e->key);
                 }
             }
         }
@@ -289,11 +289,11 @@ char* diagnosticSuggestProperty(Value receiver, const char* target) {
         if (inst->klass != NULL) {
             for (int i = 0; i < inst->klass->methods.capacity; i++) {
                 Entry* e = &inst->klass->methods.entries[i];
-                if (e->key != NULL && e->key->chars != NULL) {
-                    int d = diagnosticLevenshtein(target, e->key->chars);
+                if (e->key != NULL && objStringChars(e->key) != NULL) {
+                    int d = diagnosticLevenshtein(target, objStringChars(e->key));
                     if (d < bestDist && d <= 2) {
                         bestDist = d;
-                        bestName = e->key->chars;
+                        bestName = objStringChars(e->key);
                     }
                 }
             }
@@ -319,10 +319,10 @@ char* diagnosticSuggestDictKey(ObjDict* dict, const char* target) {
         DictEntry* e = &dict->entries[i];
         if (e->isOccupied && !e->isTombstone && IS_STRING(e->key)) {
             ObjString* s = AS_STRING(e->key);
-            int d = diagnosticLevenshtein(target, s->chars);
+            int d = diagnosticLevenshtein(target, objStringChars(s));
             if (d < bestDist && d <= 2) {
                 bestDist = d;
-                bestKey = s->chars;
+                bestKey = objStringChars(s);
             }
         }
     }
@@ -623,7 +623,7 @@ void diagnosticReportRuntimeError(const char* rawMsg, Value exVal) {
         ObjFunction* fn = topFrame->closure->function;
         size_t inst = topFrame->ip - fn->chunk.code - 1;
         topErrorLine = (inst < (size_t)fn->chunk.count) ? fn->chunk.lines[inst] : 0;
-        if (fn->name != NULL) topErrorFn = fn->name->chars;
+        if (fn->name != NULL) topErrorFn = objStringChars(fn->name);
     }
 
     char lineSnippet[1024] = {0};
@@ -680,7 +680,7 @@ void diagnosticReportRuntimeError(const char* rawMsg, Value exVal) {
             ObjFunction* function = frame->closure->function;
             size_t instruction = frame->ip - function->chunk.code - 1;
             int line = (instruction < (size_t)function->chunk.count) ? function->chunk.lines[instruction] : 0;
-            fprintf(stderr, "  [line %d] in %s\n", line, function->name ? function->name->chars : "script");
+            fprintf(stderr, "  [line %d] in %s\n", line, function->name ? objStringChars(function->name) : "script");
         }
         if (suggestion) free(suggestion);
         return;
@@ -728,7 +728,7 @@ void diagnosticReportRuntimeError(const char* rawMsg, Value exVal) {
         ObjFunction* function = frame->closure->function;
         size_t instruction = frame->ip - function->chunk.code - 1;
         int line = (instruction < (size_t)function->chunk.count) ? function->chunk.lines[instruction] : 0;
-        fprintf(stderr, "  [%d] line %d in %s\n", i, line, function->name ? function->name->chars : "<script>");
+        fprintf(stderr, "  [%d] line %d in %s\n", i, line, function->name ? objStringChars(function->name) : "<script>");
     }
 
     if (currentFormat == DIAG_FORMAT_AI) {

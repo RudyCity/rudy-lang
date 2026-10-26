@@ -174,7 +174,7 @@ Value qjsCallFunction(QuickJSRuntime* qrt, const char* name, int argc, Value* ar
 
 Value qjsCallValue(QuickJSRuntime* qrt, Value funcVal, int argc, Value* args) {
     if (IS_STRING(funcVal)) {
-        return qjsCallFunction(qrt, AS_STRING(funcVal)->chars, argc, args);
+        return qjsCallFunction(qrt, objStringChars(AS_STRING(funcVal)), argc, args);
     }
     return NONE_VAL;
 }

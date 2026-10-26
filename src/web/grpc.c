@@ -31,7 +31,7 @@ Value grpcFrameMessage(Value messageBytes) {
     if (!fullFrame) return OBJ_VAL(copyString("", 0));
 
     memcpy(fullFrame, header, 5);
-    memcpy(fullFrame + 5, str->chars, len);
+    memcpy(fullFrame + 5, objStringChars(str), len);
     fullFrame[5 + len] = '\0';
 
     ObjString* res = copyString(fullFrame, 5 + len);

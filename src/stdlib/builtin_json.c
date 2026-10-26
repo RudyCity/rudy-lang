@@ -91,10 +91,10 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
         fastJsonAppendChar(b, '"');
         int chunkStart = 0;
         for (int i = 0; i < s->length; i++) {
-            char c = s->chars[i];
+            char c = objStringChars(s)[i];
             if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t') {
                 if (i > chunkStart) {
-                    fastJsonAppend(b, s->chars + chunkStart, (size_t)(i - chunkStart));
+                    fastJsonAppend(b, objStringChars(s) + chunkStart, (size_t)(i - chunkStart));
                 }
                 if (c == '"') fastJsonAppend(b, "\\\"", 2);
                 else if (c == '\\') fastJsonAppend(b, "\\\\", 2);
@@ -105,7 +105,7 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
             }
         }
         if (s->length > chunkStart) {
-            fastJsonAppend(b, s->chars + chunkStart, (size_t)(s->length - chunkStart));
+            fastJsonAppend(b, objStringChars(s) + chunkStart, (size_t)(s->length - chunkStart));
         }
         fastJsonAppendChar(b, '"');
     } else if (IS_LIST(val)) {
@@ -169,8 +169,8 @@ static void jsonStringifyRecursiveIndent(FastJsonBuffer* b, Value val, int depth
         ObjString* s = AS_STRING(val);
         fastJsonAppendChar(b, '"');
         for (int i = 0; i < s->length; i++) {
-            if (s->chars[i] == '"' || s->chars[i] == '\\') fastJsonAppendChar(b, '\\');
-            fastJsonAppendChar(b, s->chars[i]);
+            if (objStringChars(s)[i] == '"' || objStringChars(s)[i] == '\\') fastJsonAppendChar(b, '\\');
+            fastJsonAppendChar(b, objStringChars(s)[i]);
         }
         fastJsonAppendChar(b, '"');
     } else if (IS_LIST(val)) {
@@ -250,13 +250,13 @@ static Value jsonDumpFile(int argc, Value* args) {
     if (IS_FILE(args[1])) {
         ObjFile* file = AS_FILE(args[1]);
         if (!file->isOpen || !file->handle) return BOOL_VAL(false);
-        fwrite(s->chars, 1, s->length, file->handle);
+        fwrite(objStringChars(s), 1, s->length, file->handle);
         fflush(file->handle);
         return BOOL_VAL(true);
     } else if (IS_STRING(args[1])) {
         FILE* f = fopen(AS_CSTRING(args[1]), "w");
         if (!f) return BOOL_VAL(false);
-        fwrite(s->chars, 1, s->length, f);
+        fwrite(objStringChars(s), 1, s->length, f);
         fclose(f);
         return BOOL_VAL(true);
     }
@@ -470,7 +470,7 @@ Value jsonLoads(int argc, Value* args) {
         return NONE_VAL;
     }
     ObjString* str = AS_STRING(args[0]);
-    JsonParser parser = { .src = str->chars, .pos = 0, .len = str->length };
+    JsonParser parser = { .src = objStringChars(str), .pos = 0, .len = str->length };
     return jsonParseValue(&parser);
 }
 

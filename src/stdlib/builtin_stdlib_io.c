@@ -244,7 +244,7 @@ static void parsePathComponents(const char* pStr, ObjString** outName, ObjString
 Value makePathObj(ObjString* pathStr) {
     push(OBJ_VAL(pathStr));
     ObjString *nameStr = NULL, *stemStr = NULL, *suffixStr = NULL, *parentStr = NULL;
-    parsePathComponents(pathStr->chars, &nameStr, &stemStr, &suffixStr, &parentStr);
+    parsePathComponents(objStringChars(pathStr), &nameStr, &stemStr, &suffixStr, &parentStr);
     push(OBJ_VAL(nameStr));
     push(OBJ_VAL(stemStr));
     push(OBJ_VAL(suffixStr));
@@ -360,7 +360,7 @@ bool pathlibDispatchMethod(Value receiver, const char* methodName, int argCount,
             return false;
         }
         ObjString* str = AS_STRING(args[0]);
-        size_t written = fwrite(str->chars, 1, str->length, f);
+        size_t written = fwrite(objStringChars(str), 1, str->length, f);
         fclose(f);
         *outResult = INT_VAL((int64_t)written);
         return true;
@@ -531,11 +531,11 @@ bool ioDispatchMethod(Value receiver, const char* methodName, int argCount, Valu
         if (pos >= dataStr->length) {
             int newLen = (int)pos + appendStr->length;
             char* buf = (char*)malloc(newLen + 1);
-            memcpy(buf, dataStr->chars, dataStr->length);
+            memcpy(buf, objStringChars(dataStr), dataStr->length);
             if (pos > dataStr->length) {
                 memset(buf + dataStr->length, ' ', (size_t)(pos - dataStr->length));
             }
-            memcpy(buf + pos, appendStr->chars, appendStr->length);
+            memcpy(buf + pos, objStringChars(appendStr), appendStr->length);
             buf[newLen] = '\0';
             ObjString* newObj = takeString(buf, newLen);
             dictSet(d, OBJ_VAL(copyString("_data", 5)), OBJ_VAL(newObj));
@@ -544,8 +544,8 @@ bool ioDispatchMethod(Value receiver, const char* methodName, int argCount, Valu
         } else {
             int newLen = ((int)pos + appendStr->length > dataStr->length) ? ((int)pos + appendStr->length) : dataStr->length;
             char* buf = (char*)malloc(newLen + 1);
-            memcpy(buf, dataStr->chars, dataStr->length);
-            memcpy(buf + pos, appendStr->chars, appendStr->length);
+            memcpy(buf, objStringChars(dataStr), dataStr->length);
+            memcpy(buf + pos, objStringChars(appendStr), appendStr->length);
             buf[newLen] = '\0';
             ObjString* newObj = takeString(buf, newLen);
             dictSet(d, OBJ_VAL(copyString("_data", 5)), OBJ_VAL(newObj));
@@ -563,7 +563,7 @@ bool ioDispatchMethod(Value receiver, const char* methodName, int argCount, Valu
         }
         int64_t available = dataStr->length - pos;
         int64_t toRead = (n < 0 || n > available) ? available : n;
-        ObjString* sub = copyString(dataStr->chars + pos, (int)toRead);
+        ObjString* sub = copyString(objStringChars(dataStr) + pos, (int)toRead);
         pos += toRead;
         dictSet(d, OBJ_VAL(copyString("_pos", 4)), INT_VAL(pos));
         *outResult = OBJ_VAL(sub);
@@ -575,10 +575,10 @@ bool ioDispatchMethod(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
         int64_t end = pos;
-        while (end < dataStr->length && dataStr->chars[end] != '\n') end++;
-        if (end < dataStr->length && dataStr->chars[end] == '\n') end++;
+        while (end < dataStr->length && objStringChars(dataStr)[end] != '\n') end++;
+        if (end < dataStr->length && objStringChars(dataStr)[end] == '\n') end++;
         int64_t len = end - pos;
-        ObjString* sub = copyString(dataStr->chars + pos, (int)len);
+        ObjString* sub = copyString(objStringChars(dataStr) + pos, (int)len);
         pos = end;
         dictSet(d, OBJ_VAL(copyString("_pos", 4)), INT_VAL(pos));
         *outResult = OBJ_VAL(sub);
@@ -599,7 +599,7 @@ bool ioDispatchMethod(Value receiver, const char* methodName, int argCount, Valu
         int64_t newSize = (argCount >= 1 && IS_INT(args[0])) ? AS_INT(args[0]) : pos;
         if (newSize < 0) newSize = 0;
         if (newSize < dataStr->length) {
-            ObjString* truncated = copyString(dataStr->chars, (int)newSize);
+            ObjString* truncated = copyString(objStringChars(dataStr), (int)newSize);
             dictSet(d, OBJ_VAL(copyString("_data", 5)), OBJ_VAL(truncated));
         }
         *outResult = INT_VAL(newSize);

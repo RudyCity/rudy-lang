@@ -325,7 +325,7 @@ static Value hashlibSha256(int argc, Value* args) {
     }
     ObjString* str = AS_STRING(args[0]);
     char outHex[65];
-    compute_sha256((const uint8_t*)str->chars, (size_t)str->length, outHex);
+    compute_sha256((const uint8_t*)objStringChars(str), (size_t)str->length, outHex);
     return OBJ_VAL(copyString(outHex, 64));
 }
 
@@ -400,7 +400,7 @@ static Value hashlibSha1(int argc, Value* args) {
     }
     ObjString* str = AS_STRING(args[0]);
     char outHex[41];
-    compute_sha1((const uint8_t*)str->chars, (size_t)str->length, outHex);
+    compute_sha1((const uint8_t*)objStringChars(str), (size_t)str->length, outHex);
     return OBJ_VAL(copyString(outHex, 40));
 }
 
@@ -411,7 +411,7 @@ static Value hashlibMd5(int argc, Value* args) {
     }
     ObjString* str = AS_STRING(args[0]);
     char outHex[33];
-    compute_md5((const uint8_t*)str->chars, (size_t)str->length, outHex);
+    compute_md5((const uint8_t*)objStringChars(str), (size_t)str->length, outHex);
     return OBJ_VAL(copyString(outHex, 32));
 }
 
@@ -650,7 +650,7 @@ static Value cryptoSha512Native(int argCount, Value* args) {
     }
     ObjString* str = AS_STRING(args[0]);
     char hex[129];
-    compute_sha512((const uint8_t*)str->chars, (size_t)str->length, hex);
+    compute_sha512((const uint8_t*)objStringChars(str), (size_t)str->length, hex);
     return OBJ_VAL(copyString(hex, 128));
 }
 
@@ -662,8 +662,8 @@ static Value cryptoHmacSha256Native(int argCount, Value* args) {
     ObjString* key = AS_STRING(args[0]);
     ObjString* data = AS_STRING(args[1]);
     uint8_t raw[32];
-    compute_hmac_sha256_raw((const uint8_t*)key->chars, (size_t)key->length,
-                            (const uint8_t*)data->chars, (size_t)data->length, raw);
+    compute_hmac_sha256_raw((const uint8_t*)objStringChars(key), (size_t)key->length,
+                            (const uint8_t*)objStringChars(data), (size_t)data->length, raw);
     char hex[65];
     for (int i = 0; i < 32; i++) {
         snprintf(hex + i * 2, 3, "%02x", raw[i]);
@@ -713,7 +713,7 @@ static Value jwtEncodeNative(int argCount, Value* args) {
     snprintf(toSign, sizeof(toSign), "%s.%s", headerB64, payloadB64);
 
     uint8_t sigRaw[32];
-    compute_hmac_sha256_raw((const uint8_t*)secret->chars, (size_t)secret->length,
+    compute_hmac_sha256_raw((const uint8_t*)objStringChars(secret), (size_t)secret->length,
                             (const uint8_t*)toSign, strlen(toSign), sigRaw);
 
     char sigB64[128];
@@ -737,7 +737,7 @@ Value jwtDecodeNative(int argCount, Value* args) {
         runtimeError("JWT token too long.");
         return NONE_VAL;
     }
-    memcpy(tokenCopy, tokenStr->chars, tokenStr->length);
+    memcpy(tokenCopy, objStringChars(tokenStr), tokenStr->length);
     tokenCopy[tokenStr->length] = '\0';
 
     char* dot1 = strchr(tokenCopy, '.');
@@ -761,7 +761,7 @@ Value jwtDecodeNative(int argCount, Value* args) {
     snprintf(toSign, sizeof(toSign), "%s.%s", hB64, pB64);
 
     uint8_t expectedSig[32];
-    compute_hmac_sha256_raw((const uint8_t*)secret->chars, (size_t)secret->length,
+    compute_hmac_sha256_raw((const uint8_t*)objStringChars(secret), (size_t)secret->length,
                             (const uint8_t*)toSign, strlen(toSign), expectedSig);
 
     char expectedSigB64[128];
@@ -907,8 +907,8 @@ static Value cryptoPbkdf2HmacNative(int argCount, Value* args) {
 
     uint8_t* outKey = (uint8_t*)malloc((size_t)dklen);
     if (!outKey) return NONE_VAL;
-    pbkdf2_hmac_sha256((const uint8_t*)pass->chars, (size_t)pass->length,
-                       (const uint8_t*)salt->chars, (size_t)salt->length,
+    pbkdf2_hmac_sha256((const uint8_t*)objStringChars(pass), (size_t)pass->length,
+                       (const uint8_t*)objStringChars(salt), (size_t)salt->length,
                        (uint32_t)iters, outKey, (size_t)dklen);
 
     char* hex = (char*)malloc((size_t)dklen * 2 + 1);
@@ -930,7 +930,7 @@ static Value cryptoTimingSafeEqualNative(int argCount, Value* args) {
     }
     ObjString* a = AS_STRING(args[0]);
     ObjString* b = AS_STRING(args[1]);
-    return BOOL_VAL(timing_safe_compare(a->chars, (size_t)a->length, b->chars, (size_t)b->length));
+    return BOOL_VAL(timing_safe_compare(objStringChars(a), (size_t)a->length, objStringChars(b), (size_t)b->length));
 }
 
 static Value secretsCompareDigestNative(int argCount, Value* args) {
@@ -940,7 +940,7 @@ static Value secretsCompareDigestNative(int argCount, Value* args) {
     }
     ObjString* a = AS_STRING(args[0]);
     ObjString* b = AS_STRING(args[1]);
-    return BOOL_VAL(timing_safe_compare(a->chars, (size_t)a->length, b->chars, (size_t)b->length));
+    return BOOL_VAL(timing_safe_compare(objStringChars(a), (size_t)a->length, objStringChars(b), (size_t)b->length));
 }
 
 static Value secretsRandbelowNative(int argCount, Value* args) {

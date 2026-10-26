@@ -1663,7 +1663,7 @@ static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaCont
     int genLen = 0;
     if (IS_STRING(genVal)) {
         ObjString* s = AS_STRING(genVal);
-        generated = s->chars;
+        generated = objStringChars(s);
         genLen = s->length;
     }
 
@@ -2000,7 +2000,7 @@ static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* c
     int genLen = 0;
     if (IS_STRING(genVal)) {
         ObjString* s = AS_STRING(genVal);
-        generated = s->chars;
+        generated = objStringChars(s);
         genLen = s->length;
     }
 

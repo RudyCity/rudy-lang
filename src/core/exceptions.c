@@ -91,7 +91,7 @@ static Value baseExceptionStr(int argCount, Value* args) {
 static Value baseExceptionRepr(int argCount, Value* args) {
     if (argCount < 1 || !IS_INSTANCE(args[0])) return OBJ_VAL(copyString("Exception()", 11));
     ObjInstance* self = AS_INSTANCE(args[0]);
-    const char* kName = (self->klass && self->klass->name) ? self->klass->name->chars : "Exception";
+    const char* kName = (self->klass && self->klass->name) ? objStringChars(self->klass->name) : "Exception";
     Value msgVal;
     char buf[512];
     if (tableGet(&self->fields, copyString("message", 7), &msgVal) && IS_STRING(msgVal)) {
@@ -215,7 +215,7 @@ ObjInstance* newExceptionInstance(const char* className, const char* message) {
 static bool isClassOrSubclass(ObjClass* k, const char* name, size_t nameLen) {
     for (int _i = 0; _i < k->mroCount; _i++) {
         ObjClass* cur = k->mro[_i];
-        if (cur->name && strncmp(cur->name->chars, name, nameLen) == 0 && cur->name->chars[nameLen] == '\0') {
+        if (cur->name && strncmp(objStringChars(cur->name), name, nameLen) == 0 && objStringChars(cur->name)[nameLen] == '\0') {
             return true;
         }
     }
@@ -333,7 +333,7 @@ void vmRecordTraceback(Value exVal) {
         if (!fn) continue;
         size_t instruction = (frame->ip > fn->chunk.code) ? (frame->ip - fn->chunk.code - 1) : 0;
         int line = (instruction < (size_t)fn->chunk.count) ? fn->chunk.lines[instruction] : 0;
-        const char* fnName = fn->name ? fn->name->chars : "<script>";
+        const char* fnName = fn->name ? objStringChars(fn->name) : "<script>";
         const char* filename = diagnosticGetCurrentFile();
         if (!filename || filename[0] == '\0') filename = "<script>";
 

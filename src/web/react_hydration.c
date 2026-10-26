@@ -124,7 +124,7 @@ Value reactLoadBundleNative(int argCount, Value* args) {
         runtimeError("react.load_bundle requires a file path string.");
         return NONE_VAL;
     }
-    const char* filePath = AS_STRING(args[0])->chars;
+    const char* filePath = objStringChars(AS_STRING(args[0]));
     QuickJSRuntime* qrt = qjsGetDefaultRuntime();
     if (!qrt) {
         runtimeError("Embedded QuickJS runtime unavailable.");
@@ -141,20 +141,20 @@ Value reactHydratePageNative(int argCount, Value* args) {
 
     Value rootVal = args[0];
     Value propsVal = (argCount >= 2 && IS_DICT(args[1])) ? args[1] : OBJ_VAL(newDict());
-    const char* bundleUrl = (argCount >= 3 && IS_STRING(args[2])) ? AS_STRING(args[2])->chars : "/dist/app.bundle.js";
-    const char* title = (argCount >= 4 && IS_STRING(args[3])) ? AS_STRING(args[3])->chars : "Rudy Fullstack React Application";
+    const char* bundleUrl = (argCount >= 3 && IS_STRING(args[2])) ? objStringChars(AS_STRING(args[2])) : "/dist/app.bundle.js";
+    const char* title = (argCount >= 4 && IS_STRING(args[3])) ? objStringChars(AS_STRING(args[3])) : "Rudy Fullstack React Application";
 
     // 1. Generate SSR HTML
     Value ssrArgs[1] = { rootVal };
     Value htmlVal = reactRenderToStringNative(1, ssrArgs);
     push(htmlVal); /* T32: root across qjsStringify/bootstrap GC */
-    const char* ssrHtml = IS_STRING(htmlVal) ? AS_STRING(htmlVal)->chars : "";
+    const char* ssrHtml = IS_STRING(htmlVal) ? objStringChars(AS_STRING(htmlVal)) : "";
 
     // 2. Serialize initial props to JSON
     QuickJSRuntime* qrt = qjsGetDefaultRuntime();
     Value jsonPropsVal = qjsStringify(qrt, propsVal, 0);
     push(jsonPropsVal); /* T32 */
-    const char* jsonProps = IS_STRING(jsonPropsVal) ? AS_STRING(jsonPropsVal)->chars : "{}";
+    const char* jsonProps = IS_STRING(jsonPropsVal) ? objStringChars(AS_STRING(jsonPropsVal)) : "{}";
 
     // 3. Assemble complete HTML5 isomorphic document
     size_t cap = strlen(title) + strlen(ssrHtml) + strlen(jsonProps) + strlen(bundleUrl) + 1024;

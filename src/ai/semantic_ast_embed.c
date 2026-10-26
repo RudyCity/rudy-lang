@@ -575,7 +575,7 @@ static AstEmbedIndex* g_activeEmbedIndex = NULL;
 Value astEmbedScanNative(int argCount, Value* args) {
     const char* dir = ".";
     if (argCount >= 1 && IS_STRING(args[0])) {
-        dir = AS_STRING(args[0])->chars;
+        dir = objStringChars(AS_STRING(args[0]));
     }
 
     if (g_activeEmbedIndex) {
@@ -605,7 +605,7 @@ Value astEmbedSearchNative(int argCount, Value* args) {
         astEmbedScanDirectory(g_activeEmbedIndex, ".");
     }
 
-    const char* q = AS_STRING(args[0])->chars;
+    const char* q = objStringChars(AS_STRING(args[0]));
     int topK = 5;
     if (argCount >= 2 && IS_NUMBER(args[1])) {
         topK = (int)AS_NUMBER(args[1]);

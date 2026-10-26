@@ -211,7 +211,7 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 return false;
             }
             ObjString* str = AS_STRING(args[0]);
-            size_t written = fwrite(str->chars, sizeof(char), str->length, file->handle);
+            size_t written = fwrite(objStringChars(str), sizeof(char), str->length, file->handle);
             *outResult = INT_VAL((int64_t)written);
             return true;
         }

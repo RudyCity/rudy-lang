@@ -296,7 +296,7 @@ Value rbacDefineRole(const char* role, Value permissionsList) {
         for (int i = 0; i < list->items.count && i < MAX_PERMS_PER_ROLE; i++) {
             if (IS_STRING(list->items.values[i])) {
                 ObjString* s = AS_STRING(list->items.values[i]);
-                strncpy(rbacRoles[idx].perms[rbacRoles[idx].permCount], s->chars, 63);
+                strncpy(rbacRoles[idx].perms[rbacRoles[idx].permCount], objStringChars(s), 63);
                 rbacRoles[idx].perms[rbacRoles[idx].permCount][63] = '\0';
                 rbacRoles[idx].permCount++;
             }

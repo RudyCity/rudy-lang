@@ -80,7 +80,7 @@ bool callListMethod(Value receiver, const char* methodName, int argCount, Value*
             } else if (IS_STRING(args[0])) {
                 ObjString* str = AS_STRING(args[0]);
                 for (int i = 0; i < str->length; i++) {
-                    uint8_t c = (uint8_t)str->chars[i];
+                    uint8_t c = (uint8_t)objStringChars(str)[i];
                     listAppend(list, OBJ_VAL(vm.asciiChars[c]));
                 }
             } else if (IS_DICT(args[0])) {
@@ -201,7 +201,7 @@ bool callListMethod(Value receiver, const char* methodName, int argCount, Value*
                 for (int i = 0; i < list->items.count; i++) {
                     ObjString* str = AS_STRING(list->items.values[i]);
                     if (str->length > 0) {
-                        memcpy(buffer + offset, str->chars, (size_t)str->length);
+                        memcpy(buffer + offset, objStringChars(str), (size_t)str->length);
                         offset += (size_t)str->length;
                     }
                     if (i < list->items.count - 1 && delimLen > 0) {
@@ -228,7 +228,7 @@ bool callListMethod(Value receiver, const char* methodName, int argCount, Value*
 
                 if (IS_STRING(val)) {
                     ObjString* s = AS_STRING(val);
-                    elemChars = s->chars;
+                    elemChars = objStringChars(s);
                     elemLen = (size_t)s->length;
                 } else {
                     elemAlloc = valueToStringAlloc(val);

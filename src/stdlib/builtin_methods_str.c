@@ -11,7 +11,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
 
         if (strcmp(methodName, "upper") == 0) {
             char* buffer = ALLOCATE(char, str->length + 1);
-            for (int i = 0; i < str->length; i++) buffer[i] = (char)toupper((unsigned char)str->chars[i]);
+            for (int i = 0; i < str->length; i++) buffer[i] = (char)toupper((unsigned char)objStringChars(str)[i]);
             buffer[str->length] = '\0';
             *outResult = OBJ_VAL(takeString(buffer, str->length));
             return true;
@@ -19,7 +19,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
 
         if (strcmp(methodName, "lower") == 0) {
             char* buffer = ALLOCATE(char, str->length + 1);
-            for (int i = 0; i < str->length; i++) buffer[i] = (char)tolower((unsigned char)str->chars[i]);
+            for (int i = 0; i < str->length; i++) buffer[i] = (char)tolower((unsigned char)objStringChars(str)[i]);
             buffer[str->length] = '\0';
             *outResult = OBJ_VAL(takeString(buffer, str->length));
             return true;
@@ -27,11 +27,11 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
 
         if (strcmp(methodName, "strip") == 0) {
             int start = 0;
-            while (start < str->length && isspace((unsigned char)str->chars[start])) start++;
+            while (start < str->length && isspace((unsigned char)objStringChars(str)[start])) start++;
             int end = str->length - 1;
-            while (end >= start && isspace((unsigned char)str->chars[end])) end--;
+            while (end >= start && isspace((unsigned char)objStringChars(str)[end])) end--;
             int newLen = end - start + 1;
-            *outResult = OBJ_VAL(copyString(str->chars + start, newLen > 0 ? newLen : 0));
+            *outResult = OBJ_VAL(copyString(objStringChars(str) + start, newLen > 0 ? newLen : 0));
             return true;
         }
 
@@ -48,7 +48,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 runtimeError("str.encode() unsupported codec '%s' (only 'utf-8').", codec);
                 return false;
             }
-            *outResult = OBJ_VAL(allocateBytes((const uint8_t*)str->chars, str->length));
+            *outResult = OBJ_VAL(allocateBytes((const uint8_t*)objStringChars(str), str->length));
             return true;
         }
         /* KI-24 note: str.decode() stays a compatibility no-op returning the
@@ -71,12 +71,12 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
 
             if (delimLen == 0) {
                 for (int i = 0; i < str->length; i++) {
-                    listAppend(list, OBJ_VAL(copyDynamicString(&str->chars[i], 1)));
+                    listAppend(list, OBJ_VAL(copyDynamicString(&objStringChars(str)[i], 1)));
                 }
             } else if (delimLen == 1) {
                 char ch = delim[0];
-                const char* cur = str->chars;
-                const char* end = str->chars + str->length;
+                const char* cur = objStringChars(str);
+                const char* end = objStringChars(str) + str->length;
                 int count = 1;
                 while (cur < end) {
                     const char* f = (const char*)memchr(cur, ch, (size_t)(end - cur));
@@ -86,7 +86,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 }
                 list->items.values = ALLOCATE(Value, count);
                 list->items.capacity = count;
-                cur = str->chars;
+                cur = objStringChars(str);
                 while (cur < end) {
                     const char* found = (const char*)memchr(cur, ch, (size_t)(end - cur));
                     if (found == NULL) {
@@ -97,8 +97,8 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                     cur = found + 1;
                 }
             } else {
-                const char* cur = str->chars;
-                const char* end = str->chars + str->length;
+                const char* cur = objStringChars(str);
+                const char* end = objStringChars(str) + str->length;
                 while (cur < end) {
                     const char* found = strstr(cur, delim);
                     if (found == NULL || found >= end) {
@@ -121,8 +121,8 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 return false;
             }
             const char* sub = AS_CSTRING(args[0]);
-            const char* found = strstr(str->chars, sub);
-            *outResult = INT_VAL(found ? (int64_t)(found - str->chars) : -1);
+            const char* found = strstr(objStringChars(str), sub);
+            *outResult = INT_VAL(found ? (int64_t)(found - objStringChars(str)) : -1);
             return true;
         }
 
@@ -135,7 +135,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             if (prefix->length > str->length) {
                 *outResult = BOOL_VAL(false);
             } else {
-                *outResult = BOOL_VAL(memcmp(str->chars, prefix->chars, prefix->length) == 0);
+                *outResult = BOOL_VAL(memcmp(objStringChars(str), objStringChars(prefix), prefix->length) == 0);
             }
             return true;
         }
@@ -149,7 +149,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             if (suffix->length > str->length) {
                 *outResult = BOOL_VAL(false);
             } else {
-                *outResult = BOOL_VAL(memcmp(str->chars + str->length - suffix->length, suffix->chars, suffix->length) == 0);
+                *outResult = BOOL_VAL(memcmp(objStringChars(str) + str->length - suffix->length, objStringChars(suffix), suffix->length) == 0);
             }
             return true;
         }
@@ -160,7 +160,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 return false;
             }
             ObjList* list = AS_LIST(args[0]);
-            const char* delim = str->chars;
+            const char* delim = objStringChars(str);
             int delimLen = str->length;
 
             if (list->items.count == 0) {
@@ -189,7 +189,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 if (IS_STRING(val)) {
                     ObjString* s = AS_STRING(val);
                     if (s->length > 0) {
-                        memcpy(buffer + offset, s->chars, (size_t)s->length);
+                        memcpy(buffer + offset, objStringChars(s), (size_t)s->length);
                         offset += (size_t)s->length;
                     }
                 } else {
@@ -228,8 +228,8 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             }
 
             int matches = 0;
-            const char* p = str->chars;
-            const char* end = str->chars + str->length;
+            const char* p = objStringChars(str);
+            const char* end = objStringChars(str) + str->length;
             while (p <= end - oldLen && (maxCount < 0 || matches < maxCount)) {
                 const char* found = strstr(p, oldSub);
                 if (found == NULL || found > end - oldLen) break;
@@ -245,7 +245,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             int newTotalLen = str->length + matches * (newLen - oldLen);
             char* buffer = ALLOCATE(char, newTotalLen + 1);
             int bufOffset = 0;
-            p = str->chars;
+            p = objStringChars(str);
             int replaced = 0;
             while (p <= end - oldLen && (maxCount < 0 || replaced < maxCount)) {
                 const char* found = strstr(p, oldSub);
@@ -284,7 +284,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 return true;
             }
             int cnt = 0;
-            const char* p = str->chars;
+            const char* p = objStringChars(str);
             while ((p = strstr(p, sub)) != NULL) {
                 cnt++;
                 p += subLen;
@@ -296,7 +296,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "isdigit") == 0) {
             if (str->length == 0) { *outResult = BOOL_VAL(false); return true; }
             for (int i = 0; i < str->length; i++) {
-                if (!isdigit((unsigned char)str->chars[i])) { *outResult = BOOL_VAL(false); return true; }
+                if (!isdigit((unsigned char)objStringChars(str)[i])) { *outResult = BOOL_VAL(false); return true; }
             }
             *outResult = BOOL_VAL(true);
             return true;
@@ -305,7 +305,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "isalpha") == 0) {
             if (str->length == 0) { *outResult = BOOL_VAL(false); return true; }
             for (int i = 0; i < str->length; i++) {
-                if (!isalpha((unsigned char)str->chars[i])) { *outResult = BOOL_VAL(false); return true; }
+                if (!isalpha((unsigned char)objStringChars(str)[i])) { *outResult = BOOL_VAL(false); return true; }
             }
             *outResult = BOOL_VAL(true);
             return true;
@@ -314,7 +314,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "isalnum") == 0) {
             if (str->length == 0) { *outResult = BOOL_VAL(false); return true; }
             for (int i = 0; i < str->length; i++) {
-                if (!isalnum((unsigned char)str->chars[i])) { *outResult = BOOL_VAL(false); return true; }
+                if (!isalnum((unsigned char)objStringChars(str)[i])) { *outResult = BOOL_VAL(false); return true; }
             }
             *outResult = BOOL_VAL(true);
             return true;
@@ -323,7 +323,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "isspace") == 0) {
             if (str->length == 0) { *outResult = BOOL_VAL(false); return true; }
             for (int i = 0; i < str->length; i++) {
-                if (!isspace((unsigned char)str->chars[i])) { *outResult = BOOL_VAL(false); return true; }
+                if (!isspace((unsigned char)objStringChars(str)[i])) { *outResult = BOOL_VAL(false); return true; }
             }
             *outResult = BOOL_VAL(true);
             return true;
@@ -335,7 +335,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             int pad = width - str->length;
             char* buffer = ALLOCATE(char, width + 1);
             memset(buffer, '0', pad);
-            memcpy(buffer + pad, str->chars, str->length);
+            memcpy(buffer + pad, objStringChars(str), str->length);
             buffer[width] = '\0';
             *outResult = OBJ_VAL(takeString(buffer, width));
             return true;
@@ -343,10 +343,10 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
 
         if (strcmp(methodName, "ljust") == 0) {
             int width = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : str->length;
-            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? AS_STRING(args[1])->chars[0] : ' ';
+            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? objStringChars(AS_STRING(args[1]))[0] : ' ';
             if (width <= str->length) { *outResult = receiver; return true; }
             char* buffer = ALLOCATE(char, width + 1);
-            memcpy(buffer, str->chars, str->length);
+            memcpy(buffer, objStringChars(str), str->length);
             memset(buffer + str->length, fill, width - str->length);
             buffer[width] = '\0';
             *outResult = OBJ_VAL(takeString(buffer, width));
@@ -355,12 +355,12 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
 
         if (strcmp(methodName, "rjust") == 0) {
             int width = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : str->length;
-            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? AS_STRING(args[1])->chars[0] : ' ';
+            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? objStringChars(AS_STRING(args[1]))[0] : ' ';
             if (width <= str->length) { *outResult = receiver; return true; }
             int pad = width - str->length;
             char* buffer = ALLOCATE(char, width + 1);
             memset(buffer, fill, pad);
-            memcpy(buffer + pad, str->chars, str->length);
+            memcpy(buffer + pad, objStringChars(str), str->length);
             buffer[width] = '\0';
             *outResult = OBJ_VAL(takeString(buffer, width));
             return true;
@@ -369,8 +369,8 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "capitalize") == 0) {
             if (str->length == 0) { *outResult = receiver; return true; }
             char* buffer = ALLOCATE(char, str->length + 1);
-            buffer[0] = (char)toupper((unsigned char)str->chars[0]);
-            for (int i = 1; i < str->length; i++) buffer[i] = (char)tolower((unsigned char)str->chars[i]);
+            buffer[0] = (char)toupper((unsigned char)objStringChars(str)[0]);
+            for (int i = 1; i < str->length; i++) buffer[i] = (char)tolower((unsigned char)objStringChars(str)[i]);
             buffer[str->length] = '\0';
             *outResult = OBJ_VAL(takeString(buffer, str->length));
             return true;
@@ -378,14 +378,14 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
 
         if (strcmp(methodName, "center") == 0) {
             int width = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : str->length;
-            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? AS_STRING(args[1])->chars[0] : ' ';
+            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? objStringChars(AS_STRING(args[1]))[0] : ' ';
             if (width <= str->length) { *outResult = receiver; return true; }
             int padTotal = width - str->length;
             int padLeft = padTotal / 2;
             int padRight = padTotal - padLeft;
             char* buffer = ALLOCATE(char, width + 1);
             memset(buffer, fill, padLeft);
-            memcpy(buffer + padLeft, str->chars, str->length);
+            memcpy(buffer + padLeft, objStringChars(str), str->length);
             memset(buffer + padLeft + str->length, fill, padRight);
             buffer[width] = '\0';
             *outResult = OBJ_VAL(takeString(buffer, width));
@@ -396,7 +396,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             if (str->length == 0) { *outResult = receiver; return true; }
             char* buffer = ALLOCATE(char, str->length + 1);
             for (int i = 0; i < str->length; i++) {
-                char c = str->chars[i];
+                char c = objStringChars(str)[i];
                 if (isupper((unsigned char)c)) buffer[i] = (char)tolower((unsigned char)c);
                 else if (islower((unsigned char)c)) buffer[i] = (char)toupper((unsigned char)c);
                 else buffer[i] = c;
@@ -409,8 +409,8 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "removeprefix") == 0) {
             if (argCount >= 1 && IS_STRING(args[0])) {
                 ObjString* pre = AS_STRING(args[0]);
-                if (pre->length > 0 && str->length >= pre->length && strncmp(str->chars, pre->chars, pre->length) == 0) {
-                    *outResult = OBJ_VAL(copyString(str->chars + pre->length, str->length - pre->length));
+                if (pre->length > 0 && str->length >= pre->length && strncmp(objStringChars(str), objStringChars(pre), pre->length) == 0) {
+                    *outResult = OBJ_VAL(copyString(objStringChars(str) + pre->length, str->length - pre->length));
                     return true;
                 }
             }
@@ -421,8 +421,8 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "removesuffix") == 0) {
             if (argCount >= 1 && IS_STRING(args[0])) {
                 ObjString* suf = AS_STRING(args[0]);
-                if (suf->length > 0 && str->length >= suf->length && strncmp(str->chars + str->length - suf->length, suf->chars, suf->length) == 0) {
-                    *outResult = OBJ_VAL(copyString(str->chars, str->length - suf->length));
+                if (suf->length > 0 && str->length >= suf->length && strncmp(objStringChars(str) + str->length - suf->length, objStringChars(suf), suf->length) == 0) {
+                    *outResult = OBJ_VAL(copyString(objStringChars(str), str->length - suf->length));
                     return true;
                 }
             }
@@ -438,13 +438,13 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             ObjString* sep = AS_STRING(args[0]);
             ObjList* res = newList();
             push(OBJ_VAL(res));
-            const char* found = (sep->length > 0) ? strstr(str->chars, sep->chars) : NULL;
+            const char* found = (sep->length > 0) ? strstr(objStringChars(str), objStringChars(sep)) : NULL;
             if (found != NULL) {
-                int prefixLen = (int)(found - str->chars);
-                listAppend(res, OBJ_VAL(copyString(str->chars, prefixLen)));
+                int prefixLen = (int)(found - objStringChars(str));
+                listAppend(res, OBJ_VAL(copyString(objStringChars(str), prefixLen)));
                 listAppend(res, args[0]);
                 int suffixOffset = prefixLen + sep->length;
-                listAppend(res, OBJ_VAL(copyString(str->chars + suffixOffset, str->length - suffixOffset)));
+                listAppend(res, OBJ_VAL(copyString(objStringChars(str) + suffixOffset, str->length - suffixOffset)));
             } else {
                 listAppend(res, receiver);
                 listAppend(res, OBJ_VAL(copyString("", 0)));
@@ -463,8 +463,8 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             int i = 0;
 
             while (i < str->length) {
-                if (str->chars[i] == '{') {
-                    if (i + 1 < str->length && str->chars[i + 1] == '{') {
+                if (objStringChars(str)[i] == '{') {
+                    if (i + 1 < str->length && objStringChars(str)[i + 1] == '{') {
                         if (outLen + 1 >= cap) {
                             out = GROW_ARRAY(char, out, cap, cap * 2);
                             cap *= 2;
@@ -477,25 +477,25 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                     int targetArg = -1;
                     char keyBuf[64];
                     bool isNamed = false;
-                    if (i < str->length && isdigit((unsigned char)str->chars[i])) {
+                    if (i < str->length && isdigit((unsigned char)objStringChars(str)[i])) {
                         targetArg = 0;
-                        while (i < str->length && isdigit((unsigned char)str->chars[i])) {
-                            targetArg = targetArg * 10 + (str->chars[i] - '0');
+                        while (i < str->length && isdigit((unsigned char)objStringChars(str)[i])) {
+                            targetArg = targetArg * 10 + (objStringChars(str)[i] - '0');
                             i++;
                         }
-                    } else if (i < str->length && str->chars[i] == '}') {
+                    } else if (i < str->length && objStringChars(str)[i] == '}') {
                         targetArg = argIdx++;
                     } else {
                         int klen = 0;
-                        while (i < str->length && str->chars[i] != '}' && klen < 63) {
-                            keyBuf[klen++] = str->chars[i++];
+                        while (i < str->length && objStringChars(str)[i] != '}' && klen < 63) {
+                            keyBuf[klen++] = objStringChars(str)[i++];
                         }
                         keyBuf[klen] = '\0';
                         isNamed = true;
                     }
 
-                    while (i < str->length && str->chars[i] != '}') i++;
-                    if (i < str->length && str->chars[i] == '}') i++;
+                    while (i < str->length && objStringChars(str)[i] != '}') i++;
+                    if (i < str->length && objStringChars(str)[i] == '}') i++;
 
                     Value v = NONE_VAL;
                     if (isNamed) {
@@ -515,7 +515,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                     char* dynStr = NULL;
                     if (IS_STRING(v)) {
                         ObjString* os = AS_STRING(v);
-                        sPtr = os->chars;
+                        sPtr = objStringChars(os);
                         sLen = os->length;
                     } else {
                         dynStr = valueToStringAlloc(v);
@@ -532,7 +532,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                     memcpy(out + outLen, sPtr, (size_t)sLen);
                     outLen += sLen;
                     if (dynStr) free(dynStr);
-                } else if (str->chars[i] == '}' && i + 1 < str->length && str->chars[i + 1] == '}') {
+                } else if (objStringChars(str)[i] == '}' && i + 1 < str->length && objStringChars(str)[i + 1] == '}') {
                     if (outLen + 1 >= cap) {
                         out = GROW_ARRAY(char, out, cap, cap * 2);
                         cap *= 2;
@@ -544,7 +544,7 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                         out = GROW_ARRAY(char, out, cap, cap * 2);
                         cap *= 2;
                     }
-                    out[outLen++] = str->chars[i++];
+                    out[outLen++] = objStringChars(str)[i++];
                 }
             }
             out[outLen] = '\0';

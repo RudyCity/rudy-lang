@@ -409,7 +409,7 @@ static Value simdBf16ToFp32Native(int argCount, Value* args) {
     if (IS_STRING(args[0])) {
         ObjString* str = AS_STRING(args[0]);
         int count = str->length / 2;
-        const uint16_t* u16 = (const uint16_t*)str->chars;
+        const uint16_t* u16 = (const uint16_t*)objStringChars(str);
         ObjList* out = newListWithCapacity(count);
         push(OBJ_VAL(out));
         for (int i = 0; i < count; i++) {
@@ -445,7 +445,7 @@ static Value simdBf16GemmNative(int argCount, Value* args) {
 
     bool is_str = IS_STRING(args[1]);
     ObjList* w_list = is_str ? NULL : AS_LIST(args[1]);
-    const uint16_t* w_str = is_str ? (const uint16_t*)AS_STRING(args[1])->chars : NULL;
+    const uint16_t* w_str = is_str ? (const uint16_t*)objStringChars(AS_STRING(args[1])) : NULL;
     if (is_str && AS_STRING(args[1])->length < out_feat * in_feat * 2) return OBJ_VAL(newList());
     if (!is_str && w_list->items.count < out_feat * in_feat) return OBJ_VAL(newList());
 

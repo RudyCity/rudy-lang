@@ -83,7 +83,7 @@ static Value urlQuoteNative(int argCount, Value* args) {
     }
     ObjString* str = AS_STRING(args[0]);
     const char* safe = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "/";
-    char* encoded = percentEncode(str->chars, str->length, safe, false);
+    char* encoded = percentEncode(objStringChars(str), str->length, safe, false);
     if (!encoded) return OBJ_VAL(copyString("", 0));
     ObjString* res = copyString(encoded, (int)strlen(encoded));
     free(encoded);
@@ -98,7 +98,7 @@ static Value urlQuotePlusNative(int argCount, Value* args) {
     }
     ObjString* str = AS_STRING(args[0]);
     const char* safe = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "";
-    char* encoded = percentEncode(str->chars, str->length, safe, true);
+    char* encoded = percentEncode(objStringChars(str), str->length, safe, true);
     if (!encoded) return OBJ_VAL(copyString("", 0));
     ObjString* res = copyString(encoded, (int)strlen(encoded));
     free(encoded);
@@ -113,7 +113,7 @@ static Value urlUnquoteNative(int argCount, Value* args) {
     }
     ObjString* str = AS_STRING(args[0]);
     int outLen = 0;
-    char* decoded = percentDecode(str->chars, str->length, false, &outLen);
+    char* decoded = percentDecode(objStringChars(str), str->length, false, &outLen);
     if (!decoded) return OBJ_VAL(copyString("", 0));
     ObjString* res = copyString(decoded, outLen);
     free(decoded);
@@ -128,7 +128,7 @@ static Value urlUnquotePlusNative(int argCount, Value* args) {
     }
     ObjString* str = AS_STRING(args[0]);
     int outLen = 0;
-    char* decoded = percentDecode(str->chars, str->length, true, &outLen);
+    char* decoded = percentDecode(objStringChars(str), str->length, true, &outLen);
     if (!decoded) return OBJ_VAL(copyString("", 0));
     ObjString* res = copyString(decoded, outLen);
     free(decoded);

@@ -153,7 +153,7 @@ static void renderVNodeToHtml(Value val, HtmlBuffer* buf) {
     if (IS_NONE(val)) return;
 
     if (IS_STRING(val)) {
-        appendHtmlEscaped(buf, AS_STRING(val)->chars);
+        appendHtmlEscaped(buf, objStringChars(AS_STRING(val)));
         return;
     }
 
@@ -202,7 +202,7 @@ static void renderVNodeToHtml(Value val, HtmlBuffer* buf) {
         }
 
         if (!IS_STRING(typeVal)) return;
-        const char* tag = AS_STRING(typeVal)->chars;
+        const char* tag = objStringChars(AS_STRING(typeVal));
 
         // Check for Fragment (<> ... </>)
         if (strcmp(tag, "Fragment") == 0 || strcmp(tag, "") == 0 || strcmp(tag, "react.fragment") == 0) {
@@ -227,7 +227,7 @@ static void renderVNodeToHtml(Value val, HtmlBuffer* buf) {
                     Value v = props->entries[i].value;
                     if (!IS_STRING(k)) continue;
 
-                    const char* propName = AS_STRING(k)->chars;
+                    const char* propName = objStringChars(AS_STRING(k));
                     // Ignore internal keys and event handlers
                     if (strcmp(propName, "children") == 0 ||
                         strcmp(propName, "key") == 0 ||
@@ -296,7 +296,7 @@ Value reactSsrNative(int argCount, Value* args) {
         runtimeError("react.ssr requires a JSX or template string.");
         return NONE_VAL;
     }
-    return jsSsr(AS_STRING(args[0])->chars);
+    return jsSsr(objStringChars(AS_STRING(args[0])));
 }
 
 // -----------------------------------------------------------------------------
@@ -309,9 +309,9 @@ Value reactRenderJsComponentNative(int argCount, Value* args) {
         return NONE_VAL;
     }
 
-    const char* jsSource = AS_STRING(args[0])->chars;
+    const char* jsSource = objStringChars(AS_STRING(args[0]));
     Value propsVal = (argCount >= 2 && IS_DICT(args[1])) ? args[1] : OBJ_VAL(newDict());
-    const char* compName = (argCount >= 3 && IS_STRING(args[2])) ? AS_STRING(args[2])->chars : "App";
+    const char* compName = (argCount >= 3 && IS_STRING(args[2])) ? objStringChars(AS_STRING(args[2])) : "App";
 
     QuickJSRuntime* qrt = qjsGetDefaultRuntime();
     if (!qrt) {
@@ -381,7 +381,7 @@ Value reactRenderJsComponentNative(int argCount, Value* args) {
 
     // Serialize props to JSON
     Value propsJsonVal = qjsStringify(qrt, propsVal, 0);
-    const char* propsJson = IS_STRING(propsJsonVal) ? AS_STRING(propsJsonVal)->chars : "{}";
+    const char* propsJson = IS_STRING(propsJsonVal) ? objStringChars(AS_STRING(propsJsonVal)) : "{}";
 
     // Build the render expression
     size_t exprCap = strlen(compName) + strlen(propsJson) + 128;
@@ -434,8 +434,8 @@ Value reactValidateIntegrityNative(int argCount, Value* args) {
         dictGet(compDict, OBJ_VAL(rStr("name")), &nameVal);
 
         if (IS_NONE(actionVal) || !IS_STRING(actionVal)) continue;
-        const char* actionStr = AS_STRING(actionVal)->chars;
-        const char* compMethod = IS_STRING(methodVal) ? AS_STRING(methodVal)->chars : "POST";
+        const char* actionStr = objStringChars(AS_STRING(actionVal));
+        const char* compMethod = IS_STRING(methodVal) ? objStringChars(AS_STRING(methodVal)) : "POST";
 
         bool foundExact = false;
         bool foundPath = false;
@@ -451,8 +451,8 @@ Value reactValidateIntegrityNative(int argCount, Value* args) {
             dictGet(rDict, OBJ_VAL(rStr("method")), &rMethodVal);
 
             if (IS_STRING(rPathVal)) {
-                const char* rPath = AS_STRING(rPathVal)->chars;
-                const char* rMethod = IS_STRING(rMethodVal) ? AS_STRING(rMethodVal)->chars : "GET";
+                const char* rPath = objStringChars(AS_STRING(rPathVal));
+                const char* rMethod = IS_STRING(rMethodVal) ? objStringChars(AS_STRING(rMethodVal)) : "GET";
 
                 if (strcmp(actionStr, rPath) == 0) {
                     foundPath = true;
@@ -559,7 +559,7 @@ Value reactExportForAiNative(int argCount, Value* args) {
             char promptBuf[256];
             snprintf(promptBuf, sizeof(promptBuf),
                      "Generate fullstack Rudy endpoint and matching React component for '%s' linked to '%s'",
-                     AS_STRING(nameVal)->chars, AS_STRING(actVal)->chars);
+                     objStringChars(AS_STRING(nameVal)), objStringChars(AS_STRING(actVal)));
 
             ObjDict* pair = newDict();
             push(OBJ_VAL(pair));

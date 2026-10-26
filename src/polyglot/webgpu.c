@@ -22,7 +22,7 @@ Value webgpuRequestAdapterNative(int argCount, Value* args) {
 
 Value webgpuCreateBufferNative(int argCount, Value* args) {
     int64_t size = (argCount >= 1 && IS_INT(args[0])) ? AS_INT(args[0]) : 1024;
-    const char* usage = (argCount >= 2 && IS_STRING(args[1])) ? AS_STRING(args[1])->chars : "STORAGE | COPY_SRC";
+    const char* usage = (argCount >= 2 && IS_STRING(args[1])) ? objStringChars(AS_STRING(args[1])) : "STORAGE | COPY_SRC";
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));

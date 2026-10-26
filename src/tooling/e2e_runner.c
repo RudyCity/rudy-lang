@@ -194,7 +194,7 @@ static E2EReport g_lastE2eReport;
 Value e2eDiscoverNative(int argCount, Value* args) {
     const char* dir = ".";
     if (argCount >= 1 && IS_STRING(args[0])) {
-        dir = AS_STRING(args[0])->chars;
+        dir = objStringChars(AS_STRING(args[0]));
     }
 
     E2EJourney journeys[32];
@@ -223,7 +223,7 @@ Value e2eRunNative(int argCount, Value* args) {
     bool verbose = false;
 
     if (argCount >= 1) {
-        if (IS_STRING(args[0])) dir = AS_STRING(args[0])->chars;
+        if (IS_STRING(args[0])) dir = objStringChars(AS_STRING(args[0]));
         else if (IS_DICT(args[0])) {
             ObjDict* cfg = AS_DICT(args[0]);
             Value dVal, vVal;

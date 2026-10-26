@@ -90,7 +90,7 @@ static Value builtinBreakpoint(int argc, Value* args) {
             printf("Active Call Stack (%d frames):\n", vm.frameCount);
             for (int i = vm.frameCount - 1; i >= 0; i--) {
                 ObjFunction* fn = vm.frames[i].closure->function;
-                const char* fnName = fn->name ? fn->name->chars : "<top-level>";
+                const char* fnName = fn->name ? objStringChars(fn->name) : "<top-level>";
                 printf("  frame #%d: %s()\n", i, fnName);
             }
         } else if (strncmp(line, "p ", 2) == 0 || strncmp(line, "print ", 6) == 0) {

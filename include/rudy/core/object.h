@@ -60,15 +60,27 @@ struct Obj {
 };
 
 #define RUDY_SSO_MAX 15
+/* KI-3 (P1-7 full): concat results at or below this size are materialized
+   eagerly (flat); larger results become cons cells. Keeps SSO and small
+   strings allocation-flat while accumulation loops go linear. */
+#define RUDY_CONS_EAGER_MAX 64
 
 struct ObjString {
     Obj obj;
     int length;
     uint32_t hash;
     char* chars;
+    /* KI-3 (P1-7 full): cons-cell (rope) representation. A string produced by
+       string+string accumulation may be an immutable two-child node whose
+       bytes are materialized lazily by objStringFlattenSlow() on first byte
+       access. Flat strings keep chars != NULL; cons cells keep chars == NULL
+       (a raw dereference crashes loudly instead of reading garbage). */
+    ObjString* consLeft;   /* valid only when isCons */
+    ObjString* consRight;  /* valid only when isCons */
     void* cachedGlobalEntry;
     uint32_t cachedGlobalVersion;
     bool isInterned;
+    bool isCons;           /* false = flat: chars is the byte buffer */
     char ssoBuffer[16];
 };
 
@@ -392,7 +404,16 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_GGUF_MODEL(value)     isObjType(value, OBJ_GGUF_MODEL)
 
 #define AS_STRING(value)         ((ObjString*)AS_OBJ(value))
-#define AS_CSTRING(value)        (((ObjString*)AS_OBJ(value))->chars)
+/* KI-3 (P1-7 full): AS_CSTRING materializes cons cells on demand; for flat
+   strings it compiles to the same field load as before. */
+ObjString* objStringFlattenSlow(ObjString* string);
+static inline ObjString* objStringFlatten(ObjString* string) {
+    return string->isCons ? objStringFlattenSlow(string) : string;
+}
+static inline char* objStringChars(ObjString* string) {
+    return string->isCons ? objStringFlattenSlow(string)->chars : string->chars;
+}
+#define AS_CSTRING(value)        (objStringFlatten(AS_STRING(value))->chars)
 #define AS_LIST(value)           ((ObjList*)AS_OBJ(value))
 #define AS_DICT(value)           ((ObjDict*)AS_OBJ(value))
 #define AS_TUPLE(value)          ((ObjTuple*)AS_OBJ(value))
@@ -426,6 +447,7 @@ Obj* allocateObject(size_t size, ObjType type);
     ((type*)allocateObject(sizeof(type), objectType))
 
 ObjString* copyString(const char* chars, int length);
+ObjString* newConsString(ObjString* left, ObjString* right); /* KI-3 (P1-7 full) */
 ObjString* takeString(char* chars, int length);
 ObjString* copyDynamicString(const char* chars, int length);
 ObjString* takeDynamicString(char* chars, int length);
@@ -449,7 +471,11 @@ static inline uint32_t hashValue(Value value) {
                    resolve on first use or every dict/set probe degenerates to
                    index 0 with hash 0 (O(n) per lookup - see KI-1 session log). */
                 ObjString* s = (ObjString*)obj;
-                if (s->hash == 0) s->hash = hashString(s->chars, s->length);
+                /* KI-3 (P1-7 full): cons cells have chars == NULL until
+                   flattened; route through the flatten-aware accessor so
+                   hashing a rope materializes it instead of dereferencing
+                   NULL (this exact bug: dict insert with a cons key). */
+                if (s->hash == 0) s->hash = hashString(objStringChars(s), s->length);
                 return s->hash;
             } else if (obj->type == OBJ_LIST) {
                 ObjList* list = (ObjList*)obj;

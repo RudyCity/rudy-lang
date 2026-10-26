@@ -259,13 +259,13 @@ static Value unittestMainNative(int argc, Value* args) {
         if (gEntry->key == NULL || !IS_CLASS(gEntry->value)) continue;
 
         ObjClass* klass = AS_CLASS(gEntry->value);
-        const char* className = klass->name->chars;
+        const char* className = objStringChars(klass->name);
 
         // Check if class has test methods
         for (int m = 0; m < klass->methods.capacity; m++) {
             Entry* mEntry = &klass->methods.entries[m];
             if (mEntry->key == NULL) continue;
-            const char* mName = mEntry->key->chars;
+            const char* mName = objStringChars(mEntry->key);
 
             if (strncmp(mName, "test", 4) == 0) {
                 totalTests++;

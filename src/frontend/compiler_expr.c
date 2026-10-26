@@ -81,8 +81,8 @@ static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rh
         ObjString* rs = AS_STRING(rVal);
         int len = ls->length + rs->length;
         char* buf = ALLOCATE(char, len + 1);
-        memcpy(buf, ls->chars, ls->length);
-        memcpy(buf + ls->length, rs->chars, rs->length);
+        memcpy(buf, objStringChars(ls), ls->length);
+        memcpy(buf + ls->length, objStringChars(rs), rs->length);
         buf[len] = '\0';
         folded = OBJ_VAL(takeString(buf, len));
         canFold = true;

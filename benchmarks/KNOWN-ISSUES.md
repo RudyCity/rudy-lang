@@ -46,7 +46,37 @@ Tester arithmetic error during bring-up: 128x128 ones = 16,384 elements, so
 `sum(A * 2.0)` = 32,768 is CORRECT (I wrongly expected 65,536). The engine
 was right; `autogradScalarMul` is fine.
 
-## KI-3 — string concat scales super-quadratically — **PARTIALLY FIXED**
+## KI-3 — string concat scales super-quadratically — **FIXED (2026-10-26 — P2-12: cons-strings, RFC-C Phase 1)**
+
+**LANDED (2026-10-26, P2-12 — RFC option C, Phase 1: cons-cell representation):**
+string+string `OP_ADD`, fused concat chains (`OP_CONCAT_LOCAL`) and the
+STRING+INT fused appends now produce an immutable two-child cons cell
+(rope) when the result exceeds `RUDY_CONS_EAGER_MAX` (64 bytes); small
+results keep the historical eager-flat allocations (SSO under 16 bytes
+untouched). Consumers flatten lazily and memoized-in-place on first byte
+access (`AS_CSTRING` / `objStringChars()`), GC marks both children
+(`blackenObject`), hashing flattens first (`objStringHash` /
+`hashValue`), and interning stays flat-only by construction. Nothing is
+ever mutated, so aliasing (`t = s; s += x`) is safe by construction and
+every historical value is observably identical — P30
+(`benchmarks/repro_t30_ki3_cons_strings.rdy`, 22 checks) runs green on
+both the eager (pre-change) and cons builds.
+
+Measured (loop-only, `clock()`, same machine as the P2-11 evidence):
+
+| N | eager concat (before) | cons (after) | CPython | after / CPython |
+|---|---|---|---|---|
+| 5,000   | 12.4 ms    | 0.50 ms  | 1.03 ms  | 0.49x |
+| 20,000  | 174.9 ms   | 2.53 ms  | 6.08 ms  | 0.42x |
+| 100,000 | 1,666.7 ms | 17.5 ms  | 103.5 ms | 0.17x |
+
+Scaling is linear (x20 N -> x35 time; the eager build was quadratic).
+RFC gate met with margin: the target was "within ~3x of CPython at
+100k", delivered 0.17x. Gates: suite 220/220 (82.3s), differential fuzz
+parity 100% on seeds 1000/2000/3000, P27/P23/P28/P29/P31 repros green,
+small-N unchanged. One crash found and fixed during verification:
+`hashValue`'s inline fast path read `chars` before flattening (dict
+insert with a cons key SIGSEGV'd).
 
 | N | before | after (lazy hash) |
 |---|---|---|
@@ -78,7 +108,8 @@ was right; `autogradScalarMul` is fine.
   is 1 — a tracing GC cannot know uniqueness, so the equivalent fix needs
   either refcounted strings, a compiler-linear accumulator pattern, or
   ropes: a language-semantics decision for the author (RFC), parked in
-  Grand Plan P1-7 full.
+  Grand Plan P1-7 full — since RESOLVED by P2-12 (cons-strings, see the
+  Landed block at the top of this section).
 - UPDATE (2026-10-26, P2-11 session): the N=100,000 case completes in
   ~1.7 s on the current build — the old 0%-CPU signature was the P2-10
   heap-lock deadlock class, eliminated by the KI-27 memory tranches. The
@@ -86,9 +117,9 @@ was right; `autogradScalarMul` is fine.
   661.1/1666.7 ms at N=5k/10k/20k/50k/100k vs CPython's in-place fast
   path at 1.7/4.7/15.1/47.3/144.1 ms (at 100k rudy memcpy-walks ~5.0 GB,
   matching ~3 GB/s effective throughput — the loop is copy-bound, no
-  hidden overhead). Full analysis and options:
-  `docs/RFC-string-concat.md` (linear-concat RFC, author decision
-  pending; Grand Plan P1-7 full).
+  hidden overhead). RESOLVED the same day by P2-12 (see the Landed
+  block at the top of this section):
+  `docs/RFC-string-concat.md` option C accepted, Phase 1 landed.
 
 ## KI-4 — tensor scalar rendering is inconsistent — **FIXED (2026-10-26 — P2-11)**
 

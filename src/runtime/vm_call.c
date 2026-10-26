@@ -250,7 +250,7 @@ bool callValue(Value callee, int argCount) {
                         vm.stackTop -= argCount;
                         return true;
                     }
-                } else if (strcmp(klass->name->chars, "Namespace") == 0) {
+                } else if (strcmp(objStringChars(klass->name), "Namespace") == 0) {
                     ObjInstance* inst = AS_INSTANCE(vm.stackTop[-argCount - 1]);
                     if (argCount == 1 && IS_DICT(vm.stackTop[-1])) {
                         ObjDict* dict = AS_DICT(vm.stackTop[-1]);
@@ -280,7 +280,7 @@ bool callValue(Value callee, int argCount) {
                 ObjRecordDef* def = AS_RECORD_DEF(callee);
                 if (argCount != def->fieldCount) {
                     runtimeError("Expected %d arguments for record '%s', got %d.",
-                                 def->fieldCount, def->name->chars, argCount);
+                                 def->fieldCount, objStringChars(def->name), argCount);
                     return false;
                 }
                 ObjRecord* rec = newRecord(def);
@@ -420,7 +420,7 @@ bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount, bool bindSe
         }
         }
 
-    runtimeError("Undefined method '%s' on class '%s'.", name->chars, klass->name->chars);
+    runtimeError("Undefined method '%s' on class '%s'.", objStringChars(name), objStringChars(klass->name));
     return false;
 }
 
@@ -482,7 +482,7 @@ bool invoke(ObjString* name, int argCount) {
             }
         }
 
-        if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
+        if (name->length != 11 || memcmp(objStringChars(name), "__getattr__", 11) != 0) {
             ObjClass* _mstart_gaKlass = instance->klass;
         for (int _idx_gaKlass = 0; _idx_gaKlass < _mstart_gaKlass->mroCount; _idx_gaKlass++) {
             ObjClass* gaKlass = _mstart_gaKlass->mro[_idx_gaKlass];
@@ -507,7 +507,7 @@ bool invoke(ObjString* name, int argCount) {
         }
 
         return invokeFromClass(instance->klass, name, argCount, true);
-    } else if (IS_LIST(receiver) && argCount == 1 && name->length == 6 && memcmp(name->chars, "append", 6) == 0) {
+    } else if (IS_LIST(receiver) && argCount == 1 && name->length == 6 && memcmp(objStringChars(name), "append", 6) == 0) {
         ObjList* list = AS_LIST(receiver);
         listAppend(list, vm.stackTop[-1]);
         vm.stackTop -= 2;
@@ -536,7 +536,7 @@ bool invoke(ObjString* name, int argCount) {
     }
 
     if (vm.exceptionRaised) return false;
-    runtimeError("Object has no method '%s'.", name->chars);
+    runtimeError("Object has no method '%s'.", objStringChars(name));
     return false;
 }
 
@@ -556,7 +556,7 @@ bool bindMethod(ObjClass* klass, ObjString* name) {
         }
         }
 
-    runtimeError("Undefined property or method '%s'.", name->chars);
+    runtimeError("Undefined property or method '%s'.", objStringChars(name));
     return false;
 }
 
@@ -631,7 +631,7 @@ bool vmExecuteCallVarargs(int posArgCount) {
 }
 
 static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount) {
-    const char* fnName = nat->name ? nat->name->chars : "";
+    const char* fnName = nat->name ? objStringChars(nat->name) : "";
 
     if (strcmp(fnName, "open") == 0) {
         // open(file, mode='r', buffering=-1, encoding=None)
@@ -646,20 +646,20 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
             if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
             ObjString* k = AS_STRING(entry->key);
             int p = -1;
-            if (strcmp(k->chars, "file") == 0 || strcmp(k->chars, "path") == 0) p = 0;
-            else if (strcmp(k->chars, "mode") == 0) p = 1;
-            else if (strcmp(k->chars, "buffering") == 0) p = 2;
-            else if (strcmp(k->chars, "encoding") == 0) p = 3;
-            else if (strcmp(k->chars, "errors") == 0 || strcmp(k->chars, "newline") == 0 ||
-                     strcmp(k->chars, "closefd") == 0 || strcmp(k->chars, "opener") == 0) {
+            if (strcmp(objStringChars(k), "file") == 0 || strcmp(objStringChars(k), "path") == 0) p = 0;
+            else if (strcmp(objStringChars(k), "mode") == 0) p = 1;
+            else if (strcmp(objStringChars(k), "buffering") == 0) p = 2;
+            else if (strcmp(objStringChars(k), "encoding") == 0) p = 3;
+            else if (strcmp(objStringChars(k), "errors") == 0 || strcmp(objStringChars(k), "newline") == 0 ||
+                     strcmp(objStringChars(k), "closefd") == 0 || strcmp(objStringChars(k), "opener") == 0) {
                 continue;
             } else {
-                runtimeError("TypeError: open() got an unexpected keyword argument '%s'", k->chars);
+                runtimeError("TypeError: open() got an unexpected keyword argument '%s'", objStringChars(k));
                 return false;
             }
             if (p >= 0) {
                 if (filled[p]) {
-                    runtimeError("TypeError: open() got multiple values for argument '%s'", k->chars);
+                    runtimeError("TypeError: open() got multiple values for argument '%s'", objStringChars(k));
                     return false;
                 }
                 slots[p] = entry->value;
@@ -693,16 +693,16 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
             if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
             ObjString* k = AS_STRING(entry->key);
             int p = -1;
-            if (strcmp(k->chars, "name") == 0 || strcmp(k->chars, "path") == 0) p = 0;
-            else if (strcmp(k->chars, "mode") == 0) p = 1;
-            else if (strcmp(k->chars, "exist_ok") == 0) p = 2;
+            if (strcmp(objStringChars(k), "name") == 0 || strcmp(objStringChars(k), "path") == 0) p = 0;
+            else if (strcmp(objStringChars(k), "mode") == 0) p = 1;
+            else if (strcmp(objStringChars(k), "exist_ok") == 0) p = 2;
             else {
-                runtimeError("TypeError: os.makedirs() got an unexpected keyword argument '%s'", k->chars);
+                runtimeError("TypeError: os.makedirs() got an unexpected keyword argument '%s'", objStringChars(k));
                 return false;
             }
             if (p >= 0) {
                 if (filled[p]) {
-                    runtimeError("TypeError: os.makedirs() got multiple values for argument '%s'", k->chars);
+                    runtimeError("TypeError: os.makedirs() got multiple values for argument '%s'", objStringChars(k));
                     return false;
                 }
                 slots[p] = entry->value;
@@ -732,15 +732,15 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
             if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
             ObjString* k = AS_STRING(entry->key);
             int p = -1;
-            if (strcmp(k->chars, "path") == 0 || strcmp(k->chars, "name") == 0) p = 0;
-            else if (strcmp(k->chars, "mode") == 0) p = 1;
+            if (strcmp(objStringChars(k), "path") == 0 || strcmp(objStringChars(k), "name") == 0) p = 0;
+            else if (strcmp(objStringChars(k), "mode") == 0) p = 1;
             else {
-                runtimeError("TypeError: os.mkdir() got an unexpected keyword argument '%s'", k->chars);
+                runtimeError("TypeError: os.mkdir() got an unexpected keyword argument '%s'", objStringChars(k));
                 return false;
             }
             if (p >= 0) {
                 if (filled[p]) {
-                    runtimeError("TypeError: os.mkdir() got multiple values for argument '%s'", k->chars);
+                    runtimeError("TypeError: os.mkdir() got multiple values for argument '%s'", objStringChars(k));
                     return false;
                 }
                 slots[p] = entry->value;
@@ -769,10 +769,10 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
             if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
             ObjString* k = AS_STRING(entry->key);
             int p = -1;
-            if (strcmp(k->chars, "number") == 0 || strcmp(k->chars, "x") == 0) p = 0;
-            else if (strcmp(k->chars, "ndigits") == 0) p = 1;
+            if (strcmp(objStringChars(k), "number") == 0 || strcmp(objStringChars(k), "x") == 0) p = 0;
+            else if (strcmp(objStringChars(k), "ndigits") == 0) p = 1;
             else {
-                runtimeError("TypeError: round() got an unexpected keyword argument '%s'", k->chars);
+                runtimeError("TypeError: round() got an unexpected keyword argument '%s'", objStringChars(k));
                 return false;
             }
             if (p >= 0) {
@@ -794,9 +794,9 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
             if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
             ObjString* k = AS_STRING(entry->key);
             int p = -1;
-            if (strcmp(k->chars, "prog") == 0) p = 0;
-            else if (strcmp(k->chars, "description") == 0) p = 1;
-            else if (strcmp(k->chars, "epilog") == 0) p = 2;
+            if (strcmp(objStringChars(k), "prog") == 0) p = 0;
+            else if (strcmp(objStringChars(k), "description") == 0) p = 1;
+            else if (strcmp(objStringChars(k), "epilog") == 0) p = 2;
             if (p >= 0) {
                 slots[p] = entry->value;
             }
@@ -856,7 +856,7 @@ bool vmExecuteCallKw(int posArgCount) {
                 closure = klass->initializer;
             } else {
                 if (posArgCount != 0 || kwDict->count != 0) {
-                    if (strcmp(klass->name->chars, "Namespace") == 0) {
+                    if (strcmp(objStringChars(klass->name), "Namespace") == 0) {
                         for (int i = 0; i < kwDict->capacity; i++) {
                             DictEntry* e = &kwDict->entries[i];
                             if (!e->isOccupied || !IS_STRING(e->key)) continue;
@@ -867,7 +867,7 @@ bool vmExecuteCallKw(int posArgCount) {
                         }
                         return true;
                     }
-                    runtimeError("Expected 0 arguments for '%s' constructor.", klass->name->chars);
+                    runtimeError("Expected 0 arguments for '%s' constructor.", objStringChars(klass->name));
                     return false;
                 }
                 return true;
@@ -888,7 +888,7 @@ bool vmExecuteCallKw(int posArgCount) {
 
     if (!fn->hasVarargs && posArgCount > fixedPosCount) {
         runtimeError("TypeError: %s() takes %d positional argument%s but %d %s given",
-                     fn->name ? fn->name->chars : "function",
+                     fn->name ? objStringChars(fn->name) : "function",
                      fixedPosCount, fixedPosCount == 1 ? "" : "s",
                      posArgCount, posArgCount == 1 ? "was" : "were");
         return false;
@@ -922,7 +922,7 @@ bool vmExecuteCallKw(int posArgCount) {
         for (int p = 0; p < fn->paramNameCount; p++) {
             if (fn->paramNames[p] &&
                 fn->paramNames[p]->length == kStr->length &&
-                memcmp(fn->paramNames[p]->chars, kStr->chars, kStr->length) == 0) {
+                memcmp(objStringChars(fn->paramNames[p]), objStringChars(kStr), kStr->length) == 0) {
                 found = p;
                 break;
             }
@@ -931,13 +931,13 @@ bool vmExecuteCallKw(int posArgCount) {
             if (found < fn->posOnlyCount) {
                 if (fn->hasKwargs) pop();
                 runtimeError("TypeError: %s() got some positional-only arguments passed as keyword arguments: '%s'",
-                             fn->name ? fn->name->chars : "function", kStr->chars);
+                             fn->name ? objStringChars(fn->name) : "function", objStringChars(kStr));
                 return false;
             }
             if (slotFilled[found]) {
                 if (fn->hasKwargs) pop();
                 runtimeError("TypeError: %s() got multiple values for argument '%s'",
-                             fn->name ? fn->name->chars : "function", kStr->chars);
+                             fn->name ? objStringChars(fn->name) : "function", objStringChars(kStr));
                 return false;
             }
             slots[found] = entry->value;
@@ -946,7 +946,7 @@ bool vmExecuteCallKw(int posArgCount) {
             dictSet(userKwargs, entry->key, entry->value);
         } else {
             if (fn->hasKwargs) pop();
-            runtimeError("TypeError: unexpected keyword argument '%s'.", kStr->chars);
+            runtimeError("TypeError: unexpected keyword argument '%s'.", objStringChars(kStr));
             return false;
         }
     }
@@ -961,7 +961,7 @@ bool vmExecuteCallKw(int posArgCount) {
                 slotFilled[i] = true;
             } else {
                 if (fn->hasKwargs) pop();
-                const char* pname = (i < fn->paramNameCount && fn->paramNames[i]) ? fn->paramNames[i]->chars : "arg";
+                const char* pname = (i < fn->paramNameCount && fn->paramNames[i]) ? objStringChars(fn->paramNames[i]) : "arg";
                 runtimeError("TypeError: missing required argument '%s'.", pname);
                 return false;
             }
@@ -1046,7 +1046,7 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
             }
         }
         if (!found) {
-            runtimeError("Undefined property '%s'.", method->chars);
+            runtimeError("Undefined property '%s'.", objStringChars(method));
             return false;
         }
         vm.stackTop[-argCount - 2] = IS_CLOSURE(fnVal) ? OBJ_VAL(newBoundMethod(receiver, AS_CLOSURE(fnVal))) : fnVal;
@@ -1054,7 +1054,7 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
         if (!tableGet(&klass->methods, method, &fnVal)) {
-            runtimeError("Undefined method '%s'.", method->chars);
+            runtimeError("Undefined method '%s'.", objStringChars(method));
             return false;
         }
         vm.stackTop[-argCount - 2] = fnVal;
@@ -1075,7 +1075,7 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
 
         /* The kwargs dict is at stackTop[-1] */
         Value kwDictVal = vm.stackTop[-1];
-        if (IS_ARG_PARSER(receiver) || (IS_STRING(receiver) && strcmp(method->chars, "format") == 0)) {
+        if (IS_ARG_PARSER(receiver) || (IS_STRING(receiver) && strcmp(objStringChars(method), "format") == 0)) {
             if (totalArgs < MAX_FUNCTION_PARAMS) {
                 posArgs[totalArgs++] = kwDictVal;
             }
@@ -1107,7 +1107,7 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
     if (IS_MODULE(receiver)) {
         ObjModule* mod = AS_MODULE(receiver);
         if (!tableGet(&mod->globals, method, &fnVal)) {
-            runtimeError("Module '%s' has no function '%s'.", mod->name->chars, method->chars);
+            runtimeError("Module '%s' has no function '%s'.", objStringChars(mod->name), objStringChars(method));
             return false;
         }
         vm.stackTop[-argCount - 2] = fnVal;
@@ -1145,7 +1145,7 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
             }
         }
         if (!found) {
-            runtimeError("Undefined property '%s'.", method->chars);
+            runtimeError("Undefined property '%s'.", objStringChars(method));
             return false;
         }
         vm.stackTop[-argCount - 2] = IS_CLOSURE(fnVal) ? OBJ_VAL(newBoundMethod(receiver, AS_CLOSURE(fnVal))) : fnVal;
@@ -1153,7 +1153,7 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
         if (!tableGet(&klass->methods, method, &fnVal)) {
-            runtimeError("Undefined method '%s'.", method->chars);
+            runtimeError("Undefined method '%s'.", objStringChars(method));
             return false;
         }
         vm.stackTop[-argCount - 2] = fnVal;

@@ -294,9 +294,9 @@ Value autohealTrainNative(int argCount, Value* args) {
             if (IS_DICT(itemVal)) {
                 ObjDict* d = AS_DICT(itemVal);
                 Value cV, pV, bV;
-                if (dictGet(d, OBJ_VAL(rStr("category")), &cV) && IS_STRING(cV)) cat = AS_STRING(cV)->chars;
-                if (dictGet(d, OBJ_VAL(rStr("prompt")), &pV) && IS_STRING(pV)) prompt = AS_STRING(pV)->chars;
-                if (dictGet(d, OBJ_VAL(rStr("buggy_code")), &bV) && IS_STRING(bV)) buggy = AS_STRING(bV)->chars;
+                if (dictGet(d, OBJ_VAL(rStr("category")), &cV) && IS_STRING(cV)) cat = objStringChars(AS_STRING(cV));
+                if (dictGet(d, OBJ_VAL(rStr("prompt")), &pV) && IS_STRING(pV)) prompt = objStringChars(AS_STRING(pV));
+                if (dictGet(d, OBJ_VAL(rStr("buggy_code")), &bV) && IS_STRING(bV)) buggy = objStringChars(AS_STRING(bV));
             }
 
             // Create input tensor x and target tensor y
@@ -456,7 +456,7 @@ Value autohealSaveModelNative(int argCount, Value* args) {
     }
 
     ObjDict* model = AS_DICT(args[0]);
-    const char* path = AS_STRING(args[1])->chars;
+    const char* path = objStringChars(AS_STRING(args[1]));
     bool ok = rmdlExportModelEx(model, path, NULL, RMDL_FLAG_FP32);
     return BOOL_VAL(ok);
 }
@@ -467,7 +467,7 @@ Value autohealLoadModelNative(int argCount, Value* args) {
         return NONE_VAL;
     }
 
-    const char* path = AS_STRING(args[0])->chars;
+    const char* path = objStringChars(AS_STRING(args[0]));
     Value modelVal = rmdlLoadModel(path);
     if (!IS_DICT(modelVal)) {
         return NONE_VAL;
@@ -526,13 +526,13 @@ Value autohealPredictNative(int argCount, Value* args) {
     if (IS_DICT(anomVal)) {
         ObjDict* aDict = AS_DICT(anomVal);
         Value cVal, pVal, mVal, tVal;
-        if (dictGet(aDict, OBJ_VAL(rStr("category")), &cVal) && IS_STRING(cVal)) cat = AS_STRING(cVal)->chars;
-        if (dictGet(aDict, OBJ_VAL(rStr("path")), &pVal) && IS_STRING(pVal)) path = AS_STRING(pVal)->chars;
-        if (dictGet(aDict, OBJ_VAL(rStr("method")), &mVal) && IS_STRING(mVal)) method = AS_STRING(mVal)->chars;
-        if (dictGet(aDict, OBJ_VAL(rStr("prompt")), &tVal) && IS_STRING(tVal)) textContent = AS_STRING(tVal)->chars;
-        if (dictGet(aDict, OBJ_VAL(rStr("buggy_code")), &tVal) && IS_STRING(tVal)) textContent = AS_STRING(tVal)->chars;
+        if (dictGet(aDict, OBJ_VAL(rStr("category")), &cVal) && IS_STRING(cVal)) cat = objStringChars(AS_STRING(cVal));
+        if (dictGet(aDict, OBJ_VAL(rStr("path")), &pVal) && IS_STRING(pVal)) path = objStringChars(AS_STRING(pVal));
+        if (dictGet(aDict, OBJ_VAL(rStr("method")), &mVal) && IS_STRING(mVal)) method = objStringChars(AS_STRING(mVal));
+        if (dictGet(aDict, OBJ_VAL(rStr("prompt")), &tVal) && IS_STRING(tVal)) textContent = objStringChars(AS_STRING(tVal));
+        if (dictGet(aDict, OBJ_VAL(rStr("buggy_code")), &tVal) && IS_STRING(tVal)) textContent = objStringChars(AS_STRING(tVal));
     } else if (IS_STRING(anomVal)) {
-        cat = AS_STRING(anomVal)->chars;
+        cat = objStringChars(AS_STRING(anomVal));
         textContent = cat;
     }
 

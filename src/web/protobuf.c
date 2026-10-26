@@ -99,7 +99,7 @@ Value protoEncodeMessage(Value fieldsDict) {
             bufPos += encodeVarint(tag, buffer + bufPos);
             ObjString* str = AS_STRING(val);
             bufPos += encodeVarint((uint64_t)str->length, buffer + bufPos);
-            memcpy(buffer + bufPos, str->chars, str->length);
+            memcpy(buffer + bufPos, objStringChars(str), str->length);
             bufPos += str->length;
         }
     }

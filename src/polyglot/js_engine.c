@@ -160,9 +160,9 @@ static void renderVNodeToBuffer(Value val, char** buf, size_t* len, size_t* cap)
         ObjString* tag = AS_STRING(tagVal);
 
         // Append <tag
-        size_t needed = strlen(tag->chars) + 16;
+        size_t needed = strlen(objStringChars(tag)) + 16;
         while (*len + needed >= *cap) { *cap *= 2; *buf = (char*)realloc(*buf, *cap); }
-        *len += sprintf(*buf + *len, "<%s", tag->chars);
+        *len += sprintf(*buf + *len, "<%s", objStringChars(tag));
 
         // Props
         Value propsVal;
@@ -174,7 +174,7 @@ static void renderVNodeToBuffer(Value val, char** buf, size_t* len, size_t* cap)
                     Value v = props->entries[i].value;
                     if (IS_STRING(k)) {
                         ObjString* kStr = AS_STRING(k);
-                        const char* propName = (strcmp(kStr->chars, "className") == 0) ? "class" : kStr->chars;
+                        const char* propName = (strcmp(objStringChars(kStr), "className") == 0) ? "class" : objStringChars(kStr);
                         char* vStr = valueToStringAlloc(v);
                         needed = strlen(propName) + strlen(vStr) + 8;
                         while (*len + needed >= *cap) { *cap *= 2; *buf = (char*)realloc(*buf, *cap); }
@@ -197,9 +197,9 @@ static void renderVNodeToBuffer(Value val, char** buf, size_t* len, size_t* cap)
         }
 
         // </tag>
-        needed = strlen(tag->chars) + 8;
+        needed = strlen(objStringChars(tag)) + 8;
         while (*len + needed >= *cap) { *cap *= 2; *buf = (char*)realloc(*buf, *cap); }
-        *len += sprintf(*buf + *len, "</%s>", tag->chars);
+        *len += sprintf(*buf + *len, "</%s>", objStringChars(tag));
     } else {
         char* text = valueToStringAlloc(val);
         size_t needed = strlen(text) + 2;

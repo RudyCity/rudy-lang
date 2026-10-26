@@ -20,9 +20,9 @@ static Value qbWhereNative(int argCount, Value* args) {
     const char* cond = NULL;
     if (argCount >= 2 && IS_DICT(args[0]) && IS_STRING(args[1])) {
         self = AS_DICT(args[0]);
-        cond = AS_STRING(args[1])->chars;
+        cond = objStringChars(AS_STRING(args[1]));
     } else if (argCount >= 1 && IS_STRING(args[0])) {
-        cond = AS_STRING(args[0])->chars;
+        cond = objStringChars(AS_STRING(args[0]));
     }
     if (!self || !cond) {
         runtimeError("where() requires a SQL condition string.");
@@ -83,11 +83,11 @@ static Value qbOrderByNative(int argCount, Value* args) {
 
     if (argCount >= 2 && IS_DICT(args[0]) && IS_STRING(args[1])) {
         self = AS_DICT(args[0]);
-        col = AS_STRING(args[1])->chars;
-        if (argCount >= 3 && IS_STRING(args[2])) dir = AS_STRING(args[2])->chars;
+        col = objStringChars(AS_STRING(args[1]));
+        if (argCount >= 3 && IS_STRING(args[2])) dir = objStringChars(AS_STRING(args[2]));
     } else if (argCount >= 1 && IS_STRING(args[0])) {
-        col = AS_STRING(args[0])->chars;
-        if (argCount >= 2 && IS_STRING(args[1])) dir = AS_STRING(args[1])->chars;
+        col = objStringChars(AS_STRING(args[0]));
+        if (argCount >= 2 && IS_STRING(args[1])) dir = objStringChars(AS_STRING(args[1]));
     }
 
     if (!self || !col) {
@@ -110,7 +110,7 @@ static Value qbToSqlNative(int argCount, Value* args) {
     Value tableVal;
     const char* table = "table";
     if (dictGet(self, OBJ_VAL(copyString("table", 5)), &tableVal) && IS_STRING(tableVal)) {
-        table = AS_STRING(tableVal)->chars;
+        table = objStringChars(AS_STRING(tableVal));
     }
 
     char sql[2048];
@@ -118,12 +118,12 @@ static Value qbToSqlNative(int argCount, Value* args) {
 
     Value whereVal;
     if (dictGet(self, OBJ_VAL(copyString("where_clause", 12)), &whereVal) && IS_STRING(whereVal)) {
-        pos += snprintf(sql + pos, sizeof(sql) - pos, " WHERE %s", AS_STRING(whereVal)->chars);
+        pos += snprintf(sql + pos, sizeof(sql) - pos, " WHERE %s", objStringChars(AS_STRING(whereVal)));
     }
 
     Value orderVal;
     if (dictGet(self, OBJ_VAL(copyString("order_clause", 12)), &orderVal) && IS_STRING(orderVal)) {
-        pos += snprintf(sql + pos, sizeof(sql) - pos, " ORDER BY %s", AS_STRING(orderVal)->chars);
+        pos += snprintf(sql + pos, sizeof(sql) - pos, " ORDER BY %s", objStringChars(AS_STRING(orderVal)));
     }
 
     Value limitVal;
@@ -140,7 +140,7 @@ static Value qbToSqlNative(int argCount, Value* args) {
 }
 
 Value ormCreateQueryBuilder(int argCount, Value* args) {
-    const char* tableName = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0])->chars : "items";
+    const char* tableName = (argCount >= 1 && IS_STRING(args[0])) ? objStringChars(AS_STRING(args[0])) : "items";
 
     ObjDict* qb = newDict();
     push(OBJ_VAL(qb));
@@ -157,7 +157,7 @@ Value ormCreateQueryBuilder(int argCount, Value* args) {
 }
 
 Value ormCreateField(int argCount, Value* args) {
-    const char* fieldType = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0])->chars : "TEXT";
+    const char* fieldType = (argCount >= 1 && IS_STRING(args[0])) ? objStringChars(AS_STRING(args[0])) : "TEXT";
     bool isPk = (argCount >= 2 && IS_BOOL(args[1])) ? AS_BOOL(args[1]) : false;
     bool isNullable = (argCount >= 3 && IS_BOOL(args[2])) ? AS_BOOL(args[2]) : true;
 
@@ -179,7 +179,7 @@ static Value modelSchemaSqlNative(int argCount, Value* args) {
     Value tableVal;
     const char* table = "table";
     if (dictGet(self, OBJ_VAL(copyString("table", 5)), &tableVal) && IS_STRING(tableVal)) {
-        table = AS_STRING(tableVal)->chars;
+        table = objStringChars(AS_STRING(tableVal));
     }
 
     char sql[4096];
@@ -196,7 +196,7 @@ static Value modelSchemaSqlNative(int argCount, Value* args) {
                 if (!first) pos += snprintf(sql + pos, sizeof(sql) - pos, ", ");
                 first = false;
 
-                const char* fname = IS_STRING(k) ? AS_STRING(k)->chars : "col";
+                const char* fname = IS_STRING(k) ? objStringChars(AS_STRING(k)) : "col";
                 const char* ftype = "TEXT";
                 bool isPk = false;
 
@@ -204,13 +204,13 @@ static Value modelSchemaSqlNative(int argCount, Value* args) {
                     ObjDict* fd = AS_DICT(v);
                     Value tVal, pkVal;
                     if (dictGet(fd, OBJ_VAL(copyString("type", 4)), &tVal) && IS_STRING(tVal)) {
-                        ftype = AS_STRING(tVal)->chars;
+                        ftype = objStringChars(AS_STRING(tVal));
                     }
                     if (dictGet(fd, OBJ_VAL(copyString("primary_key", 11)), &pkVal) && IS_BOOL(pkVal)) {
                         isPk = AS_BOOL(pkVal);
                     }
                 } else if (IS_STRING(v)) {
-                    ftype = AS_STRING(v)->chars;
+                    ftype = objStringChars(AS_STRING(v));
                 }
 
                 if (isPk) {
@@ -240,7 +240,7 @@ static Value modelQueryNative(int argCount, Value* args) {
 }
 
 Value ormCreateModel(int argCount, Value* args) {
-    const char* tableName = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0])->chars : "items";
+    const char* tableName = (argCount >= 1 && IS_STRING(args[0])) ? objStringChars(AS_STRING(args[0])) : "items";
     Value fieldsDict = (argCount >= 2 && IS_DICT(args[1])) ? args[1] : OBJ_VAL(newDict());
 
     ObjDict* model = newDict();

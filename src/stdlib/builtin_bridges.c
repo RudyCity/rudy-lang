@@ -23,7 +23,7 @@ static Value jsEvalJsxNative(int argCount, Value* args) {
         runtimeError("js.eval_jsx() requires a string argument.");
         return NONE_VAL;
     }
-    return jsEvalJsx(AS_STRING(args[0])->chars);
+    return jsEvalJsx(objStringChars(AS_STRING(args[0])));
 }
 
 static Value jsRenderToStringNative(int argCount, Value* args) {
@@ -39,7 +39,7 @@ static Value jsSsrNative(int argCount, Value* args) {
         runtimeError("js.ssr() requires a JSX string argument.");
         return NONE_VAL;
     }
-    return jsSsr(AS_STRING(args[0])->chars);
+    return jsSsr(objStringChars(AS_STRING(args[0])));
 }
 
 
@@ -50,7 +50,7 @@ static Value v8EvalNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     V8Engine* eng = v8GetDefaultEngine();
-    return v8Eval(eng, AS_STRING(args[0])->chars, "<eval>");
+    return v8Eval(eng, objStringChars(AS_STRING(args[0])), "<eval>");
 }
 
 static Value v8CallNative(int argCount, Value* args) {
@@ -60,7 +60,7 @@ static Value v8CallNative(int argCount, Value* args) {
     }
     V8Engine* eng = v8GetDefaultEngine();
     if (IS_STRING(args[0])) {
-        return v8CallFunction(eng, AS_STRING(args[0])->chars, argCount - 1, args + 1);
+        return v8CallFunction(eng, objStringChars(AS_STRING(args[0])), argCount - 1, args + 1);
     }
     return v8CallValue(eng, args[0], argCount - 1, args + 1);
 }
@@ -70,7 +70,7 @@ static Value v8RequireNative(int argCount, Value* args) {
         runtimeError("v8.require() requires a module name string.");
         return NONE_VAL;
     }
-    return v8RequireModule(v8GetDefaultEngine(), AS_STRING(args[0])->chars);
+    return v8RequireModule(v8GetDefaultEngine(), objStringChars(AS_STRING(args[0])));
 }
 
 static Value v8IsAvailableNative(int argCount, Value* args) {
@@ -90,7 +90,7 @@ static Value v8ValidateSyntaxNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     V8Engine* eng = v8GetDefaultEngine();
-    return BOOL_VAL(v8ValidateSyntax(eng, AS_STRING(args[0])->chars));
+    return BOOL_VAL(v8ValidateSyntax(eng, objStringChars(AS_STRING(args[0]))));
 }
 
 static Value v8GetLastErrorNative(int argCount, Value* args) {
@@ -113,7 +113,7 @@ static Value qjsParseNative(int argCount, Value* args) {
         runtimeError("parse() requires a JSON string argument.");
         return NONE_VAL;
     }
-    return qjsParse(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars);
+    return qjsParse(qjsGetDefaultRuntime(), objStringChars(AS_STRING(args[0])));
 }
 
 static Value qjsEvalFileNative(int argCount, Value* args) {
@@ -121,7 +121,7 @@ static Value qjsEvalFileNative(int argCount, Value* args) {
         runtimeError("eval_file() requires a file path string.");
         return NONE_VAL;
     }
-    return qjsEvalFile(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars);
+    return qjsEvalFile(qjsGetDefaultRuntime(), objStringChars(AS_STRING(args[0])));
 }
 
 static Value qjsSetGlobalNative(int argCount, Value* args) {
@@ -129,7 +129,7 @@ static Value qjsSetGlobalNative(int argCount, Value* args) {
         runtimeError("set_global() requires a variable name string and a value.");
         return NONE_VAL;
     }
-    qjsSetGlobal(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars, args[1]);
+    qjsSetGlobal(qjsGetDefaultRuntime(), objStringChars(AS_STRING(args[0])), args[1]);
     return NONE_VAL;
 }
 
@@ -138,7 +138,7 @@ static Value qjsGetGlobalNative(int argCount, Value* args) {
         runtimeError("get_global() requires a variable name string.");
         return NONE_VAL;
     }
-    return qjsGetGlobal(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars);
+    return qjsGetGlobal(qjsGetDefaultRuntime(), objStringChars(AS_STRING(args[0])));
 }
 
 static Value qjsRunEventLoopNative(int argCount, Value* args) {
@@ -162,7 +162,7 @@ static Value qjsEvalAsyncNative(int argCount, Value* args) {
         runtimeError("eval_async() requires a JavaScript source string.");
         return NONE_VAL;
     }
-    return qjsEvalAsync(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars, "<async>");
+    return qjsEvalAsync(qjsGetDefaultRuntime(), objStringChars(AS_STRING(args[0])), "<async>");
 }
 
 static Value quickjsRuntimeNative(int argCount, Value* args) {
@@ -203,7 +203,7 @@ static Value bunVersionNative(int argCount, Value* args) {
 }
 
 static Value bunInstallNative(int argCount, Value* args) {
-    const char* pkg = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0])->chars : NULL;
+    const char* pkg = (argCount >= 1 && IS_STRING(args[0])) ? objStringChars(AS_STRING(args[0])) : NULL;
     int r = bunInstall(pkg);
     return INT_VAL(r);
 }
@@ -213,8 +213,8 @@ static Value bunBuildNative(int argCount, Value* args) {
         runtimeError("bun.build() requires an entrypoint file path.");
         return NONE_VAL;
     }
-    const char* entry = AS_STRING(args[0])->chars;
-    const char* out = (argCount >= 2 && IS_STRING(args[1])) ? AS_STRING(args[1])->chars : NULL;
+    const char* entry = objStringChars(AS_STRING(args[0]));
+    const char* out = (argCount >= 2 && IS_STRING(args[1])) ? objStringChars(AS_STRING(args[1])) : NULL;
     int r = bunBuild(entry, out);
     return INT_VAL(r);
 }
@@ -224,7 +224,7 @@ static Value bunRunNative(int argCount, Value* args) {
         runtimeError("bun.run() requires a script file path.");
         return NONE_VAL;
     }
-    int r = bunRun(AS_STRING(args[0])->chars, 0, NULL);
+    int r = bunRun(objStringChars(AS_STRING(args[0])), 0, NULL);
     return INT_VAL(r);
 }
 
@@ -240,7 +240,7 @@ static Value wasmInstantiateNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     if (IS_STRING(args[0])) {
-        return wasmInstantiateFile(AS_STRING(args[0])->chars);
+        return wasmInstantiateFile(objStringChars(AS_STRING(args[0])));
     }
     if (IS_LIST(args[0])) {
         ObjList* list = AS_LIST(args[0]);
@@ -530,7 +530,7 @@ static Value protobufEncodeNative(int argCount, Value* args) {
 static Value protobufDecodeNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return OBJ_VAL(newDict());
     ObjString* s = AS_STRING(args[0]);
-    return protoDecodeMessage((const uint8_t*)s->chars, (size_t)s->length);
+    return protoDecodeMessage((const uint8_t*)objStringChars(s), (size_t)s->length);
 }
 
 // 28. grpc module
@@ -548,7 +548,7 @@ static Value grpcFrameNative(int argCount, Value* args) {
 static Value grpcUnframeNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return OBJ_VAL(copyString("", 0));
     ObjString* s = AS_STRING(args[0]);
-    return grpcUnframeMessage((const uint8_t*)s->chars, (size_t)s->length);
+    return grpcUnframeMessage((const uint8_t*)objStringChars(s), (size_t)s->length);
 }
 
 // 29. vectordb module

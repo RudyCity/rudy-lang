@@ -138,7 +138,7 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
             }
             if (dictGetByCString(kwDict, "type", &val)) {
                 if (IS_NATIVE(val) && AS_NATIVE(val)->name != NULL) {
-                    strncpy(def->typeName, AS_NATIVE(val)->name->chars, sizeof(def->typeName) - 1);
+                    strncpy(def->typeName, objStringChars(AS_NATIVE(val)->name), sizeof(def->typeName) - 1);
                 } else if (IS_STRING(val)) {
                     strncpy(def->typeName, AS_CSTRING(val), sizeof(def->typeName) - 1);
                 }
@@ -227,14 +227,14 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
                 if (matched != NULL) {
                     if (strcmp(matched->action, "store_true") == 0) {
                         for (int f = 0; f < ns->fieldCount; f++) {
-                            if (strcmp(ns->fieldKeys[f]->chars, matched->name) == 0) {
+                            if (strcmp(objStringChars(ns->fieldKeys[f]), matched->name) == 0) {
                                 ns->fieldVals[f] = BOOL_VAL(true);
                                 break;
                             }
                         }
                     } else if (strcmp(matched->action, "store_false") == 0) {
                         for (int f = 0; f < ns->fieldCount; f++) {
-                            if (strcmp(ns->fieldKeys[f]->chars, matched->name) == 0) {
+                            if (strcmp(objStringChars(ns->fieldKeys[f]), matched->name) == 0) {
                                 ns->fieldVals[f] = BOOL_VAL(false);
                                 break;
                             }
@@ -252,7 +252,7 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
                                 parsed = FLOAT_VAL(strtod(valStr, NULL));
                             }
                             for (int f = 0; f < ns->fieldCount; f++) {
-                                if (strcmp(ns->fieldKeys[f]->chars, matched->name) == 0) {
+                                if (strcmp(objStringChars(ns->fieldKeys[f]), matched->name) == 0) {
                                     ns->fieldVals[f] = parsed;
                                     break;
                                 }
@@ -274,14 +274,14 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
                 if (matched != NULL) {
                     if (strcmp(matched->action, "store_true") == 0) {
                         for (int f = 0; f < ns->fieldCount; f++) {
-                            if (strcmp(ns->fieldKeys[f]->chars, matched->name) == 0) {
+                            if (strcmp(objStringChars(ns->fieldKeys[f]), matched->name) == 0) {
                                 ns->fieldVals[f] = BOOL_VAL(true);
                                 break;
                             }
                         }
                     } else if (strcmp(matched->action, "store_false") == 0) {
                         for (int f = 0; f < ns->fieldCount; f++) {
-                            if (strcmp(ns->fieldKeys[f]->chars, matched->name) == 0) {
+                            if (strcmp(objStringChars(ns->fieldKeys[f]), matched->name) == 0) {
                                 ns->fieldVals[f] = BOOL_VAL(false);
                                 break;
                             }
@@ -299,7 +299,7 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
                                 parsed = FLOAT_VAL(strtod(valStr, NULL));
                             }
                             for (int f = 0; f < ns->fieldCount; f++) {
-                                if (strcmp(ns->fieldKeys[f]->chars, matched->name) == 0) {
+                                if (strcmp(objStringChars(ns->fieldKeys[f]), matched->name) == 0) {
                                     ns->fieldVals[f] = parsed;
                                     break;
                                 }
@@ -330,7 +330,7 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
                         parsed = FLOAT_VAL(strtod(argStr, NULL));
                     }
                     for (int f = 0; f < ns->fieldCount; f++) {
-                        if (strcmp(ns->fieldKeys[f]->chars, matched->name) == 0) {
+                        if (strcmp(objStringChars(ns->fieldKeys[f]), matched->name) == 0) {
                             ns->fieldVals[f] = parsed;
                             break;
                         }
@@ -348,7 +348,7 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
     }
 
     if (strcmp(methodName, "print_help") == 0) {
-        printf("usage: %s", p->prog ? p->prog->chars : "program");
+        printf("usage: %s", p->prog ? objStringChars(p->prog) : "program");
         for (int i = 0; i < p->argCount; i++) {
             if (!p->args[i].isPositional) {
                 if (p->args[i].shortFlag[0] != '\0') {
@@ -362,7 +362,7 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
         }
         printf("\n\n");
         if (p->description && p->description->length > 0) {
-            printf("%s\n\n", p->description->chars);
+            printf("%s\n\n", objStringChars(p->description));
         }
         printf("options:\n  -h, --help  show this help message and exit\n");
         for (int i = 0; i < p->argCount; i++) {
@@ -376,7 +376,7 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
             }
         }
         if (p->epilog && p->epilog->length > 0) {
-            printf("\n%s\n", p->epilog->chars);
+            printf("\n%s\n", objStringChars(p->epilog));
         }
         *outResult = NONE_VAL;
         return true;
@@ -385,15 +385,15 @@ bool callArgParserMethod(Value receiver, const char* methodName, int argCount, V
     if (strcmp(methodName, "format_help") == 0) {
         char buf[2048];
         int len = snprintf(buf, sizeof(buf), "usage: %s\n\n%s\n",
-                           p->prog ? p->prog->chars : "program",
-                           p->description ? p->description->chars : "");
+                           p->prog ? objStringChars(p->prog) : "program",
+                           p->description ? objStringChars(p->description) : "");
         *outResult = OBJ_VAL(copyString(buf, len));
         return true;
     }
 
     if (strcmp(methodName, "error") == 0) {
         const char* msg = (argCount > 0 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "unknown error";
-        runtimeError("%s: error: %s", p->prog ? p->prog->chars : "program", msg);
+        runtimeError("%s: error: %s", p->prog ? objStringChars(p->prog) : "program", msg);
         return false;
     }
 

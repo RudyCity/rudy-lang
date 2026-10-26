@@ -77,7 +77,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
                 if (IS_STRING(reqCols->items.values[k])) {
                     ObjString* target = AS_STRING(reqCols->items.values[k]);
                     for (int i = 0; i < df->numCols; i++) {
-                        if (strcmp(df->colNames[i]->chars, target->chars) == 0) {
+                        if (strcmp(objStringChars(df->colNames[i]), objStringChars(target)) == 0) {
                             subNames[outC] = df->colNames[i];
                             initValueArray(&subCols[outC]);
                             for (int j = 0; j < df->numRows; j++) {
@@ -104,7 +104,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
 
             int colIdx = -1;
             for (int i = 0; i < df->numCols; i++) {
-                if (strcmp(df->colNames[i]->chars, targetCol) == 0) {
+                if (strcmp(objStringChars(df->colNames[i]), targetCol) == 0) {
                     colIdx = i;
                     break;
                 }
@@ -161,7 +161,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
                 tableSet(&fe->channels, AS_STRING(args[0]), args[1]);
                 if (IS_STRING(args[1])) {
                     ObjString* s = AS_STRING(args[1]);
-                    flutterSendPlatformMessage(AS_CSTRING(args[0]), (const uint8_t*)s->chars, (size_t)s->length);
+                    flutterSendPlatformMessage(AS_CSTRING(args[0]), (const uint8_t*)objStringChars(s), (size_t)s->length);
                 }
                 *outResult = BOOL_VAL(true);
                 return true;

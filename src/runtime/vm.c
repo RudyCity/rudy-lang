@@ -75,16 +75,23 @@ InterpretResult run(void) {
                 else if (IS_STRING(frame->slots[slot])) {
                     /* Align with vmExecuteAdd STRING+INT: "a" += 1 -> "a1". */
                     ObjString* s = AS_STRING(frame->slots[slot]);
+                    /* KI-3 (P1-7 full): appending to a cons accumulator stays O(1). */
+                    if (s->isCons) {
+                        ObjString* res = newConsString(s, copyCString("1"));
+                        if (res == NULL) RUNTIME_ERROR("String result too long.");
+                        frame->slots[slot] = OBJ_VAL(res);
+                        break;
+                    }
                     int len = s->length + 1;
                     if (len <= RUDY_SSO_MAX) {
                         char ssoBuf[16];
-                        if (s->length > 0) memcpy(ssoBuf, s->chars, s->length);
+                        if (s->length > 0) memcpy(ssoBuf, objStringChars(s), s->length);
                         ssoBuf[s->length] = '1';
                         ssoBuf[len] = '\0';
                         frame->slots[slot] = OBJ_VAL(copyDynamicString(ssoBuf, len));
                     } else {
                         char* chars = ALLOCATE(char, len + 1);
-                        memcpy(chars, s->chars, s->length);
+                        memcpy(chars, objStringChars(s), s->length);
                         chars[s->length] = '1';
                         chars[len] = '\0';
                         frame->slots[slot] = OBJ_VAL(takeDynamicString(chars, len));
@@ -124,7 +131,7 @@ InterpretResult run(void) {
                 if (entry == NULL || entry->key == NULL) {
                     if (g != &vm.globals) entry = tableFindEntry(&vm.globals, name);
                     if (entry == NULL || entry->key == NULL) {
-                        RUNTIME_ERROR("Undefined variable '%s'.", name->chars);
+                        RUNTIME_ERROR("Undefined variable '%s'.", objStringChars(name));
                     }
                 }
                 if (g == &vm.globals) { name->cachedGlobalEntry = entry; name->cachedGlobalVersion = vm.globalsVersion; }
@@ -686,16 +693,23 @@ InterpretResult run(void) {
                 else if (IS_STRING(vm.stackTop[-1])) {
                     /* Align with vmExecuteAdd STRING+INT: "a" + 1 -> "a1". */
                     ObjString* s = AS_STRING(vm.stackTop[-1]);
+                    /* KI-3 (P1-7 full): appending to a cons accumulator stays O(1). */
+                    if (s->isCons) {
+                        ObjString* res = newConsString(s, copyCString("1"));
+                        if (res == NULL) RUNTIME_ERROR("String result too long.");
+                        vm.stackTop[-1] = OBJ_VAL(res);
+                        break;
+                    }
                     int len = s->length + 1;
                     if (len <= RUDY_SSO_MAX) {
                         char ssoBuf[16];
-                        if (s->length > 0) memcpy(ssoBuf, s->chars, s->length);
+                        if (s->length > 0) memcpy(ssoBuf, objStringChars(s), s->length);
                         ssoBuf[s->length] = '1';
                         ssoBuf[len] = '\0';
                         vm.stackTop[-1] = OBJ_VAL(copyDynamicString(ssoBuf, len));
                     } else {
                         char* chars = ALLOCATE(char, len + 1);
-                        memcpy(chars, s->chars, s->length);
+                        memcpy(chars, objStringChars(s), s->length);
                         chars[s->length] = '1';
                         chars[len] = '\0';
                         vm.stackTop[-1] = OBJ_VAL(takeDynamicString(chars, len));
@@ -783,7 +797,7 @@ InterpretResult run(void) {
                 int argCount = READ_BYTE();
                 Value receiver = vm.stackTop[-argCount - 1];
                 if (IS_LIST(receiver)) {
-                    if (argCount == 1 && method->length == 6 && method->chars[0] == 'a' && memcmp(method->chars, "append", 6) == 0) {
+                    if (argCount == 1 && method->length == 6 && objStringChars(method)[0] == 'a' && memcmp(objStringChars(method), "append", 6) == 0) {
                         ObjList* list = AS_LIST(receiver);
                         Value val = vm.stackTop[-1];
                         if (list->items.count < list->items.capacity) {
@@ -796,7 +810,7 @@ InterpretResult run(void) {
                         vm.stackTop--;
                         break;
                     }
-                    if (argCount == 0 && method->length == 3 && method->chars[0] == 'p' && memcmp(method->chars, "pop", 3) == 0) {
+                    if (argCount == 0 && method->length == 3 && objStringChars(method)[0] == 'p' && memcmp(objStringChars(method), "pop", 3) == 0) {
                         ObjList* list = AS_LIST(receiver);
                         if (list->items.count > 0) {
                             vm.stackTop[-1] = list->items.values[--list->items.count];

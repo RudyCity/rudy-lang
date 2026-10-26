@@ -73,7 +73,7 @@ static void appendFormattedType(char* buf, size_t bufSize, size_t* pos, Value va
     if (*pos >= bufSize - 1) return;
     if (IS_NATIVE(val)) {
         ObjNative* nat = AS_NATIVE(val);
-        const char* name = (nat->name && nat->name->chars) ? nat->name->chars : "Any";
+        const char* name = (nat->name && objStringChars(nat->name)) ? objStringChars(nat->name) : "Any";
         size_t len = strlen(name);
         if (*pos + len < bufSize - 1) {
             memcpy(buf + *pos, name, len);
@@ -83,7 +83,7 @@ static void appendFormattedType(char* buf, size_t bufSize, size_t* pos, Value va
     } else if (IS_STRING(val)) {
         ObjString* str = AS_STRING(val);
         if (*pos + str->length < bufSize - 1) {
-            memcpy(buf + *pos, str->chars, str->length);
+            memcpy(buf + *pos, objStringChars(str), str->length);
             *pos += str->length;
             buf[*pos] = '\0';
         }
@@ -288,7 +288,7 @@ bool vmExecuteGetIndex(void) {
         int64_t index = AS_INT(indexVal);
         if ((uint64_t)index < (uint64_t)str->length) {
             vm.stackTop -= 2;
-            uint8_t c = (uint8_t)str->chars[index];
+            uint8_t c = (uint8_t)objStringChars(str)[index];
             push(OBJ_VAL(vm.asciiChars[c]));
             return true;
         }
@@ -298,7 +298,7 @@ bool vmExecuteGetIndex(void) {
             return false;
         }
         vm.stackTop -= 2;
-        uint8_t c = (uint8_t)str->chars[index];
+        uint8_t c = (uint8_t)objStringChars(str)[index];
         push(OBJ_VAL(vm.asciiChars[c]));
         return true;
     } else if (IS_TENSOR(receiver)) {
@@ -343,10 +343,10 @@ bool vmExecuteGetIndex(void) {
         const char* baseName = "type";
         if (IS_NATIVE(receiver)) {
             ObjNative* nat = AS_NATIVE(receiver);
-            if (nat->name && nat->name->chars) baseName = nat->name->chars;
+            if (nat->name && objStringChars(nat->name)) baseName = objStringChars(nat->name);
         } else if (IS_CLASS(receiver)) {
             ObjClass* klass = AS_CLASS(receiver);
-            if (klass->name && klass->name->chars) baseName = klass->name->chars;
+            if (klass->name && objStringChars(klass->name)) baseName = objStringChars(klass->name);
         } else if (IS_STRING(receiver)) {
             baseName = AS_CSTRING(receiver);
         }
@@ -517,7 +517,7 @@ bool vmExecuteSlice(void) {
                         capacity = GROW_CAPACITY(oldCap);
                         buf = GROW_ARRAY(char, buf, oldCap, capacity);
                     }
-                    buf[count++] = str->chars[i];
+                    buf[count++] = objStringChars(str)[i];
                 }
             }
         } else {
@@ -528,7 +528,7 @@ bool vmExecuteSlice(void) {
                         capacity = GROW_CAPACITY(oldCap);
                         buf = GROW_ARRAY(char, buf, oldCap, capacity);
                     }
-                    buf[count++] = str->chars[i];
+                    buf[count++] = objStringChars(str)[i];
                 }
             }
         }
@@ -581,7 +581,7 @@ bool vmExecuteUnpack(uint8_t count) {
             return false;
         }
         for (int i = count - 1; i >= 0; i--) {
-            char buf[2] = { str->chars[i], '\0' };
+            char buf[2] = { objStringChars(str)[i], '\0' };
             push(OBJ_VAL(copyString(buf, 1)));
         }
         return true;
@@ -667,7 +667,7 @@ bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
 
         // 1. Push trailing fixed characters in reverse order
         for (int i = total - 1; i >= total - (int)after; i--) {
-            char buf[2] = { str->chars[i], '\0' };
+            char buf[2] = { objStringChars(str)[i], '\0' };
             push(OBJ_VAL(copyString(buf, 1)));
         }
 
@@ -675,13 +675,13 @@ bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
         ObjList* starList = newList();
         push(OBJ_VAL(starList));
         for (int i = (int)before; i < (int)before + starCount; i++) {
-            char buf[2] = { str->chars[i], '\0' };
+            char buf[2] = { objStringChars(str)[i], '\0' };
             listAppend(starList, OBJ_VAL(copyString(buf, 1)));
         }
 
         // 3. Push leading fixed characters in reverse order
         for (int i = (int)before - 1; i >= 0; i--) {
-            char buf[2] = { str->chars[i], '\0' };
+            char buf[2] = { objStringChars(str)[i], '\0' };
             push(OBJ_VAL(copyString(buf, 1)));
         }
 
@@ -747,7 +747,7 @@ bool vmExecuteIn(void) {
     } else if (IS_STRING(container) && IS_STRING(elem)) {
         ObjString* haystack = AS_STRING(container);
         ObjString* needle = AS_STRING(elem);
-        push(BOOL_VAL(strstr(haystack->chars, needle->chars) != NULL));
+        push(BOOL_VAL(strstr(objStringChars(haystack), objStringChars(needle)) != NULL));
         return true;
     } else if (IS_INSTANCE(container)) {
         ObjInstance* inst = AS_INSTANCE(container);

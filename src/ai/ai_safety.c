@@ -67,7 +67,7 @@ static Value watermarkerBiasLogits(ObjDict* dict, int argCount, Value* args) {
     uint64_t seed = 42;
     if (dictGetByCString(dict, "secret_key", &secVal) && IS_STRING(secVal)) {
         ObjString* s = AS_STRING(secVal);
-        for (int i = 0; i < s->length; i++) seed = seed * 31 + (uint8_t)s->chars[i];
+        for (int i = 0; i < s->length; i++) seed = seed * 31 + (uint8_t)objStringChars(s)[i];
     }
     double gamma = dictGetByCString(dict, "gamma", &gamVal) ? AS_NUMBER(gamVal) : 0.5;
     double delta = dictGetByCString(dict, "delta", &delVal) ? AS_NUMBER(delVal) : 2.0;
@@ -122,7 +122,7 @@ static Value watermarkerDetect(ObjDict* dict, int argCount, Value* args) {
     uint64_t seed = 42;
     if (dictGetByCString(dict, "secret_key", &secVal) && IS_STRING(secVal)) {
         ObjString* s = AS_STRING(secVal);
-        for (int i = 0; i < s->length; i++) seed = seed * 31 + (uint8_t)s->chars[i];
+        for (int i = 0; i < s->length; i++) seed = seed * 31 + (uint8_t)objStringChars(s)[i];
     }
     double gamma = dictGetByCString(dict, "gamma", &gamVal) ? AS_NUMBER(gamVal) : 0.5;
     uint64_t hashKey = dictGetByCString(dict, "hash_key", &hashVal) ? (uint64_t)AS_NUMBER(hashVal) : 15485863ULL;

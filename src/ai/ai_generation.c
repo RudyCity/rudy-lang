@@ -548,9 +548,9 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
         generateRmdlText(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
     if (!resStr) resStr = copyString("", 0);
     if (noThink) {
-        *outResult = OBJ_VAL(stripThinkingFromText(resStr->chars));
+        *outResult = OBJ_VAL(stripThinkingFromText(objStringChars(resStr)));
     } else if (thinkingOnly) {
-        *outResult = OBJ_VAL(extractThinkingFromText(resStr->chars));
+        *outResult = OBJ_VAL(extractThinkingFromText(objStringChars(resStr)));
     } else {
         *outResult = OBJ_VAL(resStr);
     }

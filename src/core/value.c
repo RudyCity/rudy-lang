@@ -62,7 +62,7 @@ bool valuesEqual(Value a, Value b) {
                 } else if (strA->hash != strB->hash) {
                     return false;
                 }
-                return memcmp(strA->chars, strB->chars, strA->length) == 0;
+                return memcmp(objStringChars(strA), objStringChars(strB), strA->length) == 0;
             }
 
             if (objA->type == OBJ_BYTES) {

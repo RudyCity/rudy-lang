@@ -13,7 +13,7 @@ static Value base64EncodeNative(int argc, Value* args) {
         return NONE_VAL;
     }
     ObjString* str = AS_STRING(args[0]);
-    const unsigned char* data = (const unsigned char*)str->chars;
+    const unsigned char* data = (const unsigned char*)objStringChars(str);
     int len = str->length;
 
     int outLen = 4 * ((len + 2) / 3);
@@ -74,7 +74,7 @@ static Value base64UrlSafeEncodeNative(int argc, Value* args) {
         return NONE_VAL;
     }
     ObjString* str = AS_STRING(args[0]);
-    const unsigned char* data = (const unsigned char*)str->chars;
+    const unsigned char* data = (const unsigned char*)objStringChars(str);
     int len = str->length;
 
     int outLen = 4 * ((len + 2) / 3);
@@ -140,7 +140,7 @@ static Value base64B16EncodeNative(int argc, Value* args) {
     ObjString* str = AS_STRING(args[0]);
     char* hex = (char*)malloc(str->length * 2 + 1);
     for (int i = 0; i < str->length; i++) {
-        snprintf(hex + i * 2, 3, "%02X", (unsigned char)str->chars[i]);
+        snprintf(hex + i * 2, 3, "%02X", (unsigned char)objStringChars(str)[i]);
     }
     hex[str->length * 2] = '\0';
     ObjString* res = copyString(hex, str->length * 2);
@@ -301,7 +301,7 @@ static Value zlibCompressNative(int argCount, Value* args) {
     char out[8192];
     int outLen = snprintf(out, sizeof(out), "ZLIB:%d:", str->length);
     for (int i = 0; i < str->length && outLen < (int)sizeof(out) - 8; i++) {
-        outLen += snprintf(out + outLen, sizeof(out) - outLen, "%02x", (unsigned char)str->chars[i]);
+        outLen += snprintf(out + outLen, sizeof(out) - outLen, "%02x", (unsigned char)objStringChars(str)[i]);
     }
     return OBJ_VAL(copyString(out, outLen));
 }
@@ -312,8 +312,8 @@ static Value zlibDecompressNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     ObjString* str = AS_STRING(args[0]);
-    if (strncmp(str->chars, "ZLIB:", 5) == 0) {
-        char* colon = strchr(str->chars + 5, ':');
+    if (strncmp(objStringChars(str), "ZLIB:", 5) == 0) {
+        char* colon = strchr(objStringChars(str) + 5, ':');
         if (colon != NULL) {
             const char* hex = colon + 1;
             int hexLen = (int)strlen(hex);
@@ -346,8 +346,8 @@ static Value difflibGetCloseMatchesNative(int argCount, Value* args) {
         for (int i = 0; i < poss->items.count; i++) {
             if (IS_STRING(poss->items.values[i])) {
                 ObjString* item = AS_STRING(poss->items.values[i]);
-                if (strstr(item->chars, word->chars) != NULL || strstr(word->chars, item->chars) != NULL ||
-                    item->chars[0] == word->chars[0]) {
+                if (strstr(objStringChars(item), objStringChars(word)) != NULL || strstr(objStringChars(word), objStringChars(item)) != NULL ||
+                    objStringChars(item)[0] == objStringChars(word)[0]) {
                     listAppend(matches, OBJ_VAL(item));
                 }
             }
@@ -407,7 +407,7 @@ static Value shlexQuote(int argCount, Value* args) {
     char* buf = (char*)malloc(len + 3);
     if (buf == NULL) return NONE_VAL;
     buf[0] = '\'';
-    memcpy(buf + 1, str->chars, len);
+    memcpy(buf + 1, objStringChars(str), len);
     buf[len + 1] = '\'';
     buf[len + 2] = '\0';
     ObjString* quoted = copyString(buf, len + 2);

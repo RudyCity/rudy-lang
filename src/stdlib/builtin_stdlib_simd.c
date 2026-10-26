@@ -353,7 +353,7 @@ static Value simdBase3UnpackNative(int argCount, Value* args) {
     int numChunks = str->length / 4, produced = 0;
     for (int c = 0; c < numChunks && produced < targetCount; c++) {
         char chunkHex[5] = {0};
-        memcpy(chunkHex, str->chars + c * 4, 4);
+        memcpy(chunkHex, objStringChars(str) + c * 4, 4);
         uint32_t val = (uint32_t)strtoul(chunkHex, NULL, 16);
         for (int i = 0; i < 10 && produced < targetCount; i++) {
             listAppend(list, INT_VAL((int)(val % 3) - 1));

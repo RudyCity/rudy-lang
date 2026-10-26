@@ -758,7 +758,7 @@ static Value collectionsDeque(int argCount, Value* args) {
     } else if (IS_STRING(iterVal)) {
         ObjString* str = AS_STRING(iterVal);
         for (int i = 0; i < str->length; i++) {
-            dequeAppendInternal(rb, OBJ_VAL(copyString(&str->chars[i], 1)), maxlen);
+            dequeAppendInternal(rb, OBJ_VAL(copyString(&objStringChars(str)[i], 1)), maxlen);
         }
     }
 

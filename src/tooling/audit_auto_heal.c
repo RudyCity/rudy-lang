@@ -67,8 +67,8 @@ Value reactSelfHealNative(int argCount, Value* args) {
         dictGet(cDict, OBJ_VAL(rStr("method")), &cMethodVal);
 
         if (!IS_STRING(cActionVal)) continue;
-        const char* reqPath = AS_STRING(cActionVal)->chars;
-        const char* reqMethod = IS_STRING(cMethodVal) ? AS_STRING(cMethodVal)->chars : "GET";
+        const char* reqPath = objStringChars(AS_STRING(cActionVal));
+        const char* reqMethod = IS_STRING(cMethodVal) ? objStringChars(AS_STRING(cMethodVal)) : "GET";
 
         bool pathExists = false;
         bool methodMatches = false;
@@ -83,9 +83,9 @@ Value reactSelfHealNative(int argCount, Value* args) {
             dictGet(rDict, OBJ_VAL(rStr("path")), &rPathVal);
             dictGet(rDict, OBJ_VAL(rStr("method")), &rMethodVal);
 
-            if (IS_STRING(rPathVal) && strcmp(AS_STRING(rPathVal)->chars, reqPath) == 0) {
+            if (IS_STRING(rPathVal) && strcmp(objStringChars(AS_STRING(rPathVal)), reqPath) == 0) {
                 pathExists = true;
-                if (IS_STRING(rMethodVal) && _stricmp(AS_STRING(rMethodVal)->chars, reqMethod) == 0) {
+                if (IS_STRING(rMethodVal) && _stricmp(objStringChars(AS_STRING(rMethodVal)), reqMethod) == 0) {
                     methodMatches = true;
                     break;
                 }
@@ -163,7 +163,7 @@ Value reactSelfHealNative(int argCount, Value* args) {
         Value rPathVal = NONE_VAL;
         dictGet(rDict, OBJ_VAL(rStr("path")), &rPathVal);
         if (IS_STRING(rPathVal)) {
-            const char* rp = AS_STRING(rPathVal)->chars;
+            const char* rp = objStringChars(AS_STRING(rPathVal));
             if (strstr(rp, "/admin") != NULL || strstr(rp, "/billing") != NULL || strstr(rp, "/secure") != NULL) {
                 Value guardVal = NONE_VAL;
                 bool hasGuard = dictGet(rDict, OBJ_VAL(rStr("guard")), &guardVal) && !IS_NONE(guardVal);

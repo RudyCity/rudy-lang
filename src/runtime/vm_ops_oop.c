@@ -14,7 +14,7 @@ bool vmExecuteGetProperty(ObjString* name) {
                 if (IS_PROPERTY(propVal)) {
                     ObjProperty* prop = AS_PROPERTY(propVal);
                     if (IS_NONE(prop->getter)) {
-                        runtimeError("Unreadable attribute '%s'.", name->chars);
+                        runtimeError("Unreadable attribute '%s'.", objStringChars(name));
                         return false;
                     }
                     return callValue(prop->getter, 0);
@@ -87,7 +87,7 @@ bool vmExecuteGetProperty(ObjString* name) {
             return true;
         }
 
-        if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
+        if (name->length != 11 || memcmp(objStringChars(name), "__getattr__", 11) != 0) {
             ObjClass* _mstart_gaKlass = instance->klass;
         for (int _idx_gaKlass = 0; _idx_gaKlass < _mstart_gaKlass->mroCount; _idx_gaKlass++) {
             ObjClass* gaKlass = _mstart_gaKlass->mro[_idx_gaKlass];
@@ -103,16 +103,16 @@ bool vmExecuteGetProperty(ObjString* name) {
                 }
         }
 
-        runtimeError("Undefined property '%s'.", name->chars);
+        runtimeError("Undefined property '%s'.", objStringChars(name));
         return false;
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
-        if (strcmp(name->chars, "__name__") == 0) {
+        if (strcmp(objStringChars(name), "__name__") == 0) {
             pop();
             push(OBJ_VAL(klass->name));
             return true;
         }
-        if (strcmp(name->chars, "__base__") == 0) {
+        if (strcmp(objStringChars(name), "__base__") == 0) {
             pop();
             push(klass->superclass ? OBJ_VAL(klass->superclass) : NONE_VAL);
             return true;
@@ -123,7 +123,7 @@ bool vmExecuteGetProperty(ObjString* name) {
             push(value);
             return true;
         }
-        runtimeError("Class '%s' has no attribute '%s'.", klass->name->chars, name->chars);
+        runtimeError("Class '%s' has no attribute '%s'.", objStringChars(klass->name), objStringChars(name));
         return false;
     } else if (IS_RECORD(receiver)) {
         ObjRecord* rec = AS_RECORD(receiver);
@@ -134,7 +134,7 @@ bool vmExecuteGetProperty(ObjString* name) {
                 return true;
             }
         }
-        runtimeError("Undefined record field '%s'.", name->chars);
+        runtimeError("Undefined record field '%s'.", objStringChars(name));
         return false;
     } else if (IS_MODULE(receiver)) {
         ObjModule* module = AS_MODULE(receiver);
@@ -150,7 +150,7 @@ bool vmExecuteGetProperty(ObjString* name) {
             push(value);
             return true;
         }
-        runtimeError("Module has no attribute '%s'.", name->chars);
+        runtimeError("Module has no attribute '%s'.", objStringChars(name));
         return false;
     } else if (IS_ENUM(receiver)) {
         ObjEnum* ed = AS_ENUM(receiver);
@@ -160,12 +160,12 @@ bool vmExecuteGetProperty(ObjString* name) {
             push(val);
             return true;
         }
-        runtimeError("Enum '%s' has no member '%s'.", ed->name->chars, name->chars);
+        runtimeError("Enum '%s' has no member '%s'.", objStringChars(ed->name), objStringChars(name));
         return false;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
         Value val;
-        if (dictGetByCString(dict, name->chars, &val)) {
+        if (dictGetByCString(dict, objStringChars(name), &val)) {
             pop();
             push(val);
             return true;
@@ -205,7 +205,7 @@ bool vmExecuteSetProperty(ObjString* name) {
                 if (IS_PROPERTY(propVal)) {
                     ObjProperty* prop = AS_PROPERTY(propVal);
                     if (IS_NONE(prop->setter)) {
-                        runtimeError("can't set attribute '%s'.", name->chars);
+                        runtimeError("can't set attribute '%s'.", objStringChars(name));
                         return false;
                     }
                     return callValue(prop->setter, 1);
@@ -259,7 +259,7 @@ bool vmExecuteSetProperty(ObjString* name) {
                     for (int s = 0; s < sl->items.count; s++) {
                         if (IS_STRING(sl->items.values[s])) {
                             ObjString* item = AS_STRING(sl->items.values[s]);
-                            if (item->length == name->length && memcmp(item->chars, name->chars, name->length) == 0) {
+                            if (item->length == name->length && memcmp(objStringChars(item), objStringChars(name), name->length) == 0) {
                                 slotAllowed = true;
                                 break;
                             }
@@ -271,7 +271,7 @@ bool vmExecuteSetProperty(ObjString* name) {
         }
         pop();
         if (hasSlots && !slotAllowed) {
-            runtimeError("'%s' object has no attribute '%s' (not in __slots__).", instance->klass->name->chars, name->chars);
+            runtimeError("'%s' object has no attribute '%s' (not in __slots__).", objStringChars(instance->klass->name), objStringChars(name));
             return false;
         }
 
@@ -318,7 +318,7 @@ bool vmExecuteSetProperty(ObjString* name) {
                 return true;
             }
         }
-        runtimeError("Undefined record field '%s'.", name->chars);
+        runtimeError("Undefined record field '%s'.", objStringChars(name));
         return false;
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
@@ -589,7 +589,7 @@ bool vmExecuteDeleteProperty(ObjString* name) {
                 if (IS_PROPERTY(propVal)) {
                     ObjProperty* prop = AS_PROPERTY(propVal);
                     if (IS_NONE(prop->deleter)) {
-                        runtimeError("can't delete attribute '%s'.", name->chars);
+                        runtimeError("can't delete attribute '%s'.", objStringChars(name));
                         return false;
                     }
                     return callValue(prop->deleter, 0);
@@ -609,7 +609,7 @@ bool vmExecuteDeleteProperty(ObjString* name) {
             }
         }
         if (!tableDelete(&instance->fields, name)) {
-            runtimeError("Undefined property '%s'.", name->chars);
+            runtimeError("Undefined property '%s'.", objStringChars(name));
             return false;
         }
         vm.stackTop[-1] = NONE_VAL;

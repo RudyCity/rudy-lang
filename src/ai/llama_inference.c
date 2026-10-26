@@ -62,7 +62,7 @@ static bool checkStopTokens(const char* buf, size_t bufLen, ObjList* stopTokens,
         if (IS_STRING(stopTokens->items.values[i])) {
             ObjString* st = AS_STRING(stopTokens->items.values[i]);
             if (st->length > 0 && (size_t)st->length <= bufLen) {
-                if (memcmp(buf + bufLen - st->length, st->chars, (size_t)st->length) == 0) {
+                if (memcmp(buf + bufLen - st->length, objStringChars(st), (size_t)st->length) == 0) {
                     if (outTrimLen) *outTrimLen = (size_t)st->length;
                     return true;
                 }

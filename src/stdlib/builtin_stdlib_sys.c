@@ -53,7 +53,7 @@ static Value tokenizerBpeEncodeNative(int argCount, Value* args) {
         for (int v = 0; v < vocab_size; v++) {
             if (IS_STRING(vocab->items.values[v])) {
                 ObjString* vs = AS_STRING(vocab->items.values[v]);
-                if (vs->length == wlen && strncmp(vs->chars, word_buf, wlen) == 0) {
+                if (vs->length == wlen && strncmp(objStringChars(vs), word_buf, wlen) == 0) {
                     matched_id = v;
                     break;
                 }
@@ -88,14 +88,14 @@ static Value tokenizerBpeDecodeNative(int argCount, Value* args) {
         if (tid < 0 || tid >= vocab_size || !IS_STRING(vocab->items.values[tid])) continue;
         ObjString* vs = AS_STRING(vocab->items.values[tid]);
 
-        if (strcmp(vs->chars, "<|end|>") == 0) break;
+        if (strcmp(objStringChars(vs), "<|end|>") == 0) break;
 
         if (buf_len > 0 && buf_len < (int)sizeof(buf) - 1) {
             buf[buf_len++] = ' ';
         }
         int cpy = vs->length < ((int)sizeof(buf) - 1 - buf_len) ? vs->length : ((int)sizeof(buf) - 1 - buf_len);
         if (cpy > 0) {
-            memcpy(buf + buf_len, vs->chars, cpy);
+            memcpy(buf + buf_len, objStringChars(vs), cpy);
             buf_len += cpy;
         }
     }

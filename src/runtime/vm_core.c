@@ -44,7 +44,7 @@ void raiseException(Value exceptionVal) {
         // If handler has a type filter, check if exception matches type or class
         bool matches = true;
         if (handler->exType != NULL) {
-            matches = vmExceptionMatches(exceptionVal, handler->exType->chars);
+            matches = vmExceptionMatches(exceptionVal, objStringChars(handler->exType));
         }
 
         vm.tryHandlerCount--;

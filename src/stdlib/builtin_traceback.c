@@ -90,7 +90,7 @@ static Value tbFormatStack(int argCount, Value* args) {
         if (!fn) continue;
         size_t instruction = (frame->ip > fn->chunk.code) ? (frame->ip - fn->chunk.code - 1) : 0;
         int line = (instruction < (size_t)fn->chunk.count) ? fn->chunk.lines[instruction] : 0;
-        const char* fnName = fn->name ? fn->name->chars : "<script>";
+        const char* fnName = fn->name ? objStringChars(fn->name) : "<script>";
 
         char lineBuf[256];
         snprintf(lineBuf, sizeof(lineBuf), "  File \"%s\", line %d, in %s\n", curFile, line, fnName);

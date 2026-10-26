@@ -209,7 +209,7 @@ Value reactPatchNative(int argCount, Value* args) {
         Value typeVal = NONE_VAL;
         dictGet(patch, OBJ_VAL(rStr("type")), &typeVal);
         if (!IS_STRING(typeVal)) continue;
-        const char* pType = AS_STRING(typeVal)->chars;
+        const char* pType = objStringChars(AS_STRING(typeVal));
 
         if (strcmp(pType, "UPDATE_PROPS") == 0 && IS_DICT(rootNode)) {
             Value setPropsVal = NONE_VAL;
@@ -310,8 +310,8 @@ Value reactTestRequestNative(int argCount, Value* args) {
     }
 
     ObjList* routes = AS_LIST(args[0]);
-    const char* method = AS_STRING(args[1])->chars;
-    const char* path = AS_STRING(args[2])->chars;
+    const char* method = objStringChars(AS_STRING(args[1]));
+    const char* path = objStringChars(AS_STRING(args[2]));
 
     bool pathFound = false;
     ObjDict* matchedRoute = NULL;
@@ -327,10 +327,10 @@ Value reactTestRequestNative(int argCount, Value* args) {
         dictGet(rDict, OBJ_VAL(rStr("method")), &rMethodVal);
 
         if (IS_STRING(rPathVal)) {
-            const char* rPath = AS_STRING(rPathVal)->chars;
+            const char* rPath = objStringChars(AS_STRING(rPathVal));
             if (matchPath(rPath, path)) {
                 pathFound = true;
-                if (IS_STRING(rMethodVal) && _stricmp(AS_STRING(rMethodVal)->chars, method) == 0) {
+                if (IS_STRING(rMethodVal) && _stricmp(objStringChars(AS_STRING(rMethodVal)), method) == 0) {
                     matchedRoute = rDict;
                     break;
                 }

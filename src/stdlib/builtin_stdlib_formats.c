@@ -21,15 +21,15 @@ static Value bz2CompressNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     ObjString* str = AS_STRING(args[0]);
     char buf[512];
-    snprintf(buf, sizeof(buf), "BZ2:%s", str->chars);
+    snprintf(buf, sizeof(buf), "BZ2:%s", objStringChars(str));
     return OBJ_VAL(copyString(buf, (int)strlen(buf)));
 }
 
 static Value bz2DecompressNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     ObjString* str = AS_STRING(args[0]);
-    if (strncmp(str->chars, "BZ2:", 4) == 0) {
-        return OBJ_VAL(copyString(str->chars + 4, str->length - 4));
+    if (strncmp(objStringChars(str), "BZ2:", 4) == 0) {
+        return OBJ_VAL(copyString(objStringChars(str) + 4, str->length - 4));
     }
     return OBJ_VAL(str);
 }
@@ -38,15 +38,15 @@ static Value lzmaCompressNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     ObjString* str = AS_STRING(args[0]);
     char buf[512];
-    snprintf(buf, sizeof(buf), "XZ:%s", str->chars);
+    snprintf(buf, sizeof(buf), "XZ:%s", objStringChars(str));
     return OBJ_VAL(copyString(buf, (int)strlen(buf)));
 }
 
 static Value lzmaDecompressNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     ObjString* str = AS_STRING(args[0]);
-    if (strncmp(str->chars, "XZ:", 3) == 0) {
-        return OBJ_VAL(copyString(str->chars + 3, str->length - 3));
+    if (strncmp(objStringChars(str), "XZ:", 3) == 0) {
+        return OBJ_VAL(copyString(objStringChars(str) + 3, str->length - 3));
     }
     return OBJ_VAL(str);
 }
@@ -173,7 +173,7 @@ static Value structCalcSizeNative(int argCount, Value* args) {
         runtimeError("calcsize() requires a format string argument.");
         return NONE_VAL;
     }
-    const char* fmt = AS_STRING(args[0])->chars;
+    const char* fmt = objStringChars(AS_STRING(args[0]));
     StructFmtItem items[256];
     int totalBytes = 0;
     if (parseStructFormat(fmt, NULL, items, 256, &totalBytes) < 0) {
@@ -187,7 +187,7 @@ static Value structPackNative(int argCount, Value* args) {
         runtimeError("pack() requires a format string as the first argument.");
         return NONE_VAL;
     }
-    const char* fmt = AS_STRING(args[0])->chars;
+    const char* fmt = objStringChars(AS_STRING(args[0]));
     bool isLittle = true;
     StructFmtItem items[256];
     int totalBytes = 0;
@@ -221,7 +221,7 @@ static Value structPackNative(int argCount, Value* args) {
             }
             ObjString* s = AS_STRING(args[argIdx++]);
             int copyLen = s->length < count ? s->length : count;
-            memcpy(buf + offset, s->chars, (size_t)copyLen);
+            memcpy(buf + offset, objStringChars(s), (size_t)copyLen);
             offset += count;
             continue;
         }
@@ -320,9 +320,9 @@ static Value structUnpackNative(int argCount, Value* args) {
         runtimeError("unpack() requires a format string and a bytes/string buffer.");
         return NONE_VAL;
     }
-    const char* fmt = AS_STRING(args[0])->chars;
+    const char* fmt = objStringChars(AS_STRING(args[0]));
     ObjString* bufStr = AS_STRING(args[1]);
-    const unsigned char* buf = (const unsigned char*)bufStr->chars;
+    const unsigned char* buf = (const unsigned char*)objStringChars(bufStr);
     int bufLen = bufStr->length;
 
     bool isLittle = true;

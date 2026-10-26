@@ -44,7 +44,7 @@ bool pyHandleModuleInvoke(ObjModule* module, ObjString* name, int argCount) {
 
     Value fn = pyModuleResolveAttr(module, name);
     if (IS_NONE(fn)) {
-        runtimeError("Module '%s' has no function '%s'.", module->name->chars, name->chars);
+        runtimeError("Module '%s' has no function '%s'.", objStringChars(module->name), objStringChars(name));
         return false;
     }
 
@@ -148,14 +148,14 @@ bool pyHandleInvokeKw(Value receiver, ObjString* method, int posArgCount) {
     if (IS_MODULE(receiver)) {
         fnVal = pyModuleResolveAttr(AS_MODULE(receiver), method);
         if (IS_NONE(fnVal)) {
-            runtimeError("Module '%s' has no function '%s'.", AS_MODULE(receiver)->name->chars, method->chars);
+            runtimeError("Module '%s' has no function '%s'.", objStringChars(AS_MODULE(receiver)->name), objStringChars(method));
             return false;
         }
     } else if (IS_DICT(receiver)) {
         Value getArgs[2] = { receiver, OBJ_VAL(method) };
         fnVal = pythonGetAttrNative(2, getArgs);
         if (IS_NONE(fnVal)) {
-            runtimeError("Python object has no method '%s'.", method->chars);
+            runtimeError("Python object has no method '%s'.", objStringChars(method));
             return false;
         }
     } else {

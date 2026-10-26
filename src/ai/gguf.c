@@ -269,7 +269,7 @@ Value ggufLoadNative(int argCount, Value* args) {
         runtimeError("gguf.load(file_path, [gpu_layers]) requires a string path.");
         return NONE_VAL;
     }
-    const char* path = AS_STRING(args[0])->chars;
+    const char* path = objStringChars(AS_STRING(args[0]));
     int nGpuLayers = 99; // Default: 100% offload all layers to CUDA GPU
     if (argCount >= 2 && IS_INT(args[1])) nGpuLayers = (int)AS_INT(args[1]);
     if (argCount >= 2 && IS_NUMBER(args[1])) nGpuLayers = (int)AS_NUMBER(args[1]);

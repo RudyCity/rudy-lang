@@ -249,7 +249,7 @@ static Value globEscapeNative(int argCount, Value* args) {
 
     size_t pos = 0;
     for (int i = 0; i < str->length; i++) {
-        char c = str->chars[i];
+        char c = objStringChars(str)[i];
         if (c == '*' || c == '?' || c == '[') {
             buf[pos++] = '[';
             buf[pos++] = c;

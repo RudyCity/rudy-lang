@@ -25,19 +25,19 @@ static Value countNextNative(int argCount, Value* args) {
     Value currVal = NONE_VAL;
     Value stepVal = INT_VAL(1);
     for (int i = 0; i < inst->fieldCount; i++) {
-        if (strcmp(inst->fieldKeys[i]->chars, "current") == 0) currVal = inst->fieldVals[i];
-        if (strcmp(inst->fieldKeys[i]->chars, "step") == 0) stepVal = inst->fieldVals[i];
+        if (strcmp(objStringChars(inst->fieldKeys[i]), "current") == 0) currVal = inst->fieldVals[i];
+        if (strcmp(objStringChars(inst->fieldKeys[i]), "step") == 0) stepVal = inst->fieldVals[i];
     }
     Value ret = currVal;
     if (IS_INT(currVal) && IS_INT(stepVal)) {
         Value nextVal = INT_VAL(AS_INT(currVal) + AS_INT(stepVal));
         for (int i = 0; i < inst->fieldCount; i++) {
-            if (strcmp(inst->fieldKeys[i]->chars, "current") == 0) inst->fieldVals[i] = nextVal;
+            if (strcmp(objStringChars(inst->fieldKeys[i]), "current") == 0) inst->fieldVals[i] = nextVal;
         }
     } else {
         Value nextVal = FLOAT_VAL(AS_NUMBER(currVal) + AS_NUMBER(stepVal));
         for (int i = 0; i < inst->fieldCount; i++) {
-            if (strcmp(inst->fieldKeys[i]->chars, "current") == 0) inst->fieldVals[i] = nextVal;
+            if (strcmp(objStringChars(inst->fieldKeys[i]), "current") == 0) inst->fieldVals[i] = nextVal;
         }
     }
     return ret;
@@ -73,10 +73,10 @@ static Value cycleNextNative(int argCount, Value* args) {
     ObjList* list = NULL;
     int idx = 0;
     for (int i = 0; i < inst->fieldCount; i++) {
-        if (strcmp(inst->fieldKeys[i]->chars, "list") == 0 && IS_LIST(inst->fieldVals[i])) {
+        if (strcmp(objStringChars(inst->fieldKeys[i]), "list") == 0 && IS_LIST(inst->fieldVals[i])) {
             list = AS_LIST(inst->fieldVals[i]);
         }
-        if (strcmp(inst->fieldKeys[i]->chars, "index") == 0 && IS_INT(inst->fieldVals[i])) {
+        if (strcmp(objStringChars(inst->fieldKeys[i]), "index") == 0 && IS_INT(inst->fieldVals[i])) {
             idx = (int)AS_INT(inst->fieldVals[i]);
         }
     }
@@ -88,7 +88,7 @@ static Value cycleNextNative(int argCount, Value* args) {
     Value item = list->items.values[idx % list->items.count];
     idx++;
     for (int i = 0; i < inst->fieldCount; i++) {
-        if (strcmp(inst->fieldKeys[i]->chars, "index") == 0) inst->fieldVals[i] = INT_VAL(idx);
+        if (strcmp(objStringChars(inst->fieldKeys[i]), "index") == 0) inst->fieldVals[i] = INT_VAL(idx);
     }
     return item;
 }
@@ -123,8 +123,8 @@ static Value repeatNextNative(int argCount, Value* args) {
     Value val = NONE_VAL;
     int64_t rem = -1;
     for (int i = 0; i < inst->fieldCount; i++) {
-        if (strcmp(inst->fieldKeys[i]->chars, "val") == 0) val = inst->fieldVals[i];
-        if (strcmp(inst->fieldKeys[i]->chars, "rem") == 0 && IS_INT(inst->fieldVals[i])) {
+        if (strcmp(objStringChars(inst->fieldKeys[i]), "val") == 0) val = inst->fieldVals[i];
+        if (strcmp(objStringChars(inst->fieldKeys[i]), "rem") == 0 && IS_INT(inst->fieldVals[i])) {
             rem = AS_INT(inst->fieldVals[i]);
         }
     }
@@ -136,7 +136,7 @@ static Value repeatNextNative(int argCount, Value* args) {
     if (rem > 0) {
         rem--;
         for (int i = 0; i < inst->fieldCount; i++) {
-            if (strcmp(inst->fieldKeys[i]->chars, "rem") == 0) inst->fieldVals[i] = INT_VAL(rem);
+            if (strcmp(objStringChars(inst->fieldKeys[i]), "rem") == 0) inst->fieldVals[i] = INT_VAL(rem);
         }
     }
     return val;
@@ -235,8 +235,8 @@ static Value itertoolsAccumulate(int argCount, Value* args) {
                 ObjString* s2 = AS_STRING(val);
                 int len = s1->length + s2->length;
                 char* buf = (char*)malloc(len + 1);
-                memcpy(buf, s1->chars, s1->length);
-                memcpy(buf + s1->length, s2->chars, s2->length);
+                memcpy(buf, objStringChars(s1), s1->length);
+                memcpy(buf + s1->length, objStringChars(s2), s2->length);
                 buf[len] = '\0';
                 total = OBJ_VAL(copyDynamicString(buf, len));
                 free(buf);

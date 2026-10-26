@@ -161,7 +161,7 @@ static Value builtinType(int argCount, Value* args) {
                 case OBJ_NATIVE:       typeName = "builtin_function"; break;
                 case OBJ_FILE:         typeName = "file"; break;
                 case OBJ_CLASS:        typeName = "type"; break;
-                case OBJ_INSTANCE:     typeName = AS_INSTANCE(val)->klass->name->chars; break;
+                case OBJ_INSTANCE:     typeName = objStringChars(AS_INSTANCE(val)->klass->name); break;
                 case OBJ_BOUND_METHOD: typeName = "method"; break;
                 case OBJ_MODULE:       typeName = "module"; break;
                 case OBJ_TENSOR:       typeName = "tensor"; break;
@@ -470,7 +470,7 @@ static Value builtinWriteFile(int argCount, Value* args) {
     HANDLE hFile = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (hFile != INVALID_HANDLE_VALUE) {
         DWORD bytesWritten = 0;
-        WriteFile(hFile, content->chars, (DWORD)content->length, &bytesWritten, NULL);
+        WriteFile(hFile, objStringChars(content), (DWORD)content->length, &bytesWritten, NULL);
         CloseHandle(hFile);
         return BOOL_VAL(true);
     }
@@ -482,7 +482,7 @@ static Value builtinWriteFile(int argCount, Value* args) {
         return NONE_VAL;
     }
     setvbuf(file, NULL, _IOFBF, 65536);
-    fwrite(content->chars, sizeof(char), content->length, file);
+    fwrite(objStringChars(content), sizeof(char), content->length, file);
     fclose(file);
     return BOOL_VAL(true);
 }
@@ -500,7 +500,7 @@ static Value builtinAppendFile(int argCount, Value* args) {
     if (hFile != INVALID_HANDLE_VALUE) {
         SetFilePointer(hFile, 0, NULL, FILE_END);
         DWORD bytesWritten = 0;
-        WriteFile(hFile, content->chars, (DWORD)content->length, &bytesWritten, NULL);
+        WriteFile(hFile, objStringChars(content), (DWORD)content->length, &bytesWritten, NULL);
         CloseHandle(hFile);
         return BOOL_VAL(true);
     }
@@ -512,7 +512,7 @@ static Value builtinAppendFile(int argCount, Value* args) {
         return NONE_VAL;
     }
     setvbuf(file, NULL, _IOFBF, 65536);
-    fwrite(content->chars, sizeof(char), content->length, file);
+    fwrite(objStringChars(content), sizeof(char), content->length, file);
     fclose(file);
     return BOOL_VAL(true);
 }
@@ -622,7 +622,7 @@ Value builtinBytes(int argCount, Value* args) {
         return OBJ_VAL(allocateBytes(NULL, length));
     } else if (IS_STRING(arg)) {
         ObjString* str = AS_STRING(arg);
-        return OBJ_VAL(allocateBytes((const uint8_t*)str->chars, str->length));
+        return OBJ_VAL(allocateBytes((const uint8_t*)objStringChars(str), str->length));
     } else if (IS_BYTES(arg)) {
         ObjBytes* src = AS_BYTES(arg);
         return OBJ_VAL(allocateBytes(src->bytes, src->length));
@@ -673,7 +673,7 @@ Value builtinByteArray(int argCount, Value* args) {
         ObjString* str = AS_STRING(arg);
         ObjByteArray* ba = allocateByteArray(str->length);
         ba->count = str->length;
-        memcpy(ba->bytes, str->chars, str->length);
+        memcpy(ba->bytes, objStringChars(str), str->length);
         return OBJ_VAL(ba);
     } else if (IS_BYTES(arg)) {
         ObjBytes* src = AS_BYTES(arg);
@@ -709,7 +709,7 @@ Value builtinList(int argCount, Value* args) {
             for (int i = 0; i < src->items.count; i++) listAppend(list, src->items.values[i]);
         } else if (IS_STRING(v)) {
             ObjString* s = AS_STRING(v);
-            for (int i = 0; i < s->length; i++) listAppend(list, OBJ_VAL(copyString(&s->chars[i], 1)));
+            for (int i = 0; i < s->length; i++) listAppend(list, OBJ_VAL(copyString(&objStringChars(s)[i], 1)));
         } else if (IS_DICT(v)) {
             ObjDict* d = AS_DICT(v);
             for (int i = 0; i < d->capacity; i++) {
@@ -808,7 +808,7 @@ static Value builtinTuple(int argCount, Value* args) {
             ObjString* str = AS_STRING(args[0]);
             ObjTuple* tuple = newTuple(str->length);
             for (int i = 0; i < str->length; i++) {
-                tuple->items.values[i] = OBJ_VAL(copyString(&str->chars[i], 1));
+                tuple->items.values[i] = OBJ_VAL(copyString(&objStringChars(str)[i], 1));
             }
             return OBJ_VAL(tuple);
         }
@@ -836,7 +836,7 @@ static Value builtinSet(int argCount, Value* args) {
             }
         } else if (IS_STRING(args[0])) {
             ObjString* str = AS_STRING(args[0]);
-            for (int i = 0; i < str->length; i++) setSet(set, OBJ_VAL(copyString(&str->chars[i], 1)));
+            for (int i = 0; i < str->length; i++) setSet(set, OBJ_VAL(copyString(&objStringChars(str)[i], 1)));
         }
     }
     pop(); // set
@@ -973,7 +973,7 @@ static bool checkIsInstance(Value val, Value typeVal) {
 
     if (IS_NATIVE(typeVal)) {
         ObjNative* nat = AS_NATIVE(typeVal);
-        const char* name = nat->name ? nat->name->chars : "";
+        const char* name = nat->name ? objStringChars(nat->name) : "";
         if (strcmp(name, "int") == 0) return IS_INT(val) || IS_BOOL(val);
         if (strcmp(name, "float") == 0) return IS_FLOAT(val);
         if (strcmp(name, "str") == 0) return IS_STRING(val);
@@ -1287,11 +1287,11 @@ static Value builtinCompile(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) { runtimeError("compile() requires source string"); return NONE_VAL; }
     ObjString* source = AS_STRING(args[0]);
     ObjString* mode = (argCount >= 3 && IS_STRING(args[2])) ? AS_STRING(args[2]) : copyString("exec", 4);
-    if (strcmp(mode->chars, "eval") == 0) {
-        ObjFunction* fn = compileExpression(source->chars);
+    if (strcmp(objStringChars(mode), "eval") == 0) {
+        ObjFunction* fn = compileExpression(objStringChars(source));
         return fn ? OBJ_VAL(fn) : NONE_VAL;
     } else {
-        ObjFunction* fn = compile(source->chars);
+        ObjFunction* fn = compile(objStringChars(source));
         return fn ? OBJ_VAL(fn) : NONE_VAL;
     }
 }
@@ -1303,11 +1303,11 @@ static Value builtinHelp(int argCount, Value* args) {
     }
     Value target = args[0];
     if (IS_CLASS(target)) {
-        printf("Help on class %s:\n", AS_CLASS(target)->name->chars);
+        printf("Help on class %s:\n", objStringChars(AS_CLASS(target)->name));
     } else if (IS_FUNCTION(target)) {
-        printf("Help on function %s:\n", AS_FUNCTION(target)->name->chars);
+        printf("Help on function %s:\n", objStringChars(AS_FUNCTION(target)->name));
     } else if (IS_NATIVE(target)) {
-        printf("Help on built-in function %s:\n", AS_NATIVE(target)->name->chars);
+        printf("Help on built-in function %s:\n", objStringChars(AS_NATIVE(target)->name));
     } else {
         Value typeVal = builtinType(1, &target);
         printf("Help on object of type %s\n", AS_CSTRING(typeVal));

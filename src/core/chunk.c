@@ -89,7 +89,7 @@ static void serializeValue(FILE* f, Value val) {
                 ObjString* s = (ObjString*)obj;
                 uint32_t len = (uint32_t)s->length;
                 fwrite(&len, sizeof(uint32_t), 1, f);
-                fwrite(s->chars, sizeof(char), len, f);
+                fwrite(objStringChars(s), sizeof(char), len, f);
             } else if (objType == OBJ_FUNCTION) {
                 ObjFunction* fn = (ObjFunction*)obj;
                 uint32_t arity = (uint32_t)fn->arity;
@@ -102,7 +102,7 @@ static void serializeValue(FILE* f, Value val) {
                 if (fn->name != NULL) {
                     uint32_t nlen = (uint32_t)fn->name->length;
                     fwrite(&nlen, sizeof(uint32_t), 1, f);
-                    fwrite(fn->name->chars, sizeof(char), nlen, f);
+                    fwrite(objStringChars(fn->name), sizeof(char), nlen, f);
                 } else {
                     uint32_t nlen = 0;
                     fwrite(&nlen, sizeof(uint32_t), 1, f);

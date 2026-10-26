@@ -192,7 +192,7 @@ void printObject(Value value) {
             if (func->name == NULL) {
                 printf("<script>");
             } else {
-                printf("<function %s>", func->name->chars);
+                printf("<function %s>", objStringChars(func->name));
             }
             break;
         }
@@ -201,7 +201,7 @@ void printObject(Value value) {
             if (func->name == NULL) {
                 printf("<script>");
             } else {
-                printf("<function %s>", func->name->chars);
+                printf("<function %s>", objStringChars(func->name));
             }
             break;
         }
@@ -210,7 +210,7 @@ void printObject(Value value) {
             break;
         case OBJ_NATIVE: {
             ObjNative* native = AS_NATIVE(value);
-            printf("<built-in function %s>", native->name ? native->name->chars : "native");
+            printf("<built-in function %s>", native->name ? objStringChars(native->name) : "native");
             break;
         }
         case OBJ_FILE: {
@@ -220,15 +220,15 @@ void printObject(Value value) {
         }
         case OBJ_CLASS: {
             ObjClass* klass = AS_CLASS(value);
-            printf("<class '%s'>", klass->name->chars);
+            printf("<class '%s'>", objStringChars(klass->name));
             break;
         }
         case OBJ_INSTANCE: {
             ObjInstance* inst = AS_INSTANCE(value);
-            if (inst->klass && inst->klass->name && strcmp(inst->klass->name->chars, "Namespace") == 0) {
+            if (inst->klass && inst->klass->name && strcmp(objStringChars(inst->klass->name), "Namespace") == 0) {
                 printf("Namespace(");
                 for (int i = 0; i < inst->fieldCount; i++) {
-                    printf("%s=", inst->fieldKeys[i]->chars);
+                    printf("%s=", objStringChars(inst->fieldKeys[i]));
                     printValue(inst->fieldVals[i]);
                     if (i < inst->fieldCount - 1) printf(", ");
                 }
@@ -240,14 +240,14 @@ void printObject(Value value) {
                 } else if (vmInvokeDunder0(value, "__repr__", &strRes) && IS_STRING(strRes)) {
                     printf("%s", AS_CSTRING(strRes));
                 } else {
-                    printf("<%s object at %p>", inst->klass->name->chars, (void*)inst);
+                    printf("<%s object at %p>", objStringChars(inst->klass->name), (void*)inst);
                 }
             }
             break;
         }
         case OBJ_BOUND_METHOD: {
             ObjBoundMethod* bm = AS_BOUND_METHOD(value);
-            printf("<bound method %s of ", bm->method->function->name->chars);
+            printf("<bound method %s of ", objStringChars(bm->method->function->name));
             printValue(bm->receiver);
             printf(">");
             break;
@@ -259,18 +259,18 @@ void printObject(Value value) {
             ObjRegexMatch* m = AS_REGEX_MATCH(value);
             int start = (m->groupCount > 0 && m->starts != NULL) ? m->starts[0] : 0;
             int end = (m->groupCount > 0 && m->ends != NULL) ? m->ends[0] : 0;
-            const char* matchStr = (m->groupCount > 0 && m->groups && m->groups[0]) ? m->groups[0]->chars : "";
+            const char* matchStr = (m->groupCount > 0 && m->groups && m->groups[0]) ? objStringChars(m->groups[0]) : "";
             printf("<re.Match object; span=(%d, %d), match='%s'>", start, end, matchStr);
             break;
         }
         case OBJ_ARG_PARSER: {
             ObjArgParser* p = AS_ARG_PARSER(value);
-            printf("<ArgumentParser prog='%s'>", p->prog ? p->prog->chars : "");
+            printf("<ArgumentParser prog='%s'>", p->prog ? objStringChars(p->prog) : "");
             break;
         }
         case OBJ_MODULE: {
             ObjModule* mod = AS_MODULE(value);
-            printf("<module '%s'>", mod->name->chars);
+            printf("<module '%s'>", objStringChars(mod->name));
             break;
         }
         case OBJ_TENSOR: {
@@ -285,7 +285,7 @@ void printObject(Value value) {
         }
         case OBJ_GENERATOR: {
             ObjGenerator* gen = AS_GENERATOR(value);
-            printf("<generator object %s at %p>", gen->closure->function->name ? gen->closure->function->name->chars : "gen", (void*)gen);
+            printf("<generator object %s at %p>", gen->closure->function->name ? objStringChars(gen->closure->function->name) : "gen", (void*)gen);
             break;
         }
         case OBJ_FFI_LIB: {
@@ -325,14 +325,14 @@ void printObject(Value value) {
         }
         case OBJ_RECORD_DEF: {
             ObjRecordDef* def = AS_RECORD_DEF(value);
-            printf("<record %s>", def->name->chars);
+            printf("<record %s>", objStringChars(def->name));
             break;
         }
         case OBJ_RECORD: {
             ObjRecord* rec = AS_RECORD(value);
-            printf("%s(", rec->def->name->chars);
+            printf("%s(", objStringChars(rec->def->name));
             for (int i = 0; i < rec->def->fieldCount; i++) {
-                printf("%s=", rec->def->fieldNames[i]->chars);
+                printf("%s=", objStringChars(rec->def->fieldNames[i]));
                 printValue(rec->fields[i]);
                 if (i < rec->def->fieldCount - 1) printf(", ");
             }
@@ -351,12 +351,12 @@ void printObject(Value value) {
         }
         case OBJ_ENUM: {
             ObjEnum* e = AS_ENUM(value);
-            printf("<enum %s>", e->name->chars);
+            printf("<enum %s>", objStringChars(e->name));
             break;
         }
         case OBJ_SUPERVISOR: {
             ObjSupervisor* sup = AS_SUPERVISOR(value);
-            printf("<Supervisor strategy='%s' count=%d>", sup->strategy->chars, sup->supervisedActors.count);
+            printf("<Supervisor strategy='%s' count=%d>", objStringChars(sup->strategy), sup->supervisedActors.count);
             break;
         }
         case OBJ_RING_BUFFER: {
@@ -371,17 +371,17 @@ void printObject(Value value) {
         }
         case OBJ_FLUTTER_ENGINE: {
             ObjFlutterEngine* fe = AS_FLUTTER_ENGINE(value);
-            printf("<FlutterEngine dir='%s' running=%s>", fe->projectDir->chars, fe->isRunning ? "True" : "False");
+            printf("<FlutterEngine dir='%s' running=%s>", objStringChars(fe->projectDir), fe->isRunning ? "True" : "False");
             break;
         }
         case OBJ_WEBSOCKET_SERVER: {
             ObjWebSocketServer* ws = AS_WEBSOCKET_SERVER(value);
-            printf("<WebSocketServer host='%s' port=%d running=%s>", ws->host->chars, ws->port, ws->isRunning ? "True" : "False");
+            printf("<WebSocketServer host='%s' port=%d running=%s>", objStringChars(ws->host), ws->port, ws->isRunning ? "True" : "False");
             break;
         }
         case OBJ_GUI_WINDOW: {
             ObjGuiWindow* win = AS_GUI_WINDOW(value);
-            printf("<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
+            printf("<GuiWindow title='%s' size=%dx%d open=%s>", objStringChars(win->title), win->width, win->height, win->isOpen ? "True" : "False");
             break;
         }
         case OBJ_GGUF_MODEL: {
@@ -394,7 +394,7 @@ void printObject(Value value) {
         case OBJ_LLAMA_MODEL: {
             ObjLlamaModel* lm = AS_LLAMA_MODEL(value);
             printf("<LlamaModel path='%s' vocab_size=%lld ctx=%lld layers=%lld>",
-                   lm->path ? lm->path->chars : "", (long long)lm->vocabSize, (long long)lm->contextLength, (long long)lm->layerCount);
+                   lm->path ? objStringChars(lm->path) : "", (long long)lm->vocabSize, (long long)lm->contextLength, (long long)lm->layerCount);
             break;
         }
         case OBJ_LLAMA_CONTEXT: {
@@ -460,7 +460,7 @@ char* objectToStringAlloc(Value value) {
         case OBJ_STRING: {
             ObjString* s = AS_STRING(value);
             char* str = (char*)malloc(s->length + 1);
-            memcpy(str, s->chars, s->length);
+            memcpy(str, objStringChars(s), s->length);
             str[s->length] = '\0';
             return str;
         }
@@ -646,14 +646,14 @@ char* objectToStringAlloc(Value value) {
         case OBJ_FUNCTION:
         case OBJ_CLOSURE: {
             ObjFunction* func = OBJ_TYPE(value) == OBJ_FUNCTION ? AS_FUNCTION(value) : AS_CLOSURE(value)->function;
-            const char* name = func->name ? func->name->chars : "script";
+            const char* name = func->name ? objStringChars(func->name) : "script";
             char* buffer = (char*)malloc(strlen(name) + 32);
             sprintf(buffer, "<function %s>", name);
             return buffer;
         }
         case OBJ_NATIVE: {
             ObjNative* nat = AS_NATIVE(value);
-            const char* name = nat->name ? nat->name->chars : "native";
+            const char* name = nat->name ? objStringChars(nat->name) : "native";
             char* buffer = (char*)malloc(strlen(name) + 32);
             sprintf(buffer, "<built-in function %s>", name);
             return buffer;
@@ -661,12 +661,12 @@ char* objectToStringAlloc(Value value) {
         case OBJ_CLASS: {
             ObjClass* k = AS_CLASS(value);
             char* buffer = (char*)malloc(k->name->length + 32);
-            sprintf(buffer, "<class '%s'>", k->name->chars);
+            sprintf(buffer, "<class '%s'>", objStringChars(k->name));
             return buffer;
         }
         case OBJ_INSTANCE: {
             ObjInstance* inst = AS_INSTANCE(value);
-            if (inst->klass && inst->klass->name && strcmp(inst->klass->name->chars, "Namespace") == 0) {
+            if (inst->klass && inst->klass->name && strcmp(objStringChars(inst->klass->name), "Namespace") == 0) {
                 size_t cap = 128;
                 char* buffer = (char*)malloc(cap);
                 strcpy(buffer, "Namespace(");
@@ -678,7 +678,7 @@ char* objectToStringAlloc(Value value) {
                         cap = needed * 2;
                         buffer = (char*)realloc(buffer, cap);
                     }
-                    len += sprintf(buffer + len, "%s=%s%s", inst->fieldKeys[i]->chars, valStr, (i < inst->fieldCount - 1) ? ", " : "");
+                    len += sprintf(buffer + len, "%s=%s%s", objStringChars(inst->fieldKeys[i]), valStr, (i < inst->fieldCount - 1) ? ", " : "");
                     free(valStr);
                 }
                 strcat(buffer, ")");
@@ -696,14 +696,14 @@ char* objectToStringAlloc(Value value) {
                 return _strdup(AS_CSTRING(strRes));
             }
             char* buffer = (char*)malloc(inst->klass->name->length + 64);
-            sprintf(buffer, "<%s object at %p>", inst->klass->name->chars, (void*)inst);
+            sprintf(buffer, "<%s object at %p>", objStringChars(inst->klass->name), (void*)inst);
             return buffer;
         }
         case OBJ_REGEX_MATCH: {
             ObjRegexMatch* m = AS_REGEX_MATCH(value);
             int start = (m->groupCount > 0 && m->starts != NULL) ? m->starts[0] : 0;
             int end = (m->groupCount > 0 && m->ends != NULL) ? m->ends[0] : 0;
-            const char* matchStr = (m->groupCount > 0 && m->groups && m->groups[0]) ? m->groups[0]->chars : "";
+            const char* matchStr = (m->groupCount > 0 && m->groups && m->groups[0]) ? objStringChars(m->groups[0]) : "";
             char* buffer = (char*)malloc(strlen(matchStr) + 128);
             sprintf(buffer, "<re.Match object; span=(%d, %d), match='%s'>", start, end, matchStr);
             return buffer;
@@ -712,13 +712,13 @@ char* objectToStringAlloc(Value value) {
             ObjArgParser* p = AS_ARG_PARSER(value);
             size_t progLen = p->prog ? p->prog->length : 0;
             char* buffer = (char*)malloc(progLen + 32);
-            sprintf(buffer, "<ArgumentParser prog='%s'>", p->prog ? p->prog->chars : "");
+            sprintf(buffer, "<ArgumentParser prog='%s'>", p->prog ? objStringChars(p->prog) : "");
             return buffer;
         }
         case OBJ_MODULE: {
             ObjModule* m = AS_MODULE(value);
             char* buffer = (char*)malloc(m->name->length + 32);
-            sprintf(buffer, "<module '%s'>", m->name->chars);
+            sprintf(buffer, "<module '%s'>", objStringChars(m->name));
             return buffer;
         }
         case OBJ_TENSOR: {
@@ -776,23 +776,23 @@ char* objectToStringAlloc(Value value) {
         case OBJ_RECORD_DEF: {
             ObjRecordDef* def = AS_RECORD_DEF(value);
             char* buffer = (char*)malloc(def->name->length + 32);
-            sprintf(buffer, "<record %s>", def->name->chars);
+            sprintf(buffer, "<record %s>", objStringChars(def->name));
             return buffer;
         }
         case OBJ_RECORD: {
             ObjRecord* rec = AS_RECORD(value);
             size_t cap = rec->def->name->length + 32;
             char* buffer = (char*)malloc(cap);
-            sprintf(buffer, "%s(", rec->def->name->chars);
+            sprintf(buffer, "%s(", objStringChars(rec->def->name));
             size_t len = strlen(buffer);
             for (int i = 0; i < rec->def->fieldCount; i++) {
                 char* fieldStr = valueToStringAlloc(rec->fields[i]);
-                size_t needed = len + strlen(rec->def->fieldNames[i]->chars) + strlen(fieldStr) + 8;
+                size_t needed = len + strlen(objStringChars(rec->def->fieldNames[i])) + strlen(fieldStr) + 8;
                 if (needed >= cap) {
                     cap = needed * 2;
                     buffer = (char*)realloc(buffer, cap);
                 }
-                sprintf(buffer + len, "%s=%s%s", rec->def->fieldNames[i]->chars, fieldStr, (i < rec->def->fieldCount - 1) ? ", " : "");
+                sprintf(buffer + len, "%s=%s%s", objStringChars(rec->def->fieldNames[i]), fieldStr, (i < rec->def->fieldCount - 1) ? ", " : "");
                 len = strlen(buffer);
                 free(fieldStr);
             }
@@ -814,13 +814,13 @@ char* objectToStringAlloc(Value value) {
         case OBJ_ENUM: {
             ObjEnum* e = AS_ENUM(value);
             char* buffer = (char*)malloc(e->name->length + 32);
-            sprintf(buffer, "<enum %s>", e->name->chars);
+            sprintf(buffer, "<enum %s>", objStringChars(e->name));
             return buffer;
         }
         case OBJ_SUPERVISOR: {
             ObjSupervisor* sup = AS_SUPERVISOR(value);
             char* buffer = (char*)malloc(sup->strategy->length + 64);
-            sprintf(buffer, "<Supervisor strategy='%s' count=%d>", sup->strategy->chars, sup->supervisedActors.count);
+            sprintf(buffer, "<Supervisor strategy='%s' count=%d>", objStringChars(sup->strategy), sup->supervisedActors.count);
             return buffer;
         }
         case OBJ_RING_BUFFER: {
@@ -838,24 +838,24 @@ char* objectToStringAlloc(Value value) {
         case OBJ_FLUTTER_ENGINE: {
             ObjFlutterEngine* fe = AS_FLUTTER_ENGINE(value);
             char* buffer = (char*)malloc(fe->projectDir->length + 64);
-            sprintf(buffer, "<FlutterEngine dir='%s' running=%s>", fe->projectDir->chars, fe->isRunning ? "True" : "False");
+            sprintf(buffer, "<FlutterEngine dir='%s' running=%s>", objStringChars(fe->projectDir), fe->isRunning ? "True" : "False");
             return buffer;
         }
         case OBJ_WEBSOCKET_SERVER: {
             ObjWebSocketServer* ws = AS_WEBSOCKET_SERVER(value);
             char* buffer = (char*)malloc(ws->host->length + 64);
-            sprintf(buffer, "<WebSocketServer host='%s' port=%d running=%s>", ws->host->chars, ws->port, ws->isRunning ? "True" : "False");
+            sprintf(buffer, "<WebSocketServer host='%s' port=%d running=%s>", objStringChars(ws->host), ws->port, ws->isRunning ? "True" : "False");
             return buffer;
         }
         case OBJ_GUI_WINDOW: {
             ObjGuiWindow* win = AS_GUI_WINDOW(value);
             char* buffer = (char*)malloc(win->title->length + 64);
-            sprintf(buffer, "<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
+            sprintf(buffer, "<GuiWindow title='%s' size=%dx%d open=%s>", objStringChars(win->title), win->width, win->height, win->isOpen ? "True" : "False");
             return buffer;
         }
         case OBJ_LLAMA_MODEL: {
             ObjLlamaModel* lm = AS_LLAMA_MODEL(value);
-            const char* p = lm->path ? lm->path->chars : "";
+            const char* p = lm->path ? objStringChars(lm->path) : "";
             char* buffer = (char*)malloc(strlen(p) + 128);
             sprintf(buffer, "<LlamaModel path='%s' vocab_size=%lld ctx=%lld layers=%lld>",
                     p, (long long)lm->vocabSize, (long long)lm->contextLength, (long long)lm->layerCount);
@@ -870,7 +870,7 @@ char* objectToStringAlloc(Value value) {
         case OBJ_BOUND_METHOD: {
             ObjBoundMethod* bm = AS_BOUND_METHOD(value);
             const char* name = bm->method->function->name
-                               ? bm->method->function->name->chars
+                               ? objStringChars(bm->method->function->name)
                                : "?";
             char* buffer = (char*)malloc(strlen(name) + 32);
             sprintf(buffer, "<bound method %s>", name);

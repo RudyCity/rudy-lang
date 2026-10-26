@@ -418,7 +418,7 @@ static Value bpeEncodeRankBased(const char* text, int textLen,
                 if (e->isOccupied && !e->isTombstone && IS_STRING(e->key)) {
                     ObjString* sKey = AS_STRING(e->key);
                     if (cursor + sKey->length <= textLen &&
-                        memcmp(text + cursor, sKey->chars, sKey->length) == 0) {
+                        memcmp(text + cursor, objStringChars(sKey), sKey->length) == 0) {
                         tokenBuf[tokenCount++] = (int64_t)AS_NUMBER(e->value);
                         cursor += sKey->length;
                         matchedSpecial = true;
@@ -438,7 +438,7 @@ static Value bpeEncodeRankBased(const char* text, int textLen,
                     if (e->isOccupied && !e->isTombstone && IS_STRING(e->key)) {
                         ObjString* sKey = AS_STRING(e->key);
                         if (cursor + sKey->length <= textLen &&
-                            memcmp(text + cursor, sKey->chars, sKey->length) == 0) {
+                            memcmp(text + cursor, objStringChars(sKey), sKey->length) == 0) {
                             isNextSpecial = true;
                             break;
                         }
@@ -534,7 +534,7 @@ static Value bpeEncodeGreedy(const char* text, int textLen,
                 if (e->isOccupied && !e->isTombstone && IS_STRING(e->key)) {
                     ObjString* sKey = AS_STRING(e->key);
                     if (cursor + sKey->length <= textLen &&
-                        memcmp(text + cursor, sKey->chars, sKey->length) == 0) {
+                        memcmp(text + cursor, objStringChars(sKey), sKey->length) == 0) {
                         tokenBuf[tokenCount++] = (int64_t)AS_NUMBER(e->value);
                         cursor += sKey->length;
                         matchedSpecial = true;
@@ -662,8 +662,8 @@ Value bpeDecodeTokens(ObjDict* tokDict, Value tokensVal) {
         int64_t id = ids[i];
         if (id >= 0 && id < idToToken->items.count && IS_STRING(idToToken->items.values[id])) {
             ObjString* s = AS_STRING(idToToken->items.values[id]);
-            if (s->length == 6 && s->chars[0] == '<' && s->chars[1] == '0' && s->chars[2] == 'x' && s->chars[5] == '>') {
-                char hex[3] = {s->chars[3], s->chars[4], '\0'};
+            if (s->length == 6 && objStringChars(s)[0] == '<' && objStringChars(s)[1] == '0' && objStringChars(s)[2] == 'x' && objStringChars(s)[5] == '>') {
+                char hex[3] = {objStringChars(s)[3], objStringChars(s)[4], '\0'};
                 char byteChar = (char)strtol(hex, NULL, 16);
                 if (len + 2 >= cap) {
                     cap = cap * 2 + 16;
@@ -684,14 +684,14 @@ Value bpeDecodeTokens(ObjDict* tokDict, Value tokensVal) {
                 while (p < plen) {
                     size_t charLen = 0;
                     size_t startByte = p;
-                    int cp = utf8NextCodepoint(s->chars, plen, &p, &charLen);
+                    int cp = utf8NextCodepoint(objStringChars(s), plen, &p, &charLen);
                     if (cp < 0) break;
                     int b = gpt2CodepointToByte(cp);
                     if (b >= 0) {
                         buf[len++] = (char)(uint8_t)b;
                     } else {
                         for (size_t k = 0; k < charLen; k++) {
-                            buf[len++] = s->chars[startByte + k];
+                            buf[len++] = objStringChars(s)[startByte + k];
                         }
                     }
                     if (len + 16 >= cap) {
@@ -740,7 +740,7 @@ bool tokenizerDispatchMethod(Value receiver, const char* methodName, int argCoun
             return false;
         }
         ObjString* s = AS_STRING(args[0]);
-        *outResult = bpeEncodeText(d, s->chars, s->length);
+        *outResult = bpeEncodeText(d, objStringChars(s), s->length);
         return true;
     }
 

@@ -52,7 +52,7 @@ static void rudyCrashSignalHandler(int sig) {
     if (vm.frameCount > 0) {
         CallFrame* frame = &vm.frames[vm.frameCount - 1];
         ObjFunction* fn = frame->closure ? frame->closure->function : NULL;
-        fprintf(stderr, "Active Frame: %d | Function: %s\n", vm.frameCount, (fn && fn->name) ? fn->name->chars : "<script/native>");
+        fprintf(stderr, "Active Frame: %d | Function: %s\n", vm.frameCount, (fn && fn->name) ? objStringChars(fn->name) : "<script/native>");
     } else {
         fprintf(stderr, "VM state: idle or pre-initialization\n");
     }

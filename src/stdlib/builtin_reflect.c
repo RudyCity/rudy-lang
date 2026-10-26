@@ -11,7 +11,7 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name || 
                 (instance->fieldKeys[i]->length == name->length && 
-                 memcmp(instance->fieldKeys[i]->chars, name->chars, name->length) == 0)) {
+                 memcmp(objStringChars(instance->fieldKeys[i]), objStringChars(name), name->length) == 0)) {
                 *outVal = instance->fieldVals[i];
                 return true;
             }
@@ -34,7 +34,7 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
             
         }
 
-        if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
+        if (name->length != 11 || memcmp(objStringChars(name), "__getattr__", 11) != 0) {
             ObjClass* _startClass2 = instance->klass;
             for (int _mIdx = 0; _mIdx < _startClass2->mroCount; _mIdx++) {
                 ObjClass* gaKlass = _startClass2->mro[_mIdx];
@@ -75,14 +75,14 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
         return tableGet(&mod->globals, name, outVal);
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
-        if (dictGetByCString(dict, name->chars, outVal)) {
+        if (dictGetByCString(dict, objStringChars(name), outVal)) {
             return true;
         }
         static const char* dictMethods[] = {
             "keys", "values", "items", "get", "pop", "update", "clear", "copy", "setdefault", NULL
         };
         for (int i = 0; dictMethods[i] != NULL; i++) {
-            if (strcmp(name->chars, dictMethods[i]) == 0) {
+            if (strcmp(objStringChars(name), dictMethods[i]) == 0) {
                 *outVal = NONE_VAL;
                 return true;
             }
@@ -90,7 +90,7 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
         return false;
     } else if (IS_TENSOR(receiver)) {
         ObjTensor* t = AS_TENSOR(receiver);
-        if (strcmp(name->chars, "shape") == 0) {
+        if (strcmp(objStringChars(name), "shape") == 0) {
             ObjList* list = newList();
             push(OBJ_VAL(list));
             for (int i = 0; i < t->ndim; i++) listAppend(list, INT_VAL(t->shape[i]));
@@ -98,15 +98,15 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
             *outVal = OBJ_VAL(list);
             return true;
         }
-        if (strcmp(name->chars, "data") == 0) {
+        if (strcmp(objStringChars(name), "data") == 0) {
             *outVal = receiver;
             return true;
         }
-        if (strcmp(name->chars, "grad") == 0) {
+        if (strcmp(objStringChars(name), "grad") == 0) {
             *outVal = (t->grad != NULL) ? OBJ_VAL(t->grad) : NONE_VAL;
             return true;
         }
-        if (strcmp(name->chars, "ndim") == 0) {
+        if (strcmp(objStringChars(name), "ndim") == 0) {
             *outVal = INT_VAL(t->ndim);
             return true;
         }
@@ -117,7 +117,7 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
             "zero_grad", "detach", "requires_grad", "forward", NULL
         };
         for (int i = 0; tensorMethods[i] != NULL; i++) {
-            if (strcmp(name->chars, tensorMethods[i]) == 0) {
+            if (strcmp(objStringChars(name), tensorMethods[i]) == 0) {
                 *outVal = NONE_VAL;
                 return true;
             }
@@ -129,7 +129,7 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
             "index", "insert", "pop", "remove", "reverse", "sort", NULL
         };
         for (int i = 0; listMethods[i] != NULL; i++) {
-            if (strcmp(name->chars, listMethods[i]) == 0) {
+            if (strcmp(objStringChars(name), listMethods[i]) == 0) {
                 *outVal = NONE_VAL;
                 return true;
             }
@@ -143,7 +143,7 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
             "encode", "decode", NULL
         };
         for (int i = 0; strMethods[i] != NULL; i++) {
-            if (strcmp(name->chars, strMethods[i]) == 0) {
+            if (strcmp(objStringChars(name), strMethods[i]) == 0) {
                 *outVal = NONE_VAL;
                 return true;
             }
@@ -154,7 +154,7 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
         for (int i = 0; i < rec->def->fieldCount; i++) {
             if (rec->def->fieldNames[i] == name ||
                 (rec->def->fieldNames[i]->length == name->length &&
-                 memcmp(rec->def->fieldNames[i]->chars, name->chars, name->length) == 0)) {
+                 memcmp(objStringChars(rec->def->fieldNames[i]), objStringChars(name), name->length) == 0)) {
                 *outVal = rec->fields[i];
                 return true;
             }
@@ -173,7 +173,7 @@ static bool setObjectAttr(Value receiver, ObjString* name, Value val) {
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name ||
                 (instance->fieldKeys[i]->length == name->length &&
-                 memcmp(instance->fieldKeys[i]->chars, name->chars, name->length) == 0)) {
+                 memcmp(objStringChars(instance->fieldKeys[i]), objStringChars(name), name->length) == 0)) {
                 instance->fieldVals[i] = val;
                 gcWriteBarrier((Obj*)instance, val);
                 return true;
@@ -211,7 +211,7 @@ static bool delObjectAttr(Value receiver, ObjString* name) {
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name ||
                 (instance->fieldKeys[i]->length == name->length &&
-                 memcmp(instance->fieldKeys[i]->chars, name->chars, name->length) == 0)) {
+                 memcmp(objStringChars(instance->fieldKeys[i]), objStringChars(name), name->length) == 0)) {
                 for (int j = i; j < instance->fieldCount - 1; j++) {
                     instance->fieldKeys[j] = instance->fieldKeys[j + 1];
                     instance->fieldVals[j] = instance->fieldVals[j + 1];
@@ -240,7 +240,7 @@ static Value builtinGetattr(int argCount, Value* args) {
     if (argCount >= 3) {
         return args[2];
     }
-    runtimeError("AttributeError: object has no attribute '%s'.", name->chars);
+    runtimeError("AttributeError: object has no attribute '%s'.", objStringChars(name));
     return NONE_VAL;
 }
 
@@ -273,7 +273,7 @@ static Value builtinDelattr(int argCount, Value* args) {
     }
     ObjString* name = AS_STRING(args[1]);
     if (!delObjectAttr(args[0], name)) {
-        runtimeError("AttributeError: object has no attribute '%s'.", name->chars);
+        runtimeError("AttributeError: object has no attribute '%s'.", objStringChars(name));
         return NONE_VAL;
     }
     return NONE_VAL;
@@ -295,7 +295,7 @@ static Value builtinCallable(int argCount, Value* args) {
             ObjClass* klass = _mstart_klass->mro[_idx];
             for (int i = 0; i < klass->methods.capacity; i++) {
                 Entry* e = &klass->methods.entries[i];
-                if (e->key != NULL && e->key->length == 8 && memcmp(e->key->chars, "__call__", 8) == 0) {
+                if (e->key != NULL && e->key->length == 8 && memcmp(objStringChars(e->key), "__call__", 8) == 0) {
                     return BOOL_VAL(true);
                 }
             }
@@ -392,7 +392,7 @@ static Value builtinRepr(int argCount, Value* args) {
         int idx = 0;
         buf[idx++] = '\'';
         for (int i = 0; i < s->length; i++) {
-            char c = s->chars[i];
+            char c = objStringChars(s)[i];
             if (c == '\'') { buf[idx++] = '\\'; buf[idx++] = '\''; }
             else if (c == '\\') { buf[idx++] = '\\'; buf[idx++] = '\\'; }
             else if (c == '\n') { buf[idx++] = '\\'; buf[idx++] = 'n'; }
@@ -457,7 +457,7 @@ static Value builtinOrd(int argCount, Value* args) {
         runtimeError("ord() expected a character, but string of length 0 found.");
         return NONE_VAL;
     }
-    const unsigned char* p = (const unsigned char*)s->chars;
+    const unsigned char* p = (const unsigned char*)objStringChars(s);
     uint32_t code = 0;
     if (p[0] < 0x80) {
         code = p[0];
@@ -666,7 +666,7 @@ static void dirAppendUnique(ObjList* list, ObjString* str) {
     for (int i = 0; i < list->items.count; i++) {
         if (IS_STRING(list->items.values[i])) {
             ObjString* s = AS_STRING(list->items.values[i]);
-            if (s == str || (s->length == str->length && memcmp(s->chars, str->chars, str->length) == 0)) {
+            if (s == str || (s->length == str->length && memcmp(objStringChars(s), objStringChars(str), str->length) == 0)) {
                 return;
             }
         }

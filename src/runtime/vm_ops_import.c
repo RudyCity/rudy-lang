@@ -240,7 +240,7 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
     }
 
     char resolvedPath[1024];
-    if (findModuleFile(name->chars, resolvedPath, sizeof(resolvedPath))) {
+    if (findModuleFile(objStringChars(name), resolvedPath, sizeof(resolvedPath))) {
         size_t rLen = strlen(resolvedPath);
         bool isPython = (rLen >= 3 && strcmp(resolvedPath + rLen - 3, ".py") == 0);
 
@@ -272,7 +272,7 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
             if (function == NULL) {
                 pop();
                 if (existingMod == NULL) tableDelete(&vm.modules, name);
-                runtimeError("Syntax error in module '%s'.", name->chars);
+                runtimeError("Syntax error in module '%s'.", objStringChars(name));
                 return NULL;
             }
             push(OBJ_VAL(function));
@@ -325,7 +325,7 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
         }
     }
 
-    runtimeError("No module named '%s'.", name->chars);
+    runtimeError("No module named '%s'.", objStringChars(name));
     return NULL;
 }
 
@@ -339,13 +339,13 @@ bool vmExecuteImport(ObjString* name, ObjString* alias) {
 
     // The compiler sets alias == name when no `as` clause is present,
     // so detect an explicit alias by string inequality.
-    bool hasExplicitAlias = (alias != NULL && strcmp(alias->chars, name->chars) != 0);
+    bool hasExplicitAlias = (alias != NULL && strcmp(objStringChars(alias), objStringChars(name)) != 0);
     ObjString* targetName = hasExplicitAlias ? alias : name;
 
-    const char* dot = strchr(name->chars, '.');
+    const char* dot = strchr(objStringChars(name), '.');
     if (dot != NULL && !hasExplicitAlias) {
-        int prefixLen = (int)(dot - name->chars);
-        ObjString* topName = copyString(name->chars, prefixLen);
+        int prefixLen = (int)(dot - objStringChars(name));
+        ObjString* topName = copyString(objStringChars(name), prefixLen);
         /* KI-27 (T31): root the fresh name across newModule()'s
          * allocation - otherwise the synthetic parent's name and both
          * tableSet targets dangle after a mid-construction GC. */
@@ -363,7 +363,7 @@ bool vmExecuteImport(ObjString* name, ObjString* alias) {
         tableSet(curGlobals, topName, OBJ_VAL(topMod));
         pop(); /* topName */
         // Bind the last dotted component as attribute on the parent.
-        const char* lastDot = strrchr(name->chars, '.');
+        const char* lastDot = strrchr(objStringChars(name), '.');
         ObjString* subName = copyString(lastDot + 1, (int)strlen(lastDot + 1));
         tableSet(&topMod->globals, subName, OBJ_VAL(module));
     } else {
@@ -381,10 +381,10 @@ bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* a
                         ? vm.frames[vm.frameCount - 1].globals
                         : &vm.globals;
 
-    if (symName->length == 1 && symName->chars[0] == '*') {
+    if (symName->length == 1 && objStringChars(symName)[0] == '*') {
         for (int i = 0; i < module->globals.capacity; i++) {
             Entry* entry = &module->globals.entries[i];
-            if (entry->key != NULL && entry->key->length > 0 && entry->key->chars[0] != '_') {
+            if (entry->key != NULL && entry->key->length > 0 && objStringChars(entry->key)[0] != '_') {
                 tableSet(curGlobals, entry->key, entry->value);
             }
         }
@@ -397,13 +397,13 @@ bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* a
         val = pyModuleResolveAttr(module, symName);
         if (IS_NONE(val)) {
             char subModBuf[256];
-            snprintf(subModBuf, sizeof(subModBuf), "%s.%s", moduleName->chars, symName->chars);
+            snprintf(subModBuf, sizeof(subModBuf), "%s.%s", objStringChars(moduleName), objStringChars(symName));
             ObjString* subModName = copyString(subModBuf, (int)strlen(subModBuf));
             ObjModule* subMod = vmGetOrLoadModule(subModName);
             if (subMod != NULL) {
                 val = OBJ_VAL(subMod);
             } else {
-                runtimeError("Cannot import name '%s' from '%s'.", symName->chars, moduleName->chars);
+                runtimeError("Cannot import name '%s' from '%s'.", objStringChars(symName), objStringChars(moduleName));
                 return false;
             }
         }

@@ -245,13 +245,103 @@ ObjString* takeDynamicString(char* chars, int length) {
     return allocateDynamicString(chars, length, hash);
 }
 
+/* KI-3 (P1-7 full): materialize a cons cell's bytes in place. Iterative
+   left-spine walk with an explicit right-subtree stack, so accumulation
+   chains tens of thousands of nodes deep cannot overflow the C stack.
+   The node mutates from cons to flat with identical content and length;
+   children are simply unlinked and become collectable once no other
+   reference keeps them alive. Never called during GC: flattening allocates. */
+ObjString* objStringFlattenSlow(ObjString* s) {
+    int total = s->length;
+    int off = 0;
+    char* buf;
+    size_t cap = 64;
+    size_t n = 0;
+    ObjString** pending;
+    ObjString* cur = s;
+
+    if (total <= RUDY_SSO_MAX) {
+        buf = s->ssoBuffer;
+    } else {
+        buf = ALLOCATE(char, (size_t)total + 1);
+    }
+    pending = ALLOCATE(ObjString*, cap);
+    while (cur != NULL) {
+        while (cur->isCons) {
+            if (n == cap) {
+                cap *= 2;
+                pending = reallocate(pending, cap / 2 * sizeof(ObjString*),
+                                     cap * sizeof(ObjString*));
+            }
+            pending[n++] = cur->consRight;
+            cur = cur->consLeft;
+        }
+        /* cur is a flat leaf here (guaranteed: cons nodes are expanded above) */
+        if (cur->length > 0) memcpy(buf + off, objStringChars(cur), (size_t)cur->length);
+        off += cur->length;
+        cur = (n > 0) ? pending[--n] : NULL;
+    }
+    FREE_ARRAY(ObjString*, pending, (int)cap);
+
+    s->consLeft = NULL;
+    s->consRight = NULL;
+    s->isCons = false;
+    s->chars = buf;
+    buf[total] = '\0';
+    return s;
+}
+
+/* KI-3 (P1-7 full): string+string production point. Small results stay
+   eager-flat (identical allocation behavior to the historical code); larger
+   results become an immutable cons cell. Callers must keep left and right
+   reachable across the allocations inside (VM stack slots do). Returns NULL
+   if the combined length would overflow the int length field. */
+ObjString* newConsString(ObjString* left, ObjString* right) {
+    int64_t total64 = (int64_t)left->length + (int64_t)right->length;
+    int total;
+    ObjString* node;
+
+    if (total64 > 2147483647LL) return NULL;
+    total = (int)total64;
+
+    if (!left->isCons && !right->isCons && total <= RUDY_CONS_EAGER_MAX) {
+        if (total <= RUDY_SSO_MAX) {
+            char ssoBuf[16];
+            if (left->length > 0) memcpy(ssoBuf, objStringChars(left), (size_t)left->length);
+            if (right->length > 0) memcpy(ssoBuf + left->length, objStringChars(right), (size_t)right->length);
+            ssoBuf[total] = '\0';
+            return copyDynamicString(ssoBuf, total);
+        }
+        {
+            char* chars = ALLOCATE(char, (size_t)total + 1);
+            if (left->length > 0) memcpy(chars, objStringChars(left), (size_t)left->length);
+            if (right->length > 0) memcpy(chars + left->length, objStringChars(right), (size_t)right->length);
+            chars[total] = '\0';
+            return takeDynamicString(chars, total);
+        }
+    }
+
+    node = ALLOCATE_OBJ(ObjString, OBJ_STRING);
+    node->length = total;
+    node->hash = 0;
+    node->chars = NULL;
+    node->consLeft = left;
+    node->consRight = right;
+    node->cachedGlobalEntry = NULL;
+    node->cachedGlobalVersion = 0;
+    node->isInterned = false;
+    node->isCons = true;
+    return node;
+}
+
 /* P1-7: lazily compute and cache a string's hash. Dynamic (non-interned)
    strings start with hash == 0; the first hash-dependent operation fills it
    in. Idempotent and GC-safe: the cached value never changes afterwards. */
 uint32_t objStringHash(ObjString* string) {
     if (string == NULL) return 0;
+    if (string->isCons) string = objStringFlattenSlow(string); /* KI-3 (P1-7 full) */
     if (string->hash == 0) {
-        string->hash = hashString(string->chars, string->length);
+        string->hash = hashString(objStringChars(string), string->length);
     }
     return string->hash;
 }
@@ -409,8 +499,8 @@ static bool dictKeyMatches(DictEntry* entry, Value key, uint32_t hash) {
         ObjString* s1 = (ObjString*)entry->key.as.obj;
         if (s1->length != keyStr->length) return false;
         if (s1->length == 0) return true;
-        if (s1->chars[0] != keyStr->chars[0]) return false;
-        return memcmp(s1->chars, keyStr->chars, (size_t)s1->length) == 0;
+        if (objStringChars(s1)[0] != objStringChars(keyStr)[0]) return false;
+        return memcmp(objStringChars(s1), objStringChars(keyStr), (size_t)s1->length) == 0;
     }
     if (key.type == VAL_INT) {
         return entry->key.type == VAL_INT && entry->key.as.integer == key.as.integer;
@@ -571,7 +661,7 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
     /* P1-7: writing "_type" may (un)become a deque view; drop the memo. */
     if (IS_STRING(key)) {
         ObjString* dk = AS_STRING(key);
-        if (dk->length == 5 && memcmp(dk->chars, "_type", 5) == 0) dict->dequeState = 0;
+        if (dk->length == 5 && memcmp(objStringChars(dk), "_type", 5) == 0) dict->dequeState = 0;
     }
     /* KI-11 (P2-8): compact-dict growth triggers: load factor on live
      * keys, dense-array exhaustion, or hole (tombstone) pressure. */
@@ -645,7 +735,7 @@ bool dictGetByCString(ObjDict* dict, const char* strKey, Value* outValue) {
                 dict->indices[i] = 0; /* stale slot: heal */
             } else if (entry->hash == hash && IS_STRING(entry->key)) {
                 ObjString* s = AS_STRING(entry->key);
-                if (s->length == len && memcmp(s->chars, strKey, (size_t)len) == 0) {
+                if (s->length == len && memcmp(objStringChars(s), strKey, (size_t)len) == 0) {
                     if (outValue) *outValue = entry->value;
                     return true;
                 }
@@ -674,7 +764,7 @@ bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
                     dict->indices[i] = 0; /* stale slot: heal */
                 } else if (entry->hash == hash && IS_STRING(entry->key)) {
                     ObjString* s = AS_STRING(entry->key);
-                    if (s->length == len && memcmp(s->chars, strKey, (size_t)len) == 0) {
+                    if (s->length == len && memcmp(objStringChars(s), strKey, (size_t)len) == 0) {
                         entry->value = value;
                         gcWriteBarrier((Obj*)dict, value);
                         return true;
@@ -698,7 +788,7 @@ bool dictDelete(ObjDict* dict, Value key) {
     /* P1-7: "_type" deletes invalidate the memoized deque-view check. */
     if (IS_STRING(key)) {
         ObjString* dk = AS_STRING(key);
-        if (dk->length == 5 && memcmp(dk->chars, "_type", 5) == 0) dict->dequeState = 0;
+        if (dk->length == 5 && memcmp(objStringChars(dk), "_type", 5) == 0) dict->dequeState = 0;
     }
 
     uint32_t hash = hashValue(key);

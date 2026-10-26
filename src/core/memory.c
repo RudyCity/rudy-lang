@@ -249,8 +249,15 @@ static void blackenObject(Obj* object) {
         case OBJ_BYTES:
         case OBJ_BYTEARRAY:
         case OBJ_COMPLEX:
-        case OBJ_STRING:
+        case OBJ_STRING: {
+            /* KI-3 (P1-7 full): cons cells own two child strings. */
+            ObjString* cons = (ObjString*)object;
+            if (cons->isCons) {
+                markObject((Obj*)cons->consLeft);
+                markObject((Obj*)cons->consRight);
+            }
             break;
+        }
         case OBJ_UPVALUE:
             markValue(((ObjUpvalue*)object)->closed);
             break;

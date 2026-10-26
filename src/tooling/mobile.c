@@ -36,7 +36,7 @@ Value mobileShowToastNative(int argCount, Value* args) {
         runtimeError("mobile.show_toast(message) requires a string message.");
         return NONE_VAL;
     }
-    const char* msg = AS_STRING(args[0])->chars;
+    const char* msg = objStringChars(AS_STRING(args[0]));
     printf("[Mobile Toast]: %s\n", msg);
     return BOOL_VAL(true);
 }

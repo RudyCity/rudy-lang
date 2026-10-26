@@ -57,7 +57,7 @@ static Value simdQuantizeBitloraNative(int argCount, Value* args) {
     float* W = (float*)malloc(totalElements * sizeof(float));
     if (!W) return NONE_VAL;
 
-    const uint16_t* srcBf16 = (const uint16_t*)rawStr->chars;
+    const uint16_t* srcBf16 = (const uint16_t*)objStringChars(rawStr);
     int r;
     #pragma omp parallel for
     for (r = 0; r < rows; r++) {
@@ -212,7 +212,7 @@ static Value simdTernaryGemm2BitNative(int argCount, Value* args) {
             free(h_x);
             return OBJ_VAL(newListWithCapacity(M));
         }
-        pWeights = (const unsigned char*)strW->chars;
+        pWeights = (const unsigned char*)objStringChars(strW);
     } else {
         ObjList* listW = AS_LIST(args[1]);
         if ((size_t)listW->items.count < total_w_bytes) {
@@ -317,9 +317,9 @@ static Value simdBitloraForwardNative(int argCount, Value* args) {
         h_x[j] = (float)(IS_NUMBER(xList->items.values[j]) ? AS_NUMBER(xList->items.values[j]) : 0.0);
     }
 
-    const unsigned char* pWeights = (const unsigned char*)strW->chars;
-    const float* A = (const float*)strA->chars;
-    const float* B = (const float*)strB->chars;
+    const unsigned char* pWeights = (const unsigned char*)objStringChars(strW);
+    const float* A = (const float*)objStringChars(strA);
+    const float* B = (const float*)objStringChars(strB);
 
     /* 1. LoRA intermediate projection: mid[k] = sum_j(A[k * K + j] * x[j]) */
     int k;

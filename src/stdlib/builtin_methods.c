@@ -25,7 +25,7 @@ static bool utf8BytesValid(const uint8_t* s, int len) {
 }
 
 bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args, Value* outResult) {
-    const char* methodName = name->chars;
+    const char* methodName = objStringChars(name);
 
     if (IS_TENSOR(receiver)) return callTensorMethod(receiver, methodName, argCount, args, outResult);
     if (IS_STRING(receiver)) return callStringMethod(receiver, methodName, argCount, args, outResult);
@@ -129,7 +129,7 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 runtimeError("to_bytes() argument 2 (byteorder) must be 'little' or 'big'.");
                 return false;
             }
-            const char* order = AS_STRING(args[1])->chars;
+            const char* order = objStringChars(AS_STRING(args[1]));
             bool isLittle = (strcmp(order, "little") == 0);
             if (!isLittle && strcmp(order, "big") != 0) {
                 runtimeError("to_bytes() byteorder must be 'little' or 'big'.");
