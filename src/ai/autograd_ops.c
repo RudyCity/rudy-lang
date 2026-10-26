@@ -14,7 +14,11 @@ ObjTensor* autogradAdd(ObjTensor* a, ObjTensor* b) {
     int ndim = a->ndim > b->ndim ? a->ndim : b->ndim;
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
+    gcProtectTemp(OBJ_VAL(a)); /* KI-27 (T26): stress-GC inside newTensor may
+                                * collect the caller's unrooted tensors */
+    gcProtectTemp(OBJ_VAL(b));
     ObjTensor* out = newTensor(ndim, shape);
+    gcProtectTemp(OBJ_VAL(out));
     if (count > 0 && a->totalElements == b->totalElements &&
         cudaAutogradIsAvailable() &&
         ((a->onGpu && a->gpuPointer) || (b->onGpu && b->gpuPointer)) &&
@@ -36,6 +40,7 @@ ObjTensor* autogradAdd(ObjTensor* a, ObjTensor* b) {
         out->prev1 = a;
         out->prev2 = b;
     }
+    gcPopTemps(3);
     return out;
 }
 
@@ -45,7 +50,11 @@ ObjTensor* autogradSub(ObjTensor* a, ObjTensor* b) {
     int ndim = a->ndim > b->ndim ? a->ndim : b->ndim;
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
+    gcProtectTemp(OBJ_VAL(a)); /* KI-27 (T26): stress-GC inside newTensor may
+                                * collect the caller's unrooted tensors */
+    gcProtectTemp(OBJ_VAL(b));
     ObjTensor* out = newTensor(ndim, shape);
+    gcProtectTemp(OBJ_VAL(out));
     if (count > 0 && a->totalElements == b->totalElements &&
         cudaAutogradIsAvailable() &&
         ((a->onGpu && a->gpuPointer) || (b->onGpu && b->gpuPointer)) &&
@@ -67,6 +76,7 @@ ObjTensor* autogradSub(ObjTensor* a, ObjTensor* b) {
         out->prev1 = a;
         out->prev2 = b;
     }
+    gcPopTemps(3);
     return out;
 }
 
@@ -76,7 +86,11 @@ ObjTensor* autogradMul(ObjTensor* a, ObjTensor* b) {
     int ndim = a->ndim > b->ndim ? a->ndim : b->ndim;
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
+    gcProtectTemp(OBJ_VAL(a)); /* KI-27 (T26): stress-GC inside newTensor may
+                                * collect the caller's unrooted tensors */
+    gcProtectTemp(OBJ_VAL(b));
     ObjTensor* out = newTensor(ndim, shape);
+    gcProtectTemp(OBJ_VAL(out));
     if (count > 0 && a->totalElements == b->totalElements &&
         cudaAutogradIsAvailable() &&
         ((a->onGpu && a->gpuPointer) || (b->onGpu && b->gpuPointer)) &&
@@ -98,6 +112,7 @@ ObjTensor* autogradMul(ObjTensor* a, ObjTensor* b) {
         out->prev1 = a;
         out->prev2 = b;
     }
+    gcPopTemps(3);
     return out;
 }
 
@@ -141,7 +156,11 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
     if (K != K2) return NULL;
 
     int64_t outShape[] = {M, N};
+    gcProtectTemp(OBJ_VAL(a)); /* KI-27 (T26): stress-GC inside newTensor may
+                                * collect the caller's unrooted tensors */
+    gcProtectTemp(OBJ_VAL(b));
     ObjTensor* out = newTensor(2, outShape);
+    gcProtectTemp(OBJ_VAL(out));
 
     cudaAutogradResidentPin2(a, b); /* P2-2c residency pin */
     if (cudaAutogradIsAvailable() && (a->onGpu || b->onGpu || ((int64_t)M * K * N >= 131072))) {
@@ -152,6 +171,7 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
                 out->prev1 = a;
                 out->prev2 = b;
             }
+            gcPopTemps(3);
             return out;
         }
     }
@@ -166,12 +186,16 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
         out->prev1 = a;
         out->prev2 = b;
     }
+    gcPopTemps(3);
     return out;
 }
 
 ObjTensor* autogradPow(ObjTensor* a, double power) {
     if (a == NULL) return NULL;
+    gcProtectTemp(OBJ_VAL(a)); /* KI-27 (T26): stress-GC inside newTensor may
+                                * collect the caller's unrooted tensor */
     ObjTensor* out = newTensor(a->ndim, a->shape);
+    gcProtectTemp(OBJ_VAL(out));
     const double* aData = tensorGetDataOrDequant(a);
     for (int64_t i = 0; i < a->totalElements; i++) {
         out->data[i] = pow(aData[i], power);
@@ -182,12 +206,16 @@ ObjTensor* autogradPow(ObjTensor* a, double power) {
         out->prev1 = a;
         out->scalarParam = power;
     }
+    gcPopTemps(2);
     return out;
 }
 
 ObjTensor* autogradReLU(ObjTensor* a) {
     if (a == NULL) return NULL;
+    gcProtectTemp(OBJ_VAL(a)); /* KI-27 (T26): stress-GC inside newTensor may
+                                * collect the caller's unrooted tensor */
     ObjTensor* out = newTensor(a->ndim, a->shape);
+    gcProtectTemp(OBJ_VAL(out));
     if (a->onGpu && cudaAutogradIsAvailable()) {
         cudaActivationForward(a, out, 0);
     } else {
@@ -200,6 +228,7 @@ ObjTensor* autogradReLU(ObjTensor* a) {
         out->prev1 = a;
         out->onGpu = a->onGpu;
     }
+    gcPopTemps(2);
     return out;
 }
 

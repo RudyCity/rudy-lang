@@ -447,17 +447,25 @@ static void blackenObject(Obj* object) {
         }
         case OBJ_RECORD_DEF: {
             ObjRecordDef* def = (ObjRecordDef*)object;
-            markObject((Obj*)def->name);
-            for (int i = 0; i < def->fieldCount; i++) {
-                markObject((Obj*)def->fieldNames[i]);
+            if (def->name != NULL) markObject((Obj*)def->name);
+            /* KI-27 (T26): the def can be reached by the remembered set
+             * mid-construction (fieldCount may be set while the fieldNames
+             * array is still NULL or partially filled); a stress collection
+             * then walks NULL/garbage slots (SEGV). */
+            if (def->fieldNames != NULL) {
+                for (int i = 0; i < def->fieldCount; i++) {
+                    if (def->fieldNames[i] != NULL) markObject((Obj*)def->fieldNames[i]);
+                }
             }
             break;
         }
         case OBJ_RECORD: {
             ObjRecord* rec = (ObjRecord*)object;
-            markObject((Obj*)rec->def);
-            for (int i = 0; i < rec->fieldCount; i++) {
-                markValue(rec->fields[i]);
+            if (rec->def != NULL) markObject((Obj*)rec->def);
+            if (rec->fields != NULL) {
+                for (int i = 0; i < rec->fieldCount; i++) {
+                    markValue(rec->fields[i]);
+                }
             }
             break;
         }
@@ -553,6 +561,32 @@ void gcWriteBarrierSlow(Obj* container, Value stored) {
     vm.rememberedSet[vm.rememberedSetCount++] = container;
 }
 
+/* KI-27 (T26): temporary GC-protection stack. Native/bridge code holds
+ * freshly-built objects in plain C locals; any allocation below can run a
+ * (stress-)collection and sweep them mid-construction. gcProtectTemp pins a
+ * Value for the duration of the window; markRoots traces the whole stack;
+ * callers release with gcPopTemps(n) once the dangerous allocations are
+ * done. Unlike the VM value stack there is no fixed depth limit. */
+static Value* gcTempStack = NULL;
+static int gcTempCount = 0;
+static int gcTempCapacity = 0;
+
+void gcProtectTemp(Value v) {
+    if (gcTempCount == gcTempCapacity) {
+        int ncap = gcTempCapacity < 32 ? 32 : gcTempCapacity * 2;
+        Value* ns = (Value*)realloc(gcTempStack, sizeof(Value) * (size_t)ncap);
+        if (ns == NULL) return; /* best effort: protect nothing rather than die */
+        gcTempStack = ns;
+        gcTempCapacity = ncap;
+    }
+    gcTempStack[gcTempCount++] = v;
+}
+
+void gcPopTemps(int n) {
+    gcTempCount -= n;
+    if (gcTempCount < 0) gcTempCount = 0;
+}
+
 static void markRoots(void) {
     for (Value* slot = vm.stack; slot < vm.stackTop; slot++) {
         markValue(*slot);
@@ -576,6 +610,9 @@ static void markRoots(void) {
     }
     markValue(vm.lastTraceback);
     markValue(vm.kwCallDict); /* KI-27 (T31): OP_CALL_KW root */
+    for (int i = 0; i < gcTempCount; i++) {
+        markValue(gcTempStack[i]); /* KI-27 (T26): temp-protected values */
+    }
     for (int i = 0; i < 256; i++) {
         if (vm.asciiChars[i] != NULL) {
             markObject((Obj*)vm.asciiChars[i]);
@@ -1097,6 +1134,10 @@ void freeObjects(void) {
         object = next;
     }
     free(vm.grayStack);
+    free(gcTempStack);
+    gcTempStack = NULL;
+    gcTempCount = 0;
+    gcTempCapacity = 0;
     clearObjFreelist();
     /* Post-condition: the object list is gone. Leaving the (now dangling)
      * head pointer set made any second freeVM() - including the new

@@ -31,6 +31,9 @@ void collectGarbage(void);
 void rudySuppressStressGc(void);
 void rudyResumeStressGc(void);
 void collectNursery(void);
+void gcProtectTemp(Value value); /* KI-27 (T26): temporary GC-protection stack */
+void gcPopTemps(int count);      /* KI-27 (T26): release n protected values */
+
 void gcWriteBarrierSlow(Obj* container, Value stored);
 static inline void gcWriteBarrier(Obj* container, Value stored) {
     if (container == NULL || container->generation == 0 || !IS_OBJ(stored)) return;

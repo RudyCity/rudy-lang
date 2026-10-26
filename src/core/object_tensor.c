@@ -321,7 +321,10 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
     int64_t rows = a->shape[0];
     int64_t cols = a->shape[1];
     int64_t newShape[] = {cols, rows};
+    gcProtectTemp(OBJ_VAL(a)); /* KI-27 (T26): stress-GC inside newTensor may
+                                * collect the caller's unrooted tensor */
     ObjTensor* out = newTensor(2, newShape);
+    gcProtectTemp(OBJ_VAL(out));
 
     if (a->onGpu && cudaAutogradIsAvailable()) {
         if (cudaTranspose(a, out)) {
@@ -332,6 +335,7 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
                 out->prev1 = a;
                 out->onGpu = true;
             }
+            gcPopTemps(2);
             return out;
         }
     }
@@ -344,6 +348,7 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
         out->prev1 = a;
     }
     if (a->onGpu) tensorToGpu(out);
+    gcPopTemps(2);
     return out;
 }
 
