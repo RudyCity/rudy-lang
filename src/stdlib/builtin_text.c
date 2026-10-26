@@ -201,9 +201,14 @@ static Value csvReaderNative(int argc, Value* args) {
     }
 
     ObjList* rows = newList();
+    push(OBJ_VAL(rows)); /* KI-27 (T34): rows spans many allocation
+                          * windows (newList/copyString per field); under
+                          * stress-GC an unrooted C-local is swept and the
+                          * recycled slot aliases row into a cyclic list */
     const char* p = input;
     while (*p != '\0') {
         ObjList* row = newList();
+        push(OBJ_VAL(row)); /* KI-27 (T34): same window for the row list */
         while (*p != '\0' && *p != '\n') {
             while (*p == ' ' || *p == '\r') p++;
             char field[512];
@@ -224,9 +229,11 @@ static Value csvReaderNative(int argc, Value* args) {
         if (row->items.count > 0) {
             listAppend(rows, OBJ_VAL(row));
         }
+        pop(); /* KI-27 (T34): release the row root before next row */
         if (*p == '\n') p++;
     }
     if (rawData) free(rawData);
+    pop(); /* KI-27 (T34): release the rows root; return re-roots via caller */
     return OBJ_VAL(rows);
 }
 

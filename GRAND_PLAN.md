@@ -251,6 +251,8 @@ cuBLAS path live with fallback; RMDL spec frozen and enforced; hardened server b
 
   - **Update (2026-10-26, Task 33): KI-27's stress tail is closed - 219/221, every real suite green (flaky-LSan 26 + phantom 221 remain).** The second remote session found the central hole the T31 brackets left (containers were not rooted across their own growth) and closed the 12-suite hard core evidence-first in six rounds (`tools/dev/patch_t33_ki27_4{b..g}.py`); normal stays 220/220 and fuzz 100/100 parity. KI-27 as a class is done; what remains in the stress battery is the pre-existing flaky-LSan pair (26/77), tracked separately.
 
+  - **Update (2026-10-26, Task 34): the stress battery is fully green - 220/221, the only fail is the phantom list entry.** Suite 26's cyclic-CSV corruption (unrooted `csvReaderNative` containers under stress) fell to the standard push/pop rooting (`tools/dev/patch_t34_ki27_text.py`); the suite-200 red was diagnosed as stale staged objects (3 in the stress build, 6 in the ASan build) rather than a source bug, and an object-freshness sweep is now part of gate hygiene. Normal 220/221, fuzz 100/100 parity. KI-27 tranches 1-5 complete.
+
 ### 6.2 P3-2 — Package registry v2 (effort: L)
 
 - **Files:** `rudy pkg` implementation under `src/tooling/`, `rudy.lock` handling, new `docs/package-manager.md` update, optional registry repo (git-backed static index).
