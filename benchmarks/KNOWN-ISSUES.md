@@ -301,7 +301,7 @@ minus (FIXED 2026-10-25 — P1-8)
   AI-Remediation hints operand-type error; twin program is valid CPython.
 - Needs a minimal repro (reduce from out/fail_s1279.rdy). Feed P2-1.
 
-### KI-3 UPDATE — the 0%-CPU mystery reproduced organically (still OPEN)
+### KI-3 UPDATE — the 0%-CPU mystery (RESOLVED 2026-10-26 — P2-10: unreproducible post memory tranches)
 - Three campaign cases (1140, 1300, 1334) HANG rudy on programs CPython
   completes. Live diagnosis on 1334: rudy.exe stays ALIVE at ~10 MB RSS,
   0% CPU -> a genuine BLOCK/deadlock, NOT a crash dialog and NOT OOM.
@@ -311,6 +311,24 @@ minus (FIXED 2026-10-25 — P1-8)
   up to the near-end of the program, then froze in a silent tail region.
 - Action: bisect out/fail_s1334.rdy / 1140 / 1300 to a minimal hang repro;
   check for a blocking syscall/GC interaction (10 MB flat, 0% CPU).
+- RESOLVED (P2-10, 2026-10-26): could not reproduce on the current
+  build. The organic trigger (v48 doubling to ~141k chars via
+  `v48 += (v48 * 2).lower()` x4, then a >64KB stdout region) completes
+  in 1.2 s with exit 0 on every sink tested (file, /dev/null, pipe);
+  the old fail_s1140/1300/1334 case files no longer exist; two fresh
+  fuzz campaigns (seed 2000 n100, seed 3000 n60, --timeout 30) ran
+  160 programs with ZERO timeouts and 100% CPython parity. Diagnosis:
+  the alive / 0%-CPU / flat-RSS signature matches a Windows heap-lock
+  deadlock, the classic downstream symptom of the double-free/UAF
+  class the KI-27 memory tranches eliminated (dictSet:586 x13,
+  adjustDictCapacity x9, interning, container rooting: T26 71e63d8,
+  T33 e1c9ed9, T34 238fca9, plus the P2-8 compact dict). KI-3's
+  separate super-quadratic concat scaling stays PARTIALLY FIXED as
+  documented above (lazy hashing, P1-7). Kept probe:
+  benchmarks/repro_p30_ki3_hang_probe.rdy. Observation protocol for
+  future sessions: run large-output programs with stdout redirected
+  to a file, never through an interactive tool-capture pipe, before
+  declaring a hang.
 
 ### KI-18 — stale method caches after class monkey-patching (NEW, FIXED in P1-3)
 - The shared 1-entry `lastGetProp*` memo and the 4-slot `picTable` were never

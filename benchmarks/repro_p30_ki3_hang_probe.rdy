@@ -1,0 +1,16 @@
+# KI-3 probe (P2-10): organic trigger from the old fail_s1334 case.
+# v48 doubles to ~141k chars via `v48 += (v48 * 2).lower()` x4, then a
+# >64KB stdout region. On the current build this completes in ~1.2 s,
+# exit 0, on every sink (file, /dev/null, pipe) - no 0%-CPU hang.
+v48 = "abcdefghij" * 174
+v48 += (v48 * 2).lower()
+v48 += (v48 * 2).lower()
+v48 += (v48 * 2).lower()
+v48 += (v48 * 2).lower()
+print("len-after-doubling", len(v48))
+
+i = 0
+while i < 5000:
+    print("line", i, "0123456789012345")
+    i += 1
+print("KI3-PROBE-DONE")
