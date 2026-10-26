@@ -329,11 +329,11 @@ bool vmExecuteSubtract(void) {
 
     if (a.type == VAL_INT && b.type == VAL_INT) {
         vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
+        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)a.as.integer - (uint64_t)b.as.integer)); /* KI-12: wrap */
         return true;
     } else if (IS_INT(a) && IS_INT(b)) {
         vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
+        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)a.as.integer - (uint64_t)b.as.integer)); /* KI-12: wrap */
     } else if ((IS_COMPLEX(a) && isNumberOrComplex(b)) || (isNumberOrComplex(a) && IS_COMPLEX(b))) {
         double r1, i1, r2, i2;
         getComplex(a, &r1, &i1);
@@ -396,11 +396,11 @@ bool vmExecuteMultiply(void) {
 
     if (a.type == VAL_INT && b.type == VAL_INT) {
         vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL(a.as.integer * b.as.integer);
+        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)a.as.integer * (uint64_t)b.as.integer)); /* KI-12: wrap */
         return true;
     } else if (IS_INT(a) && IS_INT(b)) {
         vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL(a.as.integer * b.as.integer);
+        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)a.as.integer * (uint64_t)b.as.integer)); /* KI-12: wrap */
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
         vm.stackTop--;
         vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b));
@@ -610,8 +610,8 @@ bool vmExecutePower(void) {
         int64_t exp = AS_INT(b);
         int64_t res = 1;
         while (exp > 0) {
-            if (exp % 2 == 1) res *= base;
-            base *= base;
+            if (exp % 2 == 1) res = (int64_t)((uint64_t)res * (uint64_t)base); /* KI-12: wrap */
+            base = (int64_t)((uint64_t)base * (uint64_t)base); /* KI-12: wrap */
             exp /= 2;
         }
         push(INT_VAL(res));
@@ -676,8 +676,10 @@ bool vmExecuteFloorDivide(void) {
         int64_t bv = AS_INT(b);
         if (bv == 0) { runtimeError("ZeroDivisionError: floor division by zero"); return false; }
         int64_t av = AS_INT(a);
-        int64_t res = av / bv;
-        int64_t rem = av % bv;
+        /* KI-12: INT64_MIN / -1 is C UB; the wrap rule gives INT64_MIN. */
+        int64_t res, rem;
+        if (av == INT64_MIN && bv == -1) { res = INT64_MIN; rem = 0; }
+        else { res = av / bv; rem = av % bv; }
         if ((av ^ bv) < 0 && rem != 0) res--;
         push(INT_VAL(res));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -957,7 +959,7 @@ fallback:
             Value a = vm.stackTop[-2];
             /* mirror src/runtime/vm.c OP_ADD numeric fast paths exactly */
             if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) {
-                vm.stackTop[-2].as.integer = a.as.integer + b.as.integer;
+                vm.stackTop[-2].as.integer = (int64_t)((uint64_t)a.as.integer + (uint64_t)b.as.integer); /* KI-12: wrap */
                 vm.stackTop--;
             } else if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) {
                 vm.stackTop[-2] = FLOAT_VAL(a.as.number + b.as.number);

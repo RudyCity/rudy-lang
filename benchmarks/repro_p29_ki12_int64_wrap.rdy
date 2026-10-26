@@ -1,0 +1,122 @@
+# P2-9 / Task 28 - KI-12 int64 wrap-around by design (C UB eliminated)
+# Overflow wraps two's-complement style everywhere (interpreter, fold,
+# JIT); formerly-UB sites are now defined. ok must reach 14.
+ok = 0
+
+# 1. the original KI repro now has a DEFINED answer: 2^80 wraps to 0
+x = 2 ** 40
+y = x * x
+if y == 0:
+    ok += 1
+else:
+    print("FAIL mul80", y)
+
+# 2-3. INT64_MIN via wrap: 2^62 * 2 = 2^63 -> INT64_MIN
+m = 2 ** 62
+mmin = m * -2
+if mmin < 0:
+    ok += 1
+else:
+    print("FAIL min sign", mmin)
+if mmin + m + m == 0:
+    ok += 1
+else:
+    print("FAIL min identity", mmin)
+
+# 4. add wraps: INT64_MIN + INT64_MIN (true -2^64) -> 0
+if mmin + mmin == 0:
+    ok += 1
+else:
+    print("FAIL add wrap", mmin + mmin)
+
+# 5. negate wraps: -INT64_MIN (true 2^63) -> INT64_MIN
+neg = 0 - mmin
+if neg == mmin:
+    ok += 1
+else:
+    print("FAIL negate wrap", neg)
+
+# 6. multiply wraps: INT64_MIN * -1 (true 2^63) -> INT64_MIN
+if mmin * -1 == mmin:
+    ok += 1
+else:
+    print("FAIL mul wrap", mmin * -1)
+
+# 7. floor-div INT64_MIN // -1 -> INT64_MIN (was C UB)
+q = mmin // -1
+if q == mmin:
+    ok += 1
+else:
+    print("FAIL floordiv min", q)
+
+# 8. modulo regression (KI-9): INT64_MIN % -1 == 0
+if mmin % -1 == 0:
+    ok += 1
+else:
+    print("FAIL mod min", mmin % -1)
+
+# 9. power wraps: (2^62)^2 = 2^124 -> 0 via square-and-multiply
+p = (2 ** 62) ** 2
+if p == 0:
+    ok += 1
+else:
+    print("FAIL pow wrap", p)
+
+# 10. compile-time fold wraps: 2^62 * 2 folded -> INT64_MIN
+f = 4611686018427387904 * 2
+if f == mmin:
+    ok += 1
+else:
+    print("FAIL fold mul", f)
+
+# 11. compile-time fold minus wraps: -INT64_MAX - 2 -> INT64_MAX
+g = -9223372036854775807 - 2
+if g == 9223372036854775807:
+    ok += 1
+else:
+    print("FAIL fold minus", g)
+
+# 12. dec-through-min wraps: INT64_MIN - 1 -> INT64_MAX
+c = mmin
+c -= 1
+if c == 9223372036854775807:
+    ok += 1
+else:
+    print("FAIL dec wrap", c)
+
+# 13. floor-div normal cases unchanged
+if 7 // 2 == 3:
+    if -7 // 2 == -4:
+        ok += 1
+    else:
+        print("FAIL floordiv neg", -7 // 2)
+else:
+    print("FAIL floordiv pos", 7 // 2)
+
+# 14. JIT determinism: hot loop through the wrap path runs twice, identical
+acc1 = 0
+i = 0
+while i < 100000:
+    acc1 = acc1 + mmin
+    acc1 = acc1 * 3
+    i += 1
+acc2 = 0
+i = 0
+while i < 100000:
+    acc2 = acc2 + mmin
+    acc2 = acc2 * 3
+    i += 1
+if acc1 == acc2:
+    if 6 * 7 == 42:
+        ok += 1
+    else:
+        print("FAIL sanity mul")
+else:
+    print("FAIL jit determinism", acc1, acc2)
+
+print("WRAP-CHECK acc=", acc1)
+print("OK-COUNT", ok)
+if ok == 14:
+    print("P29-ALL-PASS")
+else:
+    print("P29-FAIL")

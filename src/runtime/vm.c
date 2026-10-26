@@ -228,7 +228,7 @@ InterpretResult run(void) {
             }
             case OP_ADD: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2].as.integer += b.as.integer; vm.stackTop--; break; }
+                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2].as.integer = (int64_t)((uint64_t)vm.stackTop[-2].as.integer + (uint64_t)b.as.integer); vm.stackTop--; break; } /* KI-12: wrap */
                 if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number + b.as.number); vm.stackTop--; break; }
                 if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b)); vm.stackTop--; break; }
                 if (!vmExecuteAdd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
@@ -236,7 +236,7 @@ InterpretResult run(void) {
             }
             case OP_SUBTRACT: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2].as.integer -= b.as.integer; vm.stackTop--; break; }
+                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2].as.integer = (int64_t)((uint64_t)vm.stackTop[-2].as.integer - (uint64_t)b.as.integer); vm.stackTop--; break; } /* KI-12: wrap */
                 if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number - b.as.number); vm.stackTop--; break; }
                 if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b)); vm.stackTop--; break; }
                 if (!vmExecuteSubtract()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
@@ -244,7 +244,7 @@ InterpretResult run(void) {
             }
             case OP_MULTIPLY: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2] = INT_VAL(a.as.integer * b.as.integer); vm.stackTop--; break; }
+                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2] = INT_VAL((int64_t)((uint64_t)a.as.integer * (uint64_t)b.as.integer)); vm.stackTop--; break; } /* KI-12: wrap */
                 if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number * b.as.number); vm.stackTop--; break; }
                 if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b)); vm.stackTop--; break; }
                 if (!vmExecuteMultiply()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
@@ -286,7 +286,9 @@ InterpretResult run(void) {
                 Value b = vm.stackTop[-1]; Value a = vm.stackTop[-2];
                 if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) {
                     int64_t av = a.as.integer, bv = b.as.integer;
-                    int64_t res = av / bv, rem = av % bv;
+                    int64_t res, rem;
+                    if (av == INT64_MIN && bv == -1) { res = INT64_MIN; rem = 0; } /* KI-12: 2^63 wraps */
+                    else { res = av / bv; rem = av % bv; }
                     if ((av ^ bv) < 0 && rem != 0) res--;
                     vm.stackTop[-2] = INT_VAL(res); vm.stackTop--; break;
                 }
@@ -340,7 +342,7 @@ InterpretResult run(void) {
             case OP_NEGATE: {
                 Value* top = &vm.stackTop[-1];
                 if (IS_INT(*top)) {
-                    top->as.integer = -top->as.integer;
+                    top->as.integer = (int64_t)(0 - (uint64_t)top->as.integer); /* KI-12: wrap, INT64_MIN stays INT64_MIN */
                 } else if (IS_FLOAT(*top)) {
                     top->as.number = -top->as.number;
                 } else if (IS_TENSOR(*top)) {
@@ -671,16 +673,16 @@ InterpretResult run(void) {
                 break;
             }
             case OP_SUB_INT_1:
-                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer--;
+                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer - (uint64_t)1); /* KI-12: wrap */
                 else if (IS_STRING(vm.stackTop[-1])) RUNTIME_ERROR("Unsupported operand type(s) for -: 'str' and 'int'.");
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 1.0);
                 break;
             case OP_SUB_INT_2:
-                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer -= 2;
+                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer - (uint64_t)2); /* KI-12: wrap */
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 2.0);
                 break;
             case OP_ADD_INT_1:
-                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer++;
+                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer + (uint64_t)1); /* KI-12: wrap */
                 else if (IS_STRING(vm.stackTop[-1])) {
                     /* Align with vmExecuteAdd STRING+INT: "a" + 1 -> "a1". */
                     ObjString* s = AS_STRING(vm.stackTop[-1]);

@@ -208,9 +208,26 @@ fuzz/differential/out/fail_s<seed>.rdy or fuzz/differential/probes/.
   at the end. Repro green on the MSVC build with full regression
   (suite 220, P23, P2E, fuzz parity) before landing.
 
-### KI-12 — int64 overflow silently produces 0, no bignum (OPEN, by design?)
+### KI-12 — int64 overflow silently produces 0, no bignum (RESOLVED 2026-10-26 — P2-9: wrap-around by design)
 - `x = 2 ** 40; y = x * x` -> y prints `0` (expected 1208925819614629174706176).
-- Silent wrap-to-zero is worse than an overflow error. Repro: probes/p19_bigint.rdy
+- Silent wrap-to-zero is worse than an overflow error.
+- Repro: benchmarks/repro_p29_ki12_int64_wrap.rdy (replaces the
+  stale probes/p19_bigint.rdy path, which no longer exists)
+- RESOLVED (P2-9) — design decision: rudy ints are int64 and
+  overflow WRAPS two's-complement style (C/Go/Java mainstream
+  semantics); it never follows C's undefined-behavior rules.
+  Every formerly-UB site now defines the wrap explicitly:
+  OP_ADD/SUBTRACT/MULTIPLY inline fast paths, OP_NEGATE,
+  OP_ADD_INT_1 / OP_SUB_INT_1 / OP_SUB_INT_2, the int branches in
+  vmExecuteSubtract/Multiply, the fused add helper, vmExecutePower's
+  square-and-multiply loop, compile-time folding (+,-,*), and
+  INT64_MIN // -1 (now INT64_MIN by the wrap rule, in both the
+  interpreter fast path and vmExecuteFloorDivide; the fold side was
+  already guarded by KI-15). JIT traces wrap in hardware (defined)
+  and side-exit floor-div to the interpreter, so traced and
+  untraced results agree bit-for-bit. Bignum and an opt-in checked
+  mode remain future options; abs(INT64_MIN) in the stdlib is
+  noted as a related minor follow-up.
 
 ### KI-13 — relational comparison of strings raises TypeError (FIXED 2026-10-26 — P2-7)
 - `"abc" < "abd"` -> TypeError E0201 "Operands must be numbers".

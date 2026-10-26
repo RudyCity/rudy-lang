@@ -19,9 +19,9 @@ static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rh
         int64_t l = AS_INT(lVal);
         int64_t r = AS_INT(rVal);
         switch (op) {
-            case TOKEN_PLUS:        folded = INT_VAL(l + r); canFold = true; break;
-            case TOKEN_MINUS:       folded = INT_VAL(l - r); canFold = true; break;
-            case TOKEN_STAR:        folded = INT_VAL(l * r); canFold = true; break;
+            case TOKEN_PLUS:        folded = INT_VAL((int64_t)((uint64_t)l + (uint64_t)r)); canFold = true; break; /* KI-12: wrap */
+            case TOKEN_MINUS:       folded = INT_VAL((int64_t)((uint64_t)l - (uint64_t)r)); canFold = true; break; /* KI-12: wrap */
+            case TOKEN_STAR:        folded = INT_VAL((int64_t)((uint64_t)l * (uint64_t)r)); canFold = true; break; /* KI-12: wrap */
             case TOKEN_SLASH:
                 if (r != 0) { folded = FLOAT_VAL((double)l / (double)r); canFold = true; }
                 break;
