@@ -271,11 +271,15 @@ cuBLAS path live with fallback; RMDL spec frozen and enforced; hardened server b
 - **Approach:** README shrinks to: one-paragraph pitch, two install blocks (Windows/Linux), the flagship demo command from P2-6, three representative code snippets (basic OOP, tensor GPU, `rudy serve`), links. The current feature/changelog hybrid moves to `FEATURES.md` (curated) while `CHANGELOG.md` remains the raw history. Add a `docs/README.md` index table so the 38 existing docs are discoverable.
 - **Acceptance:** README under ~150 lines; every link resolves; the 14 agent skills still resolve their references (run `rudy skills` verification).
 
+- **Update (2026-10-26, Task 35): LANDED.** README.md rebuilt at 151 lines (pitch, install, build, flagship serve demo, two code snippets, links, tiers, full credits); the former 2,511-line feature/changelog hybrid moved verbatim to `docs/showcase.md`; curated catalog added at `FEATURES.md`; `docs/README.md` gained a Project Overview & Process section. A link resolver verified every relative link on all changed pages, and `rudy skills` still lists all 14 skills.
+
 ### 6.5 P3-5 — Support tiers: turn breadth into a contract (effort: S)
 
 - **Files:** `SUPPORT.md` (new), `README.md` badge table, `CONTRIBUTING.md`.
 - **Approach:** declare three tiers honestly: **T1 Core** (lexer/compiler/VM/GC/stdlib core — full support, blocking CI), **T2 AI flagship** (tensor/GPU/`.rmdl`/`rudy serve`/llama engine — full support, blocking CI on the flagship paths), **T3 Best-effort** (web frameworks, React toolchain, polyglot bridges beyond CPython, DB drivers, mobile, WASM — fixes welcomed, no feature work, may lag behind breaking internal changes). This converts the "master of none" criticism into a published product decision.
 - **Acceptance:** tiers are visible in the repo, referenced by issue templates, and CI job groupings match the tier map.
+
+- **Update (2026-10-26, Task 35): LANDED.** `SUPPORT.md` declares T1 Core / T2 AI flagship / T3 Best-effort with component tables, the honest no-SLA note, and the CI-job mapping; `bug_report.md` asks for the affected tier; `ci.yml` carries the tier-map comment; README links the tiers.
 
 ### Phase 3 exit gate
 
@@ -290,6 +294,8 @@ Trace JIT live with kill-switch and clean sanitizers; registry v2 usable; LSP/DA
 - **Files:** new `rfcs/` directory with a template + index README; `CONTRIBUTING.md` link.
 - **Approach:** lightweight: any semantic, syntax, stdlib-API, or format change (`.rmdl`, bytecode) requires an RFC numbered incrementally with status lifecycle (Draft → Accepted → Implemented/Withdrawn). Format changes additionally require the "doc wins" reconciliation in `docs/`. This protects the Python-parity promise made in North Star A.
 - **Acceptance:** the process is used for at least the first two real changes that land in Phase 4; the index lists them.
+
+- **Update (2026-10-26, Task 35): LANDED.** `rfcs/` created with the process README + `0000-rfc-template.md`; the KI-3 string-concat RFC adopted as `rfcs/0001-linear-string-accumulation.md` (moved from `rfcs/0001-linear-string-accumulation.md`, reference updated in `benchmarks/KNOWN-ISSUES.md`) and indexed as the first Implemented RFC; CONTRIBUTING.md links the process.
 
 ### 7.2 P4-2 — Co-maintainership & bus-factor reduction (effort: M, ongoing)
 

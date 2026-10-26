@@ -119,7 +119,7 @@ insert with a cons key SIGSEGV'd).
   matching ~3 GB/s effective throughput — the loop is copy-bound, no
   hidden overhead). RESOLVED the same day by P2-12 (see the Landed
   block at the top of this section):
-  `docs/RFC-string-concat.md` option C accepted, Phase 1 landed.
+  `rfcs/0001-linear-string-accumulation.md` option C accepted, Phase 1 landed.
 
 ## KI-4 — tensor scalar rendering is inconsistent — **FIXED (2026-10-26 — P2-11)**
 

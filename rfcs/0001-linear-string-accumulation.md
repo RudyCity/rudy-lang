@@ -1,4 +1,4 @@
-# RFC — Linear String Concatenation (KI-3 / Grand Plan P1-7 full)
+# RFC 0001 — Linear String Concatenation (KI-3 / Grand Plan P1-7 full)
 
 - **Status:** ACCEPTED (2026-10-26) — option C Phase 1 landed as P2-12
   (representation + flatten-on-access); Phase 2 items (depth balancing,

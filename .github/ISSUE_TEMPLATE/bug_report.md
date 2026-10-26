@@ -16,6 +16,7 @@ One-paragraph description of what went wrong.
 * **OS:** (Windows 11 / Ubuntu 24.04 / macOS 14 / etc.)
 * **CPU:** (x86_64 / arm64)
 * **Build configuration:** (Debug / Release; with or without `-DRUDY_WERROR=ON`; with or without `-fsanitize=address`)
+* **Support tier:** (T1 Core / T2 AI flagship / T3 Best-effort / unsure — see [SUPPORT.md](../../SUPPORT.md))
 
 ## Reproduction
 

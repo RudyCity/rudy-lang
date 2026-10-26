@@ -6,6 +6,15 @@ Authoritative reference manual, architectural specifications, and module guides 
 
 ## 📚 Documentation Index
 
+### 0. Project Overview & Process
+
+| Document | Topic & Scope |
+|---|---|
+| [`../FEATURES.md`](../FEATURES.md) | Curated feature catalog — what Rudy ships, by subsystem. |
+| [`../SUPPORT.md`](../SUPPORT.md) | Support tiers T1/T2/T3: coverage contract and CI mapping. |
+| [`../rfcs/README.md`](../rfcs/README.md) | RFC process for semantic/syntax/API/format changes (template + index). |
+| [`showcase.md`](showcase.md) | Historical v7.256.1 feature showcase (verbatim pre-restructure README). |
+
 ### 1. Core Language & Grammar
 | Document | Topic & Scope |
 |---|---|

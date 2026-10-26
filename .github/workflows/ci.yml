@@ -1,5 +1,9 @@
 name: CI
 
+# Support-tier map (see SUPPORT.md): the push fast-build gates T1 Core; the
+# PR matrix (Windows/macOS/ASan/fuzz/coverage) gates T1 + T2 AI flagship;
+# T3 is best-effort and non-blocking.
+
 # Lean & Quota-Optimized CI for Private Repositories.
 # - On every push to master/main: runs lightweight Linux (GCC) & version-sync (~2 mins total).
 # - On pull requests & manual dispatch: runs full matrix (Windows, macOS, ASan, Fuzz, Coverage).

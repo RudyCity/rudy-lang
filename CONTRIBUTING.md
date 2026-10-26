@@ -7,6 +7,8 @@ guide** for new contributors. The full engineering rules live in
 > **TL;DR** — fork, branch, write code that follows `AGENTS.md` §2,
 > run the test suite, open a PR.
 
+> **Before you build** — check [SUPPORT.md](SUPPORT.md) for what is held to the highest bar (T1 Core / T2 AI flagship vs best-effort T3), and read [rfcs/README.md](rfcs/README.md) first if your change touches language semantics, stdlib APIs, or a file format.
+
 ## What to work on
 
 | Difficulty | Where to look |
