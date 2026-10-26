@@ -79,25 +79,46 @@ was right; `autogradScalarMul` is fine.
   either refcounted strings, a compiler-linear accumulator pattern, or
   ropes: a language-semantics decision for the author (RFC), parked in
   Grand Plan P1-7 full.
-- The N=100,000 case (process blocked at ~0% CPU) is still unexplained;
-  with the GC counts now observable via `RUDY_GC_DEBUG=1` the next step is
-  a debugger session (suspect: page-fault/commit storm from ~30GB churn,
-  which shows as ~0% CPU).
+- UPDATE (2026-10-26, P2-11 session): the N=100,000 case completes in
+  ~1.7 s on the current build — the old 0%-CPU signature was the P2-10
+  heap-lock deadlock class, eliminated by the KI-27 memory tranches. The
+  remaining cost is the O(n^2) copy itself: loop times 12.4/62.8/174.9/
+  661.1/1666.7 ms at N=5k/10k/20k/50k/100k vs CPython's in-place fast
+  path at 1.7/4.7/15.1/47.3/144.1 ms (at 100k rudy memcpy-walks ~5.0 GB,
+  matching ~3 GB/s effective throughput — the loop is copy-bound, no
+  hidden overhead). Full analysis and options:
+  `docs/RFC-string-concat.md` (linear-concat RFC, author decision
+  pending; Grand Plan P1-7 full).
 
-## KI-4 — tensor scalar rendering is inconsistent — **OPEN**
+## KI-4 — tensor scalar rendering is inconsistent — **FIXED (2026-10-26 — P2-11)**
 
 - `print(t)` shows the value (`tensor([16])`), `str(t)` shows a placeholder
   (`<tensor 1 elements>`), large values render in scientific notation.
 - Consequence: benchmark correctness tokens cannot rely on tensor output
   strings; the harness registry uses `expected=None` for tensor benches.
+- FIXED (P2-11): `str(t)` and `print(t)` now share one renderer
+  (`tensorToStringAlloc` in object_print.c), byte-identical to the
+  historical printObject output, so stored tokens and expectations are
+  unchanged. All four branches unified: 1-D values, 2-D multiline,
+  ndim>2 shape form, quantized placeholder. The element format (%.4g) is
+  intentionally unchanged. Repro:
+  `benchmarks/repro_p31_ki4_tensor_str.rdy` (4/4; was 1/4 pre-fix).
 
-## KI-5 — (from P1-0) stdlib tempfile leaks into CWD — **OPEN**
+## KI-5 — (from P1-0) stdlib tempfile leaks into CWD — **FIXED (2026-10-26 — P2-11)**
 
 `src/stdlib/builtin_stdlib_io.c:622` `tempfileNamedFileNative()` writes
 `rudy_tmp_<clock>.tmp` into the current working directory and never unlinks
 it — a per-run leak. Deviates from Python's
 `NamedTemporaryFile(delete=True, dir=gettempdir())`. Fix belongs in the
 stdlib module; `tools/dev/clean_ws.py` mitigates the symptom.
+- FIXED (P2-11): `tempfile.NamedTemporaryFile()` now creates its file in
+  the system temp dir (gettempdir semantics: `GetTempPathA` on Windows,
+  `TMPDIR`/`/tmp` elsewhere) with a collision-resistant clock+pid+seq
+  name, and removes it on `close()`, `__exit__` and the GC free path via
+  the new `ObjFile.deleteOnClose` flag. No `rudy_tmp_*.tmp` is left in
+  the CWD. Repro: `benchmarks/repro_p31_ki5_tempfile.rdy` + host-level
+  FS assertions (KI5-CLEAN: True; pre-fix the CWD leak was visible as
+  `cwd-files: ['rudy_tmp_47.tmp']`).
 
 ## KI-6 — lazy hashes must be resolved by every hash reader — **FIXED** (lesson)
 
