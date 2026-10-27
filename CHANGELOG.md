@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Task 41: string literals containing /* verified intact (no source bug)**: the Task 40-era observation of an apparent space swallow (bracket-a-slash-star-b printing as [a /*b]) does not reproduce on any surviving binary nor on a clean HEAD rebuild; a byte-level trace (lexer token -> string() escape processing -> takeString) shows the chain intact and the original expectations were character miscounts (len of slash-star-space-b is 4, len of a-space-slash-star-space-b is 6). Attributed to the corrupted incremental build from the documented Task 40 build race (MSB6003/MSB3491 tlog collisions). Regression guard: benchmarks/repro_t41_string_slashstar.rdy (16 checks).
+
 - **C-style block comments `/* ... */` (Task 40)**: may span lines, appear
   anywhere whitespace is allowed, and nest (Rust-style depth counting —
   `/* /* */ */` is one comment). Strings containing `/*` are untouched;
