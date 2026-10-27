@@ -4,6 +4,18 @@
 
 ### Added
 
+- **Technical blog series and talk package (Task 47)**: new `blog/` with a
+  four-part design-documentation series - why the core is pure C11 in 2026
+  (the zero-dependency thesis and the ~140K-line auditability argument),
+  the anatomy of the specialized opcode VM (153 opcodes, the
+  `OP_GET_LOCAL_0..7` family, fusion, and the guarded trace JIT with the
+  measured baselines), the lightest LLM runtime (`rudy build` single-exe,
+  `rudy serve` hardening, the frozen `.rmdl` v1 format, and the honest
+  tri-benchmark numbers), and differential fuzzing against CPython (the
+  harness recipe and its track record) - plus a CFP-ready talk package
+  with demo script and submission tracker. Every claim maps to an
+  authoritative in-repo doc or committed benchmark; external publication
+  and talk delivery remain author actions.
 - **Co-maintainership infrastructure (Task 46)**: published `MAINTAINERS.md`
   (charter with two chartered area leads — stdlib and tooling — merge rights
   gated by CI rather than rubber stamps, lazy-consensus escalation, and

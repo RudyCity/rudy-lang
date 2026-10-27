@@ -323,6 +323,15 @@ Trace JIT live with kill-switch and clean sanitizers; registry v2 usable; LSP/DA
 
 ### 7.5 P4-5 — Public technical storytelling (effort: M, ongoing)
 
+- **Update (2026-10-28, Task 47): series WRITTEN in-repo.** The four planned
+  posts now live under `blog/` (C11 zero-dependency thesis; specialized
+  opcode VM anatomy with the measured baselines; the lightest LLM runtime
+  with the honest tri-benchmark numbers; differential fuzzing against
+  CPython) plus a CFP-ready talk package (`blog/talk-package.md`) with
+  demo script and submission tracker; every claim is anchored to the
+  authoritative docs and committed benchmarks. Remaining for acceptance:
+  external publication of the series and one delivered talk or podcast -
+  author actions, tracked in the talk package.
 - **Files:** new `blog/` or external publication cadence; assets from P2-6.
 - **Approach:** a four-part series that doubles as design documentation: (1) *Why ANSI C in 2026* — the zero-dependency thesis; (2) *Anatomy of the specialized opcode VM* — the `OP_GET_LOCAL_0..7`/super-instruction story with the measured baselines; (3) *The lightest LLM runtime* — the `.rmdl` + `rudy serve` + single-exe story with the tri-benchmark; (4) *Fuzzing a language against CPython* — the differential harness as a reusable technique. Publish where C/PL practitioners are (project blog + cross-post), and submit one conference/meetup talk.
 - **Acceptance:** series published; at least one external talk or podcast delivered; repository stars/contributor inquiries tracked directionally as adoption signals (no numeric targets — direction only, per this plan's KPI policy).
