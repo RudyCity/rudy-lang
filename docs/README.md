@@ -11,9 +11,13 @@ Authoritative reference manual, architectural specifications, and module guides 
 | Document | Topic & Scope |
 |---|---|
 | [`../FEATURES.md`](../FEATURES.md) | Curated feature catalog — what Rudy ships, by subsystem. |
+| [`inspirations.md`](inspirations.md) | Programming language inspirations, design references, interoperable ecosystems and attribution boundaries. |
 | [`../SUPPORT.md`](../SUPPORT.md) | Support tiers T1/T2/T3: coverage contract and CI mapping. |
 | [`../SECURITY.md`](../SECURITY.md) | Security policy: disclosure channels, response targets, JIT W^X guarantee, `.rmdl` threat model, artifact verification. |
 | [`../rfcs/README.md`](../rfcs/README.md) | RFC process for semantic/syntax/API/format changes (template + index). |
+| [`../MAINTAINERS.md`](../MAINTAINERS.md) | Co-maintainership charter: area-lead charters, merge rights, escalation, label taxonomy. |
+| [`../GOOD_FIRST_ISSUES.md`](../GOOD_FIRST_ISSUES.md) | Standing ten-item entry queue with per-item definitions of done. |
+| [`onboarding.md`](onboarding.md) | Maintainer onboarding path: build, gate inventory, skills tour, first change, RFC triggers. |
 | [`showcase.md`](showcase.md) | Historical v7.256.1 feature showcase (verbatim pre-restructure README). |
 
 ### 1. Core Language & Grammar

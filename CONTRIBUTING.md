@@ -13,7 +13,7 @@ guide** for new contributors. The full engineering rules live in
 
 | Difficulty | Where to look |
 |------------|---------------|
-| **Easy**   | Open issues labeled `good first issue`. Common: add a test for a builtin in `tests/test_runner.c`, fix a typo in `docs/`, add an example script. |
+| **Easy**   | Pick a mapped item from [GOOD_FIRST_ISSUES.md](GOOD_FIRST_ISSUES.md) (label `good first issue`). Common: add a test for a builtin in `tests/test_runner.c`, fix a typo in `docs/`, add an example script. |
 | **Medium** | Issues labeled `help wanted`. Common: implement a new opcode, add a new builtin, write a doc page that fills a gap in `docs/`. |
 | **Hard**   | Anything touching the GC, the VM dispatch loop, the JIT, or the FFI bridge. These need a design discussion **before** code. |
 
@@ -23,10 +23,24 @@ than a 500-line PR.
 
 ## The 5-minute "good first issue"
 
-Pick any builtin in `src/builtin.c` that does not yet have a
+Pick any builtin in `src/stdlib/` that does not yet have a
 regression test in `tests/test_runner.c`. Add a 20-line `test*` function
 that calls it and asserts the return value. Run `rudy_test`. Open a PR.
 That's it.
+
+## Maintainers & area routing
+
+RudyLang runs a co-maintainership charter with two chartered area leads
+(**stdlib** and **tooling**). What may be merged without asking, what
+needs an RFC, and how decisions escalate are defined in
+[MAINTAINERS.md](MAINTAINERS.md). In practice:
+
+- Touching only `src/stdlib/` (or `src/tooling/`, `editors/`, `tools/`)?
+  Your PR is reviewed by that area lead.
+- Touching semantics, syntax, stdlib APIs, or a file format? Expect the
+  `rfc-needed` label and read [rfcs/README.md](rfcs/README.md) first.
+- First contribution? Start from [GOOD_FIRST_ISSUES.md](GOOD_FIRST_ISSUES.md).
+- Joining as a maintainer? [docs/onboarding.md](docs/onboarding.md) is the path.
 
 ## PR workflow
 
@@ -149,6 +163,8 @@ source, and any required notices.
 ## See also
 
 * [`AGENTS.md`](AGENTS.md) — the engineering rules
+* [`MAINTAINERS.md`](MAINTAINERS.md) — the co-maintainership charter
+* [`GOOD_FIRST_ISSUES.md`](GOOD_FIRST_ISSUES.md) — the standing entry queue
 * [`docs/README.md`](docs/README.md) — the documentation index
 * [`CHANGELOG.md`](CHANGELOG.md) — release history
 * [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) — the PR checklist

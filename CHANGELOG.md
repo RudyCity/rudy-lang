@@ -4,7 +4,13 @@
 
 ### Added
 
-- **Stable sort with `key=` for `sorted()` and `list.sort()` (Task 45)**: both
+- **Co-maintainership infrastructure (Task 46)**: published `MAINTAINERS.md`
+  (charter with two chartered area leads — stdlib and tooling — merge rights
+  gated by CI rather than rubber stamps, lazy-consensus escalation, and
+  bus-factor practices), `docs/onboarding.md` (a Day-0-to-area-lead path
+  leaning on `AGENTS.md` and the 14 agent skills), a standing ten-item
+  `GOOD_FIRST_ISSUES.md` entry queue with per-item definitions of done, and
+  a single-source `.github/labels.yml` label taxonomy.- **Stable sort with `key=` for `sorted()` and `list.sort()` (Task 45)**: both
   entry points now share `rudySortList` — a stable O(n log n) merge sort with
   decorate-once key evaluation (key functions run once per element, never
   during comparisons), key objects anchored in a GC-visible list for the

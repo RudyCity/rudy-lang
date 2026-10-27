@@ -304,6 +304,7 @@ Trace JIT live with kill-switch and clean sanitizers; registry v2 usable; LSP/DA
 - **Files:** `CONTRIBUTING.md`, `MAINTAINERS.md` (new), issue labels.
 - **Approach:** recruit two area leads with narrow, well-bounded charters — best candidates: **stdlib** (bounded, test-covered, P1-5-protected) and **tooling** (`rudy pkg`/LSP — P3-2/P3-3 give them concrete surfaces). Provide an onboarding path that leans on the existing 14 agent skills and `AGENTS.md` (an unusually good onboarding asset — use it as the maintainer handbook). Maintain a standing `good-first-issue` queue of ten items.
 - **Acceptance:** at least one non-author merged change per area lead charter per quarter (quality-gated by the existing CI, not by rubber stamps).
+- **Update (2026-10-28, Task 46): infrastructure LANDED.** `MAINTAINERS.md` charter published (lead + two chartered area leads: stdlib, tooling; CI-gated merge rights, lazy-consensus escalation, two-person release rule), `docs/onboarding.md` operational path leaning on AGENTS.md and the 14 agent skills, a standing ten-item `GOOD_FIRST_ISSUES.md` queue mined from documented findings (string-literal `/ *` lexer bug, editor grammar gap, minisign follow-up, HTTP fuzz seam, coverage floor bootstrap, macOS JIT CI, stdlib parity matrix, sort hardening), and a single-source `.github/labels.yml` taxonomy. The acceptance metric (non-author merges per area per quarter) is now countable from the queue and CI.
 
 ### 7.3 P4-3 — Security posture (effort: M)
 
