@@ -4,7 +4,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![GitHub](https://img.shields.io/badge/source-RudyCity%2Frudy--lang-181717?logo=github)](https://github.com/RudyCity/rudy-lang)
 
-> Created & actively developed by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com))
+> Created & actively developed by **Rudy Hermawan** ([hrudy715@gmail.com](mailto:hrudy715@gmail.com))
 
 **RudyLang** is a Python-inspired, dynamically typed programming language with a C11-based bytecode compiler and virtual machine. It includes an x86-64 JIT, concurrency primitives, garbage collection, a tensor/autograd stack, and local GGUF model inference through llama.cpp. Platform-specific acceleration and integrations use optional native dependencies; not every feature is available on every OS or backend.
 
@@ -97,6 +97,7 @@ print("norm :", torch.linalg.norm(A).item())
 |---|---|
 | [FEATURES.md](FEATURES.md) | Curated feature catalog, by subsystem |
 | [docs/README.md](docs/README.md) | Full documentation index (40+ reference pages) |
+| [docs/repository-layout.md](docs/repository-layout.md) | Root directory structure, legacy files and safe artifact cleanup |
 | [docs/showcase.md](docs/showcase.md) | Historical v7.256.1 feature showcase (verbatim) |
 | [SUPPORT.md](SUPPORT.md) | Support tiers T1/T2/T3 — what is covered, and how |
 | [rfcs/README.md](rfcs/README.md) | RFC process for semantic/syntax/API/format changes |
@@ -171,7 +172,7 @@ respective owners and are used for identification and interoperability purposes 
 
 ## 📜 License & Author
 
-RudyLang is created and maintained by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com)).
+RudyLang is created and maintained by **Rudy Hermawan** ([hrudy715@gmail.com](mailto:hrudy715@gmail.com)).
 The RudyLang-authored source is distributed under the **Apache License, Version 2.0** ([LICENSE](LICENSE)). Copyright © 2025–2026 Rudy Hermawan. Third-party components remain under their respective licenses. See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Third-party trademarks belong to their respective owners; see the **Credits & Attribution**

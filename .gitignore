@@ -57,3 +57,6 @@ fuzz/differential/out/
 benchmarks/results/
 
 build_*/
+
+# Generated test directory (archive with tools/dev/cleanup_root_artifacts.py)
+/rudy_glob_test_tmp/

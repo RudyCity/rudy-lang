@@ -1,6 +1,6 @@
 # RudyLang Official Documentation
 
-Authoritative reference manual, architectural specifications, and module guides for **RudyLang**, developed by **Rudy Hermawan** (82188919+RudyCity@users.noreply.github.com).
+Authoritative reference manual, architectural specifications, and module guides for **RudyLang**, developed by **Rudy Hermawan** (hrudy715@gmail.com).
 
 ---
 
@@ -11,6 +11,7 @@ Authoritative reference manual, architectural specifications, and module guides 
 | Document | Topic & Scope |
 |---|---|
 | [`../FEATURES.md`](../FEATURES.md) | Curated feature catalog — what Rudy ships, by subsystem. |
+| [`repository-layout.md`](repository-layout.md) | Directory organization and safe archival of generated root artifacts. |
 | [`inspirations.md`](inspirations.md) | Programming language inspirations, design references, interoperable ecosystems and attribution boundaries. |
 | [`../SUPPORT.md`](../SUPPORT.md) | Support tiers T1/T2/T3: coverage contract and CI mapping. |
 | [`../SECURITY.md`](../SECURITY.md) | Security policy: disclosure channels, response targets, JIT W^X guarantee, `.rmdl` threat model, artifact verification. |

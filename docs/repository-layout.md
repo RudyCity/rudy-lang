@@ -1,0 +1,98 @@
+# RudyLang Repository Layout
+
+The repository root intentionally retains only **entrypoints, project
+configuration, high-level policies, and top-level subsystem directories**.
+Runtime scratch files and generated binaries do not belong in the root.
+
+## Top-level structure
+
+```text
+rudy-lang/
+├── .github/                  # CI workflows, issue and PR templates
+├── .agents/                  # Agent skills and project instructions
+├── src/                      # C11 compiler, VM, builtins and runtime
+├── include/                  # Public and internal C headers
+├── stdlib/                   # Rudy standard-library modules
+├── modules/                  # Additional modules and integrations
+├── tests/
+│   ├── fixtures/             # Checked-in test fixtures
+│   └── regressions/
+│       └── legacy_root/      # Historical .rdy reproduction scripts
+├── examples/                 # Examples and demos
+├── experiments/              # Non-production research/prototype code
+│   ├── rust_types/           # Historical Rust-style ADT prototypes
+│   └── quality_check.rdy     # Model-quality experiment
+├── benchmarks/               # Performance experiments and fixtures
+├── fuzz/                     # Fuzz-test harnesses
+├── tools/
+│   └── dev/
+│       ├── cleanup_root_artifacts.py
+│       └── legacy/           # Superseded developer utilities
+├── scripts/                  # Install/release and automation scripts
+├── docs/                     # Guides, specifications, plans
+├── rfcs/                     # Design proposals and RFC process
+├── models/                   # Optional local model assets (ignored where needed)
+├── third_party/              # Submodules and independently licensed libraries
+├── build/                    # Local build output and archived root artifacts (ignored)
+├── CMakeLists.txt            # CMake entrypoint (must stay in root)
+├── build_cuda.bat            # Windows CUDA-build convenience entrypoint
+├── cliff.toml                # git-cliff default configuration (must stay in root)
+├── models.example.json       # Example model configuration
+├── README.md                 # Project entrypoint
+├── LICENSE, NOTICE           # Apache-2.0 and project notices
+└── *.md                      # Project governance, support, release history
+```
+
+The source and code generation paths remain unchanged: **do not move**
+`src/`, `include/`, `CMakeLists.txt`, the project-specific
+`rudy_modules/` package directory, `cliff.toml` or build entrypoints
+without auditing their dependencies. Other high-level trees such as
+`ai_rsi/`, `ai_autoheal/`, `web/`, and `platforms/` are preserved
+because they are functional source/project directories.
+
+## Historical test and prototype locations
+
+- Root-level `test_*.rdy` scripts that were not referenced by the CMake
+  test runner were relocated, **without content changes**, to
+  `tests/regressions/legacy_root/`.
+- The separate `rust_types*.c` prototypes now live in
+  `experiments/rust_types/`. These files are not standalone build
+  targets or a replacement for the main native runtime.
+- `scratch_quality_check.rdy` lives at `experiments/quality_check.rdy`.
+- The obsolete hard-coded `bump_version.py` prototype lives in
+  `tools/dev/legacy/`; it is retained for reference, **not** for release
+  automation.
+
+## Safely cleaning generated root artifacts
+
+Use the allowlist-based cleanup utility rather than manually removing
+unknown files:
+
+```bash
+python tools/dev/cleanup_root_artifacts.py           # dry-run: counts only
+python tools/dev/cleanup_root_artifacts.py --apply   # archive, never delete
+```
+
+`--apply` moves only **untracked** known build logs, dump files, empty
+temporary files, generated test-model files, local package state, local
+binaries, and selected old build directories to
+`build/_local/root-artifacts/`. A full JSON archive manifest is saved
+beside them. Existing destination paths are not overwritten. The `build/`
+tree is ignored by Git.
+
+The utility deliberately avoids tracked code, user models under
+`models/`, packages in `rudy_modules/`, dependencies, and project
+configuration. A zero-byte Windows-reserved filename `NUL` was removed
+separately using an extended-length Win32 path. Never run a generic recursive
+cleanup over the whole repository.
+
+**Build and test from the repository root:**
+
+```bash
+cmake --build build --config Release --target rudy rudy_test
+python tools/dev/cleanup_root_artifacts.py
+```
+
+For installation, release, and build instructions, see
+[Build documentation](build.md), [Development guide](../CONTRIBUTING.md),
+and [support tiers](../SUPPORT.md).

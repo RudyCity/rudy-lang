@@ -6,7 +6,7 @@ support is declared **honestly in three tiers**. This converts the
 know what is held to the highest bar and what is best-effort.
 
 > Last revised: 2026-10-26. Maintainer: **Rudy Hermawan**
-> ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com)).
+> ([hrudy715@gmail.com](mailto:hrudy715@gmail.com)).
 
 ## The three tiers
 

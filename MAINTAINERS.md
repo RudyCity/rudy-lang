@@ -10,6 +10,10 @@ outsider at all times.**
 For *how to contribute*, start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
 This charter is about *how decisions get made and who can make them*.
 
+**Lead maintainer contact:** [hrudy715@gmail.com](mailto:hrudy715@gmail.com).
+For security vulnerabilities, follow the coordinated-disclosure process in
+[SECURITY.md](SECURITY.md).
+
 ---
 
 ## 1. Roles
