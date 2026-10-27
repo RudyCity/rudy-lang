@@ -99,6 +99,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_INDENT: return "INDENT";
         case TOKEN_DEDENT: return "DEDENT";
         case TOKEN_ARROW: return "->";
+        case TOKEN_FAT_ARROW: return "=>";
         case TOKEN_QUESTION_DOT: return "?.";
         case TOKEN_QUESTION_QUESTION: return "??";
         case TOKEN_PIPE_GREATER: return "|>";
@@ -877,6 +878,9 @@ Token scanToken(void) {
                 return makeToken(TOKEN_TILDE);
 
             case '=':
+                // Task 42: `=>` arrow sugar wins over `==`/`=`; the
+                // `>=` path (case '>') is untouched.
+                if (match('>')) return makeToken(TOKEN_FAT_ARROW);
                 return makeToken(match('=') ? TOKEN_EQUAL_EQUAL : TOKEN_EQUAL);
             case '!':
                 if (match('=')) return makeToken(TOKEN_BANG_EQUAL);
@@ -908,4 +912,35 @@ Token scanToken(void) {
                 return errorToken("Unexpected character.");
         }
     }
+}
+
+/* Task 42: lookahead probe for paren-form arrow sugar `(a, b) => expr`.
+ * Re-scans the source starting at `parenStart` (the '(' character) using a
+ * throwaway copy of the lexer state: accepts ONLY `(a, b)`-shaped
+ * bare-identifier parameter lists followed by '=>' (empty list `()` is
+ * allowed; trailing comma rejected; no defaults/annotations in v1). Any
+ * other token shape returns false so the caller falls back to normal
+ * grouping/tuple parsing. The live lexer state is restored byte-exactly
+ * before returning and parser state is never touched. */
+bool lexerProbeArrowParams(const char* parenStart) {
+    if (parenStart == NULL || parenStart[0] != '(') return false;
+    Lexer saved = lexer;
+    initLexer(parenStart);
+    bool ok = false;
+    Token t = scanToken();
+    if (t.type == TOKEN_LPAREN) {
+        t = scanToken();
+        bool danglingComma = false;
+        while (t.type == TOKEN_IDENTIFIER) {
+            danglingComma = false;
+            t = scanToken();
+            if (t.type == TOKEN_COMMA) { danglingComma = true; t = scanToken(); }
+        }
+        if (t.type == TOKEN_RPAREN && !danglingComma) {
+            t = scanToken();
+            ok = (t.type == TOKEN_FAT_ARROW);
+        }
+    }
+    lexer = saved;
+    return ok;
 }

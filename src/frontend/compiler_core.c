@@ -454,7 +454,10 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
                 if (check(TOKEN_IDENTIFIER)) {
                     const char* p = parser.current.start + parser.current.length;
                     while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
-                    if (*p == '=' && *(p + 1) != '=') {
+                    /* Task 42: '=>' after an identifier is arrow
+                     * sugar, not a keyword argument: f(x => 1)
+                     * must lower to a lambda. Only '==' still wins. */
+                    if (*p == '=' && *(p + 1) != '=' && *(p + 1) != '>') {
                         isKeyword = true;
                     }
                 }

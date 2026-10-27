@@ -138,6 +138,7 @@ static bool isBinaryOp(TokenType t) {
         case TOKEN_IN: case TOKEN_NOT_IN:
         case TOKEN_AT:  /* matrix multiplication */
         case TOKEN_ARROW: /* -> return type annotation */
+        case TOKEN_FAT_ARROW: /* => arrow sugar (Task 42) */
         case TOKEN_QUESTION_QUESTION: /* ?? null-coalescing */
         case TOKEN_PIPE_GREATER:       /* |> pipeline */
             return true;

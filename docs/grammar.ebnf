@@ -194,6 +194,7 @@ or_pattern           = pattern { "|" pattern } ;
 
 expression           = ternary_expression
                       | lambda_expression
+                      | arrow_expression
                       | yield_expression
                       ;
 
@@ -202,6 +203,12 @@ ternary_expression   = expression "if" expression "else" expression
                       ;
 
 lambda_expression    = "lambda" [ parameters ] ":" expression ;
+
+(* Task 42: JS/TS-style arrow sugar, lowered to a lambda at compile
+   time. Bare identifiers only; trailing comma rejected. *)
+arrow_expression     = identifier "=>" expression
+                      | "(" [ identifier { "," identifier } ] ")" "=>" expression
+                      ;
 
 yield_expression     = "yield" [ expression ] ;
 

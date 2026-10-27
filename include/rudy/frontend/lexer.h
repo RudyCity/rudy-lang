@@ -41,6 +41,11 @@ void initLexer(const char* source);
 // Used only by `rudy format`; the compiler and VM still use
 // initLexer() and see no behavioral change.
 void initLexerForFormat(const char* source);
+// Task 42: lookahead probe for paren-form arrow sugar `(a, b) => expr`.
+// Re-scans from `parenStart` (the '(' character) with a throwaway copy
+// of the lexer state; accepts only bare-identifier parameter lists
+// followed by '=>'. Restores the live lexer state before returning.
+bool lexerProbeArrowParams(const char* parenStart);
 Token scanToken(void);
 
 #endif // RUDY_LEXER_H

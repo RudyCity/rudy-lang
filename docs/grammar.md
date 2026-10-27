@@ -116,6 +116,7 @@ The rule of thumb:
 | Dict comp       | `comprehension` (in `{}`)| `{x: x*x for x in range(10)}` |
 | Conditional     | `ternary_expression`      | `x if cond else y` |
 | Lambda          | `lambda_expression`       | `lambda x: x + 1` |
+| Arrow fn        | `arrow_expression`        | `x => x * 2` |
 | Slicing         | `subscript`               | `a[1:3:2]` |
 | Multi-assign    | `target_list = expression`| `a, b = 1, 2` |
 

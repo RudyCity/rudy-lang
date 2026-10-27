@@ -46,6 +46,7 @@ typedef enum {
 
     // Special operators & tokens
     TOKEN_ARROW,              // ->
+    TOKEN_FAT_ARROW,          // => (Task 42: arrow sugar, lowered to lambda)
     TOKEN_QUESTION_DOT,       // ?.
     TOKEN_QUESTION_QUESTION,  // ??
     TOKEN_PIPE_GREATER,       // |>

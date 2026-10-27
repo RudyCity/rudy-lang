@@ -2,6 +2,10 @@
 #include <math.h>
 #include <string.h>
 
+/* Task 42: arrow-sugar lowerers (defined near lambdaExpression). */
+static void arrowLambdaParens(void);
+static void arrowLambdaSingle(void);
+
 static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rhsStartOffset) {
     int rhsEndOffset = chunk->count;
     Value rVal; int rLen = 0;
@@ -354,6 +358,14 @@ void literal(bool canAssign) {
 
 void grouping(bool canAssign) {
     (void)canAssign;
+    /* Task 42: `(params) => expr` arrow sugar. Must run before the
+     * empty-tuple branch so `() => expr` is not read as an empty
+     * tuple. The probe validates the raw token shape without
+     * touching parser or lexer state. */
+    if (lexerProbeArrowParams(parser.previous.start)) {
+        arrowLambdaParens();
+        return;
+    }
     if (check(TOKEN_RPAREN)) {
         advance();
         emitBytes(OP_BUILD_TUPLE, 0);
@@ -1028,6 +1040,13 @@ void namedVariable(Token name, bool canAssign) {
 }
 
 void variable(bool canAssign) {
+    /* Task 42: bare-param arrow sugar `x => expr` - lower to a
+     * one-param lambda instead of reading the identifier as a
+     * variable. */
+    if (check(TOKEN_FAT_ARROW)) {
+        arrowLambdaSingle();
+        return;
+    }
     namedVariable(parser.previous, canAssign);
 }
 
@@ -1173,6 +1192,25 @@ void conditional(bool canAssign) {
     patchJump(elseJump);
 }
 
+/* Task 42: shared tail for lambda / arrow sugar - compile the single
+ * expression body, close the nested function, and emit its closure.
+ * declLine stamps OP_CLOSURE + the upvalue capture bytes (KI-28, Task 37). */
+static void finishLambdaBody(int declLine, Compiler* fnCompiler) {
+    expression();
+    emitByte(OP_RETURN);
+
+    ObjFunction* fn = endCompiler();
+    push(OBJ_VAL(fn));
+    int constIdx = makeConstant(OBJ_VAL(fn));
+    emitConstOpAtLine(declLine, OP_CLOSURE, OP_CLOSURE_16, constIdx);
+
+    for (int i = 0; i < fn->upvalueCount; i++) {
+        emitByteAtLine(declLine, fnCompiler->upvalues[i].isLocal ? 1 : 0);
+        emitByteAtLine(declLine, fnCompiler->upvalues[i].index);
+    }
+    pop();
+}
+
 void lambdaExpression(bool canAssign) {
     (void)canAssign;
     Compiler compiler;
@@ -1195,20 +1233,54 @@ void lambdaExpression(bool canAssign) {
     }
     consume(TOKEN_COLON, "Expected ':' after lambda parameters.");
 
-    expression();
-    emitByte(OP_RETURN);
+    finishLambdaBody(declLine, &compiler);
+}
 
-    ObjFunction* fn = endCompiler();
-    push(OBJ_VAL(fn));
-    int constIdx = makeConstant(OBJ_VAL(fn));
-    /* KI-28 (Task 37): stamp the lambda closure with its keyword line. */
-    emitConstOpAtLine(declLine, OP_CLOSURE, OP_CLOSURE_16, constIdx);
+/* Task 42: arrow sugar, single bare parameter - `x => expr`. Entered from
+ * variable() with parser.previous = the parameter identifier and
+ * parser.current = '=>'. KI-28 style: the closure is stamped with the
+ * '=>' token's line. */
+static void arrowLambdaSingle(void) {
+    Compiler compiler;
+    initCompiler(&compiler, TYPE_FUNCTION);
+    beginScope();
 
-    for (int i = 0; i < fn->upvalueCount; i++) {
-        emitByteAtLine(declLine, compiler.upvalues[i].isLocal ? 1 : 0);
-        emitByteAtLine(declLine, compiler.upvalues[i].index);
+    current->function->arity++;
+    if (current->function->arity > 255) {
+        errorAtCurrent("Can't have more than 255 parameters.");
     }
-    pop();
+    declareVariable(&parser.previous);
+    markInitialized();
+
+    consume(TOKEN_FAT_ARROW, "Expected '=>' after arrow parameter.");
+    int declLine = parser.previous.line;
+    finishLambdaBody(declLine, &compiler);
+}
+
+/* Task 42: arrow sugar, parenthesized parameter list - `(a, b) => expr`
+ * or `() => expr`. Entered from grouping() with parser.previous = '('
+ * after lexerProbeArrowParams() validated the token shape. Bare
+ * identifiers only; trailing comma rejected (matches lambda). */
+static void arrowLambdaParens(void) {
+    Compiler compiler;
+    initCompiler(&compiler, TYPE_FUNCTION);
+    beginScope();
+
+    if (!check(TOKEN_RPAREN)) {
+        do {
+            consume(TOKEN_IDENTIFIER, "Expected parameter name in arrow function.");
+            current->function->arity++;
+            if (current->function->arity > 255) {
+                errorAtCurrent("Can't have more than 255 parameters.");
+            }
+            declareVariable(&parser.previous);
+            markInitialized();
+        } while (match(TOKEN_COMMA));
+    }
+    consume(TOKEN_RPAREN, "Expected ')' after arrow parameters.");
+    consume(TOKEN_FAT_ARROW, "Expected '=>' after arrow parameters.");
+    int declLine = parser.previous.line;
+    finishLambdaBody(declLine, &compiler);
 }
 
 void awaitExpression(bool canAssign) {
