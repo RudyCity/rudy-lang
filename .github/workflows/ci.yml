@@ -10,9 +10,9 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, 'release/**']
   pull_request:
-    branches: [master, main]
+    branches: [master, main, 'release/**']
   workflow_dispatch:
 
 jobs:
@@ -390,6 +390,70 @@ jobs:
           flags: linux-coverage
           fail_ci_if_error: false
           verbose: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      # -------------------------------------------------------------
+      # P4-4: tier-scoped coverage gate (docs/versioning.md section 6).
+      # Gate paths = T1 (frontend/core/runtime/stdlib/tooling) + T2
+      # (ai/cuda). T3 (web/polyglot/enterprise) never gates a release.
+      # -------------------------------------------------------------
+      - name: Extract T1/T2 tier scope
+        run: |
+          lcov --extract coverage.info \
+               'src/frontend/*' 'src/core/*' 'src/runtime/*' 'src/stdlib/*' \
+               'src/tooling/*' 'src/ai/*' 'src/cuda/*' 'include/*' \
+               --output-file coverage-t12.info \
+               --rc lcov_branch_coverage=1 \
+               --ignore-errors unused,empty || \
+          lcov --extract coverage.info \
+               'src/frontend/*' 'src/core/*' 'src/runtime/*' 'src/stdlib/*' \
+               'src/tooling/*' 'src/ai/*' 'src/cuda/*' 'include/*' \
+               --output-file coverage-t12.info \
+               --rc lcov_branch_coverage=1
+
+      - name: Tier-scoped summary and gate
+        env:
+          # Advisory until the first baseline run; then set to the
+          # observed baseline (ratchet only moves up) to make the gate
+          # blocking. Policy: docs/versioning.md section 6.
+          COVERAGE_FLOOR: ""
+        run: |
+          SUMMARY=$(lcov --summary coverage-t12.info --ignore-errors unused 2>&1 || lcov --summary coverage-t12.info 2>&1)
+          echo "$SUMMARY"
+          LINE=$(echo "$SUMMARY" | grep -oP 'lines\.+: *[0-9.]+ % \( *[0-9]+ of [0-9]+ lines\)' | grep -oP '[0-9.]+ %(?= \()' | head -1)
+          if [ -z "$LINE" ]; then
+            LINE=$(echo "$SUMMARY" | grep -oP 'lines\.+\s*\K[0-9.]+(?=\s*%)' | head -1)
+          fi
+          if [ -z "$LINE" ]; then
+            echo 'GATE=advisory (could not parse line coverage; check lcov output format)'
+            exit 0
+          fi
+          echo "T1/T2 line coverage: ${LINE}%"
+          if [ -z "$COVERAGE_FLOOR" ]; then
+            echo "GATE=advisory (COVERAGE_FLOOR unset; ratchet per docs/versioning.md)"
+            exit 0
+          fi
+          OK=$(awk -v v="$LINE" -v f="$COVERAGE_FLOOR" 'BEGIN{print (v+0>=f+0) ? 1 : 0}')
+          if [ "$OK" != "1" ]; then
+            echo "GATE=FAIL: T1/T2 line coverage ${LINE}% < floor ${COVERAGE_FLOOR}%"
+            exit 1
+          fi
+          echo "GATE=PASS (${LINE}% >= ${COVERAGE_FLOOR}%)"
+
+      - name: Upload tier-scoped lcov as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-t12-lcov
+          path: coverage-t12.info
+          retention-days: 14
+
+      - name: Upload tier-scoped coverage to codecov.io
+        if: always()
+        uses: codecov/codecov-action@v4
+        with:
+          files: coverage-t12.info
+          flags: t1-core,t2-ai
+          fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
   fuzz:

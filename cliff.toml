@@ -2,22 +2,25 @@
 # https://git-cliff.org
 #
 # Usage:
-#   cargo install git-cliff
-#   git cliff --tag v7.5.0..HEAD --output CHANGELOG.md
+#   git cliff --bumped-version        # next semver from conventional commits
+#   git cliff --latest --strip all    # release-notes body for the newest tag
+#   git cliff --tag vX.Y.Z --unreleased --strip all --output CHANGELOG.new
 #
-# In CI, regenerate the changelog on every push to master:
-#   - name: Update changelog
-#     run: |
-#       cargo install git-cliff
-#       git cliff --tag $(git describe --tags --abbrev=0)..HEAD --output CHANGELOG.md
-#       git diff --exit-code CHANGELOG.md || (git add CHANGELOG.md && git commit -m "docs: regenerate CHANGELOG.md")
+# The version-bump and release workflows both use git-cliff v2.13.1 with
+# THIS file, so the version choice, the CHANGELOG section, and the GitHub
+# Release body all come from one source of truth (docs/versioning.md).
 #
-# This file is the source of truth for the changelog format. The
-# `## [7.4.0]` and earlier entries in `CHANGELOG.md` are kept
-# hand-written for historical context; git-cliff takes over from
-# the next release forward.
+# History: the original config shipped unverified and was not parseable
+# by git-cliff v2 (bare inline tables under a top-level [commit_parsers]
+# table, invalid [changelog.changes] sections, a bump flag contradicting
+# the feat->MINOR policy, and a wrong GitHub owner/repo). Task 39 (P4-4)
+# rewrote it in v2 array-of-tables syntax and pinned the fix with
+# tools/dev/verify_t39_cliff.sh. The `## [7.4.0]` and earlier entries in
+# CHANGELOG.md stay hand-written for historical context; git-cliff takes
+# over from the next release forward.
 
 [changelog]
+# Keep a Changelog header, generated at the top of every full run.
 header = """
 # Changelog
 
@@ -26,86 +29,73 @@ is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 """
-# Trim the template's auto-generated "## [unreleased]" header;
-# we add the unreleased section manually if needed.
+# Drop the template's own trailing whitespace; sections come from `body`.
 trim = true
-postprocessors = []
+# One version section: heading + grouped Keep-a-Changelog sections.
+# Whitespace note: `\` after the if/else/endif tags suppresses the
+# blank lines the tags would otherwise emit; the for/endfor lines keep
+# their newlines so each bullet and each group heading lands on its
+# own line.
+body = """
+{% if version %}\
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## [Unreleased]
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | upper_first }}
+
+{% for commit in commits %}\
+- {% if commit.breaking %}**breaking:** {{ commit.breaking_description | trim }}: {% endif %}{{ commit.message | split(pat="\n") | first | trim | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/RudyCity/rudy-lang/commit/{{ commit.id }}))
+{% endfor %}{% endfor %}
+"""
 
 [git]
-# Conventional commits: parse_Conventional Commits grammar
-# See AGENTS.md §2 for the commit prefix list.
+# Conventional Commits grammar (see AGENTS.md section 2 for the prefix list).
 conventional_commits = true
 filter_unconventional = true
-# Skip merge commits and the changelog file itself.
+# Keep only commits that match a parser below (chore/wip/style are dropped
+# unless they match the chore parser; adjust parsers, not this flag, to
+# change what is user-facing).
 filter_commits = true
-# Look for tags of the form v7.4.0
+# A breaking commit must never be silently filtered out.
+protect_breaking_commits = true
+# Tags look like v7.256.1
 tag_pattern = "v[0-9]+\\.[0-9]+\\.[0-9]+"
-# Order tags from newest to oldest in the output.
 topo_order = false
 sort_commits = "oldest"
 
-[github]
-owner = "rudy-lang"
-repo = "rudy"
+[[git.commit_parsers]]
+message = "^feat"
+group = "Added"
 
+[[git.commit_parsers]]
+message = "^fix"
+group = "Fixed"
+
+[[git.commit_parsers]]
+message = "^perf"
+group = "Performance"
+
+[[git.commit_parsers]]
+message = "^(refactor|docs|test|build|ci|chore)"
+group = "Changed"
+
+[[git.commit_parsers]]
+message = "^revert"
+group = "Reverted"
+
+# Skip anything else (style, typo, wip, ...).
+[[git.commit_parsers]]
+message = ".*"
+skip = true
+
+# Version-bump rules (git cliff --bumped-version), per docs/versioning.md
+# section 2: feat -> MINOR, fix -> PATCH, BREAKING CHANGE -> MAJOR.
 [bump]
-# When running `git cliff --bumped-at`, what to bump and how.
-features_always_bump_minor = false
+features_always_bump_minor = true
 breaking_always_bump_major = true
 
-[commit_parsers]
-# A commit message that does not match any parser below is dropped.
-# That is intentional: it filters out `chore:`, `wip:`, `style:`,
-# and other non-user-facing commits.
-
-# === Features ===
-{ message = "^feat", group = "Added" }
-
-# === Bug fixes ===
-{ message = "^fix", group = "Fixed" }
-
-# === Performance improvements ===
-{ message = "^perf", group = "Performance" }
-
-# === Refactors (no user-facing change) ===
-{ message = "^refactor", group = "Changed" }
-
-# === Documentation ===
-{ message = "^docs", group = "Changed" }
-
-# === Tests ===
-{ message = "^test", group = "Changed" }
-
-# === Build, CI, tooling ===
-{ message = "^(build|ci|chore)", group = "Changed" }
-
-# === Revert commits ===
-{ message = "^revert", group = "Reverted" }
-
-# Skip anything else (style, typo, wip, etc).
-{ message = "^.*$", skip = true }
-
-[changelog.changes]
-# Format the rendering of each change group.
-template = """
-{% if group -%}
-### {{ group | upper_first }}
-{% for commit in commits -%}
-- {{ commit.message | split(pat="\n") | first | trim | upper_first }}{% if commit.footers | length > 0 %} ({{ commit.footers[0].token }} {{ commit.footers[0].value }}){% endif %}{% if commit.id %} ([{{ commit.id | truncate(length=7, end="") }}]({{ commit.id | short_hash }})){% endif %}
-{% endfor %}
-{% endif -%}
-"""
-# Trim leading/trailing newlines for cleaner output.
-trim = true
-
-[changelog.changes.deps]
-# If we start using conventional commits with footers like
-# "BREAKING CHANGE:", those go in their own section.
-template = """
-{% if commits | length > 0 -%}
-### BREAKING CHANGES
-{% for commit in commits -%}
-- {{ commit.footers | filter(attribute="token", value="BREAKING CHANGE") | first | attr("value") | upper_first }}
-{% endfor -%}
-{% endif -%}
-"""
+[github]
+owner = "RudyCity"
+repo = "rudy-lang"

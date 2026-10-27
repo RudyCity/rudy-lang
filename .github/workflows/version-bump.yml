@@ -1,8 +1,11 @@
-# G-9: Auto-bump the version on conventional-commit-driven PRs.
+# G-9: Auto-bump the version on conventional-commit-driven changes.
 #
 # This workflow runs:
 #   - weekly (Mondays at 09:00 UTC) — catches drift
-#   - on every push to master — catches missed bumps
+#   - on every push to master — catches missed bumps immediately
+#     (P4-4: the docs already promised this trigger; the trigger now
+#     actually exists — see docs/versioning.md §2)
+#   - manually via workflow_dispatch, for ad-hoc bumps
 #
 # When conventional commits have been merged since the last
 # release, the workflow opens a PR that updates RUDY_VERSION
@@ -29,7 +32,16 @@ name: Auto-bump version
 on:
   schedule:
     - cron: "0 9 * * 1"   # Mondays at 09:00 UTC
+  push:
+    branches:
+      - master             # catches missed bumps immediately (P4-4)
   workflow_dispatch:        # manual trigger for ad-hoc bumps
+
+# One bump PR at a time; a running weekly job is not cancelled by a
+# push (and vice versa) so both converge on the same auto-bump branch.
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
 
 permissions:
   contents: write

@@ -2465,7 +2465,7 @@ To release a new version:
 5. Push the tag: `git push origin vX.Y.Z`.
 
 The GitHub Actions `version-bump` workflow automates steps 1â€“2 for
-weekly scheduled runs and on every push to `master`. See
+weekly scheduled runs and on every push to `master` (P4-4: that trigger now actually exists), generate the GitHub Release notes at tag time with the same pinned git-cliff, and document the `release/7.x` stable-branch practice; the full policy - semver with a tier-scoped compatibility contract, the zero-manual changelog pipeline, and the stable-branch rules - lives in [docs/versioning.md](versioning.md). See
 [`AGENTS.md`](AGENTS.md) Â§0.1 for the full single-source-of-truth
 rules.
 
