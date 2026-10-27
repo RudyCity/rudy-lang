@@ -115,6 +115,27 @@ print("norm :", torch.linalg.norm(A).item())
 
 Details and the CI mapping: [SUPPORT.md](SUPPORT.md).
 
+## 🌱 Design Inspirations & Language Ecosystems
+
+RudyLang draws on ideas from **multiple programming languages and runtimes**.
+The table distinguishes a *design influence* from an *interop target* or a
+*third-party dependency*; these do **not** imply copied source code or
+official endorsement.
+
+| Language / ecosystem | Inspiration or connection |
+|---|---|
+| **Python** | Readable indentation-based syntax, dynamic programming idioms, and standard-library conventions. |
+| **C11 & Crafting Interpreters** | Native implementation foundation and bytecode VM/compiler architecture. |
+| **Rust** | Rust-style nested comment depth counting in the lexer; not Rust ownership semantics. |
+| **Erlang/OTP & Go** | Actor supervision and channel/message-passing concepts; implementation and scheduling differ. |
+| **JavaScript / TypeScript / Node.js / Bun** | JS/JSX interop and polyglot toolchain workflows. |
+| **Dart / Flutter** | Optional runtime/mobile bridges. |
+| **PHP / Ruby / Go / Rust package ecosystems** | Composer, gem, go and Cargo package delegation—not native Rudy syntax. |
+| **PyTorch / NumPy** | Familiar tensor, autograd and numerical API conventions. |
+
+For a documented feature-by-feature breakdown, upstream links, credit categories
+and licensing distinctions, see **[Design Inspirations & Acknowledgements](docs/inspirations.md)**.
+
 ## 🙏 Credits & Attribution
 
 RudyLang's language core is implemented primarily in C11; third-party libraries and
