@@ -12,6 +12,7 @@ Authoritative reference manual, architectural specifications, and module guides 
 |---|---|
 | [`../FEATURES.md`](../FEATURES.md) | Curated feature catalog — what Rudy ships, by subsystem. |
 | [`../SUPPORT.md`](../SUPPORT.md) | Support tiers T1/T2/T3: coverage contract and CI mapping. |
+| [`../SECURITY.md`](../SECURITY.md) | Security policy: disclosure channels, response targets, JIT W^X guarantee, `.rmdl` threat model, artifact verification. |
 | [`../rfcs/README.md`](../rfcs/README.md) | RFC process for semantic/syntax/API/format changes (template + index). |
 | [`showcase.md`](showcase.md) | Historical v7.256.1 feature showcase (verbatim pre-restructure README). |
 

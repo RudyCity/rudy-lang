@@ -83,3 +83,34 @@ jobs:
           git add fuzz/differential/parity_baseline.txt
           git diff --cached --quiet || git commit -m "fuzz: roll parity baseline to $PARITY [skip ci]"
           git push
+
+  compile-fuzzer:
+    name: Structural libFuzzer campaign (compiler)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Build fuzz targets
+        run: ./fuzz/build.sh
+
+      - name: Run compiler fuzzer (bounded campaign)
+        run: ./fuzz/build.sh run 120
+
+      - name: Upload crash artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-fuzzer-artifacts
+          path: |
+            crash-*
+            leak-*
+            fuzz/build/crash-*
+          if-no-files-found: ignore
+          retention-days: 30

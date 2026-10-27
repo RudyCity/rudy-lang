@@ -310,6 +310,7 @@ Trace JIT live with kill-switch and clean sanitizers; registry v2 usable; LSP/DA
 - **Files:** `SECURITY.md` (new), CI fuzz cadence, release scripts.
 - **Approach:** publish a security policy with a private disclosure channel and response targets; run the differential fuzzer (P1-5) and the HTTP parser fuzz targets (P2-4) on a fixed nightly cadence with results triaged weekly; sign release artifacts from P2-5 onward (minisign/sigstore-style — hash-first if tooling burden must stay low); document the W^X guarantee of the JIT and the threat model of executing remote models (`.rmdl` files are data — assert and test that the loader never executes from model payloads).
 - **Acceptance:** policy published; signed artifacts for the Phase 4 release; loader-never-executes test exists.
+- **Update (2026-10-27, Task 38): LANDED.** `SECURITY.md` published (tiers, private disclosure, 48h/7d/30d/90d response targets, trusted-boundary statement, JIT W^X guarantee, `.rmdl` data-not-code threat model, hash-first artifact verification with the minisign follow-up documented). The nightly differential cadence (P1-5) already lived in `fuzz.yml`; it gained a structural libFuzzer job for the compiler target, and the release workflow's checksum manifest excludes itself and self-verifies. The `.rmdl` loader-never-executes contract is pinned by `tests/test_suite_rmdl_noexec.c` (suite 220 -> 221). HTTP request-parser fuzz target remains roadmap (socket-bound parser needs a pure parse seam first).
 
 ### 7.4 P4-4 — Release engineering & stability channels (effort: M)
 

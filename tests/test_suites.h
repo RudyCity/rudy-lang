@@ -217,6 +217,7 @@ void testCliInitRuntimeSuite(void);
 void testRealPythonLibrarySyntaxSuite(void);
 void testAiTopicIndexSuite(void);
 void testAiRmdlMmapSuite(void);
+void testRmdlNoExecSuite(void); /* P4-3 (Task 38): .rmdl data-not-code contract */
 void testAiRsiFrameworkSuite(void);
 void testDendriticArchSuite(void);
 void testDendriticEcosystemSuite(void);

@@ -415,6 +415,7 @@ add_executable(rudy_test
     tests/test_suite_cli_init_runtime.c
     tests/test_suite_real_python_syntax.c
     tests/test_suite_ai_rmdl_mmap.c
+    tests/test_suite_rmdl_noexec.c # P4-3 (Task 38)
     tests/test_suite_ai_rsi_framework.c
     tests/test_suite_dendritic_arch.c
     tests/test_suite_dendritic_ecosystem.c

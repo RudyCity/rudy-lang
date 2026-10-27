@@ -250,6 +250,7 @@ static const TestCase testCases[] = {
     {"testRealPythonLibrarySyntaxSuite", testRealPythonLibrarySyntaxSuite},
     {"testAiTopicIndexSuite", testAiTopicIndexSuite},
     {"testAiRmdlMmapSuite", testAiRmdlMmapSuite},
+    {"testRmdlNoExecSuite", testRmdlNoExecSuite}, /* P4-3 (Task 38) */
     {"testAiRsiFrameworkSuite", testAiRsiFrameworkSuite},
     {"testDendriticArchSuite", testDendriticArchSuite},
     {"testDendriticEcosystemSuite", testDendriticEcosystemSuite},

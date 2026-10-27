@@ -165,7 +165,9 @@ jobs:
       - name: Generate Checksums
         working-directory: release-assets
         run: |
-          sha256sum * > SHA256SUMS.txt
+          # P4-3 (Task 38) hash-first: exclude the manifest from its own hash
+          sha256sum $(ls | grep -v '^SHA256SUMS.txt$') > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
           ls -la
 
       - name: Publish to GitHub Release
