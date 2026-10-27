@@ -818,8 +818,9 @@ static int dapSelftest(void) {
     interpret(SRC_FN);
     dapDumpStops("t3");
     int exp3[2]; exp3[0] = 3; exp3[1] = 3;
-    /* two arrivals: the def statement (attributed to line 3, KI-28) and
-     * the post-return continuation of `x = f()` on the same line. */
+    /* two arrivals on line 3: the module-level OP_DEFINE_GLOBAL that
+     * completes the def statement, and the post-return continuation of
+     * `x = f()` after the call comes back (arrival semantics). */
     DAP_CHECK(dapStopsAre(exp3, 2), "bp at module line fires per arrival");
     dapSetBreakpoints(NULL, 0);
 
@@ -838,9 +839,9 @@ static int dapSelftest(void) {
     g_dap.stepMode = DAP_STEP_IN;
     interpret(SRC_FN);
     dapDumpStops("t5");
-    /* NOTE: `def f():` is attributed to line 3 by the compiler (the line
-     * after the body - see KNOWN-ISSUES KI-28), so the first stop is 3. */
-    DAP_CHECK(g_dap.stStopCount >= 4 && g_dap.stStopLines[0] == 3 &&
+    /* KI-28 (Task 37) fixed: the def statement's OP_CLOSURE is now stamped
+     * with the def line itself, so the first stop is line 1. */
+    DAP_CHECK(g_dap.stStopCount >= 4 && g_dap.stStopLines[0] == 1 &&
               dapStopsContain(2),
               "step-in reaches callee line");
     g_dap.stepMode = DAP_STEP_NONE;

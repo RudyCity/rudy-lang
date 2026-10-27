@@ -78,10 +78,11 @@ The session test proves the acceptance path end to end: `initialize` →
 - **Locals are presented per slot** (`slot N` plus the value; slot 0 shows
   the function name): the compiler does not persist local variable names.
   Named variables are fully available in the Globals scope.
-- **`def` statements are attributed to the line following their body** by
-  the compiler (see KNOWN-ISSUES KI-28), so a breakpoint set exactly on the
-  `def` line binds to whatever the chunk attributes there; put breakpoints
-  on executable body lines instead.
+- Since the KI-28 fix (Task 37) `def`/`lambda` statements carry their own
+  source line: the closure emit is stamped with the def-site line, so a
+  breakpoint set on the `def` line stops when the definition executes.
+  `OP_DEFINE_GLOBAL` after the def keeps the natural post-body line, so
+  breakpoints on a call line bind exactly as before.
 - Re-arriving at a breakpoint line through a *return* stops again — this is
   correct arrival semantics, but means a breakpoint on a call line may fire
   more than once when the callee's machinery re-enters the line.

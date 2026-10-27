@@ -132,6 +132,11 @@ bool match(TokenType type);
 // Bytecode emission
 void emitByte(uint8_t byte);
 void emitBytes(uint8_t byte1, uint8_t byte2);
+/* KI-28 (Task 37): explicit-line emit variants for declaration emits.
+ * writeChunk stores one line int per byte, so out-of-order line
+ * values are safe; these bypass the parser.previous.line stamp. */
+void emitByteAtLine(int line, uint8_t byte);
+void emitConstOpAtLine(int line, uint8_t op8, uint8_t op16, int constant);
 void emitReturn(void);
 int emitJump(uint8_t instruction);
 void patchJump(int offset);

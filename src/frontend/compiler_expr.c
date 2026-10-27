@@ -1176,6 +1176,9 @@ void conditional(bool canAssign) {
 void lambdaExpression(bool canAssign) {
     (void)canAssign;
     Compiler compiler;
+    /* KI-28 (Task 37): attribute the lambda closure to the lambda
+     * keyword's line (parser.previous at prefix-rule entry). */
+    int declLine = parser.previous.line;
     initCompiler(&compiler, TYPE_FUNCTION);
     beginScope();
 
@@ -1198,11 +1201,12 @@ void lambdaExpression(bool canAssign) {
     ObjFunction* fn = endCompiler();
     push(OBJ_VAL(fn));
     int constIdx = makeConstant(OBJ_VAL(fn));
-    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, constIdx);
+    /* KI-28 (Task 37): stamp the lambda closure with its keyword line. */
+    emitConstOpAtLine(declLine, OP_CLOSURE, OP_CLOSURE_16, constIdx);
 
     for (int i = 0; i < fn->upvalueCount; i++) {
-        emitByte(compiler.upvalues[i].isLocal ? 1 : 0);
-        emitByte(compiler.upvalues[i].index);
+        emitByteAtLine(declLine, compiler.upvalues[i].isLocal ? 1 : 0);
+        emitByteAtLine(declLine, compiler.upvalues[i].index);
     }
     pop();
 }

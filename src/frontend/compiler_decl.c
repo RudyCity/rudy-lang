@@ -437,6 +437,11 @@ void parseTypeAnnotation(void) {
 
 void function(FunctionType type) {
     Compiler compiler;
+    /* KI-28 (Task 37): at entry parser.previous is the function/method
+     * NAME token, which always sits on the def line; without this
+     * capture the closure emit after the body would be stamped with
+     * the line past the body (KI-28). */
+    int declLine = parser.previous.line;
     initCompiler(&compiler, type);
     /* KI-19: class-body methods store self implicitly (slots[0]);
      * plain functions keep the explicit-self arity convention. */
@@ -578,17 +583,19 @@ void function(FunctionType type) {
     ObjFunction* function = endCompiler();
     push(OBJ_VAL(function));
     int constIdx = makeConstant(OBJ_VAL(function));
-    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, constIdx);
+    /* KI-28 (Task 37): stamp the closure with the def-site line. */
+    emitConstOpAtLine(declLine, OP_CLOSURE, OP_CLOSURE_16, constIdx);
 
     for (int i = 0; i < function->upvalueCount; i++) {
-        emitByte(compiler.upvalues[i].isLocal ? 1 : 0);
-        emitByte(compiler.upvalues[i].index);
+        emitByteAtLine(declLine, compiler.upvalues[i].isLocal ? 1 : 0);
+        emitByteAtLine(declLine, compiler.upvalues[i].index);
     }
     pop();
 }
 
 void method(void) {
     consume(TOKEN_IDENTIFIER, "Expected method name.");
+    int methodLine = parser.previous.line; /* KI-28 (Task 37) */
     int constant = identifierConstant(&parser.previous);
 
     FunctionType type = TYPE_METHOD;
@@ -597,7 +604,7 @@ void method(void) {
     }
 
     function(type);
-    emitConstOp(OP_METHOD, OP_METHOD_16, constant);
+    emitConstOpAtLine(methodLine, OP_METHOD, OP_METHOD_16, constant); /* KI-28 (Task 37) */
 }
 
 void classDeclaration(void) {
@@ -701,6 +708,7 @@ void classDeclaration(void) {
                     classCompiler.methods[classCompiler.methodCount++] = methodName;
                 }
                 int constant = identifierConstant(&methodName);
+                int methodLine = methodName.line; /* KI-28 (Task 37) */
 
                 function(TYPE_METHOD);
                 if (propActionConst != -1) {
@@ -717,7 +725,7 @@ void classDeclaration(void) {
                         emitBytes(OP_CALL, 1);
                     }
                 }
-                emitConstOp(OP_METHOD, OP_METHOD_16, constant);
+                emitConstOpAtLine(methodLine, OP_METHOD, OP_METHOD_16, constant); /* KI-28 (Task 37) */
             } else if (match(TOKEN_ASYNC)) {
                 consume(TOKEN_DEF, "Expected 'def' after 'async'.");
                 consume(TOKEN_IDENTIFIER, "Expected method name.");
@@ -726,8 +734,9 @@ void classDeclaration(void) {
                     classCompiler.methods[classCompiler.methodCount++] = methodName;
                 }
                 int constant = identifierConstant(&methodName);
+                int methodLine = methodName.line; /* KI-28 (Task 37) */
                 function(TYPE_METHOD);
-                emitConstOp(OP_METHOD, OP_METHOD_16, constant);
+                emitConstOpAtLine(methodLine, OP_METHOD, OP_METHOD_16, constant);
             } else if (match(TOKEN_DEF)) {
                 consume(TOKEN_IDENTIFIER, "Expected method name.");
                 Token methodName = parser.previous;
@@ -742,7 +751,7 @@ void classDeclaration(void) {
                 }
 
                 function(type);
-                emitConstOp(OP_METHOD, OP_METHOD_16, constant);
+                emitConstOpAtLine(methodName.line, OP_METHOD, OP_METHOD_16, constant); /* KI-28 (Task 37) */
             } else if (match(TOKEN_PASS)) {
                 while (match(TOKEN_NEWLINE) || match(TOKEN_SEMICOLON));
             } else if (match(TOKEN_STRING)) {

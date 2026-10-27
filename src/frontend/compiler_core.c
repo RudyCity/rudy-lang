@@ -70,6 +70,14 @@ void emitBytes(uint8_t byte1, uint8_t byte2) {
     emitByte(byte2);
 }
 
+/* KI-28 (Task 37): the declaration compilers finish emitting
+ * OP_CLOSURE/OP_METHOD only after the nested body was compiled, at
+ * which point parser.previous points past the body; these variants
+ * let the declaration site's line be stamped instead. */
+void emitByteAtLine(int line, uint8_t byte) {
+    writeChunk(currentChunk(), byte, line);
+}
+
 void emitLoop(int loopStart) {
     emitByte(OP_LOOP);
 
@@ -124,6 +132,19 @@ void emitConstOp(uint8_t op8, uint8_t op16, int constant) {
         emitByte(op16);
         emitByte((uint8_t)((constant >> 8) & 0xff));
         emitByte((uint8_t)(constant & 0xff));
+    } else {
+        error("Too many constants in one chunk (exceeded 65535 limit).");
+    }
+}
+
+void emitConstOpAtLine(int line, uint8_t op8, uint8_t op16, int constant) {
+    if (constant <= UINT8_MAX) {
+        emitByteAtLine(line, op8);
+        emitByteAtLine(line, (uint8_t)constant);
+    } else if (constant <= UINT16_MAX) {
+        emitByteAtLine(line, op16);
+        emitByteAtLine(line, (uint8_t)((constant >> 8) & 0xff));
+        emitByteAtLine(line, (uint8_t)(constant & 0xff));
     } else {
         error("Too many constants in one chunk (exceeded 65535 limit).");
     }
