@@ -4,6 +4,19 @@
 
 ### Added
 
+- **`rudy --check <file>` gradual static type check (Task 43)**: new top-level
+  mode that runs the full compile gate (syntax errors exit 65 with the standard
+  diagnostics) and then a token-stream gradual type check over the existing
+  annotation syntax without executing the VM: annotated assignments (`x: int =
+  "s"` is rejected), reassignments to annotated symbols, function signatures
+  (`def f(a: int) -> int`, param defaults, `*args`/`**kwargs` aware), literal
+  returns (`return None` against `-> int`), and call-site arity plus literal
+  argument compatibility. Unions (`int | str | None`) and the int-to-float
+  numeric tower are honored; unknown names, classes and non-literal expressions
+  are skipped (gradual). Type errors print as `<file>:<line>: [type] ...` and
+  exit 2; clean files print an OK line and exit 0. Verifier:
+  tools/dev/verify_t43_check.py (18 checks), repro:
+  benchmarks/repro_t43_typecheck.rdy.
 - **Arrow function sugar `params => expr` (Task 42)**: JS/TS-style arrows lower to
   the existing lambda machinery (same nested compiler, closure and upvalue
   pipeline; the emitted OP_CLOSURE carries the '=>' token's line, KI-28 style).

@@ -1,3 +1,11 @@
+/* Windows winnt.h exports TokenType as an enum constant. Keep its
+ * declaration from colliding with Rudy frontend's TokenType typedef. */
+#ifdef _WIN32
+#define TokenType WinNtTokenType
+#include <winsock2.h>
+#include <windows.h>
+#undef TokenType
+#endif
 #include "rudy/common.h"
 #include "rudy/tooling/cli.h"
 #include "rudy/frontend/compiler.h"
@@ -632,6 +640,600 @@ static int transpileSourceToC(const char* scriptPath, const char* outPath) {
     return 0;
 }
 
+/* ==== Task 43: `rudy --check <file>` — gradual static type check ====
+ * Appended to src/tooling/main.c by t43_patch.py (kept in main.c so no
+ * CMakeLists change is needed). Two stages:
+ *   1. full compile() gate — syntax/semantic errors print via the
+ *      diagnostic system, exit code 65 (mirrors INTERPRET_COMPILE_ERROR)
+ *   2. token-stream gradual type check over the existing annotation
+ *      syntax (var: T = lit, def f(p: T) -> R, return, call args)
+ *      - reports `<file>:<line>: [type] ...` on stderr
+ *      - exit 2 when at least one type error, 0 when clean
+ * Gradual philosophy: only check what is statically decidable from
+ * literal expressions; unknown names/classes/expressions are skipped. */
+
+#include <stdarg.h>
+#include "rudy/frontend/lexer.h"
+
+#define TC_MAX_VARS 1024
+#define TC_MAX_FNS 256
+#define TC_MAX_FAMS 4
+#define TC_MAX_PARAMS 8
+#define TC_MAX_FNSTACK 32
+
+#define TF_ANY 0
+#define TF_INT 1
+#define TF_FLOAT 2
+#define TF_STR 3
+#define TF_BYTES 4
+#define TF_BOOL 5
+#define TF_NONE 6
+#define TF_LIST 7
+#define TF_DICT 8
+#define TF_SET 9
+#define TF_TUPLE 10
+
+typedef struct {
+    char name[64];
+    int fams[TC_MAX_FAMS];
+    int nfam;
+    int optional;
+    int line;
+} TCVar;
+
+typedef struct {
+    char name[64];
+    int pfams[TC_MAX_PARAMS][TC_MAX_FAMS];
+    int pnf[TC_MAX_PARAMS];
+    int popt[TC_MAX_PARAMS];
+    int pdef[TC_MAX_PARAMS];
+    int paramCount;
+    int hasVarargs, hasKwargs;
+    int rfams[TC_MAX_FAMS];
+    int rnf;
+    int roptional;
+    int retAnnotated;
+    int line;
+} TCFn;
+
+static TCVar tcVars[TC_MAX_VARS];
+static int tcVarCount = 0;
+static TCFn tcFns[TC_MAX_FNS];
+static int tcFnCount = 0;
+static int tcErrors = 0;
+static char tcFileName[1024];
+
+static const char* tcFamName(int f) {
+    switch (f) {
+        case TF_INT: return "int";
+        case TF_FLOAT: return "float";
+        case TF_STR: return "str";
+        case TF_BYTES: return "bytes";
+        case TF_BOOL: return "bool";
+        case TF_NONE: return "None";
+        case TF_LIST: return "list";
+        case TF_DICT: return "dict";
+        case TF_SET: return "set";
+        case TF_TUPLE: return "tuple";
+        default: return "any";
+    }
+}
+
+static int tcFamFromName(const Token* t) {
+    int len = t->length;
+    const char* s = t->start;
+    if (t->type == TOKEN_NONE) return TF_NONE;
+    if (t->type != TOKEN_IDENTIFIER) return TF_ANY;
+#define TC_IS(n) (len == (int)(sizeof(n) - 1) && memcmp(s, n, sizeof(n) - 1) == 0)
+    if (TC_IS("int")) return TF_INT;
+    if (TC_IS("float") || TC_IS("double")) return TF_FLOAT;
+    if (TC_IS("str") || TC_IS("string") || TC_IS("String")) return TF_STR;
+    if (TC_IS("bytes")) return TF_BYTES;
+    if (TC_IS("bool")) return TF_BOOL;
+    if (TC_IS("list") || TC_IS("List") || TC_IS("vector")) return TF_LIST;
+    if (TC_IS("dict") || TC_IS("Dict") || TC_IS("map")) return TF_DICT;
+    if (TC_IS("set") || TC_IS("Set")) return TF_SET;
+    if (TC_IS("tuple") || TC_IS("Tuple")) return TF_TUPLE;
+    return TF_ANY; /* Any, custom classes, typing.*, unknown names */
+#undef TC_IS
+}
+
+static void tcErr(int line, const char* fmt, ...) {
+    va_list ap;
+    fprintf(stderr, "%s:%d: [type] ", tcFileName, line);
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    tcErrors++;
+}
+
+static int tcFamMatch(int ann, int lit) {
+    if (ann == TF_ANY || lit == TF_ANY) return 1;
+    if (ann == lit) return 1;
+    if (ann == TF_FLOAT && lit == TF_INT) return 1;      /* numeric tower */
+    if (ann == TF_DICT && lit == TF_SET) return 1;       /* {..} literal is ambiguous */
+    if (ann == TF_SET && lit == TF_DICT) return 1;
+    return 0;
+}
+
+static int tcAnyMatch(const int* fams, int nfam, int lit) {
+    int k;
+    for (k = 0; k < nfam; k++) {
+        if (tcFamMatch(fams[k], lit)) return 1;
+    }
+    return nfam == 0; /* no concrete member -> treat as Any */
+}
+
+/* Parse an annotation starting at token index i. Stops at '=', ',', ':',
+ * ')' (depth 0) or NEWLINE/EOF. Returns the index of the first token
+ * AFTER the annotation. Collects up to TC_MAX_FAMS concrete member
+ * families (union 'A | B | None') and the optional flag. */
+static int tcParseAnnotation(const Token* toks, int count, int i,
+                             int* fams, int* nfam, int* optional) {
+    int depth = 0;
+    *nfam = 0;
+    *optional = 0;
+    while (i < count) {
+        const Token* t = &toks[i];
+        if (t->type == TOKEN_EOF || t->type == TOKEN_NEWLINE) break;
+        if (depth == 0 && (t->type == TOKEN_EQUAL || t->type == TOKEN_COMMA ||
+                           t->type == TOKEN_COLON || t->type == TOKEN_RPAREN ||
+                           t->type == TOKEN_RBRACKET || t->type == TOKEN_RBRACE)) break;
+        if (t->type == TOKEN_LPAREN || t->type == TOKEN_LBRACKET || t->type == TOKEN_LBRACE) depth++;
+        else if (t->type == TOKEN_RPAREN || t->type == TOKEN_RBRACKET || t->type == TOKEN_RBRACE) depth--;
+        if (depth == 0 && (t->type == TOKEN_IDENTIFIER || t->type == TOKEN_NONE)) {
+            int f = tcFamFromName(t);
+            if (f == TF_NONE) {
+                *optional = 1;
+            } else if (*nfam < TC_MAX_FAMS) {
+                int dup = 0, k;
+                for (k = 0; k < *nfam; k++) { if (fams[k] == f) { dup = 1; break; } }
+                if (!dup) fams[(*nfam)++] = f;
+            }
+        }
+        i++;
+    }
+    return i;
+}
+
+/* Classify an expression's literal family starting at token index i.
+ * Unwraps parentheses, detects tuples by top-level commas, and returns
+ * TF_ANY for arrows / names / general expressions (gradual skip). */
+static int tcLitFamAt(const Token* toks, int count, int i) {
+    const Token* t;
+    if (i >= count) return TF_ANY;
+    t = &toks[i];
+    switch (t->type) {
+        case TOKEN_INT: return TF_INT;
+        case TOKEN_FLOAT: return TF_FLOAT;
+        case TOKEN_STRING: case TOKEN_FSTRING: return TF_STR;
+        case TOKEN_BYTES: return TF_BYTES;
+        case TOKEN_TRUE: case TOKEN_FALSE: return TF_BOOL;
+        case TOKEN_NONE: return TF_NONE;
+        case TOKEN_LBRACKET: return TF_LIST;
+        case TOKEN_LBRACE: return TF_DICT; /* could be a set; ambiguous ok */
+        default: break;
+    }
+    if (t->type != TOKEN_LPAREN) return TF_ANY;
+    /* parenthesized: arrow probe (a, b) => ... or grouping / tuple */
+    {
+        int j = i, pdepth = 0;
+        int comma = 0;
+        while (j < count) {
+            const Token* q = &toks[j];
+            if (q->type == TOKEN_LPAREN) pdepth++;
+            else if (q->type == TOKEN_RPAREN) {
+                pdepth--;
+                if (pdepth == 0) { j++; break; }
+            } else if (q->type == TOKEN_NEWLINE && pdepth == 0) break;
+            else if (q->type == TOKEN_COMMA && pdepth == 1) comma = 1;
+            j++;
+        }
+        if (j < count && toks[j].type == TOKEN_FAT_ARROW) return TF_ANY; /* arrow value */
+        if (comma) return TF_TUPLE;
+        return tcLitFamAt(toks, count, i + 1); /* plain grouping: unwrap */
+    }
+}
+
+static TCVar* tcFindVar(const Token* name) {
+    int k;
+    for (k = tcVarCount - 1; k >= 0; k--) {
+        if ((int)strlen(tcVars[k].name) == name->length &&
+            memcmp(tcVars[k].name, name->start, name->length) == 0) {
+            return &tcVars[k];
+        }
+    }
+    return NULL;
+}
+
+static TCFn* tcFindFn(const Token* name) {
+    int k;
+    for (k = tcFnCount - 1; k >= 0; k--) {
+        if ((int)strlen(tcFns[k].name) == name->length &&
+            memcmp(tcFns[k].name, name->start, name->length) == 0) {
+            return &tcFns[k];
+        }
+    }
+    return NULL;
+}
+
+static void tcStoreVar(const Token* name, const int* fams, int nfam, int optional, int line) {
+    TCVar* v;
+    int len = name->length;
+    if (tcVarCount >= TC_MAX_VARS) return;
+    if (len >= (int)sizeof(v->name)) len = (int)sizeof(v->name) - 1;
+    v = &tcVars[tcVarCount++];
+    memset(v, 0, sizeof(*v));
+    memcpy(v->name, name->start, len);
+    v->name[len] = '\0';
+    memcpy(v->fams, fams, sizeof(int) * TC_MAX_FAMS);
+    v->nfam = nfam;
+    v->optional = optional;
+    v->line = line;
+}
+
+/* stmtStart: the previous token marks a statement boundary. */
+static int tcStmtStart(const Token* prev) {
+    if (prev == NULL) return 1;
+    switch (prev->type) {
+        case TOKEN_NEWLINE: case TOKEN_INDENT: case TOKEN_DEDENT:
+        case TOKEN_EOF: case TOKEN_SEMICOLON:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+/* Type-check one literal against one annotation; reports on mismatch. */
+static void tcCheckAssign(const Token* nameTok, const char* kind,
+                          const int* fams, int nfam, int optional,
+                          const Token* toks, int count, int rhsIdx) {
+    int lit, k;
+    char annBuf[128];
+    size_t off = 0;
+    if (rhsIdx >= count) return;
+    lit = tcLitFamAt(toks, count, rhsIdx);
+    if (lit == TF_ANY) return;                      /* gradual skip */
+    if (lit == TF_NONE && (optional || nfam == 0)) return;
+    if (nfam == 0) return;                          /* unknown annotation family */
+    if (tcAnyMatch(fams, nfam, lit)) return;
+    annBuf[0] = '\0';
+    for (k = 0; k < nfam; k++) {
+        const char* n = tcFamName(fams[k]);
+        size_t len = strlen(n);
+        if (off + len + 4 < sizeof(annBuf)) {
+            if (k > 0) { memcpy(annBuf + off, " | ", 3); off += 3; }
+            memcpy(annBuf + off, n, len);
+            off += len;
+            annBuf[off] = '\0';
+        }
+    }
+    if (optional && off + 8 < sizeof(annBuf)) {
+        memcpy(annBuf + off, " | None", 7);
+        off += 7;
+        annBuf[off] = '\0';
+    }
+    tcErr(nameTok->line, "cannot assign %s to %s '%.*s: %s'",
+          tcFamName(lit), kind, nameTok->length, nameTok->start, annBuf);
+}
+
+static char* tcReadFileAll(const char* path) {
+    FILE* f = fopen(path, "rb");
+    char* buf;
+    long size;
+    if (f == NULL) return NULL;
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size < 0) { fclose(f); return NULL; }
+    buf = (char*)malloc((size_t)size + 1);
+    if (buf == NULL) { fclose(f); return NULL; }
+    if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
+        fclose(f);
+        free(buf);
+        return NULL;
+    }
+    fclose(f);
+    buf[size] = '\0';
+    return buf;
+}
+
+/* Walk the token stream once, collecting signatures/annotated symbols
+ * and checking literal assignments, returns and call arguments. */
+static void tcWalk(const Token* toks, int count) {
+    int i = 0;
+    int depth = 0;
+    int fnStack[TC_MAX_FNSTACK][2];
+    int fnTop = 0;
+
+    while (i < count) {
+        const Token* t = &toks[i];
+        const Token* prev = (i > 0) ? &toks[i - 1] : NULL;
+
+        if (t->type == TOKEN_INDENT) { depth++; i++; continue; }
+        if (t->type == TOKEN_DEDENT) {
+            if (depth > 0) depth--;
+            while (fnTop > 0 && depth < fnStack[fnTop - 1][1]) fnTop--;
+            i++;
+            continue;
+        }
+
+        /* --- def signature --- */
+        if (t->type == TOKEN_DEF && i + 1 < count && toks[i + 1].type == TOKEN_IDENTIFIER) {
+            TCFn fn;
+            int j = i + 2;
+            int pdepth = 0;
+            int cur = -1;
+            int registered = 0;
+            int hasBody = 0;
+            int nameLen = toks[i + 1].length;
+            memset(&fn, 0, sizeof(fn));
+            if (nameLen >= (int)sizeof(fn.name)) nameLen = (int)sizeof(fn.name) - 1;
+            memcpy(fn.name, toks[i + 1].start, nameLen);
+            fn.line = t->line;
+            if (j < count && toks[j].type == TOKEN_LPAREN) {
+                pdepth = 1;
+                j++;
+                while (j < count && pdepth > 0) {
+                    const Token* q = &toks[j];
+                    if (q->type == TOKEN_LPAREN) { pdepth++; }
+                    else if (q->type == TOKEN_RPAREN) {
+                        pdepth--;
+                        if (pdepth == 0) { j++; break; }
+                    } else if (pdepth == 1 && q->type == TOKEN_STAR_STAR) {
+                        fn.hasKwargs = 1;
+                        cur = -1;
+                    } else if (pdepth == 1 && q->type == TOKEN_STAR) {
+                        fn.hasVarargs = 1;
+                        cur = -1;
+                    } else if (pdepth == 1 && q->type == TOKEN_IDENTIFIER && cur < 0) {
+                        if (fn.paramCount < TC_MAX_PARAMS) cur = fn.paramCount++;
+                        else cur = -2; /* over cap: ignore extra params */
+                    } else if (pdepth == 1 && q->type == TOKEN_COLON && cur >= 0) {
+                        j = tcParseAnnotation(toks, count, j + 1,
+                                              fn.pfams[cur], &fn.pnf[cur], &fn.popt[cur]);
+                        continue;
+                    } else if (pdepth == 1 && q->type == TOKEN_EQUAL && cur >= 0) {
+                        int d = 0;
+                        fn.pdef[cur] = 1;
+                        j++;
+                        while (j < count) {
+                            const Token* r = &toks[j];
+                            if (r->type == TOKEN_LPAREN || r->type == TOKEN_LBRACKET ||
+                                r->type == TOKEN_LBRACE) d++;
+                            else if (r->type == TOKEN_RPAREN) { if (d == 0) break; d--; }
+                            else if (r->type == TOKEN_RBRACKET || r->type == TOKEN_RBRACE) { if (d > 0) d--; }
+                            else if (d == 0 && r->type == TOKEN_COMMA) break;
+                            j++;
+                        }
+                        continue;
+                    } else if (pdepth == 1 && q->type == TOKEN_COMMA) {
+                        cur = -1;
+                    }
+                    j++;
+                }
+            }
+            if (j < count && toks[j].type == TOKEN_ARROW) {
+                fn.retAnnotated = 1;
+                j = tcParseAnnotation(toks, count, j + 1,
+                                      fn.rfams, &fn.rnf, &fn.roptional);
+            }
+            /* body exists only for `COLON NEWLINE INDENT` (block form) */
+            if (j + 2 < count && toks[j].type == TOKEN_COLON &&
+                toks[j + 1].type == TOKEN_NEWLINE && toks[j + 2].type == TOKEN_INDENT) {
+                hasBody = 1;
+            }
+            if (depth == 0 && tcFnCount < TC_MAX_FNS) {
+                tcFns[tcFnCount++] = fn;
+                registered = 1;
+            }
+            if (registered && hasBody && fnTop < TC_MAX_FNSTACK) {
+                fnStack[fnTop][0] = tcFnCount - 1;
+                fnStack[fnTop][1] = depth + 1;
+                fnTop++;
+            }
+            i = j;
+            continue;
+        }
+
+        /* --- return inside an annotated function --- */
+        if (t->type == TOKEN_RETURN && fnTop > 0) {
+            TCFn* fn = &tcFns[fnStack[fnTop - 1][0]];
+            if (fn->retAnnotated && i + 1 < count) {
+                const Token* n = &toks[i + 1];
+                int bare = (n->type == TOKEN_NEWLINE || n->type == TOKEN_EOF ||
+                            n->type == TOKEN_SEMICOLON);
+                if (bare || n->type == TOKEN_NONE) {
+                    if (!fn->roptional && fn->rnf > 0) {
+                        tcErr(t->line, "returning None from function '%s' annotated -> %s",
+                              fn->name, tcFamName(fn->rfams[0]));
+                    }
+                } else {
+                    int lit = tcLitFamAt(toks, count, i + 1);
+                    int k = i + 1;
+                    int pd = 0;
+                    while (k < count && toks[k].type != TOKEN_NEWLINE &&
+                           toks[k].type != TOKEN_EOF) {
+                        const Token* r = &toks[k];
+                        if (r->type == TOKEN_LPAREN || r->type == TOKEN_LBRACKET ||
+                            r->type == TOKEN_LBRACE) pd++;
+                        else if (r->type == TOKEN_RPAREN || r->type == TOKEN_RBRACKET ||
+                                 r->type == TOKEN_RBRACE) { if (pd > 0) pd--; }
+                        else if (pd == 0 && r->type == TOKEN_COMMA) { lit = TF_TUPLE; break; }
+                        k++;
+                    }
+                    if (lit != TF_NONE && lit != TF_ANY && fn->rnf > 0 &&
+                        !tcAnyMatch(fn->rfams, fn->rnf, lit)) {
+                        tcErr(t->line, "returning %s from function '%s' annotated -> %s",
+                              tcFamName(lit), fn->name, tcFamName(fn->rfams[0]));
+                    }
+                }
+            }
+            i++;
+            continue;
+        }
+
+        /* --- annotated assignment: x: T = ... (statement level) --- */
+        if (t->type == TOKEN_IDENTIFIER && i + 1 < count &&
+            toks[i + 1].type == TOKEN_COLON && tcStmtStart(prev)) {
+            int fams[TC_MAX_FAMS];
+            int nfam = 0, optional = 0;
+            Token name = *t;
+            int end = tcParseAnnotation(toks, count, i + 2, fams, &nfam, &optional);
+            if (end < count && toks[end].type == TOKEN_EQUAL) {
+                tcCheckAssign(&name, "variable", fams, nfam, optional, toks, count, end + 1);
+            }
+            tcStoreVar(&name, fams, nfam, optional, name.line);
+            i = end;
+            continue;
+        }
+
+        /* --- plain reassignment to a known annotated symbol --- */
+        if (t->type == TOKEN_IDENTIFIER && i + 1 < count &&
+            toks[i + 1].type == TOKEN_EQUAL && tcStmtStart(prev)) {
+            TCVar* v = tcFindVar(t);
+            if (v != NULL && v->nfam > 0) {
+                tcCheckAssign(t, "variable", v->fams, v->nfam, v->optional, toks, count, i + 2);
+            }
+            i += 2;
+            continue;
+        }
+
+        /* --- call with a known signature --- */
+        if (t->type == TOKEN_IDENTIFIER && i + 1 < count &&
+            toks[i + 1].type == TOKEN_LPAREN) {
+            TCFn* fn = tcFindFn(t);
+            if (fn != NULL && fn->paramCount > 0) {
+                int j = i + 2;
+                int pd = 1;
+                int argCount = 0;
+                int sawKw = 0;
+                int argFams[64];
+                int argCap = (int)(sizeof(argFams) / sizeof(argFams[0]));
+                int argStart = 1;
+                argFams[0] = TF_ANY;
+                while (j < count && pd > 0) {
+                    const Token* q = &toks[j];
+                    if (q->type == TOKEN_LPAREN || q->type == TOKEN_LBRACKET ||
+                        q->type == TOKEN_LBRACE) {
+                        pd++;
+                    } else if (q->type == TOKEN_RPAREN) {
+                        pd--;
+                        if (pd == 0) { j++; break; }
+                    } else if (q->type == TOKEN_RBRACKET || q->type == TOKEN_RBRACE) {
+                        if (pd > 0) pd--;
+                    } else if (pd == 1 && q->type == TOKEN_COMMA) {
+                        argCount++;
+                        if (argCount < argCap) argFams[argCount] = TF_ANY;
+                        argStart = 1;
+                        j++;
+                        continue;
+                    } else if (pd == 1 && argStart) {
+                        if (q->type == TOKEN_IDENTIFIER && j + 1 < count &&
+                            toks[j + 1].type == TOKEN_EQUAL) {
+                            sawKw = 1;
+                        } else {
+                            int lf = tcLitFamAt(toks, count, j);
+                            if (argCount < argCap) argFams[argCount] = lf;
+                        }
+                        argStart = 0;
+                    }
+                    j++;
+                }
+                if (!argStart) argCount++;   /* last arg had no trailing comma */
+                if (!sawKw && !fn->hasVarargs && !fn->hasKwargs) {
+                    int required = 0;
+                    int k;
+                    for (k = 0; k < fn->paramCount; k++) {
+                        if (!fn->pdef[k]) required++;
+                    }
+                    if (argCount < required) {
+                        tcErr(t->line, "%s() expects at least %d argument(s), got %d",
+                              fn->name, required, argCount);
+                    } else if (argCount > fn->paramCount) {
+                        tcErr(t->line, "%s() expects at most %d argument(s), got %d",
+                              fn->name, fn->paramCount, argCount);
+                    }
+                    for (k = 0; k < argCount && k < fn->paramCount && k < argCap; k++) {
+                        if (argFams[k] != TF_ANY && fn->pnf[k] > 0 &&
+                            !(argFams[k] == TF_NONE && fn->popt[k]) &&
+                            !tcAnyMatch(fn->pfams[k], fn->pnf[k], argFams[k])) {
+                            tcErr(t->line,
+                                  "argument %d of %s() expects %s%s, got %s literal",
+                                  k + 1, fn->name, tcFamName(fn->pfams[k][0]),
+                                  fn->pnf[k] > 1 ? " ..." : "",
+                                  tcFamName(argFams[k]));
+                        }
+                    }
+                }
+                i = j;
+                continue;
+            }
+        }
+
+        i++;
+    }
+}
+
+/* Entry: returns the number of type errors found. */
+static int rudyTypeCheckSource(const char* filename, const char* source) {
+    Token* toks = NULL;
+    int count = 0;
+    int cap = 0;
+    Token t;
+    int errors;
+    initLexer(source);
+    for (;;) {
+        t = scanToken();
+        if (count == cap) {
+            cap = cap ? cap * 2 : 1024;
+            toks = (Token*)realloc(toks, (size_t)cap * sizeof(Token));
+            if (toks == NULL) return 0;
+        }
+        toks[count++] = t;
+        if (t.type == TOKEN_EOF) break;
+    }
+    strncpy(tcFileName, filename, sizeof(tcFileName) - 1);
+    tcFileName[sizeof(tcFileName) - 1] = '\0';
+    tcVarCount = 0;
+    tcFnCount = 0;
+    tcErrors = 0;
+    tcWalk(toks, count);
+    errors = tcErrors;
+    free(toks);
+    return errors;
+}
+
+static int cmdTypeCheckFile(const char* path) {
+    char* source = tcReadFileAll(path);
+    ObjFunction* fn;
+    int typeErrors;
+    if (source == NULL) {
+        fprintf(stderr, "rudy --check: cannot open '%s'\n", path);
+        return 66;
+    }
+    diagnosticSetCurrentFile(path);
+    diagnosticSetCurrentSource(source);
+    fn = compile(source);          /* stage 1: full compile gate */
+    diagnosticSetCurrentSource(NULL);
+    if (fn == NULL) {
+        free(source);
+        return 65;                 /* syntax errors already printed */
+    }
+    push(OBJ_VAL(fn));             /* root the compiled function */
+    typeErrors = rudyTypeCheckSource(path, source);   /* stage 2 */
+    pop();
+    free(source);
+    if (typeErrors > 0) {
+        fprintf(stderr, "rudy --check: %d type error%s in %s\n",
+                typeErrors, typeErrors == 1 ? "" : "s", path);
+        return 2;
+    }
+    printf("OK: %s passes --check (compile + gradual type check)\n", path);
+    return 0;
+}
+
 int main(int argc, const char* argv[]) {
     signal(SIGSEGV, rudyCrashSignalHandler);
     signal(SIGABRT, rudyCrashSignalHandler);
@@ -657,6 +1259,18 @@ int main(int argc, const char* argv[]) {
      * to runFile. */
     if (argc >= 2 && strcmp(argv[1], "format") == 0) {
         return cmdFormat(argc, (char**)argv);
+    }
+
+    /* Task 43: `rudy --check <file>` - compile + gradual static type
+     * check without executing the VM. Exit 0 clean, 65 compile error,
+     * 2 type errors, 66 usage/IO problem. */
+    if (argc >= 2 && strcmp(argv[1], "--check") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "rudy --check: no input file\n");
+            fprintf(stderr, "Usage: rudy --check <file.rdy>\n");
+            return 66;
+        }
+        return cmdTypeCheckFile(argv[2]);
     }
 
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {

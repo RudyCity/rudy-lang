@@ -1,0 +1,43 @@
+# Task 43 repro: `rudy --check` gradual type annotations (clean sample)
+# =============================================================================
+# Run with:  rudy --check benchmarks/repro_t43_typecheck.rdy   -> exit 0
+# The file is also a valid executable program (annotations are gradual).
+# Covers: annotated assignments (int/float/str/bool/bytes/list/dict/tuple),
+# unions with None, def signatures, literal returns, default params,
+# compatible reassignment, and call-site literals.
+# =============================================================================
+
+count: int = 42
+ratio: float = 3.5
+label: str = "rudy"
+flag: bool = True
+blob: bytes = b"ab"
+items: list = [1, 2, 3]
+mapping: dict = {"a": 1}
+pair: tuple = (1, 2)
+maybe: int | None = None
+maybe2: int | None = 5
+wide: int | str = "either"
+
+def add(a: int, b: int) -> int:
+    return a + b
+
+def greet(name: str) -> str:
+    return "hi " + name
+
+def safe_len(s: str | None) -> int:
+    if s is None:
+        return 0
+    return len(s)
+
+def ping(when: str = "now") -> str:
+    return "ping " + when
+
+r1 = add(1, 2)
+r2 = greet("bob")
+r3 = safe_len(None)
+r4 = ping()
+count = 43
+print(r1, r2, r3, r4, count, ratio, label, flag, blob, items, mapping, pair, maybe, maybe2, wide)
+assert add(2, 3) == 5
+print("repro_t43 clean sample finished")
