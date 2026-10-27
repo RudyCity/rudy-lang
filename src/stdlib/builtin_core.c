@@ -1005,32 +1005,121 @@ static Value builtinIsinstance(int argCount, Value* args) {
     return BOOL_VAL(checkIsInstance(args[0], args[1]));
 }
 
-static Value builtinSorted(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
-    ObjList* src = AS_LIST(args[0]);
-    bool reverse = (argCount >= 2 && IS_BOOL(args[1])) ? AS_BOOL(args[1]) : false;
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    for (int i = 0; i < src->items.count; i++) listAppend(res, src->items.values[i]);
-    int n = res->items.count;
-    for (int i = 0; i < n - 1; i++) {
-        for (int j = 0; j < n - i - 1; j++) {
-            Value a = res->items.values[j], b = res->items.values[j + 1];
-            bool swap = false;
-            if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                swap = reverse ? (AS_NUMBER(a) < AS_NUMBER(b)) : (AS_NUMBER(a) > AS_NUMBER(b));
-            } else if (IS_STRING(a) && IS_STRING(b)) {
-                int cmp = strcmp(AS_CSTRING(a), AS_CSTRING(b));
-                swap = reverse ? (cmp < 0) : (cmp > 0);
-            }
-            if (swap) {
-                res->items.values[j] = b;
-                res->items.values[j + 1] = a;
-            }
+/* Stable O(n log n) sort shared by sorted() and list.sort().
+ * Decorate once so key() is never rerun during comparisons; keep all key
+ * objects anchored in a Rudy list while the VM garbage collector can run. */
+typedef struct {
+    Value item;
+    Value key;
+} RudySortEntry;
+
+static bool rudySortKeyCompare(Value a, Value b, int* cmp) {
+    if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double x=IS_BOOL(a)?(AS_BOOL(a)?1.0:0.0):AS_NUMBER(a);
+        double y=IS_BOOL(b)?(AS_BOOL(b)?1.0:0.0):AS_NUMBER(b);
+        *cmp=(x>y)-(x<y);
+        return true;
+    }
+    if (IS_STRING(a) && IS_STRING(b)) {
+        ObjString* x=AS_STRING(a);
+        ObjString* y=AS_STRING(b);
+        size_t limit=(size_t)(x->length<y->length?x->length:y->length);
+        int result=memcmp(x->chars,y->chars,limit);
+        if (result==0) result=(x->length>y->length)-(x->length<y->length);
+        *cmp=(result>0)-(result<0);
+        return true;
+    }
+    runtimeError("TypeError: sort keys are not mutually comparable.");
+    return false;
+}
+
+static bool rudyStableMergeSort(RudySortEntry* data, RudySortEntry* tmp, int lo, int hi, bool reverse) {
+    if (hi-lo<2) return true;
+    int mid=lo+(hi-lo)/2;
+    if (!rudyStableMergeSort(data,tmp,lo,mid,reverse) ||
+        !rudyStableMergeSort(data,tmp,mid,hi,reverse)) return false;
+    int left=lo,right=mid;
+    for (int out=lo;out<hi;out++) {
+        if (left==mid) tmp[out]=data[right++];
+        else if (right==hi) tmp[out]=data[left++];
+        else {
+            int cmp=0;
+            if (!rudySortKeyCompare(data[left].key,data[right].key,&cmp)) return false;
+            if (reverse) cmp=-cmp;
+            tmp[out]=(cmp<=0)?data[left++]:data[right++];
         }
     }
+    memcpy(data+lo,tmp+lo,(size_t)(hi-lo)*sizeof(RudySortEntry));
+    return true;
+}
+
+bool rudySortList(ObjList* list, Value keyFn, bool reverse) {
+    int n=list->items.count;
+    if (!IS_NONE(keyFn) && !IS_NATIVE(keyFn) && !IS_CLOSURE(keyFn) && !IS_FUNCTION(keyFn)) {
+        runtimeError("TypeError: sort key must be callable or None.");
+        return false;
+    }
+    if (n<1) return true;
+    RudySortEntry* items=(RudySortEntry*)malloc((size_t)n*sizeof(RudySortEntry));
+    RudySortEntry* scratch=(RudySortEntry*)malloc((size_t)n*sizeof(RudySortEntry));
+    if (!items || !scratch) {
+        free(items);free(scratch);
+        runtimeError("MemoryError: could not allocate sort scratch space.");
+        return false;
+    }
+    ObjList* keys=newList();
+    push(OBJ_VAL(keys));
+    bool ok=true;
+    for(int i=0;i<n;i++) {
+        Value item=list->items.values[i];
+        Value sortKey=item;
+        if (!IS_NONE(keyFn)) {
+            sortKey=callRudyFunction(keyFn,1,&item);
+            if (vm.exceptionRaised) {ok=false;break;}
+        }
+        items[i].item=item;
+        items[i].key=sortKey;
+        listAppend(keys,sortKey);
+    }
+    if (ok && list->items.count!=n) {
+        runtimeError("ValueError: list modified during sort key evaluation.");
+        ok=false;
+    }
+    if (ok) ok=rudyStableMergeSort(items,scratch,0,n,reverse);
+    if (ok) {
+        for (int i=0;i<n;i++) list->items.values[i]=items[i].item;
+    }
     pop();
-    return OBJ_VAL(res);
+    free(items);
+    free(scratch);
+    return ok;
+}
+
+static Value builtinSorted(int argCount, Value* args) {
+    if (argCount<1 || argCount>3 || !IS_LIST(args[0])) {
+        runtimeError("TypeError: sorted() requires a list and optional key/reverse.");
+        return NONE_VAL;
+    }
+    Value key=NONE_VAL;
+    bool reverse=false;
+    if (argCount>=2) {
+        if (IS_BOOL(args[1])) reverse=AS_BOOL(args[1]); /* Rudy legacy API */
+        else key=args[1];
+    }
+    if (argCount==3) {
+        if (!IS_BOOL(args[2])) {
+            runtimeError("TypeError: sorted() reverse must be bool.");
+            return NONE_VAL;
+        }
+        reverse=AS_BOOL(args[2]);
+    }
+    ObjList* source=AS_LIST(args[0]);
+    ObjList* result=newList();
+    push(OBJ_VAL(result));
+    for(int i=0;i<source->items.count;i++) listAppend(result,source->items.values[i]);
+    if (!rudySortList(result,key,reverse)) {pop();return NONE_VAL;}
+    pop();
+    return OBJ_VAL(result);
 }
 
 static Value builtinReversed(int argCount, Value* args) {

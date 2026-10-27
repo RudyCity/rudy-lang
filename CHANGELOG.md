@@ -4,6 +4,19 @@
 
 ### Added
 
+- **Stable sort with `key=` for `sorted()` and `list.sort()` (Task 45)**: both
+  entry points now share `rudySortList` — a stable O(n log n) merge sort with
+  decorate-once key evaluation (key functions run once per element, never
+  during comparisons), key objects anchored in a GC-visible list for the
+  duration of the sort, and a mutation guard that raises `ValueError` if the
+  list changes while keys are being evaluated. Numbers and bools compare
+  numerically (the old implementation sorted mixed numerics lexically),
+  strings memcmp-wise with a length tiebreak; incomparable keys raise
+  `TypeError`. Keyword forms `sorted(xs, key=f, reverse=True)` and
+  `xs.sort(key=f, reverse=True)` are plumbed through the VM keyword-call
+  paths; the legacy positional bool forms are preserved. Arity/type
+  violations raise instead of silently returning empty results. Regression:
+  tests/sort_key_regression.rdy.
 - **`rudy --check <file>` gradual static type check (Task 43)**: new top-level
   mode that runs the full compile gate (syntax errors exit 65 with the standard
   diagnostics) and then a token-stream gradual type check over the existing

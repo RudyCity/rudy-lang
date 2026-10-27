@@ -139,27 +139,25 @@ bool callListMethod(Value receiver, const char* methodName, int argCount, Value*
         }
 
         if (strcmp(methodName, "sort") == 0) {
-            bool reverse = (argCount >= 1 && IS_BOOL(args[0])) ? AS_BOOL(args[0]) : false;
-            int n = list->items.count;
-            for (int i = 0; i < n - 1; i++) {
-                for (int j = 0; j < n - i - 1; j++) {
-                    Value a = list->items.values[j];
-                    Value b = list->items.values[j + 1];
-                    bool swap = false;
-                    if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                        swap = reverse ? (AS_NUMBER(a) < AS_NUMBER(b)) : (AS_NUMBER(a) > AS_NUMBER(b));
-                    } else if (IS_STRING(a) && IS_STRING(b)) {
-                        int cmp = strcmp(AS_CSTRING(a), AS_CSTRING(b));
-                        swap = reverse ? (cmp < 0) : (cmp > 0);
-                    }
-                    if (swap) {
-                        Value tmp = list->items.values[j];
-                        list->items.values[j] = list->items.values[j + 1];
-                        list->items.values[j + 1] = tmp;
-                    }
-                }
+            if (argCount>2) {
+                runtimeError("TypeError: list.sort() expected key and reverse.");
+                return false;
             }
-            *outResult = NONE_VAL;
+            Value key=NONE_VAL;
+            bool reverse=false;
+            if (argCount>=1) {
+                if (IS_BOOL(args[0])) reverse=AS_BOOL(args[0]); /* legacy */
+                else key=args[0];
+            }
+            if (argCount==2) {
+                if (!IS_BOOL(args[1])) {
+                    runtimeError("TypeError: list.sort() reverse must be bool.");
+                    return false;
+                }
+                reverse=AS_BOOL(args[1]);
+            }
+            if (!rudySortList(list,key,reverse)) return false;
+            *outResult=NONE_VAL;
             return true;
         }
 

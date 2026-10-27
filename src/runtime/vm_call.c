@@ -633,6 +633,45 @@ bool vmExecuteCallVarargs(int posArgCount) {
 static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount) {
     const char* fnName = nat->name ? objStringChars(nat->name) : "";
 
+    if (strcmp(fnName, "sorted") == 0) {
+        Value slots[3]={NONE_VAL,NONE_VAL,BOOL_VAL(false)};
+        bool filled[3]={false,false,false};
+        if (posArgCount>3) {
+            runtimeError("TypeError: sorted() expected at most 3 arguments.");
+            return false;
+        }
+        for(int i=0;i<posArgCount;i++) {
+            slots[i]=vm.stackTop[-posArgCount+i];
+            filled[i]=true;
+        }
+        for(int i=0;i<kwDict->capacity;i++) {
+            DictEntry* entry=&kwDict->entries[i];
+            if (!entry->isOccupied || entry->isTombstone || !IS_STRING(entry->key)) continue;
+            const char* name=AS_CSTRING(entry->key);
+            int idx=-1;
+            if (strcmp(name,"iterable")==0) idx=0;
+            else if(strcmp(name,"key")==0) idx=1;
+            else if(strcmp(name,"reverse")==0) idx=2;
+            else {
+                runtimeError("TypeError: sorted() got unexpected keyword argument '%s'.",name);
+                return false;
+            }
+            if (filled[idx]) {
+                runtimeError("TypeError: sorted() duplicate argument '%s'.",name);
+                return false;
+            }
+            slots[idx]=entry->value;
+            filled[idx]=true;
+        }
+        if (!filled[0]) {
+            runtimeError("TypeError: sorted() missing iterable.");
+            return false;
+        }
+        int total=(filled[2]?3:(filled[1]?2:1));
+        vm.stackTop-=posArgCount;
+        for(int i=0;i<total;i++) push(slots[i]);
+        return callValue(OBJ_VAL(nat),total);
+    }
     if (strcmp(fnName, "open") == 0) {
         // open(file, mode='r', buffering=-1, encoding=None)
         Value slots[4] = {NONE_VAL, OBJ_VAL(copyString("r", 1)), NONE_VAL, NONE_VAL};
@@ -1090,6 +1129,47 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
             }
         }
 
+        if (IS_LIST(receiver) && strcmp(method->chars,"sort")==0) {
+            Value slots[2]={NONE_VAL,BOOL_VAL(false)};
+            bool filled[2]={false,false};
+            if (argCount>2) {
+                runtimeError("TypeError: list.sort() expected at most 2 arguments.");
+                return false;
+            }
+            for(int i=0;i<argCount;i++) {
+                slots[i]=posArgs[i];
+                filled[i]=true;
+            }
+            if (!IS_DICT(kwDictVal)) {
+                runtimeError("TypeError: list.sort() invalid keyword dictionary.");
+                return false;
+            }
+            ObjDict* kwd=AS_DICT(kwDictVal);
+            for(int i=0;i<kwd->capacity;i++) {
+                DictEntry* entry=&kwd->entries[i];
+                if (!entry->isOccupied || entry->isTombstone || !IS_STRING(entry->key)) continue;
+                const char* name=AS_CSTRING(entry->key);
+                int idx=-1;
+                if (strcmp(name,"key")==0) idx=0;
+                else if(strcmp(name,"reverse")==0) idx=1;
+                else {
+                    runtimeError("TypeError: list.sort() unexpected keyword '%s'.",name);
+                    return false;
+                }
+                if (filled[idx]) {
+                    runtimeError("TypeError: list.sort() duplicate argument '%s'.",name);
+                    return false;
+                }
+                slots[idx]=entry->value;
+                filled[idx]=true;
+            }
+            Value result;
+            int count=filled[1]?2:(filled[0]?1:0);
+            if (!callObjectMethod(receiver,method,count,slots,&result)) return false;
+            vm.stackTop-=argCount+2;
+            push(result);
+            return true;
+        }
         Value result;
         if (callObjectMethod(receiver, method, totalArgs, posArgs, &result)) {
             vm.stackTop -= argCount + 2;   /* pop receiver + pos_args + dict */

@@ -1,0 +1,47 @@
+# Rudy P0 sorted/list.sort conformance, including Senopati grouped split use.
+source = [9, 2, 5]
+ascending = sorted(source)
+assert ascending == [2, 5, 9]
+assert source == [9, 2, 5]
+assert sorted(source, reverse=True) == [9, 5, 2]
+assert sorted(source, True) == [9, 5, 2]  # Back-compatible Rudy positional form.
+assert sorted([False, True, False]) == [False, False, True]
+
+words = ['bbb', 'a', 'cc', 'dd']
+assert sorted(words, key=len) == ['a', 'cc', 'dd', 'bbb']
+assert sorted(words, key=len, reverse=True) == ['bbb', 'cc', 'dd', 'a']
+assert sorted(words, reverse=True, key=len) == ['bbb', 'cc', 'dd', 'a']
+assert words == ['bbb', 'a', 'cc', 'dd']
+
+# Key functions must be applied once per input item, not once per comparison.
+calls = [0]
+def key_counter(x):
+    calls[0] += 1
+    return x % 3
+
+numbers = [8, 4, 5, 1, 2, 7]
+assert sorted(numbers, key=key_counter) == [4, 1, 7, 8, 5, 2]
+assert calls[0] == len(numbers)
+assert numbers == [8, 4, 5, 1, 2, 7]
+
+values = ['aaa', 'b', 'cc', 'dd']
+result = values.sort(key=len, reverse=True)
+assert result == None
+assert values == ['aaa', 'cc', 'dd', 'b']
+
+ties = [9, 2, 5]
+assert sorted(ties, key=lambda x: 0) == [9, 2, 5]
+assert sorted(ties, key=lambda x: 0, reverse=True) == [9, 2, 5]
+
+# Numeric keys are sorted numerically; the old implementation sorted lexically.
+mixed = [100, 10, 2, -5]
+assert sorted(mixed, key=lambda x: -x) == [100, 10, 2, -5]
+numeric = [3, 1.5, 2, True, False]
+assert sorted(numeric) == [False, True, 1.5, 2, 3]
+
+# list.sort() should sort in place and preserve positions of equal-key items.
+items = ['aaX', 'b', 'ccY', 'aaZ']
+items.sort(key=len)
+assert items == ['b', 'aaX', 'ccY', 'aaZ']
+
+print('PASS stable keyed sorting in Rudy')

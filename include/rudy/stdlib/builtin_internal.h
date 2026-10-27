@@ -45,6 +45,9 @@
 #include <netdb.h>
 #endif
 
+// Stable keyed list sort shared by sorted() and list.sort().
+bool rudySortList(ObjList* list, Value keyFn, bool reverse);
+
 // Shared helper functions
 ObjModule* getOrCreateModule(const char* name);
 void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity);
