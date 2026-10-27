@@ -7,6 +7,13 @@
 
 // Public Constructor / Destructors
 ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers);
+/* Use llama.cpp mmap + supported per-tensor lazy reads for NVMe-backed tiers.
+   GPU layers still use native device allocation; lazy applies to marked tensors only. */
+ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered);
+/* Experimental native state-preserving migration at a completed decode-token
+   boundary. Never invoke while a backend graph is running. Requires matching
+   llama.cpp ABI and an opt-in caller; returns false on restore failure. */
+bool llamaMigrateNativeContextAtToken(ObjLlamaContext* ctx, int targetGpuLayers);
 void closeLlamaModel(ObjLlamaModel* model);
 void freeLlamaModel(ObjLlamaModel* model);
 

@@ -671,7 +671,19 @@ int handleModelCommand(int argc, const char** argv) {
                "  --pure             Force Pure C11 (AVX2 SIMD) execution without external backends\n"
                "  --bench            Run 100-iteration inference benchmark\n"
                "  --iterations <N>   Set benchmark iteration count (default: 100)\n"
-               "  --quant <type>     Precision format: bit0.125, bit0.25, bit0.5, bit1, ternary, int2, int3, int4, int5, int6, int7, int8, fp16, bf16, fp32\n");
+               "  --quant <type>     Precision format: bit0.125, bit0.25, bit0.5, bit1, ternary, int2, int3, int4, int5, int6, int7, int8, fp16, bf16, fp32\n"
+               "GGUF edge options (run/bench):\n"
+               "  --ctx <N|auto>    RAM-aware context (default: auto)\n"
+               "  --gpu-layers <N|auto>  Native GPU layer offload (default: auto)\n"
+               "  --tiered          mmap + architecture-supported lazy tensors (matching DLL required)\n"
+               "  --no-tiered       Disable automatic tiered mode\n"
+               "  --ram-budget <GiB> / --vram-budget <GiB>   Planning caps, NOT hard OS limits\n"
+               "  --max-tokens <N>  Limit generated tokens\n"
+               "  --adapt-tiers     Reload/rebalance GPU layers BETWEEN independent bench passes\n"
+               "  --next-pass-vram <GiB>  Bench test cap after first pass (not a real VRAM quota)\n"
+               "  --migrate-at-token N / --migrate-to-gpu-layers M (experimental KV-preserving reload)\n"
+               "  --migrate-vram-pressure-mib N (NVML threshold: fallback to CPU at token boundary)\n"
+               "  --kv-cache f16|q8_0  Native KV cache precision (q8_0 experimental)\n");
         return 0;
     }
 
@@ -720,6 +732,13 @@ int handleModelCommand(int argc, const char** argv) {
                 else if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) benchIters = atoi(argv[++i]);
             }
             int layers = -1, ctxSize = 0, tokens = benchFlag ? 32 : 128;
+            int tierMode = 0; /* auto / enabled / disabled */
+            double ramBudget = -1.0, vramBudget = -1.0;
+            bool adaptPasses = false;
+            double nextPassVram = -1.0;
+            int migrateAtToken = 0, migrateToLayers = -1;
+            int vramPressureMiB = 0;
+            const char* kvCacheOption = NULL;
             for (int i = 2; i < argc; ++i) {
                 if ((!strcmp(argv[i], "--gpu-layers") || !strcmp(argv[i], "--ctx") ||
                      !strcmp(argv[i], "--max-tokens")) && i + 1 < argc) {
@@ -741,8 +760,113 @@ int handleModelCommand(int argc, const char** argv) {
                     else tokens = (int)value;
                 }
             }
+            for (int i = 2; i < argc; ++i) {
+                if (!strcmp(argv[i], "--tiered")) tierMode = 1;
+                else if (!strcmp(argv[i], "--adapt-tiers")) adaptPasses = true;
+                else if (!strcmp(argv[i], "--kv-cache") && i + 1 < argc) {
+                    kvCacheOption = argv[++i];
+                    if (strcmp(kvCacheOption, "f16") != 0 &&
+                        strcmp(kvCacheOption, "q8_0") != 0) {
+                        fprintf(stderr, "[ERROR] --kv-cache supports only f16 or q8_0\n");
+                        return 1;
+                    }
+                }
+                else if ((!strcmp(argv[i], "--migrate-at-token") ||
+                          !strcmp(argv[i], "--migrate-to-gpu-layers") ||
+                          !strcmp(argv[i], "--migrate-vram-pressure-mib")) && i + 1 < argc) {
+                    const char* opt = argv[i], *value = argv[++i];
+                    char* end = NULL;
+                    long n = strtol(value, &end, 10);
+                    if (end == value || !end || *end || n < 0 || n > 100000) {
+                        fprintf(stderr, "[ERROR] Invalid %s: integer expected\n", opt);
+                        return 1;
+                    }
+                    if (!strcmp(opt, "--migrate-at-token")) migrateAtToken = (int)n;
+                    else if (!strcmp(opt, "--migrate-vram-pressure-mib")) vramPressureMiB = (int)n;
+                    else migrateToLayers = (int)n;
+                }
+                else if (!strcmp(argv[i], "--next-pass-vram") && i + 1 < argc) {
+                    char* end = NULL;
+                    const char* val = argv[++i];
+                    nextPassVram = strtod(val, &end);
+                    if (val == end || !end || *end || !isfinite(nextPassVram) ||
+                        nextPassVram < 0.0 || nextPassVram > 65536.0) {
+                        fprintf(stderr, "[ERROR] Invalid --next-pass-vram GiB value\n"); return 1;
+                    }
+                    adaptPasses = true;
+                }
+                else if (!strcmp(argv[i], "--no-tiered")) tierMode = 2;
+                else if ((!strcmp(argv[i], "--ram-budget") ||
+                          !strcmp(argv[i], "--vram-budget")) && i + 1 < argc) {
+                    const char* opt = argv[i], *arg = argv[++i];
+                    char* end = NULL;
+                    double budget = strtod(arg, &end);
+                    if (end == arg || !end || *end || !isfinite(budget) ||
+                        budget < 0.0 || budget > 65536.0) {
+                        fprintf(stderr, "[ERROR] Invalid %s: expected 0..65536 GiB\n", opt);
+                        return 1;
+                    }
+                    if (!strcmp(opt, "--ram-budget")) ramBudget = budget;
+                    else vramBudget = budget;
+                }
+            }
+            if (kvCacheOption && !strcmp(kvCacheOption, "q8_0")) {
+                const char* compatible = getenv("RUDY_LLAMA_DLL");
+                if (!compatible || !*compatible) {
+                    fprintf(stderr, "[ERROR] Q8 KV requires an explicit ABI-matched "
+                            "RUDY_LLAMA_DLL backend; legacy binary is not certified.\n");
+                    return 1;
+                }
+            }
+            if (kvCacheOption) {
+#ifdef _WIN32
+                if (_putenv_s("RUDY_EDGE_KV_CACHE", kvCacheOption) != 0)
+                    return 1;
+#else
+                if (setenv("RUDY_EDGE_KV_CACHE", kvCacheOption, 1) != 0)
+                    return 1;
+#endif
+            }
+            if (vramPressureMiB > 0) {
+                if (tierMode != 1 || migrateAtToken > 0 || migrateToLayers >= 0) {
+                    fprintf(stderr, "[ERROR] --migrate-vram-pressure-mib requires --tiered "
+                            "and cannot be combined with fixed token migration\n");
+                    return 1;
+                }
+                char pressureStr[24];
+                snprintf(pressureStr, sizeof(pressureStr), "%d", vramPressureMiB);
+#ifdef _WIN32
+                if (_putenv_s("RUDY_EDGE_TOKEN_VRAM_PRESSURE_MIB", pressureStr) != 0)
+                    return 1;
+#else
+                if (setenv("RUDY_EDGE_TOKEN_VRAM_PRESSURE_MIB", pressureStr, 1) != 0)
+                    return 1;
+#endif
+            }
+            if (migrateAtToken > 0 || migrateToLayers >= 0) {
+                if (migrateAtToken < 1 || migrateToLayers < 0 ||
+                    migrateAtToken >= tokens || tierMode != 1) {
+                    fprintf(stderr, "[ERROR] Token migration requires --tiered, "
+                            "--migrate-at-token N (< --max-tokens), and "
+                            "--migrate-to-gpu-layers M\n");
+                    return 1;
+                }
+                char tokenStr[24], layerStr[24];
+                snprintf(tokenStr, sizeof(tokenStr), "%d", migrateAtToken);
+                snprintf(layerStr, sizeof(layerStr), "%d", migrateToLayers);
+#ifdef _WIN32
+                if (_putenv_s("RUDY_EDGE_TOKEN_MIGRATE_AFTER", tokenStr) != 0 ||
+                    _putenv_s("RUDY_EDGE_TOKEN_MIGRATE_LAYERS", layerStr) != 0)
+                    return 1;
+#else
+                if (setenv("RUDY_EDGE_TOKEN_MIGRATE_AFTER", tokenStr, 1) != 0 ||
+                    setenv("RUDY_EDGE_TOKEN_MIGRATE_LAYERS", layerStr, 1) != 0)
+                    return 1;
+#endif
+            }
             return ggufRunModelCli(resolvedModelPath, prompt, benchFlag, benchIters,
-                                   layers, ctxSize, tokens);
+                                   layers, ctxSize, tokens, tierMode, ramBudget, vramBudget,
+                                   adaptPasses, nextPassVram);
         }
     }
 

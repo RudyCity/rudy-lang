@@ -486,6 +486,26 @@ static int ggufAutoBatch(uint64_t freeRamBytes, uint64_t freeVramBytes,
     return batch;
 }
 
+/* Windows Job Objects enforce committed process memory even when host RAM
+ * is abundant. Query the real limit rather than assuming --ram-budget is a
+ * hard quota. A tiny hard cap can trigger GGML_ASSERT before any retry is
+ * possible; refuse it before entering native allocation code. */
+static uint64_t ggufHardProcessCapBytes(void) {
+#ifdef _WIN32
+    BOOL inJob = FALSE;
+    if (!IsProcessInJob(GetCurrentProcess(), NULL, &inJob) || !inJob) return 0;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = {0};
+    if (!QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation,
+                                   &info, sizeof(info), NULL)) return 0;
+    DWORD flags = info.BasicLimitInformation.LimitFlags;
+    if (flags & JOB_OBJECT_LIMIT_PROCESS_MEMORY)
+        return (uint64_t)info.ProcessMemoryLimit;
+    if (flags & JOB_OBJECT_LIMIT_JOB_MEMORY)
+        return (uint64_t)info.JobMemoryLimit;
+#endif
+    return 0;
+}
+
 static double ggufProcessPeakMiB(void) {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS counters;
@@ -521,11 +541,21 @@ static double inspectNowSeconds(void) {
 }
 
 int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters,
-                    int gpuLayers, int nCtx, int maxTokens) {
+                    int gpuLayers, int nCtx, int maxTokens,
+                    int tierMode, double ramBudgetGiB, double vramBudgetGiB,
+                    bool adaptivePasses, double nextPassVramGiB) {
     if (!filePath) return 1;
     GgufModelStats stats;
     if (!ggufReadModelStats(filePath, &stats)) {
         fprintf(stderr, "[ERROR] GGUF header or tensor table invalid.\n");
+        return 1;
+    }
+    uint64_t enforcedCap = ggufHardProcessCapBytes();
+    if (enforcedCap && enforcedCap < 256ull * 1048576ull) {
+        fprintf(stderr, "[rudy/edge] Refusing native model load: Windows job "
+                "hard process memory limit %.0f MiB is below the minimum "
+                "256 MiB allocation safety guard (not a model-fit guarantee).\n",
+                (double)enforcedCap / 1048576.0);
         return 1;
     }
     bool autoContext = nCtx <= 0;
@@ -538,6 +568,15 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
     uint64_t freeVram = 0, totalVram = 0, freeRam = 0, totalRam = 0;
     bool measured = ggufQueryGpuMemory(&freeVram, &totalVram);
     bool ramMeasured = ggufQueryRamMemory(&freeRam, &totalRam);
+    /* Budget is an upper cap, never a fabricated assertion of free memory. */
+    if (ramBudgetGiB >= 0.0 && ramMeasured) {
+        uint64_t cap = (uint64_t)(ramBudgetGiB * 1073741824.0);
+        if (cap < freeRam) freeRam = cap;
+    }
+    if (vramBudgetGiB >= 0.0 && measured) {
+        uint64_t cap = (uint64_t)(vramBudgetGiB * 1073741824.0);
+        if (cap < freeVram) freeVram = cap;
+    }
     if (autoContext)
         nCtx = ggufRecommendContext(&stats, 2048,
                        ramMeasured ? (double)freeRam / 1073741824.0 : 0.0);
@@ -551,6 +590,32 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
     }
     if (gpuLayers > (int)stats.layers) gpuLayers = (int)stats.layers;
     if (gpuLayers < 0) gpuLayers = 0;
+    /* GPU: native resident layers; RAM: CPU tensors; NVMe: OS mmap-backed
+       pages and llama.cpp lazy reads only for supported/marked tensors. */
+    bool tiered = tierMode == 1 ||
+       (tierMode == 0 && ramMeasured &&
+        (double)stats.fileBytes > (double)freeRam * 0.55 &&
+        gpuLayers < (int)stats.layers);
+    /* Explicit matching native backend required for tiered model ABI.
+       Older prebuilt llama.dll is not layout-compatible with lazy_mode. */
+    if (tiered) {
+        const char* compatible = getenv("RUDY_LLAMA_DLL");
+        if (!compatible || !*compatible) {
+            if (tierMode == 1) {
+                fprintf(stderr, "[ERROR] Tiered mode requires RUDY_LLAMA_DLL "
+                        "pointing to a matching llama.cpp build.\n");
+                return 1;
+            }
+            fprintf(stderr, "[rudy/edge] Optional tiered loading unavailable: "
+                    "no compatible RUDY_LLAMA_DLL; using normal mmap.\n");
+            tiered = false;
+        }
+    }
+    if (adaptivePasses && (!benchMode || !isAuto || forceCpu)) {
+        fprintf(stderr, "[ERROR] --adapt-tiers is only valid for benchmark passes "
+                "with automatically managed GPU layers (no --gpu-layers N / RUDY_NO_GPU).\n");
+        return 1;
+    }
     if (benchMode && (iters < 1 || iters > 1000)) {
         fprintf(stderr, "[ERROR] Benchmark iterations must be 1..1000.\n"); return 1;
     }
@@ -559,7 +624,15 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
     printf("         Rudy AI Direct GGUF Model Runtime Engine (Zero Convert)      \n");
     printf("======================================================================\n");
     printf("  Model Source     : %s\n", filePath);
-    printf("  Offload Backend  : llama.cpp Hardware Direct Memory-Mapped (mmap)\n");
+    printf("  Offload Backend  : llama.cpp native GGUF inference\n");
+    printf("  Weight tiers     : %s\n", tiered ?
+           "GPU layers + CPU mmap + storage-backed lazy tensors (where supported)" :
+           "GPU layers + CPU mapped resident/on-demand OS pages");
+    if (tiered) printf("  Lazy read limit  : only model tensors flagged lazy by llama.cpp\n");
+    if (ramBudgetGiB >= 0.0 || vramBudgetGiB >= 0.0)
+        printf("  Memory caps      : RAM %s / VRAM %s (planning only; not OS quotas)\n",
+               ramBudgetGiB >= 0.0 ? "specified" : "automatic",
+               vramBudgetGiB >= 0.0 ? "specified" : "automatic");
     printf("  VRAM measured    : %s", measured ? "NVML" : "unavailable");
     if (measured) printf(" (%.2f GiB free / %.2f GiB total)",
                          (double)freeVram / 1073741824.0,
@@ -579,13 +652,20 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
     /* Bounded fallback: preserve explicit settings. Release failed contexts
        before lowering GPU layers or context length. */
     double t0 = inspectNowSeconds();
+#ifdef _WIN32
+    IO_COUNTERS ioBefore = {0};
+    PROCESS_MEMORY_COUNTERS memBefore = {0};
+    bool ioMeasured = GetProcessIoCounters(GetCurrentProcess(), &ioBefore) != 0;
+    bool faultsMeasured = GetProcessMemoryInfo(GetCurrentProcess(), &memBefore,
+                                              sizeof(memBefore)) != 0;
+#endif
     ObjLlamaModel* model = NULL;
     ObjLlamaContext* ctx = NULL;
     int retries = 0, trialLayers = gpuLayers, trialCtx = nCtx;
     int trialBatch = ggufAutoBatch(freeRam, freeVram, gpuLayers, nCtx);
     const bool autoLayers = isAuto && !forceCpu;
     for (;;) {
-        model = newLlamaModel(filePath, trialLayers);
+        model = newLlamaModelTiered(filePath, trialLayers, tiered);
         bool loaded = model && model->nativeModel != NULL;
         if (loaded)
             ctx = newLlamaContext(model, trialCtx, trialBatch, 8, 0.7, 0.9, 40, 0.05, 1.1);
@@ -639,7 +719,58 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
     int generatedTokens = 0;
     double genSec = 0.0, minSec = 1e100, maxSec = 0.0;
     Value resVal = NONE_VAL;
+    double rebalanceSec = 0.0;
+    if (adaptivePasses)
+        printf("  Adaptive policy  : re-evaluate free VRAM/RAM between independent "
+               "benchmark passes; no mid-token tensor migration\n");
     for (int pass = 0; pass < passes; ++pass) {
+        if (pass > 0 && adaptivePasses) {
+            /* This rebalances at independent generation boundaries, not inside
+             * one decode operation. Free old GPU allocations first, because
+             * otherwise querying NVML would understate free device memory. */
+            double began = inspectNowSeconds();
+            int priorLayers = trialLayers;
+            int priorCtx = trialCtx;
+            closeLlamaContext(ctx);
+            ctx = NULL;
+            closeLlamaModel(model);
+            model = NULL;
+            uint64_t nvFree = 0, nvTotal = 0, nrFree = 0, nrTotal = 0;
+            bool nvKnown = ggufQueryGpuMemory(&nvFree, &nvTotal);
+            bool nrKnown = ggufQueryRamMemory(&nrFree, &nrTotal);
+            if (nextPassVramGiB >= 0 && nvKnown) {
+                uint64_t cap = (uint64_t)(nextPassVramGiB * 1073741824.0);
+                if (nvFree > cap) nvFree = cap;
+            } else if (vramBudgetGiB >= 0 && nvKnown) {
+                uint64_t cap = (uint64_t)(vramBudgetGiB * 1073741824.0);
+                if (nvFree > cap) nvFree = cap;
+            }
+            if (ramBudgetGiB >= 0 && nrKnown) {
+                uint64_t cap = (uint64_t)(ramBudgetGiB * 1073741824.0);
+                if (nrFree > cap) nrFree = cap;
+            }
+            if (autoContext)
+                trialCtx = ggufRecommendContext(&stats, 2048,
+                                nrKnown ? (double)nrFree / 1073741824.0 : 0.0);
+            trialLayers = ggufRecommendGpuLayers(&stats, trialCtx,
+                                nvKnown ? (double)nvFree / 1073741824.0 : 0.0);
+            trialBatch = ggufAutoBatch(nrFree, nvFree, trialLayers, trialCtx);
+            fprintf(stderr, "[rudy/edge] adaptive pass %d: GPU layers %d -> %d, "
+                    "context %d -> %d, batch %d (rebuilds model; KV is not preserved)\n",
+                    pass + 1, priorLayers, trialLayers, priorCtx, trialCtx, trialBatch);
+            model = newLlamaModelTiered(filePath, trialLayers, tiered);
+            if (model && model->nativeModel)
+                ctx = newLlamaContext(model, trialCtx, trialBatch,
+                                      8, 0.7, 0.9, 40, 0.05, 1.1);
+            if (!ctx || !ctx->nativeContext) {
+                fprintf(stderr, "[ERROR] Adaptive model/context reload failed "
+                        "on pass %d. No partial generation will be advertised.\n", pass + 1);
+                if (ctx) closeLlamaContext(ctx);
+                if (model) closeLlamaModel(model);
+                return 1;
+            }
+            rebalanceSec += inspectNowSeconds() - began;
+        }
         int beforeTokens = ctx->totalTokensGenerated;
         double started = inspectNowSeconds();
         resVal = llamaContextGenerate(ctx, formattedPrompt, maxTokens, 0.7, 0.9, NULL);
@@ -672,8 +803,25 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
         if (measured && ggufQueryGpuMemory(&vramAfter, &totalAfter))
             printf("    * VRAM free end   : %.2f GiB (device-wide, not per-process peak)\n",
                    (double)vramAfter / 1073741824.0);
+#ifdef _WIN32
+        IO_COUNTERS ioAfter = {0};
+        PROCESS_MEMORY_COUNTERS memAfter = {0};
+        if (ioMeasured && GetProcessIoCounters(GetCurrentProcess(), &ioAfter) &&
+            ioAfter.ReadTransferCount >= ioBefore.ReadTransferCount)
+            printf("    * Process I/O reads : %.2f MiB (logical OS I/O; not physical NVMe bytes)\n",
+                   (double)(ioAfter.ReadTransferCount - ioBefore.ReadTransferCount) /
+                   1048576.0);
+        if (faultsMeasured &&
+            GetProcessMemoryInfo(GetCurrentProcess(), &memAfter, sizeof(memAfter)) &&
+            memAfter.PageFaultCount >= memBefore.PageFaultCount)
+            printf("    * Process page faults : %lu (soft + hard; not physical SSD reads)\n",
+                   (unsigned long)(memAfter.PageFaultCount - memBefore.PageFaultCount));
+#endif
         if (benchMode) {
             printf("    * Measured Passes  : %d real autoregressive runs\n", passes);
+            if (adaptivePasses)
+                printf("    * Rebalance Time  : %.3f s (additional model reload "
+                       "time, excluded from generation tps)\n", rebalanceSec);
             printf("    * Wall Time/Pass   : %.3f s avg (%.3f min / %.3f max)\n",
                    genSec / passes, minSec, maxSec);
             printf("    * Load Time        : %.3f s (not included in generation tps)\n", loadSec);

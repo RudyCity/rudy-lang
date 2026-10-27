@@ -25,6 +25,8 @@ int ggufRecommendContext(const GgufModelStats* stats, int requested, double free
 int ggufRecommendGpuLayers(const GgufModelStats* stats, int nCtx, double freeVramGiB);
 int ggufInspectCli(const char* filePath);
 int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters,
-                    int gpuLayers, int nCtx, int maxTokens);
+                    int gpuLayers, int nCtx, int maxTokens,
+                    int tierMode, double ramBudgetGiB, double vramBudgetGiB,
+                    bool adaptivePasses, double nextPassVramGiB);
 
 #endif // RUDY_AI_GGUF_CLI_H

@@ -1,5 +1,6 @@
 #include "rudy/ai/llama_driver_internal.h"
 #include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_gguf_cli.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -178,6 +179,34 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                      * never mutate sampled token bytes to simulate quality loss. */
 
                     int generatedCount = 0;
+                    /* Opt-in only. Set both env vars to test KV-preserving native
+                     * GPU layer migration after a completed decoder token.
+                     * Never attempt migration without an ABI-matched DLL. */
+                    int migrateAfter = 0, migrateLayers = -1;
+                    uint64_t vramPressureMiB = 0;
+                    const char* pressure = getenv("RUDY_EDGE_TOKEN_VRAM_PRESSURE_MIB");
+                    if (pressure && *pressure) {
+                        char* end = NULL;
+                        unsigned long long val = strtoull(pressure, &end, 10);
+                        if (end != pressure && end && !*end && val > 0 && val <= 1048576ull)
+                            vramPressureMiB = (uint64_t)val;
+                    }
+                    const char* at = getenv("RUDY_EDGE_TOKEN_MIGRATE_AFTER");
+                    const char* to = getenv("RUDY_EDGE_TOKEN_MIGRATE_LAYERS");
+                    if (at && to) {
+                        char *endAt = NULL, *endTo = NULL;
+                        long n = strtol(at, &endAt, 10);
+                        long layers = strtol(to, &endTo, 10);
+                        if (endAt && *endAt == '\0' && endTo && *endTo == '\0' &&
+                            n > 0 && n <= 4096 && layers >= 0 && layers <= 100000) {
+                            migrateAfter = (int)n;
+                            migrateLayers = (int)layers;
+                        }
+                    }
+                    bool migrationFailed = false;
+                    int32_t* migratedSamplerHistory = ((migrateAfter > 0 || vramPressureMiB > 0) &&
+                            (!grammar || !*grammar)) ?
+                        (int32_t*)malloc(sizeof(int32_t) * (size_t)maxTokens) : NULL;
                     for (int i = 0; i < maxTokens; i++) {
                         int32_t newToken = g_llama.sampler_sample(ctx->nativeSampler, ctx->nativeContext, -1);
                         if (g_llama.sampler_accept) {
@@ -187,6 +216,8 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                             break;
                         }
                         generatedCount++;
+                        if (migratedSamplerHistory)
+                            migratedSamplerHistory[generatedCount - 1] = newToken;
 
                         char piece[256];
                         int nPiece = g_llama.token_to_piece(ctx->model->nativeVocab, newToken, piece, sizeof(piece), 0, true);
@@ -211,8 +242,64 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                         if (g_llama.decode(ctx->nativeContext, nextBatch) != 0) {
                             break;
                         }
+                        int selectedLayers = -1;
+                        if (migrateAfter > 0 && i + 1 == migrateAfter)
+                            selectedLayers = migrateLayers;
+                        else if (vramPressureMiB > 0 && ctx->model->nGpuLayers > 0 &&
+                                 (i == 0 || (i + 1) % 8 == 0)) {
+                            uint64_t freeGpu = 0, totalGpu = 0;
+                            if (ggufQueryGpuMemory(&freeGpu, &totalGpu) &&
+                                freeGpu / 1048576ull < vramPressureMiB) {
+                                fprintf(stderr, "[rudy/edge] Real NVML free VRAM %llu MiB "
+                                        "below configured threshold %llu MiB; "
+                                        "migrating remaining decode to CPU\n",
+                                        (unsigned long long)(freeGpu / 1048576ull),
+                                        (unsigned long long)vramPressureMiB);
+                                selectedLayers = 0;
+                            }
+                        }
+                        if (migratedSamplerHistory && selectedLayers >= 0 &&
+                            selectedLayers != ctx->model->nGpuLayers) {
+                            if (!llamaMigrateNativeContextAtToken(ctx, selectedLayers)) {
+                                migrationFailed = true;
+                                break;
+                            }
+                            /* llama_state_set_data restores KV but may NOT
+                             * restore current logits. Drop the last decoded
+                             * token and re-decode it so sampler_sample(-1)
+                             * has a valid output buffer on the new backend. */
+                            llama_memory_t migratedMem = g_llama.get_memory ?
+                                g_llama.get_memory(ctx->nativeContext) : NULL;
+                            if (!migratedMem || !g_llama.memory_seq_rm ||
+                                !g_llama.memory_seq_rm(migratedMem, -1, curPos - 1, -1)) {
+                                migrationFailed = true;
+                                break;
+                            }
+                            llama_batch replay = g_llama.batch_get_one(&newToken, 1);
+                            if (replay.pos) replay.pos[0] = curPos - 1;
+                            if (g_llama.decode(ctx->nativeContext, replay) != 0) {
+                                migrationFailed = true;
+                                break;
+                            }
+                            /* Reapply accepted output tokens to reconstruct
+                             * repeat-penalty history on the fresh sampler.
+                             * RNG/grammar internals are not serialized. */
+                            if (g_llama.sampler_accept) {
+                                for (int prior = 0; prior < generatedCount; ++prior)
+                                    g_llama.sampler_accept(ctx->nativeSampler,
+                                                           migratedSamplerHistory[prior]);
+                            }
+                        }
+                    }
+                    if (migrationFailed) {
+                        if (migratedSamplerHistory) free(migratedSamplerHistory);
+                        if (outputBuf) free(outputBuf);
+                        free(promptTokens);
+                        if (chatml) free(chatml);
+                        return NONE_VAL;
                     }
 
+                    if (migratedSamplerHistory) free(migratedSamplerHistory);
                     // Save promptTokens into prefix cache
                     if (nPrompt > ctx->prevPromptCap) {
                         int newCap = nPrompt + 2048;

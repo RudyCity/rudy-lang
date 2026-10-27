@@ -55,6 +55,9 @@ typedef uint64_t (*pfn_llama_model_size)(const struct llama_model* model);
 typedef struct llama_context_params (*pfn_llama_context_default_params)(void);
 typedef struct llama_context* (*pfn_llama_init_from_model)(struct llama_model* model, struct llama_context_params params);
 typedef void (*pfn_llama_free)(struct llama_context* ctx);
+typedef size_t (*pfn_llama_state_get_size)(struct llama_context* ctx);
+typedef size_t (*pfn_llama_state_get_data)(struct llama_context* ctx, uint8_t* dst, size_t size);
+typedef size_t (*pfn_llama_state_set_data)(struct llama_context* ctx, const uint8_t* src, size_t size);
 
 typedef int32_t (*pfn_llama_tokenize)(const struct llama_vocab* vocab, const char* text, int32_t text_len, llama_token* tokens, int32_t n_tokens_max, bool add_special, bool parse_special);
 typedef int32_t (*pfn_llama_token_to_piece)(const struct llama_vocab* vocab, llama_token token, char* buf, int32_t length, int32_t lstrip, bool special);
@@ -113,6 +116,9 @@ typedef struct LlamaDriver {
     pfn_llama_context_default_params context_default_params;
     pfn_llama_init_from_model init_from_model;
     pfn_llama_free context_free;
+    pfn_llama_state_get_size state_get_size;
+    pfn_llama_state_get_data state_get_data;
+    pfn_llama_state_set_data state_set_data;
     pfn_llama_get_memory get_memory;
     pfn_llama_memory_clear memory_clear;
     pfn_llama_memory_seq_rm memory_seq_rm;

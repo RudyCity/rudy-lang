@@ -34,17 +34,20 @@ typedef struct {
     char path[1024];
     uint64_t lastUsed;
     int nGpuLayers;
+    bool tiered;
     int contextNctx;
     int contextNbatch;
+    int contextKvType;
 } LlamaModelCacheSlot;
 static LlamaModelCacheSlot s_cacheSlots[LLAMA_MODEL_CACHE_MAX_SLOTS];
 static int s_cacheCapacity = 1;
 static uint64_t s_cacheTick = 0;
 static ObjLlamaContext* s_cachedRudyContext = NULL;
 
-static LlamaModelCacheSlot* findCacheSlotByPath(const char* resolvedPath, int nGpuLayers) {
+static LlamaModelCacheSlot* findCacheSlotByPath(const char* resolvedPath, int nGpuLayers, bool tiered) {
     for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
         if (s_cacheSlots[i].nativeModel && s_cacheSlots[i].nGpuLayers == nGpuLayers &&
+            s_cacheSlots[i].tiered == tiered &&
             strcmp(s_cacheSlots[i].path, resolvedPath) == 0) {
             return &s_cacheSlots[i];
         }
@@ -68,6 +71,7 @@ static void clearCacheSlotContext(LlamaModelCacheSlot* slot) {
     slot->contextModel = NULL;
     slot->contextNctx = 0;
     slot->contextNbatch = 0;
+    slot->contextKvType = -1;
 }
 
 static void freeCacheSlot(LlamaModelCacheSlot* slot) {
@@ -121,10 +125,26 @@ void initLlamaDriver(void) {
     g_llama.isChecked = true;
 
 #ifdef _WIN32
+    const char* dllOverride = getenv("RUDY_LLAMA_DLL");
+    char absOverride[MAX_PATH] = {0};
     char absBinPath[MAX_PATH] = {0};
-    if (GetFullPathNameA("third_party\\llama_bin", MAX_PATH, absBinPath, NULL) > 0) {
+    if (dllOverride && *dllOverride) {
+        if (GetFullPathNameA(dllOverride, MAX_PATH, absOverride, NULL) > 0) {
+            char* sep = strrchr(absOverride, '\\');
+            if (!sep) sep = strrchr(absOverride, '/');
+            if (sep) {
+                *sep = '\0';
+                SetDllDirectoryA(absOverride);
+                strncpy(absBinPath, absOverride, sizeof(absBinPath) - 1);
+                *sep = '\\';
+                g_llama.dll = LOAD_LIB(absOverride);
+            }
+        }
+        if (!g_llama.dll) fprintf(stderr, "[rudy/edge] Invalid RUDY_LLAMA_DLL: %s\n", dllOverride);
+    }
+    if ((!dllOverride || !*dllOverride) && GetFullPathNameA("third_party\\llama_bin", MAX_PATH, absBinPath, NULL) > 0) {
         SetDllDirectoryA(absBinPath);
-    } else {
+    } else if (!dllOverride || !*dllOverride) {
         SetDllDirectoryA("third_party\\llama_bin");
     }
     const char* winPaths[] = {
@@ -137,27 +157,31 @@ void initLlamaDriver(void) {
         "build/Release/llama.dll",
         "build/bin/Release/llama.dll"
     };
-    for (size_t i = 0; i < sizeof(winPaths)/sizeof(winPaths[0]); i++) {
+    if (!dllOverride || !*dllOverride) for (size_t i = 0; i < sizeof(winPaths)/sizeof(winPaths[0]); i++) {
         g_llama.dll = LOAD_LIB(winPaths[i]);
         if (g_llama.dll) break;
     }
 #elif defined(__APPLE__)
+    const char* dllOverride = getenv("RUDY_LLAMA_DLL");
+    if (dllOverride && *dllOverride) g_llama.dll = LOAD_LIB(dllOverride);
     const char* macPaths[] = {
         "libllama.dylib",
         "third_party/llama.cpp/build/libllama.dylib",
         "build/libllama.dylib"
     };
-    for (size_t i = 0; i < sizeof(macPaths)/sizeof(macPaths[0]); i++) {
+    if (!dllOverride || !*dllOverride) for (size_t i = 0; i < sizeof(macPaths)/sizeof(macPaths[0]); i++) {
         g_llama.dll = LOAD_LIB(macPaths[i]);
         if (g_llama.dll) break;
     }
 #else
+    const char* dllOverride = getenv("RUDY_LLAMA_DLL");
+    if (dllOverride && *dllOverride) g_llama.dll = LOAD_LIB(dllOverride);
     const char* linuxPaths[] = {
         "libllama.so",
         "third_party/llama.cpp/build/libllama.so",
         "build/libllama.so"
     };
-    for (size_t i = 0; i < sizeof(linuxPaths)/sizeof(linuxPaths[0]); i++) {
+    if (!dllOverride || !*dllOverride) for (size_t i = 0; i < sizeof(linuxPaths)/sizeof(linuxPaths[0]); i++) {
         g_llama.dll = LOAD_LIB(linuxPaths[i]);
         if (g_llama.dll) break;
     }
@@ -182,6 +206,9 @@ void initLlamaDriver(void) {
         g_llama.context_default_params = (pfn_llama_context_default_params)GET_SYM(g_llama.dll, "llama_context_default_params");
         g_llama.init_from_model = (pfn_llama_init_from_model)GET_SYM(g_llama.dll, "llama_init_from_model");
         g_llama.context_free = (pfn_llama_free)GET_SYM(g_llama.dll, "llama_free");
+        g_llama.state_get_size = (pfn_llama_state_get_size)GET_SYM(g_llama.dll, "llama_state_get_size");
+        g_llama.state_get_data = (pfn_llama_state_get_data)GET_SYM(g_llama.dll, "llama_state_get_data");
+        g_llama.state_set_data = (pfn_llama_state_set_data)GET_SYM(g_llama.dll, "llama_state_set_data");
         g_llama.get_memory = (pfn_llama_get_memory)GET_SYM(g_llama.dll, "llama_get_memory");
         g_llama.memory_clear = (pfn_llama_memory_clear)GET_SYM(g_llama.dll, "llama_memory_clear");
         g_llama.memory_seq_rm = (pfn_llama_memory_seq_rm)GET_SYM(g_llama.dll, "llama_memory_seq_rm");
@@ -226,21 +253,19 @@ void initLlamaDriver(void) {
              * backend loader at it. POSIX builds rely on system search paths. */
             char absGgmlPath[MAX_PATH] = {0};
             DllHandle hGgml = NULL;
-            if (GetFullPathNameA("third_party\\llama_bin\\ggml.dll", MAX_PATH, absGgmlPath, NULL) > 0) {
+            if (absBinPath[0] && snprintf(absGgmlPath, sizeof(absGgmlPath), "%s\\ggml.dll", absBinPath) > 0)
                 hGgml = LOAD_LIB(absGgmlPath);
-            }
-            if (!hGgml) hGgml = LOAD_LIB("third_party\\llama_bin\\ggml.dll");
+            if (!hGgml && (!dllOverride || !*dllOverride)) hGgml = LOAD_LIB("third_party\\llama_bin\\ggml.dll");
             if (!hGgml) hGgml = LOAD_LIB("ggml.dll");
 
             if (hGgml) {
                 pfn_ggml_backend_load_all_from_path fn_load_path = (pfn_ggml_backend_load_all_from_path)GET_SYM(hGgml, "ggml_backend_load_all_from_path");
-                if (fn_load_path) {
-                    char absDirPath[MAX_PATH] = {0};
-                    if (GetFullPathNameA("third_party\\llama_bin", MAX_PATH, absDirPath, NULL) > 0) {
-                        fn_load_path(absDirPath);
-                    } else {
-                        fn_load_path("third_party\\llama_bin");
-                    }
+                /* The opt-in matching edge builds are linked with GGML_BACKEND_DL=OFF;
+                   their CUDA backend registers statically. Do not scan DLLs as
+                   plugins (which prints misleading missing-init warnings). */
+                if (fn_load_path && (!dllOverride || !*dllOverride)) {
+                    if (absBinPath[0]) fn_load_path(absBinPath);
+                    else fn_load_path("third_party\\llama_bin");
                 }
                 pfn_ggml_backend_load_all fn_load_all = (pfn_ggml_backend_load_all)GET_SYM(hGgml, "ggml_backend_load_all");
                 if (fn_load_all) fn_load_all();
@@ -330,7 +355,7 @@ static bool resolveModelPath(const char* path, char* outResolved, size_t outCap,
 // Constructor & Destructor
 // =============================================================================
 
-ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
+ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered) {
     initLlamaDriver();
 
     ObjLlamaModel* model = ALLOCATE_OBJ(ObjLlamaModel, OBJ_LLAMA_MODEL);
@@ -357,7 +382,7 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
         model->fallbackModel = (void*)(uintptr_t)rmdlFlags;
     }
 
-    LlamaModelCacheSlot* slot = findCacheSlotByPath(resolvedPath, nGpuLayers);
+    LlamaModelCacheSlot* slot = findCacheSlotByPath(resolvedPath, nGpuLayers, tiered);
     if (slot) {
         model->nativeModel = slot->nativeModel;
         slot->lastUsed = ++s_cacheTick;
@@ -375,6 +400,10 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
         if (g_llama.isDllLoaded && g_llama.model_load_from_file && g_llama.model_default_params) {
             struct llama_model_params mparams = g_llama.model_default_params();
             mparams.n_gpu_layers = nGpuLayers;
+            if (tiered) {
+                mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+                mparams.lazy_mode = LLAMA_LAZY_MODE_ON;
+            }
             mparams.check_tensors = false;
             mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
             model->nativeModel = g_llama.model_load_from_file(resolvedPath, mparams);
@@ -384,6 +413,7 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
                 slot = acquireCacheSlot();
                 slot->nativeModel = model->nativeModel;
                 slot->nGpuLayers = nGpuLayers;
+                slot->tiered = tiered;
                 strncpy(slot->path, resolvedPath, sizeof(slot->path) - 1);
                 slot->path[sizeof(slot->path) - 1] = '\0';
                 slot->lastUsed = ++s_cacheTick;
@@ -419,6 +449,10 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
 
     pop(); // model
     return model;
+}
+
+ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
+    return newLlamaModelTiered(path, nGpuLayers, false);
 }
 
 void closeLlamaModel(ObjLlamaModel* model) {
@@ -488,10 +522,15 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.op_offload = true;
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cparams.kv_unified = true;
-
+        const char* kvOption = getenv("RUDY_EDGE_KV_CACHE");
+        if (kvOption && strcmp(kvOption, "q8_0") == 0) {
+            cparams.type_k = GGML_TYPE_Q8_0;
+            cparams.type_v = GGML_TYPE_Q8_0;
+        }
         LlamaModelCacheSlot* slot = findCacheSlotByModel(model->nativeModel);
         if (slot && slot->nativeContext && slot->contextModel == model->nativeModel &&
-            slot->contextNctx == ctx->nCtx && slot->contextNbatch == ctx->nBatch) {
+            slot->contextNctx == ctx->nCtx && slot->contextNbatch == ctx->nBatch &&
+            slot->contextKvType == (int)cparams.type_k) {
             ctx->nativeContext = slot->nativeContext;
             slot->lastUsed = ++s_cacheTick;
         } else {
@@ -508,6 +547,7 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
                 slot->contextModel = model->nativeModel;
                 slot->contextNctx = ctx->nCtx;
                 slot->contextNbatch = ctx->nBatch;
+                slot->contextKvType = (int)cparams.type_k;
                 slot->lastUsed = ++s_cacheTick;
             }
         }
@@ -566,6 +606,123 @@ void closeLlamaContext(ObjLlamaContext* ctx) {
         s_cachedRudyContext = NULL;
     }
     ctx->isClosed = true;
+}
+
+/* Experimental token-boundary migration. This is deliberately opt-in: native
+ * state is checkpointed only after llama_decode has completed. CPU/GPU layer
+ * assignment is immutable for one loaded model, so this requires a full reload.
+ * Unlike --adapt-tiers, a successful state restore preserves decoder KV.
+ * The sampler chain is reconstructed (random sampler state is not serialized).
+ */
+bool llamaMigrateNativeContextAtToken(ObjLlamaContext* ctx, int targetGpuLayers) {
+    if (!ctx || !ctx->model || !ctx->nativeContext || ctx->isClosed ||
+        !g_llama.state_get_size || !g_llama.state_get_data ||
+        !g_llama.state_set_data || !g_llama.model_load_from_file ||
+        !g_llama.model_default_params || !g_llama.context_default_params ||
+        !g_llama.init_from_model) return false;
+    const char* override = getenv("RUDY_LLAMA_DLL");
+    if (!override || !*override) {
+        fprintf(stderr, "[rudy/edge] Token migration requires ABI-matched RUDY_LLAMA_DLL\n");
+        return false;
+    }
+    if (targetGpuLayers < 0 || targetGpuLayers > ctx->model->layerCount + 1)
+        return false;
+
+    const char* srcPath = objStringChars(ctx->model->path);
+    char path[2048];
+    if (!srcPath || strlen(srcPath) >= sizeof(path)) return false;
+    strcpy(path, srcPath);
+
+    fprintf(stderr, "[rudy/edge] token migration: checkpoint begin\n");
+    size_t bound = g_llama.state_get_size(ctx->nativeContext);
+    fprintf(stderr, "[rudy/edge] token migration: size %zu bytes\n", bound);
+    if (bound == 0 || bound > 256ull*1024*1024) {
+        fprintf(stderr, "[rudy/edge] Decoder state checkpoint exceeds 256 MiB safety cap (%zu bytes)\n", bound);
+        return false;
+    }
+    uint8_t* state = (uint8_t*)malloc(bound);
+    if (!state) return false;
+    fprintf(stderr, "[rudy/edge] token migration: checkpoint save\n");
+    size_t saved = g_llama.state_get_data(ctx->nativeContext, state, bound);
+    fprintf(stderr, "[rudy/edge] token migration: saved %zu bytes\n", saved);
+    if (!saved || saved > bound) {
+        free(state);
+        fprintf(stderr, "[rudy/edge] Could not checkpoint llama.cpp decoder state\n");
+        return false;
+    }
+    int nCtx = ctx->nCtx, nBatch = ctx->nBatch, nThreads = ctx->nThreads;
+    double temp = ctx->temperature, topP = ctx->topP,
+           minP = ctx->minP, penalty = ctx->repeatPenalty;
+    int topK = ctx->topK;
+    ObjLlamaModel* model = ctx->model;
+    int priorLayers = model->nGpuLayers;
+
+    fprintf(stderr, "[rudy/edge] token migration: releasing model\n");
+    closeLlamaContext(ctx);
+    closeLlamaModel(model);
+    struct llama_model_params mp = g_llama.model_default_params();
+    mp.n_gpu_layers = targetGpuLayers;
+    mp.split_mode = LLAMA_SPLIT_MODE_NONE;
+    mp.load_mode = LLAMA_LOAD_MODE_MMAP;
+    mp.lazy_mode = LLAMA_LAZY_MODE_ON;
+    mp.check_tensors = false;
+    fprintf(stderr, "[rudy/edge] token migration: model reload, target layers %d\n", targetGpuLayers);
+    model->nativeModel = g_llama.model_load_from_file(path, mp);
+    fprintf(stderr, "[rudy/edge] token migration: model reloaded %s\n", model->nativeModel ? "ok" : "failed");
+    model->isClosed = false;
+    if (!model->nativeModel) goto failed;
+    model->nativeVocab = g_llama.model_get_vocab ?
+                         (void*)g_llama.model_get_vocab(model->nativeModel) : NULL;
+    model->nGpuLayers = targetGpuLayers;
+    struct llama_context_params cp = g_llama.context_default_params();
+    cp.n_ctx = (uint32_t)nCtx;
+    cp.n_batch = (uint32_t)nBatch;
+    cp.n_ubatch = cp.n_batch < 512 ? cp.n_batch : 512;
+    cp.n_threads = nThreads;
+    cp.n_threads_batch = 8;
+    cp.offload_kqv = true;
+    cp.op_offload = true;
+    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+    cp.kv_unified = true;
+    const char* kvOption = getenv("RUDY_EDGE_KV_CACHE");
+    if (kvOption && strcmp(kvOption, "q8_0") == 0) {
+        cp.type_k = GGML_TYPE_Q8_0;
+        cp.type_v = GGML_TYPE_Q8_0;
+    }
+    ctx->nativeContext = g_llama.init_from_model(model->nativeModel, cp);
+    ctx->isClosed = false;
+    if (!ctx->nativeContext) goto failed;
+    fprintf(stderr, "[rudy/edge] token migration: restoring decoder\n");
+    size_t restored = g_llama.state_set_data(ctx->nativeContext, state, saved);
+    fprintf(stderr, "[rudy/edge] token migration: restored %zu bytes\n", restored);
+    free(state);
+    state = NULL;
+    if (!restored || restored != saved) {
+        fprintf(stderr, "[rudy/edge] Decoder state restore failed (%zu/%zu bytes)\n",
+                restored, saved);
+        goto failed;
+    }
+    llamaContextUpdateSampler(ctx, temp, topP, topK, minP, penalty);
+    if (!ctx->nativeSampler) goto failed;
+    fprintf(stderr, "[rudy/edge] token-boundary state restored: GPU layers %d -> %d "
+            "(saved %zu decoder bytes; sampler RNG reset)\n",
+            priorLayers, targetGpuLayers, saved);
+    return true;
+failed:
+    if (state) free(state);
+    if (ctx->nativeContext && g_llama.context_free) {
+        g_llama.context_free(ctx->nativeContext);
+        ctx->nativeContext = NULL;
+    }
+    if (model->nativeModel && g_llama.model_free) {
+        g_llama.model_free(model->nativeModel);
+        model->nativeModel = NULL;
+        model->nativeVocab = NULL;
+    }
+    ctx->isClosed = true;
+    model->isClosed = true;
+    fprintf(stderr, "[rudy/edge] Token-boundary migration failed; native context unavailable\n");
+    return false;
 }
 
 void freeLlamaContext(ObjLlamaContext* ctx) {
