@@ -117,3 +117,6 @@ The four posts under `blog/` serve as the written record of the talk's
 content and can be cross-posted on publication of the talk announcement;
 slides should reuse the benchmark tables verbatim (with their sources)
 rather than re-typing numbers.
+Slides are drafted: `blog/talk-slides.md` (Marp format — render with
+`marp blog/talk-slides.md -o talk.html`, PDF via `-o talk.pdf`). The deck
+reuses the committed benchmark tables verbatim, as this section prescribes.

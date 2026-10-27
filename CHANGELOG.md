@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Talk slide deck (Task 48)**: `blog/talk-slides.md`, a Marp-format
+  presentation-ready deck (~30 slides with speaker notes) built from the
+  Task 47 talk-package outline — the zero-dependency thesis with the
+  repository census, the specialized opcode VM and trace JIT with the
+  measured baselines, the single-exe serving stack with the honest
+  tri-benchmark numbers, the differential-fuzzing recipe, and the live
+  demo script; render with `marp blog/talk-slides.md`.
 - **Technical blog series and talk package (Task 47)**: new `blog/` with a
   four-part design-documentation series - why the core is pure C11 in 2026
   (the zero-dependency thesis and the ~140K-line auditability argument),
