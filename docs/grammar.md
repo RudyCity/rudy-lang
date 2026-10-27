@@ -138,9 +138,12 @@ It cannot be a reserved keyword. The full list is given in
 
 ## Lexical structure
 
-The lexer (`src/lexer.c`) is responsible for:
+The lexer (`src/frontend/lexer.c`) is responsible for:
 
-* Skipping whitespace and comments (lines starting with `#`).
+* Skipping whitespace and comments: line comments (`#` to end of
+  line) and C-style block comments (`/* ... */`), which may span
+  lines, appear anywhere whitespace is allowed, and nest
+  (Rust-style depth counting).
 * Emitting `NEWLINE` at the end of each logical line.
 * Emitting `INDENT` and `DEDENT` tokens to make indentation
   significant.

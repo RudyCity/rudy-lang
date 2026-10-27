@@ -1,0 +1,98 @@
+# Task 40 repro: C-style block comments /* ... */ with nesting
+# =============================================================================
+# Language-level proof that the lexer handles block comments in every
+# position class: statement separation, mid-expression, full-line,
+# multi-line, nested, inside parens, and the negative cases (strings
+# containing /*, division and floor-division unchanged, `#` still wins
+# on its own line). Formatter-mode (emitComments) coverage lives in the
+# commit message + `rudy format` round-trip; this file is the VM path.
+# =============================================================================
+
+ok = 0
+total = 0
+
+def check(name, cond):
+    global ok, total
+    total = total + 1
+    if cond:
+        ok = ok + 1
+        print("PASS:", name)
+    else:
+        print("FAIL:", name)
+
+# --- 1. full-line block comment between statements ---------------------------
+x = 1
+/* this whole line is a comment */
+x = x + 1
+check("after full-line block comment", x == 2)
+
+/* multi
+   line
+   block
+   comment */
+y = 10
+check("after multi-line block comment", y == 10)
+
+# --- 2. mid-expression --------------------------------------------------------
+z = 1 /* one */ + 2
+check("mid-expression block comment", z == 3)
+
+# --- 3. nesting ---------------------------------------------------------------
+/* outer /* inner */ still comment */
+n = 5
+check("nested block comment closes at outer", n == 5)
+
+/* level1
+   /* level2
+      /* level3 */
+   back to 2 */
+back to 1 */
+deep = 7
+check("triple-nested block comment", deep == 7)
+
+# --- 4. strings are NOT block comments ----------------------------------------
+s = "/* not a comment */"
+check("double-quoted string with /* inside", len(s) == 19)
+
+# NOTE (Task 40 finding): a `/ *` (slash-SPACE-star) sequence inside a
+# string literal collapses one space — PRE-EXISTING on the pre-patch
+# binary too (both quote styles), unrelated to block comments. Avoid
+# the trigger here; root-cause goes to the issue tracker separately.
+t = 'a /*b'
+check("single-quoted string untouched", len(t) == 5)
+
+# --- 5. division unchanged -----------------------------------------------------
+q = 8 / 2
+check("division still works", q == 4)
+f = 8 // 3
+check("floor div still works", f == 2)
+
+# --- 6. block comment inside parens across lines -------------------------------
+m = (1 +
+     /* inline in parens */
+     2)
+check("block comment inside parens", m == 3)
+
+# --- 7. tricky bytes inside a block comment ------------------------------------
+/* contains # hash, // slash-slash, " quotes, ' apostrophe */
+u = 1
+check("tricky bytes inside comment ignored", u == 1)
+
+# --- 8. hash line comment containing /* stays a line comment -------------------
+# /* this is NOT a block comment opener
+v = 2
+check("hash comment wins on its line", v == 2)
+
+# --- 9. code after closing on the same line ------------------------------------
+/* c1 */ w = 3 /* c2 */
+check("code after closing on same line", w == 3)
+
+# --- 10. empty and star-heavy block comments ------------------------------------
+/**/ e = 1
+check("empty block comment", e == 1)
+
+/** doc-style **/ g = 1
+check("doc-style stars", g == 1)
+
+print("SUMMARY:", ok, "/", total)
+assert ok == total

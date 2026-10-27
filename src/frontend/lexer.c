@@ -129,6 +129,8 @@ void initLexer(const char* source) {
     lexer.atLineStart = true;
     lexer.hadNewline = false;
     lexer.emitComments = false;  // v7.7.0: default off
+    lexer.inBlockComment = false;  // Task 40: no open block comment
+    lexer.blockDepth = 0;
 }
 
 void initLexerForFormat(const char* source) {
@@ -480,7 +482,74 @@ static Token number(void) {
     return makeToken(type);
 }
 
+// Task 40: scan one line-segment of an open `/* ... */` block comment
+// (formatter mode only — the compiler path skips comments wholesale in
+// the `case '/'` handler). Entry contract:
+//   first == true : lexer.current is just past the opening `/*` and
+//                   lexer.start still points at the `/`, so the emitted
+//                   segment includes the `/*` opener.
+//   first == false: resuming at the start of a continuation line after
+//                   the previous segment ended at a newline; leading
+//                   whitespace is stripped so the formatter re-indents.
+// Emits one TOKEN_COMMENT ending at (not including) the next newline,
+// or at the closing `*/` (inclusive) when the comment closes on this
+// line. Nesting depth rides in lexer.blockDepth; lexer.inBlockComment
+// tells scanToken() whether to resume on the next call.
+static Token blockCommentSegment(bool first) {
+    if (!first) {
+        while (peek() == ' ' || peek() == '\t') advance();
+        lexer.start = lexer.current;
+    }
+    int depth = lexer.blockDepth;
+    for (;;) {
+        if (isAtEnd()) {
+            lexer.inBlockComment = false;
+            lexer.blockDepth = 0;
+            return errorToken("Unterminated block comment (missing '*/').");
+        }
+        char ch = advance();
+        if (ch == '\n') {
+            lexer.line++;
+            lexer.column = 1;
+            Token t;
+            t.type = TOKEN_COMMENT;
+            t.start = lexer.start;
+            t.length = (int)(lexer.current - lexer.start) - 1;
+            t.line = lexer.line - 1;
+            t.column = 1;
+            lexer.inBlockComment = true;
+            lexer.blockDepth = depth;
+            return t;
+        }
+        if (ch == '/' && peek() == '*') {
+            advance();
+            depth++;
+        } else if (ch == '*' && peek() == '/') {
+            advance();
+            depth--;
+            if (depth == 0) {
+                lexer.inBlockComment = false;
+                lexer.blockDepth = 0;
+                Token t;
+                t.type = TOKEN_COMMENT;
+                t.start = lexer.start;
+                t.length = (int)(lexer.current - lexer.start);
+                t.line = lexer.line;
+                t.column = lexer.column - t.length;
+                return t;
+            }
+        }
+    }
+}
+
 Token scanToken(void) {
+    // Task 40: continue an open block comment (formatter mode). This
+    // must run before the pendingDedents/atLineStart machinery so the
+    // interior lines of a multi-line block comment never emit
+    // INDENT/DEDENT or NEWLINE tokens.
+    if (lexer.inBlockComment) {
+        return blockCommentSegment(false);
+    }
     if (lexer.pendingDedents > 0) {
         lexer.pendingDedents--;
         Token token;
@@ -757,6 +826,42 @@ Token scanToken(void) {
                 if (match('*')) return makeToken(TOKEN_STAR_STAR);
                 return makeToken(match('=') ? TOKEN_STAR_EQUAL : TOKEN_STAR);
             case '/':
+                // Task 40: C-style block comment `/* ... */`. Nesting is
+                // allowed (Rust/Swift style): `/* /* */ */` is one comment.
+                // A `/*` inside a string literal is untouched (stringToken
+                // owns it); a `/*` after `#` is just comment text because
+                // the `#` path already consumed to end of line.
+                if (peek() == '*') {
+                    advance();  // consume '*'; lexer.start still points at '/'
+                    if (lexer.emitComments) {
+                        // Formatter mode: emit the first line segment of
+                        // the comment; later lines resume via the
+                        // inBlockComment hook at the top of scanToken().
+                        lexer.blockDepth = 1;
+                        return blockCommentSegment(true);
+                    }
+                    // Compiler path: skip the whole comment silently,
+                    // counting nested openers, tracking lines.
+                    int depth = 1;
+                    for (;;) {
+                        if (isAtEnd()) {
+                            return errorToken("Unterminated block comment (missing '*/').");
+                        }
+                        char ch = advance();
+                        if (ch == '\n') {
+                            lexer.line++;
+                            lexer.column = 1;
+                        } else if (ch == '/' && peek() == '*') {
+                            advance();
+                            depth++;
+                        } else if (ch == '*' && peek() == '/') {
+                            advance();
+                            depth--;
+                            if (depth == 0) break;
+                        }
+                    }
+                    break;
+                }
                 if (match('/')) {
                     return makeToken(match('=') ? TOKEN_SLASH_SLASH_EQUAL : TOKEN_SLASH_SLASH);
                 }

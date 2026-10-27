@@ -24,6 +24,14 @@ typedef struct {
     // as TOKEN_COMMENT instead of being silently skipped. The
     // default is false (compiler/VM behavior unchanged).
     bool emitComments;
+
+    // Task 40: C-style block comments `/* ... */`. While inBlockComment
+    // is true, scanToken() is resuming an open block comment in
+    // formatter mode and emits one TOKEN_COMMENT per line segment
+    // until the matching `*/` closes (nesting allowed via blockDepth).
+    // The compiler path never sets these (comments are skipped whole).
+    bool inBlockComment;
+    int blockDepth;
 } Lexer;
 
 extern Lexer lexer;

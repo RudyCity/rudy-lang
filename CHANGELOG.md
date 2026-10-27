@@ -4,6 +4,14 @@
 
 ### Added
 
+- **C-style block comments `/* ... */` (Task 40)**: may span lines, appear
+  anywhere whitespace is allowed, and nest (Rust-style depth counting —
+  `/* /* */ */` is one comment). Strings containing `/*` are untouched;
+  `#` line comments win on their own line. Unterminated comments produce
+  a clean `Unterminated block comment` diagnostic with correct line
+  numbers. `rudy format` preserves block comments (one TOKEN_COMMENT per
+  line segment, re-indented like code).
+
 - **P3-4/P3-5/P4-1 project meta tranche**: `FEATURES.md` curated feature catalog; `SUPPORT.md` support tiers (T1 Core / T2 AI flagship / T3 Best-effort) wired into `bug_report.md` and `ci.yml`; formal RFC process in `rfcs/` (process README + `0000-rfc-template.md`), with the KI-3 string-concat RFC adopted as `rfcs/0001-linear-string-accumulation.md`.
 - **README restructure (P3-4)**: README.md rebuilt at ~150 lines (pitch, install, build, flagship demo, code snippets, links, tiers, credits); the former 2,511-line feature/changelog hybrid preserved verbatim as `docs/showcase.md`; `docs/README.md` index gains the Project Overview & Process section.
 - **P3-1: Trace JIT for hot bytecode loops (tier 2)**: the interpreter now counts `OP_LOOP`/`OP_INCR_LOOP` back-edges, records one linear iteration past the 128-hit threshold, and lowers it to a self-contained native x86-64 loop with entry type guards and side-exit trampolines back to the interpreter (byte-identical VM state on any guard miss: live-in type changes, division by zero, NaN compares, taken loop exits). v1 traces int/float arithmetic (including `OP_CONCAT_LOCAL` add-chains), local slots, name-path globals (resolved entries baked and guarded by `vm.globalsVersion`), comparisons and simple control flow in a single frame; `INCR_LOOP` (for-range) traces are rotated so the committed counter increment precedes the body. Sanitizer builds compile the hooks to no-ops, traces never allocate or trigger GC, freed functions drop their traces (`freeObject` hook), and `-X no-jit` / `--no-jit` ships as the day-one kill-switch (`RUDY_JIT_DEBUG=1` dumps trace diagnostics). `benchmarks/loop10m.rdy` improves 415ms -> 112ms (~3.7x) with identical output; differential fuzz (n=100) passes 100/100 with the JIT live; new `tests/test_suite_trace_jit.c` covers parity, guard-miss, div-zero side-exit, rejected-trace and kill-switch paths (green under ASan and under live-JIT builds).
