@@ -34,6 +34,8 @@ typedef struct {
     char path[1024];
     uint64_t lastUsed;
     int nGpuLayers;
+    int contextNctx;
+    int contextNbatch;
 } LlamaModelCacheSlot;
 static LlamaModelCacheSlot s_cacheSlots[LLAMA_MODEL_CACHE_MAX_SLOTS];
 static int s_cacheCapacity = 1;
@@ -64,6 +66,8 @@ static void clearCacheSlotContext(LlamaModelCacheSlot* slot) {
     }
     slot->nativeContext = NULL;
     slot->contextModel = NULL;
+    slot->contextNctx = 0;
+    slot->contextNbatch = 0;
 }
 
 static void freeCacheSlot(LlamaModelCacheSlot* slot) {
@@ -486,7 +490,8 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.kv_unified = true;
 
         LlamaModelCacheSlot* slot = findCacheSlotByModel(model->nativeModel);
-        if (slot && slot->nativeContext && slot->contextModel == model->nativeModel) {
+        if (slot && slot->nativeContext && slot->contextModel == model->nativeModel &&
+            slot->contextNctx == ctx->nCtx && slot->contextNbatch == ctx->nBatch) {
             ctx->nativeContext = slot->nativeContext;
             slot->lastUsed = ++s_cacheTick;
         } else {
@@ -494,11 +499,15 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
                 g_llama.context_free(slot->nativeContext);
                 slot->nativeContext = NULL;
                 slot->contextModel = NULL;
+                slot->contextNctx = 0;
+                slot->contextNbatch = 0;
             }
             ctx->nativeContext = g_llama.init_from_model(model->nativeModel, cparams);
             if (ctx->nativeContext && slot) {
                 slot->nativeContext = ctx->nativeContext;
                 slot->contextModel = model->nativeModel;
+                slot->contextNctx = ctx->nCtx;
+                slot->contextNbatch = ctx->nBatch;
                 slot->lastUsed = ++s_cacheTick;
             }
         }

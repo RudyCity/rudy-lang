@@ -567,85 +567,84 @@ static int rudyModelCapabilities(const char* path) {
 static int rudyModelEdgePlan(const char* path, int argc, const char** argv) {
     GgufModelStats s;
     if (!ggufReadModelStats(path, &s)) {
-        fprintf(stderr, "[ERROR] Edge planner currently supports validated GGUF files only\n");
+        fprintf(stderr, "[ERROR] Edge planner supports validated GGUF only\n");
         return 1;
     }
     double ramGiB = 0.0, vramGiB = 0.0;
-    int ctx = s.context > 0 && s.context < 4096 ? (int)s.context : 4096;
-    bool manualRam = false, manualVram = false;
-    uint64_t gpuFreeBytes = 0, gpuTotalBytes = 0;
-    bool gpuMeasured = ggufQueryGpuMemory(&gpuFreeBytes, &gpuTotalBytes);
-    if (gpuMeasured) vramGiB = (double)gpuFreeBytes / 1073741824.0;
-#ifdef _WIN32
-    MEMORYSTATUSEX mem;
-    mem.dwLength = sizeof(mem);
-    if (GlobalMemoryStatusEx(&mem))
-        ramGiB = (double)mem.ullAvailPhys / 1073741824.0;
-#endif
+    int ctx = 2048;
+    bool manualRam = false, manualVram = false, manualCtx = false;
+    uint64_t gpuFree = 0, gpuTotal = 0, ramFree = 0, ramTotal = 0;
+    bool gpuMeasured = ggufQueryGpuMemory(&gpuFree, &gpuTotal);
+    bool ramMeasured = ggufQueryRamMemory(&ramFree, &ramTotal);
+    if (gpuMeasured) vramGiB = (double)gpuFree / 1073741824.0;
+    if (ramMeasured) ramGiB = (double)ramFree / 1073741824.0;
     for (int i = 4; i < argc; ++i) {
         const char* option = argv[i];
         if ((!strcmp(option, "--ram") || !strcmp(option, "--vram") ||
              !strcmp(option, "--ctx")) && i + 1 < argc) {
-            char* end = NULL;
-            double n = strtod(argv[++i], &end);
-            if (!end || *end != '\0' || !isfinite(n) || n < 0.0) {
-                fprintf(stderr, "[ERROR] Invalid value for %s\n", option); return 1;
+            const char* arg = argv[++i];
+            if (!strcmp(option, "--ctx") && !strcmp(arg, "auto")) {
+                manualCtx = false;
+                continue;
             }
-            if (!strcmp(option, "--ram")) {ramGiB = n; manualRam = true;}
-            else if (!strcmp(option, "--vram")) {vramGiB = n; manualVram = true;}
-            else { if (n < 128.0 || n > 1048576.0) {
-                       fprintf(stderr, "[ERROR] --ctx must be in 128..1048576\n"); return 1;
-                   } ctx = (int)n; }
+            char* end = NULL;
+            double n = strtod(arg, &end);
+            if (end == arg || !end || *end || !isfinite(n) || n < 0.0) {
+                fprintf(stderr, "[ERROR] Invalid value for %s\n", option);
+                return 1;
+            }
+            if (!strcmp(option, "--ram")) { ramGiB = n; manualRam = true; }
+            else if (!strcmp(option, "--vram")) { vramGiB = n; manualVram = true; }
+            else {
+                if (n < 128.0 || n > 1048576.0 || floor(n) != n) {
+                    fprintf(stderr, "[ERROR] --ctx must be an integer in 128..1048576\n");
+                    return 1;
+                }
+                ctx = (int)n; manualCtx = true;
+            }
         } else {
             fprintf(stderr, "[ERROR] Unknown/unfinished option: %s\n", option);
             return 1;
         }
     }
-    double weightsGiB = (double)s.fileBytes / 1073741824.0;
-    /* Conservative FP16 KV proxy: K+V, layers*context*embedding, NOT
-       the exact GQA/MLA or quantized KV memory of the runtime backend. */
-    double kvProxyGiB = s.layers && s.embedding ?
-        (2.0 * (double)s.layers * ctx * (double)s.embedding * 2.0 / 1073741824.0) : -1.0;
-    double cpuReserve = 1.0;
+    if (!manualCtx) ctx = ggufRecommendContext(&s, 2048, ramGiB);
+    const double weightsGiB = (double)s.fileBytes / 1073741824.0;
+    const double kvProxyGiB = ggufEstimateKvGiB(&s, ctx);
+    const double cpuReserve = 1.0;
     int gpuLayers = ggufRecommendGpuLayers(&s, ctx, vramGiB);
     double cpuWeightsGiB = weightsGiB;
-    if (s.layers && gpuLayers > 0) cpuWeightsGiB *= (1.0 - (double)gpuLayers / (double)s.layers);
+    if (s.layers && gpuLayers > 0)
+        cpuWeightsGiB *= (1.0 - (double)gpuLayers / (double)s.layers);
     double neededRamProxy = cpuWeightsGiB + cpuReserve +
                             (gpuLayers ? 0.0 : (kvProxyGiB > 0 ? kvProxyGiB : 0.5));
     printf("Rudy Edge AI Memory Plan (DRY RUN / no model conversion)\n"
            "  Model              : %s (%s)\n"
            "  Weights file       : %.3f GiB (not total resident memory)\n"
            "  Layers             : %llu\n"
-           "  Context            : %d tokens\n"
+           "  Context            : %d tokens (%s)\n"
            "  RAM budget         : %s %.2f GiB\n"
            "  VRAM budget        : %s %.2f GiB\n",
-           path, s.architecture, weightsGiB,
-           (unsigned long long)s.layers, ctx,
-           manualRam ? "specified:" : "available/auto:", ramGiB,
+           path, s.architecture, weightsGiB, (unsigned long long)s.layers,
+           ctx, manualCtx ? "specified" : "RAM-aware recommendation",
+           manualRam ? "specified:" : (ramMeasured ? "measured free:" : "unknown:"), ramGiB,
            manualVram ? "specified:" : (gpuMeasured ? "measured free:" : "unknown:"), vramGiB);
     if (kvProxyGiB < 0)
-        printf("  KV cache proxy     : unknown (missing model dimensions)\n");
+        printf("  KV cache proxy     : unknown (missing dimensions)\n");
     else
-        printf("  KV cache proxy     : %.3f GiB (FP16 upper-width approximation; verify runtime)\n",
-               kvProxyGiB);
-    printf("  GPU layer estimate : %d / %llu (fractional file-size heuristic)\n"
+        printf("  KV cache proxy     : %.3f GiB (conservative FP16 width proxy)\n", kvProxyGiB);
+    printf("  GPU layer estimate : %d / %llu (file-size heuristic)\n"
            "  CPU RAM proxy      : %.3f GiB incl. %.1f GiB reserve\n",
            gpuLayers, (unsigned long long)s.layers, neededRamProxy, cpuReserve);
-    if (ramGiB <= 0.0) {
+    if (ramGiB <= 0.0)
         printf("  Assessment         : RAM not measurable; use --ram <free GiB>\n");
-    } else if (neededRamProxy > ramGiB) {
-        printf("  Assessment         : EXCEEDS RAM budget; mmap/SSD paging may be extremely slow\n"
-               "  Suggestion         : reduce context/model size, add RAM, or increase offload\n");
-    } else {
-        printf("  Assessment         : estimated fit only; validate actual process RSS/VRAM/KV\n");
-    }
-    if (s.layers && vramGiB > 0.0)
-        printf("  Suggested command  : rudy serve \"%s\" --ctx %d --gpu-layers %d\n",
-               path, ctx, gpuLayers);
+    else if (neededRamProxy > ramGiB)
+        printf("  Assessment         : EXCEEDS RAM budget; mmap/SSD paging may be slow\n"
+               "  Suggestion         : use a smaller quantized model or increase offload/RAM\n");
     else
-        printf("  Suggested command  : rudy serve \"%s\" --ctx %d --gpu-layers 0\n",
-               path, ctx);
-    printf("  Note               : architecture, quantization, KV allocation and OS behavior can change actual memory significantly\n");
+        printf("  Assessment         : estimated fit only; verify actual process RSS/VRAM/KV\n");
+    printf("  Suggested command  : rudy run-model \"%s\" --ctx %d --gpu-layers %d\n",
+           path, ctx, gpuLayers);
+    printf("  Note               : KV, runtime scratch, kernel support and OS behavior vary\n");
     return 0;
 }
 
@@ -720,15 +719,22 @@ int handleModelCommand(int argc, const char** argv) {
                 else if (strcmp(argv[i], "--bench") == 0) benchFlag = true;
                 else if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) benchIters = atoi(argv[++i]);
             }
-            int layers = -1, ctxSize = 2048, tokens = benchFlag ? 32 : 128;
+            int layers = -1, ctxSize = 0, tokens = benchFlag ? 32 : 128;
             for (int i = 2; i < argc; ++i) {
                 if ((!strcmp(argv[i], "--gpu-layers") || !strcmp(argv[i], "--ctx") ||
                      !strcmp(argv[i], "--max-tokens")) && i + 1 < argc) {
                     const char* opt = argv[i];
                     char* end = NULL;
-                    long value = strtol(argv[++i], &end, 10);
-                    if (!end || *end || value < 0 || value > 1048576) {
-                        fprintf(stderr, "[ERROR] Invalid option value for %s\n", opt); return 1;
+                    const char* input = argv[++i];
+                    long value;
+                    if (!strcmp(input, "auto") &&
+                        (!strcmp(opt, "--ctx") || !strcmp(opt, "--gpu-layers")))
+                        value = !strcmp(opt, "--ctx") ? 0 : -1;
+                    else {
+                        value = strtol(input, &end, 10);
+                        if (end == input || !end || *end || value < 0 || value > 1048576) {
+                            fprintf(stderr, "[ERROR] Invalid option value for %s\n", opt); return 1;
+                        }
                     }
                     if (!strcmp(opt, "--gpu-layers")) layers = (int)value;
                     else if (!strcmp(opt, "--ctx")) ctxSize = (int)value;

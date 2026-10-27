@@ -19,6 +19,9 @@ typedef struct {
 } GgufModelStats;
 bool ggufReadModelStats(const char* filePath, GgufModelStats* stats);
 bool ggufQueryGpuMemory(uint64_t* freeBytes, uint64_t* totalBytes);
+bool ggufQueryRamMemory(uint64_t* freeBytes, uint64_t* totalBytes);
+double ggufEstimateKvGiB(const GgufModelStats* stats, int nCtx);
+int ggufRecommendContext(const GgufModelStats* stats, int requested, double freeRamGiB);
 int ggufRecommendGpuLayers(const GgufModelStats* stats, int nCtx, double freeVramGiB);
 int ggufInspectCli(const char* filePath);
 int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters,

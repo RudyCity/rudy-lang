@@ -16,11 +16,19 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
+#include <psapi.h>
+#if defined(_MSC_VER)
+#pragma comment(lib, "psapi.lib")
+#endif
 #define FSEEK64 _fseeki64
 #define FTELL64 _ftelli64
 #else
 #include <sys/stat.h>
 #include <dirent.h>
+#include <sys/resource.h>
+#if defined(__linux__)
+#include <dlfcn.h>
+#endif
 #define FSEEK64 fseeko
 #define FTELL64 ftello
 #endif
@@ -342,18 +350,25 @@ int ggufInspectCli(const char* filePath) {
 bool ggufQueryGpuMemory(uint64_t* freeBytes, uint64_t* totalBytes) {
     if (freeBytes) *freeBytes = 0;
     if (totalBytes) *totalBytes = 0;
+#if defined(_WIN32) || defined(__linux__)
 #ifdef _WIN32
     HMODULE dll = LoadLibraryA("nvml.dll");
+#define NVML_SYMBOL(name) GetProcAddress(dll, name)
+#else
+    void* dll = dlopen("libnvidia-ml.so.1", RTLD_LAZY | RTLD_LOCAL);
+#define NVML_SYMBOL(name) dlsym(dll, name)
+#endif
     if (!dll) return false;
-    typedef int (__cdecl *NvInit)(void);
-    typedef int (__cdecl *NvShutdown)(void);
-    typedef int (__cdecl *NvGetDevice)(unsigned int, void**);
+    typedef int (*NvInit)(void);
+    typedef int (*NvShutdown)(void);
+    typedef int (*NvGetDevice)(unsigned int, void**);
     typedef struct { unsigned long long total, free, used; } NvMemory;
-    typedef int (__cdecl *NvGetMemory)(void*, NvMemory*);
-    NvInit init = (NvInit)GetProcAddress(dll, "nvmlInit_v2");
-    NvShutdown shutdown = (NvShutdown)GetProcAddress(dll, "nvmlShutdown");
-    NvGetDevice dev = (NvGetDevice)GetProcAddress(dll, "nvmlDeviceGetHandleByIndex_v2");
-    NvGetMemory memory = (NvGetMemory)GetProcAddress(dll, "nvmlDeviceGetMemoryInfo");
+    typedef int (*NvGetMemory)(void*, NvMemory*);
+    NvInit init = (NvInit)NVML_SYMBOL("nvmlInit_v2");
+    NvShutdown shutdown = (NvShutdown)NVML_SYMBOL("nvmlShutdown");
+    NvGetDevice dev = (NvGetDevice)NVML_SYMBOL("nvmlDeviceGetHandleByIndex_v2");
+    NvGetMemory memory = (NvGetMemory)NVML_SYMBOL("nvmlDeviceGetMemoryInfo");
+#undef NVML_SYMBOL
     bool ok = false;
     if (init && shutdown && dev && memory && init() == 0) {
         void* gpu = NULL;
@@ -366,11 +381,75 @@ bool ggufQueryGpuMemory(uint64_t* freeBytes, uint64_t* totalBytes) {
         }
         shutdown();
     }
+#ifdef _WIN32
     FreeLibrary(dll);
+#else
+    dlclose(dll);
+#endif
     return ok;
 #else
     return false;
 #endif
+}
+
+/* Return actual available physical RAM. Unknown is represented by false, never
+ * by a guessed device capacity. */
+bool ggufQueryRamMemory(uint64_t* freeBytes, uint64_t* totalBytes) {
+    if (freeBytes) *freeBytes = 0;
+    if (totalBytes) *totalBytes = 0;
+#ifdef _WIN32
+    MEMORYSTATUSEX mem;
+    mem.dwLength = sizeof(mem);
+    if (!GlobalMemoryStatusEx(&mem)) return false;
+    if (freeBytes) *freeBytes = (uint64_t)mem.ullAvailPhys;
+    if (totalBytes) *totalBytes = (uint64_t)mem.ullTotalPhys;
+    return true;
+#elif defined(__linux__)
+    FILE* f = fopen("/proc/meminfo", "r");
+    if (!f) return false;
+    unsigned long long total = 0, available = 0;
+    char key[64], unit[16];
+    unsigned long long value;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "%63s %llu %15s", key, &value, unit) < 2) continue;
+        if (!strcmp(key, "MemTotal:")) total = value;
+        if (!strcmp(key, "MemAvailable:")) available = value;
+    }
+    fclose(f);
+    if (!total || !available) return false;
+    if (freeBytes) *freeBytes = (uint64_t)available * 1024u;
+    if (totalBytes) *totalBytes = (uint64_t)total * 1024u;
+    return true;
+#else
+    return false;
+#endif
+}
+
+/* Model-wide conservative FP16 KV proxy (GQA often needs less).
+ * This is an estimate, not a promise of residency. */
+double ggufEstimateKvGiB(const GgufModelStats* stats, int nCtx) {
+    if (!stats || !stats->layers || !stats->embedding || nCtx <= 0) return -1.0;
+    return 4.0 * (double)stats->layers * (double)stats->embedding *
+           (double)nCtx / 1073741824.0;
+}
+
+int ggufRecommendContext(const GgufModelStats* stats, int requested,
+                         double freeRamGiB) {
+    if (requested < 256) requested = 256;
+    if (stats && stats->context > 0 && stats->context < (uint64_t)requested)
+        requested = (int)stats->context;
+    if (!stats || freeRamGiB <= 0.0) return requested;
+    /* Leave 25% of physical RAM and 0.5 GiB for OS/process overhead;
+       keep weights estimated resident on CPU unless offload is confirmed. */
+    double room = freeRamGiB * 0.75 - 0.5 -
+                  (double)stats->fileBytes / 1073741824.0;
+    while (requested > 256) {
+        double kv = ggufEstimateKvGiB(stats, requested);
+        if (kv < 0.0 || kv <= room) break;
+        requested /= 2;
+    }
+    return requested;
 }
 
 int ggufRecommendGpuLayers(const GgufModelStats* stats, int nCtx, double freeVramGiB) {
@@ -390,8 +469,48 @@ int ggufRecommendGpuLayers(const GgufModelStats* stats, int nCtx, double freeVra
     return (int)layers;
 }
 
+/* Smaller microbatches reduce prompt temporary buffers on low-RAM systems.
+ * This is deliberately capped at 256; real limits depend on architecture. */
+static int ggufAutoBatch(uint64_t freeRamBytes, uint64_t freeVramBytes,
+                         int gpuLayers, int nCtx) {
+    const double ram = (double)freeRamBytes / 1073741824.0;
+    const double vram = (double)freeVramBytes / 1073741824.0;
+    int batch = 256;
+    if (freeRamBytes && ram < 2.0) batch = 32;
+    else if (freeRamBytes && ram < 4.0) batch = 64;
+    else if (freeRamBytes && ram < 8.0) batch = 128;
+    if (gpuLayers > 0 && freeVramBytes && vram < 1.0) batch = 32;
+    else if (gpuLayers > 0 && freeVramBytes && vram < 2.0 && batch > 64)
+        batch = 64;
+    if (batch > nCtx) batch = nCtx;
+    return batch;
+}
+
+static double ggufProcessPeakMiB(void) {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS counters;
+    memset(&counters, 0, sizeof(counters));
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+        return (double)counters.PeakWorkingSetSize / 1048576.0;
+#elif defined(RUSAGE_SELF)
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+#if defined(__APPLE__)
+        return (double)usage.ru_maxrss / 1048576.0;
+#else
+        return (double)usage.ru_maxrss / 1024.0;
+#endif
+    }
+#endif
+    return -1.0;
+}
+
 static double inspectNowSeconds(void) {
 #ifdef _WIN32
+    LARGE_INTEGER ticks, frequency;
+    if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0 &&
+        QueryPerformanceCounter(&ticks))
+        return (double)ticks.QuadPart / (double)frequency.QuadPart;
     return (double)GetTickCount64() / 1000.0;
 #else
     struct timespec ts;
@@ -409,14 +528,19 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
         fprintf(stderr, "[ERROR] GGUF header or tensor table invalid.\n");
         return 1;
     }
-    if (nCtx < 128 || nCtx > 1048576) {
+    bool autoContext = nCtx <= 0;
+    if (!autoContext && (nCtx < 128 || nCtx > 1048576)) {
         fprintf(stderr, "[ERROR] Context must be 128..1048576.\n"); return 1;
     }
     if (maxTokens < 1 || maxTokens > 4096) {
         fprintf(stderr, "[ERROR] Max tokens must be 1..4096.\n"); return 1;
     }
-    uint64_t freeVram = 0, totalVram = 0;
+    uint64_t freeVram = 0, totalVram = 0, freeRam = 0, totalRam = 0;
     bool measured = ggufQueryGpuMemory(&freeVram, &totalVram);
+    bool ramMeasured = ggufQueryRamMemory(&freeRam, &totalRam);
+    if (autoContext)
+        nCtx = ggufRecommendContext(&stats, 2048,
+                       ramMeasured ? (double)freeRam / 1073741824.0 : 0.0);
     const char* noGpu = getenv("RUDY_NO_GPU");
     bool forceCpu = noGpu && strcmp(noGpu, "1") == 0;
     bool isAuto = gpuLayers < 0;
@@ -443,25 +567,64 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
     printf("\n  GPU layer budget : %d / %llu (%s; actual backend may still use CPU)\n",
            gpuLayers, (unsigned long long)stats.layers,
            forceCpu ? "RUDY_NO_GPU=1" : (isAuto ? "automatic" : "explicit"));
+    printf("  Free host RAM    : %s", ramMeasured ? "measured" : "unavailable");
+    if (ramMeasured) printf(" (%.2f GiB)", (double)freeRam / 1073741824.0);
+    printf("\n  Context budget   : %d tokens (%s)\n",
+           nCtx, autoContext ? "RAM-aware automatic" : "user-specified");
 
     const char* effectivePrompt = (prompt && strlen(prompt) > 0) ? prompt : "Halo, siapa kamu?";
     printf("  Prompt           : \"%s\"\n", effectivePrompt);
     printf("----------------------------------------------------------------------\n");
 
+    /* Bounded fallback: preserve explicit settings. Release failed contexts
+       before lowering GPU layers or context length. */
     double t0 = inspectNowSeconds();
-    ObjLlamaModel* model = newLlamaModel(filePath, gpuLayers);
-    if (!model || !model->nativeModel) {
-        fprintf(stderr, "[ERROR] Failed to load GGUF model from '%s'.\n", filePath);
-        return 1;
-    }
-    double loadSec = inspectNowSeconds() - t0;
-    printf("[+] GGUF loaded in-place in %.2f s (Zero conversion, zero temp files)\n\n", loadSec);
+    ObjLlamaModel* model = NULL;
+    ObjLlamaContext* ctx = NULL;
+    int retries = 0, trialLayers = gpuLayers, trialCtx = nCtx;
+    int trialBatch = ggufAutoBatch(freeRam, freeVram, gpuLayers, nCtx);
+    const bool autoLayers = isAuto && !forceCpu;
+    for (;;) {
+        model = newLlamaModel(filePath, trialLayers);
+        bool loaded = model && model->nativeModel != NULL;
+        if (loaded)
+            ctx = newLlamaContext(model, trialCtx, trialBatch, 8, 0.7, 0.9, 40, 0.05, 1.1);
+        if (ctx && ctx->nativeContext) break;
+        if (ctx) { closeLlamaContext(ctx); ctx = NULL; }
+        if (model) { closeLlamaModel(model); model = NULL; }
+        if (retries >= 14) break;
 
-    ObjLlamaContext* ctx = newLlamaContext(model, nCtx, 512, 8, 0.7, 0.9, 40, 0.05, 1.1);
-    if (!ctx || !ctx->nativeContext) {
-        fprintf(stderr, "[ERROR] Failed to create inference context for '%s'.\n", filePath);
+        int nextLayers = trialLayers, nextCtx = trialCtx;
+        if (loaded && trialBatch > 32) {
+            trialBatch /= 2;
+        } else if (loaded && autoContext && trialCtx > 256) {
+            nextCtx = trialCtx / 2;
+            if (nextCtx < 256) nextCtx = 256;
+        } else if (autoLayers && trialLayers > 0) {
+            nextLayers = trialLayers == 1 ? 0 : trialLayers / 2;
+        } else if (autoContext && trialCtx > 256) {
+            nextCtx = trialCtx / 2;
+        } else {
+            break;
+        }
+        fprintf(stderr, "[rudy/edge] load/context allocation failed; retry: "
+                        "gpu-layers=%d, ctx=%d, batch=%d\n", nextLayers, nextCtx, trialBatch);
+        trialLayers = nextLayers;
+        trialCtx = nextCtx;
+        retries++;
+    }
+    if (!model || !ctx || !ctx->nativeContext) {
+        fprintf(stderr, "[ERROR] GGUF load failed after %d retry attempts. "
+                        "Try a smaller quantized model or lower --ctx/--gpu-layers.\n",
+                        retries);
         return 1;
     }
+    gpuLayers = trialLayers;
+    nCtx = trialCtx;
+    double loadSec = inspectNowSeconds() - t0;
+    printf("[+] GGUF ready in %.2f s after %d retries "
+           "(gpu-layers=%d, ctx=%d, batch=%d)\n\n",
+           loadSec, retries, gpuLayers, nCtx, ctx->nBatch);
 
     char formattedPrompt[4096];
     if (strstr(effectivePrompt, "<|im_start|>") == NULL) {
@@ -502,6 +665,13 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
         printf("    * Generated Tokens : %d sampled tokens\n", generatedTokens);
         printf("    * Generation Time  : %.2f s\n", genSec);
         printf("    * Inference Speed  : %.1f tok/s\n", tps);
+        double peakMiB = ggufProcessPeakMiB();
+        if (peakMiB >= 0.0)
+            printf("    * Peak process RSS: %.1f MiB (OS-reported high-water mark)\n", peakMiB);
+        uint64_t vramAfter = 0, totalAfter = 0;
+        if (measured && ggufQueryGpuMemory(&vramAfter, &totalAfter))
+            printf("    * VRAM free end   : %.2f GiB (device-wide, not per-process peak)\n",
+                   (double)vramAfter / 1073741824.0);
         if (benchMode) {
             printf("    * Measured Passes  : %d real autoregressive runs\n", passes);
             printf("    * Wall Time/Pass   : %.3f s avg (%.3f min / %.3f max)\n",
