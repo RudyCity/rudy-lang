@@ -1,10 +1,14 @@
-# Rudy Programming Language (RudyLang)
+# RudyLang — C11 Programming Language & AI Runtime
 
-[![codecov](https://codecov.io/gh/rudy-lang/rudy-lang/graph/badge.svg)](https://codecov.io/gh/rudy-lang/rudy-lang)
+[![CI](https://github.com/RudyCity/rudy-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/RudyCity/rudy-lang/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![GitHub](https://img.shields.io/badge/source-RudyCity%2Frudy--lang-181717?logo=github)](https://github.com/RudyCity/rudy-lang)
 
 > Created & actively developed by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com))
 
-**Rudy** is a dynamic, bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**, with dynamic semantics inspired by **Python** and near-C performance. One self-contained binary ships a full ecosystem: OOP, closures, generators, pattern matching, `async/await`, a lock-free actor model, a generational GC, an AVX2 SIMD engine, a direct x86-64 trace JIT, a PyTorch-compatible tensor/autograd/`nn` stack with CUDA acceleration, on-device GGUF LLM inference, an OpenAI-compatible inference server, a package manager, an ORM, SQLite, and a universal polyglot runtime — with zero Python/Node dependencies.
+**RudyLang** is a Python-inspired, dynamically typed programming language with a C11-based bytecode compiler and virtual machine. It includes an x86-64 JIT, concurrency primitives, garbage collection, a tensor/autograd stack, and local GGUF model inference through llama.cpp. Platform-specific acceleration and integrations use optional native dependencies; not every feature is available on every OS or backend.
+
+**Project status:** The core compiler/runtime and AI components are under active development. Features such as experimental GPU/CPU token-boundary migration and tiered GGUF loading are documented separately and are **not** certified for 32B–70B inference on low-memory devices. See [Edge AI runtime notes](docs/EDGE_AI_RUNTIME.md), [build instructions](docs/build.md), and [support tiers](SUPPORT.md).
 
 ## ✨ Key Features of Rudy v7.256.1
 
@@ -97,6 +101,7 @@ print("norm :", torch.linalg.norm(A).item())
 | [SUPPORT.md](SUPPORT.md) | Support tiers T1/T2/T3 — what is covered, and how |
 | [rfcs/README.md](rfcs/README.md) | RFC process for semantic/syntax/API/format changes |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
+| [LICENSE](LICENSE) · [NOTICE](NOTICE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Apache-2.0 terms, copyright and dependency notices |
 | [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) | Contribution guide · engineering rules |
 | [`examples/`](examples/) | Verified runnable scripts, `01_hello.rdy` → `126_tri_benchmark` |
 
@@ -112,9 +117,9 @@ Details and the CI mapping: [SUPPORT.md](SUPPORT.md).
 
 ## 🙏 Credits & Attribution
 
-Rudy is written from scratch in pure ANSI C11 — **no source code is copied** from the
-projects below. Their designs and ideas inspired Rudy's direction, and this project is
-grateful for them:
+RudyLang's language core is implemented primarily in C11; third-party libraries and
+submodules are used for selected integrations. Project ideas, interfaces, and bundled
+upstream components are credited below:
 
 * **Python** (© Python Software Foundation, [PSF License](https://docs.python.org/3/license.html)) —
   dynamic semantics, significant-whitespace syntax, and the standard-library module naming
@@ -135,9 +140,10 @@ grateful for them:
 * **SQLite3** (Public Domain) — the embedded SQL database engine.
 * **flutter doctor / npm doctor** — the inspiration for the `rudy doctor` environment auditor.
 
-Vendored third-party components (`third_party/quickjs`, `third_party/llama.cpp`) keep their own
-licenses and copyright notices and are not part of the MIT-licensed Rudy source tree; see each
-submodule for details. Node.js packages under `examples/*/node_modules/` are local build-time
+Third-party components including `third_party/quickjs`, `third_party/llama.cpp`, and
+`third_party/onnxruntime` retain their **own licenses and copyright notices** and are not
+relicensed under Apache-2.0. See [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
+and upstream license files. Node.js packages under `examples/*/node_modules/` are local build-time
 dependencies of those examples only and are never committed. PyTorch, NumPy, QuickJS, llama.cpp,
 SQLite, Flutter, npm, and other product names referenced in this repository belong to their
 respective owners and are used for identification and interoperability purposes only.
@@ -145,7 +151,7 @@ respective owners and are used for identification and interoperability purposes 
 ## 📜 License & Author
 
 RudyLang is created and maintained by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com)).
-Released under the **MIT License**. Copyright (c) 2025-2026 Rudy Hermawan.
+The RudyLang-authored source is distributed under the **Apache License, Version 2.0** ([LICENSE](LICENSE)). Copyright © 2025–2026 Rudy Hermawan. Third-party components remain under their respective licenses. See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Third-party trademarks belong to their respective owners; see the **Credits & Attribution**
 section above for the vendored-component licensing summary.

@@ -1,0 +1,36 @@
+# Third-party components and licensing
+
+The repository's top-level [Apache License 2.0](LICENSE) applies to
+**RudyLang-authored code**, not automatically to bundled dependencies,
+submodules, externally supplied models, or runtime libraries. Preserve all
+upstream copyright and license notices when redistributing.
+
+| Component | Use / location | Upstream licensing |
+|---|---|---|
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | GGUF inference; `third_party/llama.cpp` Git submodule | MIT; see upstream `LICENSE` |
+| [QuickJS-NG](https://github.com/quickjs-ng/quickjs) | JavaScript engine; `third_party/quickjs` Git submodule | MIT; see upstream `LICENSE` |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | C API header and license in `third_party/onnxruntime/` | MIT; see [vendored license](third_party/onnxruntime/LICENSE) |
+| [CPython](https://www.python.org/) | Windows Python DLLs in `third_party/python/windows/` | Python Software Foundation License and applicable notices; consult [Python licensing](https://docs.python.org/3/license.html) and redistribute with required notices |
+| [SQLite](https://www.sqlite.org/copyright.html) | Database engine / interface | Public domain (upstream SQLite code); confirm licensing for any optional packaged extensions |
+
+The [Python](https://www.python.org/), [PyTorch](https://pytorch.org/), and
+[NumPy](https://numpy.org/) interfaces referenced in documentation do not
+imply those organizations sponsor or endorse RudyLang.
+
+## Distribution checklist
+
+1. Include RudyLang's [LICENSE](LICENSE) and [NOTICE](NOTICE).
+2. For Git submodules, distribute the applicable upstream license and notices.
+3. If distributing CPython DLLs, include the relevant PSF license, notices, and
+   licenses for any bundled third-party components in that Python distribution.
+4. Check the license and distribution conditions of CUDA, GPU drivers, ONNX
+   Runtime binaries, model weights, and other **optional** assets separately.
+5. Preserve copyright and attribution statements for all third-party content.
+
+Earlier published RudyLang snapshots under MIT may continue to be available
+under their original MIT terms. This change does not retroactively remove
+license grants already given for those snapshots or relicense contributions
+the project does not own.
+
+This inventory is a starting point for compliance review, not a claim that
+all optional dependencies have been audited.

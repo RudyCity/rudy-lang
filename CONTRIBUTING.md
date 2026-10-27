@@ -141,8 +141,10 @@ on sight.
 
 ## License
 
-By contributing, you agree that your contributions will be licensed
-under the [MIT License](LICENSE).
+By submitting a contribution, you agree that your contribution is licensed
+under the [Apache License, Version 2.0](LICENSE), unless explicitly agreed
+otherwise. Do not include third-party code without documenting its license,
+source, and any required notices.
 
 ## See also
 

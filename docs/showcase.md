@@ -1,6 +1,8 @@
 # Rudy Programming Language (RudyLang)
 
-[![codecov](https://codecov.io/gh/rudy-lang/rudy-lang/graph/badge.svg)](https://codecov.io/gh/rudy-lang/rudy-lang)
+[![CI](https://github.com/RudyCity/rudy-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/RudyCity/rudy-lang/actions/workflows/ci.yml)
+
+> **Historical showcase:** This page preserves earlier feature documentation. For the current license, see [Apache 2.0](../LICENSE); for current feature status, see [README](../README.md) and [SUPPORT](../SUPPORT.md).
 
 > Created & actively developed by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com))
 
@@ -2495,7 +2497,7 @@ grateful for them:
 * **flutter doctor / npm doctor** — the inspiration for the `rudy doctor` environment auditor.
 
 Vendored third-party components (`third_party/quickjs`, `third_party/llama.cpp`) keep their own
-licenses and copyright notices and are not part of the MIT-licensed Rudy source tree; see each
+licenses and copyright notices and are not relicensed under Apache-2.0; see each
 submodule for details. Node.js packages under `examples/*/node_modules/` are local build-time
 dependencies of those examples only and are never committed. PyTorch, NumPy, QuickJS, llama.cpp,
 SQLite, Flutter, npm, and other product names referenced in this repository belong to their
@@ -2503,7 +2505,7 @@ respective owners and are used for identification and interoperability purposes 
 
 ## ðŸ“œ License & Author
 RudyLang is created and maintained by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com)).
-Released under the **MIT License**. Copyright (c) 2025-2026 Rudy Hermawan.
+The current RudyLang-authored code is distributed under the **Apache License, Version 2.0** ([LICENSE](../LICENSE)). Copyright (c) 2025-2026 Rudy Hermawan.
 
 Third-party trademarks belong to their respective owners; see the **Credits & Attribution** section for the vendored-component licensing summary.
 

@@ -130,9 +130,9 @@ if "benchmarks/results/run_" not in gi_src:
 CREDITS = [
     "## \U0001F64F Credits & Attribution",
     "",
-    "Rudy is written from scratch in pure ANSI C11 \u2014 **no source code is copied** from the",
-    "projects below. Their designs and ideas inspired Rudy's direction, and this project is",
-    "grateful for them:",
+    "RudyLang's language core is implemented primarily in C11; third-party libraries and",
+    "submodules are used for selected integrations. Project ideas, interfaces, and bundled",
+    "upstream components are credited below:",
     "",
     "* **Python** (\u00A9 Python Software Foundation, [PSF License](https://docs.python.org/3/license.html)) \u2014",
     "  dynamic semantics, significant-whitespace syntax, and the standard-library module naming",
@@ -153,9 +153,10 @@ CREDITS = [
     "* **SQLite3** (Public Domain) \u2014 the embedded SQL database engine.",
     "* **flutter doctor / npm doctor** \u2014 the inspiration for the `rudy doctor` environment auditor.",
     "",
-    "Vendored third-party components (`third_party/quickjs`, `third_party/llama.cpp`) keep their own",
-    "licenses and copyright notices and are not part of the MIT-licensed Rudy source tree; see each",
-    "submodule for details. Node.js packages under `examples/*/node_modules/` are local build-time",
+    "Third-party components including `third_party/quickjs`, `third_party/llama.cpp`, and",
+    "`third_party/onnxruntime` retain their **own licenses and copyright notices** and are not",
+    "relicensed under Apache-2.0. See [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),",
+    "and upstream license files. Node.js packages under `examples/*/node_modules/` are local build-time",
     "dependencies of those examples only and are never committed. PyTorch, NumPy, QuickJS, llama.cpp,",
     "SQLite, Flutter, npm, and other product names referenced in this repository belong to their",
     "respective owners and are used for identification and interoperability purposes only.",
@@ -178,7 +179,7 @@ NOTE = ("Third-party trademarks belong to their respective owners; see the "
         "**Credits & Attribution** section for the vendored-component licensing summary.")
 if NOTE not in src:
     for i, l in enumerate(lines):
-        if "Released under the **MIT License**" in l:
+        if "distributed under the **Apache License, Version 2.0**" in l:
             lines[i + 1:i + 1] = ["", NOTE]
             report["readme_license_note"] = True
             break

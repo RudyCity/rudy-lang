@@ -20,6 +20,9 @@ out/
 .idea/
 .vscode/
 
+# Windows-reserved empty artifact produced by some shell redirects
+/NUL
+
 # Temporary and test outputs
 test_output.txt
 test_with_output.txt

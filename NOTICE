@@ -1,0 +1,13 @@
+RudyLang
+Copyright 2025-2026 Rudy Hermawan
+
+The RudyLang-authored portions of this repository are licensed under the
+Apache License, Version 2.0. See LICENSE for the full license text.
+
+Third-party components, submodules, runtime binaries, and model weights are
+not relicensed by RudyLang and retain their respective copyright notices
+and license terms. See THIRD_PARTY_NOTICES.md and the upstream license
+files for licensing details.
+
+This NOTICE identifies the copyright owner of the RudyLang-authored
+portions; it is not a replacement for the notices shipped by dependencies.
