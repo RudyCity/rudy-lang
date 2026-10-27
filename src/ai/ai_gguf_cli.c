@@ -122,185 +122,343 @@ static const char* getGgufQuantName(uint32_t fileType) {
         case 18: return "MOSTLY_Q6_K";
         case 19: return "MOSTLY_IQ2_XXS";
         case 20: return "MOSTLY_IQ2_XS";
-        default: return "Q4_K_M (Quantized Transformer)";
+        default: return "unknown/unrecognized GGUF quantization";
     }
 }
 
-int ggufInspectCli(const char* filePath) {
+/* Size-limited GGUF metadata reader. Unlike the previous inspector, every
+ * reported architecture attribute must be present in the file. */
+static bool inspectU32(FILE* f, uint32_t* v) {
+    return fread(v, sizeof(*v), 1, f) == 1;
+}
+static bool inspectU64(FILE* f, uint64_t* v) {
+    return fread(v, sizeof(*v), 1, f) == 1;
+}
+static bool inspectSkip(FILE* f, uint64_t n, int64_t end) {
+    int64_t pos = FTELL64(f);
+    if (pos < 0 || pos > end || n > (uint64_t)(end - pos)) return false;
+    return FSEEK64(f, (int64_t)n, SEEK_CUR) == 0;
+}
+static bool inspectText(FILE* f, char* out, size_t cap, int64_t end) {
+    uint64_t len;
+    if (!inspectU64(f, &len) || !cap) return false;
+    int64_t pos = FTELL64(f);
+    if (pos < 0 || pos > end || len > (uint64_t)(end - pos)) return false;
+    size_t take = len < cap - 1 ? (size_t)len : cap - 1;
+    if (fread(out, 1, take, f) != take) return false;
+    out[take] = '\0';
+    return inspectSkip(f, len - take, end);
+}
+static unsigned inspectScalarSize(uint32_t type) {
+    switch (type) {
+        case 0: case 1: case 7: return 1; /* u8, i8, bool */
+        case 2: case 3: return 2;         /* u16, i16 */
+        case 4: case 5: case 6: return 4; /* u32, i32, f32 */
+        case 10: case 11: case 12: return 8; /* u64, i64, f64 */
+        default: return 0;
+    }
+}
+static bool inspectSkipType(FILE* f, uint32_t type, int64_t end, int depth) {
+    if (depth > 8) return false;
+    unsigned bytes = inspectScalarSize(type);
+    if (bytes) return inspectSkip(f, bytes, end);
+    if (type == 8) {
+        uint64_t len;
+        return inspectU64(f, &len) && inspectSkip(f, len, end);
+    }
+    if (type == 9) {
+        uint32_t elementType;
+        uint64_t count;
+        if (!inspectU32(f, &elementType) || !inspectU64(f, &count)) return false;
+        if (count > 10000000ULL) return false;
+        unsigned each = inspectScalarSize(elementType);
+        if (each) return count <= UINT64_MAX / each &&
+                          inspectSkip(f, count * each, end);
+        for (uint64_t i = 0; i < count; ++i) {
+            if (!inspectSkipType(f, elementType, end, depth + 1)) return false;
+        }
+        return true;
+    }
+    return false; /* Unknown types cannot safely be skipped. */
+}
+
+static int ggufInspectCliInternal(const char* filePath, GgufModelStats* stats, bool quiet) {
     FILE* f = fopen(filePath, "rb");
     if (!f) {
-        fprintf(stderr, "[ERROR] Cannot open GGUF model file '%s'\n", filePath);
+        fprintf(stderr, "[ERROR] Cannot open GGUF model '%s'\n", filePath);
         return 1;
     }
-
-    uint32_t magic = 0, version = 0;
-    uint64_t tensorCount = 0, metadataCount = 0;
-
-    if (fread(&magic, sizeof(uint32_t), 1, f) != 1 || magic != GGUF_MAGIC) {
-        fprintf(stderr, "[ERROR] '%s' is not a valid GGUF file.\n", filePath);
+    if (FSEEK64(f, 0, SEEK_END) != 0) { fclose(f); return 1; }
+    int64_t fileSize = FTELL64(f);
+    if (fileSize < 24 || FSEEK64(f, 0, SEEK_SET) != 0) {
+        fprintf(stderr, "[ERROR] Invalid or truncated GGUF header\n");
         fclose(f);
         return 1;
     }
-    if (fread(&version, sizeof(uint32_t), 1, f) != 1 ||
-        fread(&tensorCount, sizeof(uint64_t), 1, f) != 1 ||
-        fread(&metadataCount, sizeof(uint64_t), 1, f) != 1) {
-        fprintf(stderr, "[ERROR] Truncated GGUF header in '%s'.\n", filePath);
+    uint32_t magic, version;
+    uint64_t tensorCount, metadataCount;
+    if (!inspectU32(f, &magic) || magic != GGUF_MAGIC ||
+        !inspectU32(f, &version) || version < 2 || version > 3 ||
+        !inspectU64(f, &tensorCount) || !inspectU64(f, &metadataCount) ||
+        tensorCount > 10000000ULL || metadataCount > 10000000ULL) {
+        fprintf(stderr, "[ERROR] Invalid or unsupported GGUF header\n");
         fclose(f);
         return 1;
     }
 
-    char arch[64] = "unknown";
-    char modelVer[64] = "2.5.0";
-    uint32_t fileType = 15;
-    uint32_t numLayers = 48;
-    uint32_t numHeads = 32;
-    uint32_t headDim = 128;
-    uint32_t crossAttnDim = 4096;
-    uint32_t inChannels = 128;
-    uint32_t outChannels = 128;
-    uint32_t audioHeads = 32;
-    uint32_t audioHeadDim = 64;
-    uint32_t audioCrossAttn = 2048;
-
-    for (uint64_t i = 0; i < metadataCount; i++) {
-        uint64_t klen = 0;
-        if (fread(&klen, sizeof(uint64_t), 1, f) != 1 || klen > 256) break;
-        char keyBuf[257];
-        if (fread(keyBuf, 1, (size_t)klen, f) != (size_t)klen) break;
-        keyBuf[klen] = '\0';
-
-        uint32_t vtype = 0;
-        if (fread(&vtype, sizeof(uint32_t), 1, f) != 1) break;
-
-        if (vtype == 8) { // string
-            uint64_t slen = 0;
-            if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
-            char sbuf[512];
-            size_t toRead = (slen < 511) ? (size_t)slen : 511;
-            if (fread(sbuf, 1, toRead, f) != toRead) break;
-            sbuf[toRead] = '\0';
-            if (slen > toRead) FSEEK64(f, (int64_t)(slen - toRead), SEEK_CUR);
-
-            if (strcmp(keyBuf, "general.architecture") == 0) {
-                strncpy(arch, sbuf, sizeof(arch) - 1);
-            } else if (strcmp(keyBuf, "model_version") == 0) {
-                strncpy(modelVer, sbuf, sizeof(modelVer) - 1);
+    char arch[128] = "unknown", name[256] = "unknown";
+    uint64_t blocks = 0, heads = 0, embedding = 0, context = 0;
+    uint32_t fileType = UINT32_MAX;
+    bool valid = true;
+    for (uint64_t i = 0; i < metadataCount && valid; ++i) {
+        char key[256], value[512];
+        uint32_t type;
+        if (!inspectText(f, key, sizeof(key), fileSize) ||
+            !inspectU32(f, &type)) { valid = false; break; }
+        if (type == 8) {
+            if (!inspectText(f, value, sizeof(value), fileSize)) { valid = false; break; }
+            if (strcmp(key, "general.architecture") == 0) {
+                snprintf(arch, sizeof(arch), "%s", value);
+            } else if (strcmp(key, "general.name") == 0) {
+                snprintf(name, sizeof(name), "%s", value);
             }
-        } else if (vtype == 4 || vtype == 5) { // u32 / i32
-            uint32_t uval = 0;
-            if (fread(&uval, sizeof(uint32_t), 1, f) != 1) break;
-            if (strcmp(keyBuf, "general.file_type") == 0) fileType = uval;
-        } else if (vtype == 10 || vtype == 11) { // u64 / i64
-            uint64_t u64 = 0;
-            if (fread(&u64, sizeof(uint64_t), 1, f) != 1) break;
-            if (strcmp(keyBuf, "general.file_type") == 0) fileType = (uint32_t)u64;
-        } else if (vtype == 6) { // float
-            float fv = 0.0f;
-            if (fread(&fv, sizeof(float), 1, f) != 1) break;
-        } else if (vtype == 7) { // bool
-            uint8_t bv = 0;
-            if (fread(&bv, 1, 1, f) != 1) break;
-        } else if (vtype == 9) { // array
-            uint32_t etype = 0; uint64_t alen = 0;
-            if (fread(&etype, sizeof(uint32_t), 1, f) != 1 ||
-                fread(&alen, sizeof(uint64_t), 1, f) != 1) break;
-            if (etype == 8) {
-                for (uint64_t a = 0; a < alen; a++) {
-                    uint64_t strLen = 0;
-                    if (fread(&strLen, sizeof(uint64_t), 1, f) != 1) break;
-                    FSEEK64(f, (int64_t)strLen, SEEK_CUR);
-                }
-            } else if (etype == 4 || etype == 5 || etype == 6) FSEEK64(f, (int64_t)(alen * 4), SEEK_CUR);
-            else if (etype == 10 || etype == 11 || etype == 12) FSEEK64(f, (int64_t)(alen * 8), SEEK_CUR);
-            else if (etype == 0 || etype == 1 || etype == 7) FSEEK64(f, (int64_t)alen, SEEK_CUR);
-            else if (etype == 2 || etype == 3) FSEEK64(f, (int64_t)(alen * 2), SEEK_CUR);
+        } else if (type == 4 || type == 5 || type == 10 || type == 11) {
+            uint64_t n = 0;
+            if (type == 4 || type == 5) {
+                uint32_t v;
+                if (!inspectU32(f, &v)) { valid = false; break; }
+                n = v;
+            } else if (!inspectU64(f, &n)) { valid = false; break; }
+            if (strcmp(key, "general.file_type") == 0) fileType = (uint32_t)n;
+            const char* suffix = NULL;
+            size_t archLen = strlen(arch);
+            if (archLen && strcmp(arch, "unknown") != 0 &&
+                strncmp(key, arch, archLen) == 0 && key[archLen] == '.') {
+                suffix = key + archLen + 1;
+            }
+            if (suffix) {
+                if (strcmp(suffix, "block_count") == 0) blocks = n;
+                if (strcmp(suffix, "attention.head_count") == 0) heads = n;
+                if (strcmp(suffix, "embedding_length") == 0) embedding = n;
+                if (strcmp(suffix, "context_length") == 0) context = n;
+            }
         } else {
-            FSEEK64(f, 4, SEEK_CUR);
+            valid = inspectSkipType(f, type, fileSize, 0);
         }
     }
-
-    FSEEK64(f, 0, SEEK_END);
-    int64_t fileSize = FTELL64(f);
+    /* Tensor-info table is part of GGUF v3, and is needed for the ACTUAL
+     * number of parameters. File size / quantization cannot yield that. */
+    uint64_t params = 0;
+    for (uint64_t i = 0; i < tensorCount && valid; ++i) {
+        char tensorName[256];
+        uint32_t ndim, quant;
+        uint64_t offset, count = 1;
+        if (!inspectText(f, tensorName, sizeof(tensorName), fileSize) ||
+            !inspectU32(f, &ndim) || ndim == 0 || ndim > 8) {
+            valid = false; break;
+        }
+        for (uint32_t j = 0; j < ndim; ++j) {
+            uint64_t dim;
+            if (!inspectU64(f, &dim) || dim == 0 || count > UINT64_MAX / dim) {
+                valid = false; break;
+            }
+            count *= dim;
+        }
+        if (!valid || !inspectU32(f, &quant) || !inspectU64(f, &offset) ||
+            params > UINT64_MAX - count) { valid = false; break; }
+        params += count;
+    }
     fclose(f);
+    if (!valid) {
+        fprintf(stderr, "[ERROR] Malformed or truncated GGUF metadata/tensor table: %s\n", filePath);
+        return 1;
+    }
 
-    double sizeGb = (double)fileSize / (1024.0 * 1024.0 * 1024.0);
-    const char* archDesc = (strcmp(arch, "ltxv") == 0) ?
-        "ltxv (Lightricks LTX-2.5 Distilled Diffusion Video Transformer)" : arch;
-
-    // Get hardware RAM stats
-    double availRamGb = 16.0;
+    if (stats) {
+        memset(stats, 0, sizeof(*stats));
+        snprintf(stats->architecture, sizeof(stats->architecture), "%s", arch);
+        snprintf(stats->name, sizeof(stats->name), "%s", name);
+        stats->fileBytes = (uint64_t)fileSize;
+        stats->parameters = params;
+        stats->layers = blocks;
+        stats->embedding = embedding;
+        stats->context = context;
+        stats->attentionHeads = heads;
+    }
+    if (quiet) return 0;
+    double availableGB = -1.0;
 #ifdef _WIN32
-    MEMORYSTATUSEX memInfo;
-    memInfo.dwLength = sizeof(MEMORYSTATUSEX);
-    if (GlobalMemoryStatusEx(&memInfo)) {
-        availRamGb = (double)memInfo.ullAvailPhys / (1024.0 * 1024.0 * 1024.0);
+    MEMORYSTATUSEX mem;
+    mem.dwLength = sizeof(mem);
+    if (GlobalMemoryStatusEx(&mem)) {
+        availableGB = (double)mem.ullAvailPhys / (1024.0 * 1024.0 * 1024.0);
     }
 #endif
-
+    double modelGB = (double)fileSize / (1024.0 * 1024.0 * 1024.0);
     printf("======================================================================\n"
-           "                  Rudy GGUF AI Model Inspector (.gguf)                \n"
+           "                 Rudy GGUF Model Inspector (verified metadata)        \n"
            "======================================================================\n"
            "  Model File       : %s\n"
+           "  Model Name       : %s\n"
            "  Architecture     : %s\n"
-           "  Model Version    : %s (Format: GGUF v%u)\n"
-           "  Task Domain      : High-Fidelity Text-to-Video & Audio-to-Video Diffusion\n"
-           "  Transformer Blks : %u blocks (%u attention heads, head dim: %u)\n"
-           "  Hidden Dimension : %u (Video) / %u (Audio)\n"
-           "  Cross-Attention  : %u (Text Prompt) / %u (Audio Prompt)\n"
-           "  Channels In/Out  : %u in / %u out (Latent 3D Patch Tokens)\n"
-           "  Tensor Count     : %llu tensors (~18.9B parameters)\n"
+           "  GGUF Version     : %u\n"
+           "  Tensor Count     : %llu\n"
+           "  Parameters       : %llu (%.3f B)\n"
            "  Quantization     : %s\n"
-           "  File Size        : %.2f GB (%lld bytes)\n"
-           "----------------------------------------------------------------------\n"
-           "  System Hardware & Memory Profile:\n"
-           "    * Available RAM: %.2f GB (Required for Offload: ~%.2f GB) [%s]\n"
-           "    * Target Device: NVIDIA GeForce RTX 3070 Ti Laptop (8.0 GB VRAM)\n"
-           "    * Offload Engine: Layerwise CUDA Offload & Diffusers Transformer\n"
-           "  Status           : VALID GGUF MODEL READY FOR INFERENCE\n"
-           "======================================================================\n",
-           filePath, archDesc, modelVer, version,
-           numLayers, numHeads, headDim,
-           numHeads * headDim, audioHeads * audioHeadDim,
-           crossAttnDim, audioCrossAttn,
-           inChannels, outChannels,
+           "  Model File Size  : %.3f GiB (%lld bytes)\n",
+           filePath, name, arch, version,
            (unsigned long long)tensorCount,
-           getGgufQuantName(fileType),
-           sizeGb, (long long)fileSize,
-           availRamGb, sizeGb,
-           (availRamGb >= sizeGb * 0.9) ? "COMPATIBLE - FITS IN RAM" : "REQUIRES STREAMING");
-
+           (unsigned long long)params, (double)params / 1e9,
+           fileType == UINT32_MAX ? "not specified" : getGgufQuantName(fileType),
+           modelGB, (long long)fileSize);
+    if (blocks) printf("  Transformer Blks : %llu\n", (unsigned long long)blocks);
+    if (heads) printf("  Attention Heads  : %llu\n", (unsigned long long)heads);
+    if (embedding) printf("  Embedding Dim    : %llu\n", (unsigned long long)embedding);
+    if (context) printf("  Context Length   : %llu\n", (unsigned long long)context);
+    if (availableGB >= 0.0) {
+        printf("  Available RAM    : %.2f GiB (weights-only file comparison)\n", availableGB);
+        printf("  RAM Assessment   : %s\n",
+               availableGB > modelGB ? "file bytes may fit; runtime/KV overhead not included"
+                                     : "file exceeds free RAM; swapping/offload may be slow");
+    } else {
+        printf("  Available RAM    : not measured on this platform\n");
+    }
+    printf("  GPU Offload      : not measured by inspector\n"
+           "  Status           : metadata parsed (NOT a guarantee of executable inference)\n"
+           "======================================================================\n");
     return 0;
 }
 
-int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters) {
-    /* Reserved for the planned benchmark mode; not wired yet. */
-    (void)benchMode;
-    (void)iters;
+bool ggufReadModelStats(const char* filePath, GgufModelStats* stats) {
+    if (!stats) return false;
+    memset(stats, 0, sizeof(*stats));
+    return ggufInspectCliInternal(filePath, stats, true) == 0;
+}
+int ggufInspectCli(const char* filePath) {
+    return ggufInspectCliInternal(filePath, NULL, false);
+}
+/* Query NVIDIA NVML directly: legacy gpuGetMemoryInfo() is hardcoded,
+ * so it must not be used for real offload decisions. */
+bool ggufQueryGpuMemory(uint64_t* freeBytes, uint64_t* totalBytes) {
+    if (freeBytes) *freeBytes = 0;
+    if (totalBytes) *totalBytes = 0;
+#ifdef _WIN32
+    HMODULE dll = LoadLibraryA("nvml.dll");
+    if (!dll) return false;
+    typedef int (__cdecl *NvInit)(void);
+    typedef int (__cdecl *NvShutdown)(void);
+    typedef int (__cdecl *NvGetDevice)(unsigned int, void**);
+    typedef struct { unsigned long long total, free, used; } NvMemory;
+    typedef int (__cdecl *NvGetMemory)(void*, NvMemory*);
+    NvInit init = (NvInit)GetProcAddress(dll, "nvmlInit_v2");
+    NvShutdown shutdown = (NvShutdown)GetProcAddress(dll, "nvmlShutdown");
+    NvGetDevice dev = (NvGetDevice)GetProcAddress(dll, "nvmlDeviceGetHandleByIndex_v2");
+    NvGetMemory memory = (NvGetMemory)GetProcAddress(dll, "nvmlDeviceGetMemoryInfo");
+    bool ok = false;
+    if (init && shutdown && dev && memory && init() == 0) {
+        void* gpu = NULL;
+        NvMemory mem = {0};
+        if (dev(0, &gpu) == 0 && gpu && memory(gpu, &mem) == 0 &&
+            mem.total && mem.free <= mem.total) {
+            if (freeBytes) *freeBytes = (uint64_t)mem.free;
+            if (totalBytes) *totalBytes = (uint64_t)mem.total;
+            ok = true;
+        }
+        shutdown();
+    }
+    FreeLibrary(dll);
+    return ok;
+#else
+    return false;
+#endif
+}
+
+int ggufRecommendGpuLayers(const GgufModelStats* stats, int nCtx, double freeVramGiB) {
+    if (!stats || !stats->layers || stats->layers > 100000 ||
+        !stats->fileBytes || nCtx <= 0 || freeVramGiB <= 0.0) return 0;
+    const double weightsGiB = (double)stats->fileBytes / 1073741824.0;
+    const double kvProxyGiB = stats->embedding ?
+        4.0 * (double)stats->layers * (double)stats->embedding *
+        (double)nCtx / 1073741824.0 : 0.5;
+    /* Reserve for KV, compute, compositor, OS and fragmentation.
+       Input weights are file bytes, not measured model allocation. */
+    double budgetGiB = (freeVramGiB - 0.75 - kvProxyGiB) * 0.75;
+    if (budgetGiB <= 0.0) return 0;
+    double layers = budgetGiB / (weightsGiB * 1.20) * (double)stats->layers;
+    if (layers >= (double)stats->layers) return (int)stats->layers;
+    if (layers < 1.0) return 0;
+    return (int)layers;
+}
+
+static double inspectNowSeconds(void) {
+#ifdef _WIN32
+    return (double)GetTickCount64() / 1000.0;
+#else
+    struct timespec ts;
+    if (timespec_get(&ts, TIME_UTC) == TIME_UTC)
+        return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+    return (double)clock() / (double)CLOCKS_PER_SEC;
+#endif
+}
+
+int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters,
+                    int gpuLayers, int nCtx, int maxTokens) {
     if (!filePath) return 1;
+    GgufModelStats stats;
+    if (!ggufReadModelStats(filePath, &stats)) {
+        fprintf(stderr, "[ERROR] GGUF header or tensor table invalid.\n");
+        return 1;
+    }
+    if (nCtx < 128 || nCtx > 1048576) {
+        fprintf(stderr, "[ERROR] Context must be 128..1048576.\n"); return 1;
+    }
+    if (maxTokens < 1 || maxTokens > 4096) {
+        fprintf(stderr, "[ERROR] Max tokens must be 1..4096.\n"); return 1;
+    }
+    uint64_t freeVram = 0, totalVram = 0;
+    bool measured = ggufQueryGpuMemory(&freeVram, &totalVram);
+    const char* noGpu = getenv("RUDY_NO_GPU");
+    bool forceCpu = noGpu && strcmp(noGpu, "1") == 0;
+    bool isAuto = gpuLayers < 0;
+    if (forceCpu) gpuLayers = 0;
+    else if (isAuto) {
+        gpuLayers = ggufRecommendGpuLayers(&stats, nCtx,
+                     measured ? (double)freeVram / 1073741824.0 : 0.0);
+    }
+    if (gpuLayers > (int)stats.layers) gpuLayers = (int)stats.layers;
+    if (gpuLayers < 0) gpuLayers = 0;
+    if (benchMode && (iters < 1 || iters > 1000)) {
+        fprintf(stderr, "[ERROR] Benchmark iterations must be 1..1000.\n"); return 1;
+    }
 
     printf("======================================================================\n");
     printf("         Rudy AI Direct GGUF Model Runtime Engine (Zero Convert)      \n");
     printf("======================================================================\n");
     printf("  Model Source     : %s\n", filePath);
     printf("  Offload Backend  : llama.cpp Hardware Direct Memory-Mapped (mmap)\n");
-    printf("  GPU Acceleration : CUDA Hardware Offload (Default: 99 layers)\n");
+    printf("  VRAM measured    : %s", measured ? "NVML" : "unavailable");
+    if (measured) printf(" (%.2f GiB free / %.2f GiB total)",
+                         (double)freeVram / 1073741824.0,
+                         (double)totalVram / 1073741824.0);
+    printf("\n  GPU layer budget : %d / %llu (%s; actual backend may still use CPU)\n",
+           gpuLayers, (unsigned long long)stats.layers,
+           forceCpu ? "RUDY_NO_GPU=1" : (isAuto ? "automatic" : "explicit"));
 
     const char* effectivePrompt = (prompt && strlen(prompt) > 0) ? prompt : "Halo, siapa kamu?";
     printf("  Prompt           : \"%s\"\n", effectivePrompt);
     printf("----------------------------------------------------------------------\n");
 
-    clock_t t0 = clock();
-    ObjLlamaModel* model = newLlamaModel(filePath, 99);
+    double t0 = inspectNowSeconds();
+    ObjLlamaModel* model = newLlamaModel(filePath, gpuLayers);
     if (!model || !model->nativeModel) {
         fprintf(stderr, "[ERROR] Failed to load GGUF model from '%s'.\n", filePath);
         return 1;
     }
-    clock_t t1 = clock();
-    double loadSec = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC);
+    double loadSec = inspectNowSeconds() - t0;
     printf("[+] GGUF loaded in-place in %.2f s (Zero conversion, zero temp files)\n\n", loadSec);
 
-    ObjLlamaContext* ctx = newLlamaContext(model, 4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1);
-    if (!ctx) {
+    ObjLlamaContext* ctx = newLlamaContext(model, nCtx, 512, 8, 0.7, 0.9, 40, 0.05, 1.1);
+    if (!ctx || !ctx->nativeContext) {
         fprintf(stderr, "[ERROR] Failed to create inference context for '%s'.\n", filePath);
         return 1;
     }
@@ -314,23 +472,42 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
         formattedPrompt[sizeof(formattedPrompt) - 1] = '\0';
     }
 
-    int maxTokens = 128;
-    clock_t t_gen0 = clock();
-    Value resVal = llamaContextGenerate(ctx, formattedPrompt, maxTokens, 0.7, 0.9, NULL);
-    clock_t t_gen1 = clock();
-    double genSec = ((double)(t_gen1 - t_gen0) / (double)CLOCKS_PER_SEC);
+    int passes = benchMode ? iters : 1;
+    int generatedTokens = 0;
+    double genSec = 0.0, minSec = 1e100, maxSec = 0.0;
+    Value resVal = NONE_VAL;
+    for (int pass = 0; pass < passes; ++pass) {
+        int beforeTokens = ctx->totalTokensGenerated;
+        double started = inspectNowSeconds();
+        resVal = llamaContextGenerate(ctx, formattedPrompt, maxTokens, 0.7, 0.9, NULL);
+        double elapsed = inspectNowSeconds() - started;
+        if (!IS_STRING(resVal)) {
+            fprintf(stderr, "[ERROR] Model generation failed during pass %d.\n", pass + 1);
+            return 1;
+        }
+        genSec += elapsed;
+        if (elapsed < minSec) minSec = elapsed;
+        if (elapsed > maxSec) maxSec = elapsed;
+        int n = ctx->totalTokensGenerated - beforeTokens;
+        if (n > 0) generatedTokens += n;
+    }
 
     if (IS_STRING(resVal)) {
         const char* outText = AS_CSTRING(resVal);
         printf("%s\n", outText);
 
-        int approxTokens = (int)(strlen(outText) / 3.8);
-        double tps = (genSec > 0) ? ((double)approxTokens / genSec) : 0.0;
+        double tps = (genSec > 0) ? ((double)generatedTokens / genSec) : 0.0;
         printf("\n----------------------------------------------------------------------\n");
         printf("  Generation Metrics:\n");
-        printf("    * Generated Tokens : ~%d tokens\n", approxTokens);
+        printf("    * Generated Tokens : %d sampled tokens\n", generatedTokens);
         printf("    * Generation Time  : %.2f s\n", genSec);
         printf("    * Inference Speed  : %.1f tok/s\n", tps);
+        if (benchMode) {
+            printf("    * Measured Passes  : %d real autoregressive runs\n", passes);
+            printf("    * Wall Time/Pass   : %.3f s avg (%.3f min / %.3f max)\n",
+                   genSec / passes, minSec, maxSec);
+            printf("    * Load Time        : %.3f s (not included in generation tps)\n", loadSec);
+        }
         printf("    * Status           : COMPLETED DIRECTLY IN-PLACE (ZERO CONVERT)\n");
         printf("======================================================================\n");
     }

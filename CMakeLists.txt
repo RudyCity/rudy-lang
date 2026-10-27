@@ -65,7 +65,7 @@ else()
     endif()
 endif()
 
-include_directories(include third_party/llama.cpp/include third_party/llama.cpp/ggml/include)
+include_directories(include third_party/llama.cpp/include third_party/llama.cpp/ggml/include third_party/onnxruntime/include)
 
 # QuickJS-NG — modern ECMAScript engine (vendored in third_party/quickjs/).
 option(RUDY_QUICKJS "Build with QuickJS-NG (modern JavaScript engine)" ON)

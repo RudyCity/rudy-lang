@@ -725,14 +725,21 @@ void testVectorDbSubsystem(void) {
 
 
 void testOnnxEngineSubsystem(void) {
-    printf("Running ONNX Runtime Engine test...\n");
+    printf("Running real ONNX Runtime graph execution test...\n");
     const char* code =
         "import onnx\n"
         "avail = onnx.is_available()\n"
         "ver = onnx.version()\n"
-        "sess = onnx.Session('model.onnx')\n"
-        "res = onnx.run({'input': [1.0, 2.0]})\n"
-        "print('ONNX Available:', avail, 'Version:', ver, 'Output:', res['output'])\n";
+        "if avail:\n"
+        "    sess = onnx.Session('tests/fixtures/onnx_add_f32.onnx')\n"
+        "    assert sess['is_loaded'] == True\n"
+        "    res = onnx.run(sess, {'x': [[1.0, 2.0]]})\n"
+        "    assert abs(res['y'][0] - 11.0) < 0.0001\n"
+        "    assert abs(res['y'][1] - 22.0) < 0.0001\n"
+        "    assert res['y_shape'] == [1, 2]\n"
+        "    print('Real ONNX Add graph PASSED:', res['y'])\n"
+        "else:\n"
+        "    print('SKIP real ONNX graph test: native ONNX Runtime not installed:', ver)\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }

@@ -7,7 +7,21 @@
 
 bool resolveModelPath(const char* inputPath, char* outPath, size_t outSize);
 bool isGgufFile(const char* filePath);
+typedef struct {
+    char architecture[128];
+    char name[256];
+    uint64_t parameters;
+    uint64_t layers;
+    uint64_t embedding;
+    uint64_t context;
+    uint64_t attentionHeads;
+    uint64_t fileBytes;
+} GgufModelStats;
+bool ggufReadModelStats(const char* filePath, GgufModelStats* stats);
+bool ggufQueryGpuMemory(uint64_t* freeBytes, uint64_t* totalBytes);
+int ggufRecommendGpuLayers(const GgufModelStats* stats, int nCtx, double freeVramGiB);
 int ggufInspectCli(const char* filePath);
-int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters);
+int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters,
+                    int gpuLayers, int nCtx, int maxTokens);
 
 #endif // RUDY_AI_GGUF_CLI_H

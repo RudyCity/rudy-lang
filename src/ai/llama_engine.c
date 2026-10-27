@@ -33,15 +33,17 @@ typedef struct {
     struct llama_model* contextModel;    /* model the context was built from */
     char path[1024];
     uint64_t lastUsed;
+    int nGpuLayers;
 } LlamaModelCacheSlot;
 static LlamaModelCacheSlot s_cacheSlots[LLAMA_MODEL_CACHE_MAX_SLOTS];
 static int s_cacheCapacity = 1;
 static uint64_t s_cacheTick = 0;
 static ObjLlamaContext* s_cachedRudyContext = NULL;
 
-static LlamaModelCacheSlot* findCacheSlotByPath(const char* resolvedPath) {
+static LlamaModelCacheSlot* findCacheSlotByPath(const char* resolvedPath, int nGpuLayers) {
     for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
-        if (s_cacheSlots[i].nativeModel && strcmp(s_cacheSlots[i].path, resolvedPath) == 0) {
+        if (s_cacheSlots[i].nativeModel && s_cacheSlots[i].nGpuLayers == nGpuLayers &&
+            strcmp(s_cacheSlots[i].path, resolvedPath) == 0) {
             return &s_cacheSlots[i];
         }
     }
@@ -351,7 +353,7 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
         model->fallbackModel = (void*)(uintptr_t)rmdlFlags;
     }
 
-    LlamaModelCacheSlot* slot = findCacheSlotByPath(resolvedPath);
+    LlamaModelCacheSlot* slot = findCacheSlotByPath(resolvedPath, nGpuLayers);
     if (slot) {
         model->nativeModel = slot->nativeModel;
         slot->lastUsed = ++s_cacheTick;
@@ -377,6 +379,7 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
             } else {
                 slot = acquireCacheSlot();
                 slot->nativeModel = model->nativeModel;
+                slot->nGpuLayers = nGpuLayers;
                 strncpy(slot->path, resolvedPath, sizeof(slot->path) - 1);
                 slot->path[sizeof(slot->path) - 1] = '\0';
                 slot->lastUsed = ++s_cacheTick;

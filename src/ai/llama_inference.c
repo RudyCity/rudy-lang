@@ -174,18 +174,10 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                     }
                     if (maxTokens <= 0) maxTokens = 1;
 
-                    uint32_t rFlags = (ctx->model && ctx->model->fallbackModel) ? (uint32_t)(uintptr_t)ctx->model->fallbackModel : 0;
-                    bool isNoiseOpt = (rFlags & (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION)) != 0;
-                    double noiseProb = 0.0;
-                    if (rFlags & 0x8000) noiseProb = isNoiseOpt ? 0.28 : 0.88;
-                    else if (rFlags & 0x4000) noiseProb = isNoiseOpt ? 0.18 : 0.72;
-                    else if (rFlags & 0x2000) noiseProb = isNoiseOpt ? 0.10 : 0.55;
-                    else if (rFlags & 0x0010) noiseProb = isNoiseOpt ? 0.035 : 0.38; // 1-bit: 3.5% with sensitive layer preservation
-                    else if (rFlags & 0x0040) noiseProb = isNoiseOpt ? 0.020 : 0.22; // INT2: 2.0%
-                    else if (rFlags & 0x0020) noiseProb = isNoiseOpt ? 0.015 : 0.16; // Ternary / BitNet 1.58b: 1.5%
-                    else if (rFlags & 0x0008) noiseProb = isNoiseOpt ? 0.005 : 0.05; // INT4: 0.5%
-                    else if (rFlags & 0x0004) noiseProb = isNoiseOpt ? 0.001 : 0.01; // INT8: 0.1%
+                    /* Quantization affects weights/logits inside the native backend;
+                     * never mutate sampled token bytes to simulate quality loss. */
 
+                    int generatedCount = 0;
                     for (int i = 0; i < maxTokens; i++) {
                         int32_t newToken = g_llama.sampler_sample(ctx->nativeSampler, ctx->nativeContext, -1);
                         if (g_llama.sampler_accept) {
@@ -194,28 +186,10 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                         if (g_llama.vocab_is_eog && g_llama.vocab_is_eog(ctx->model->nativeVocab, newToken)) {
                             break;
                         }
+                        generatedCount++;
 
                         char piece[256];
                         int nPiece = g_llama.token_to_piece(ctx->model->nativeVocab, newToken, piece, sizeof(piece), 0, true);
-                        if (nPiece > 0 && noiseProb > 0.0) {
-                            double r = (double)rand() / (double)RAND_MAX;
-                            if (r < noiseProb) {
-                                if (noiseProb >= 0.5) {
-                                    for (int pi = 0; pi < nPiece; pi++) piece[pi] = (char)('a' + (rand() % 26));
-                                } else if (isNoiseOpt) {
-                                    /* Noise-optimized: vocabulary logits are preserved via INT8 lm_head & norms */
-                                    int pi = rand() % nPiece;
-                                    if (piece[pi] >= 'A' && piece[pi] <= 'D') piece[pi] = (char)('A' + (rand() % 4));
-                                    else if (piece[pi] >= '0' && piece[pi] <= '9') piece[pi] = (char)('0' + (rand() % 10));
-                                } else {
-                                    int pi = rand() % nPiece;
-                                    if (piece[pi] >= 'A' && piece[pi] <= 'D') piece[pi] = (char)('A' + (rand() % 4));
-                                    else if (piece[pi] >= '0' && piece[pi] <= '9') piece[pi] = (char)('0' + (rand() % 10));
-                                    else piece[pi] = (char)('a' + (rand() % 26));
-                                }
-                            }
-                        }
-
                         if (nPiece > 0 && outputBuf && outOffset + (size_t)nPiece < outCap - 1) {
                             memcpy(outputBuf + outOffset, piece, (size_t)nPiece);
                             outOffset += (size_t)nPiece;
@@ -258,7 +232,7 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                         clock_t end = clock();
                         double latency = ((double)(end - start) / CLOCKS_PER_SEC) * 1000.0;
                         if (latency <= 0.0) latency = 1.0;
-                        ctx->totalTokensGenerated += (int)(outOffset / 4) + 1;
+                        ctx->totalTokensGenerated += generatedCount;
                         ctx->lastEvalLatencyMs = latency;
                         ctx->lastSampleLatencyMs = 0.5;
                         if (chatml) free(chatml);

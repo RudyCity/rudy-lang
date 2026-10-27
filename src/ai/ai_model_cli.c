@@ -13,6 +13,12 @@
 #include "rudy/ai/ai_rmdl_to_mlx.h"
 #include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/ai/onnx_import.h"
+#include "rudy/ai/onnx_engine.h"
+#include <math.h>
+#include <stdint.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "rudy/ai/nn.h"
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
@@ -492,6 +498,157 @@ static int rmdlCompressCli(const char* inPath, const char* outPath, const char* 
     return 0;
 }
 
+/* Edge model capability checks and conservative, read-only memory planner.
+ * No format label alone is treated as evidence that inference will run. */
+static int rudyModelCapabilities(const char* path) {
+    const char* ext = strrchr(path, '.');
+    if (isGgufFile(path)) {
+        GgufModelStats s;
+        if (!ggufReadModelStats(path, &s)) return 1;
+        printf("Rudy Model Capabilities\n"
+               "  Format          : GGUF\n"
+               "  Architecture    : %s\n"
+               "  Parameters      : %llu\n"
+               "  Execution       : llama.cpp GGUF backend (model-specific loading not yet probed)\n"
+               "  Supported status: METADATA_VERIFIED / EXECUTION_CANDIDATE\n"
+               "  Next check      : rudy run-model \"%s\" --prompt \"hello\"\n",
+               s.architecture, (unsigned long long)s.parameters, path);
+        return 0;
+    }
+    if (ext && strcmp(ext, ".onnx") == 0) {
+        OnnxSession* s = onnxSessionCreate(path);
+        if (!s) {
+            fprintf(stderr, "ONNX execution unsupported: %s\n", getOnnxLastError());
+            return 1;
+        }
+        printf("Rudy Model Capabilities\n"
+               "  Format          : ONNX\n"
+               "  Backend         : ONNX Runtime C API, native graph execution\n"
+               "  Model loaded    : yes\n"
+               "  Inputs          : %d (maximum 8)\n"
+               "  Outputs         : %d (maximum 8)\n"
+               "  Tensor support  : float32/64, int32/64; rectangular ranks up to 8\n"
+               "  Status          : SESSION_LOADED (verify shapes/dtypes with an actual forward pass)\n",
+               s->numInputs, s->numOutputs);
+        for (int i = 0; i < s->numInputs; ++i) printf("    input[%d]      : %s\n", i, s->inputNames[i]);
+        for (int i = 0; i < s->numOutputs; ++i) printf("    output[%d]     : %s\n", i, s->outputNames[i]);
+        onnxSessionFree(s);
+        return 0;
+    }
+    if (ext && strcmp(ext, ".rmdl") == 0) {
+        FILE* f = fopen(path, "rb");
+        unsigned char magic[4] = {0};
+        bool valid = f && fread(magic, 1, 4, f) == 4 &&
+                     memcmp(magic, "RMDL", 4) == 0;
+        if (f) fclose(f);
+        if (!valid) {
+            fprintf(stderr, "[ERROR] Invalid or missing RMDL header\n"); return 1;
+        }
+        printf("Rudy Model Capabilities\n"
+               "  Format          : RMDL\n"
+               "  Execution       : Rudy native RMDL path, graph/operator coverage model-specific\n"
+               "  Status          : HEADER_VERIFIED / EXECUTION_NOT_PROBED\n");
+        return 0;
+    }
+    if (ext && strcmp(ext, ".safetensors") == 0) {
+        printf("Rudy Model Capabilities\n"
+               "  Format          : SafeTensors (weights-only container)\n"
+               "  Status          : ARCHITECTURE_UNDETERMINED / INFERENCE_NOT_VERIFIED\n"
+               "  Reason          : weights alone do not specify a runnable model graph/tokenizer\n");
+        return 0;
+    }
+    fprintf(stderr, "[ERROR] Unrecognized model format; no universal execution guarantee: %s\n", path);
+    return 1;
+}
+
+/* Estimate a safe starting configuration, not a VRAM-fitting guarantee.
+ * Quantized GGUF file bytes are only a proxy for mapped model weights.
+ * KV and temporary buffers can exceed the printed estimate. */
+static int rudyModelEdgePlan(const char* path, int argc, const char** argv) {
+    GgufModelStats s;
+    if (!ggufReadModelStats(path, &s)) {
+        fprintf(stderr, "[ERROR] Edge planner currently supports validated GGUF files only\n");
+        return 1;
+    }
+    double ramGiB = 0.0, vramGiB = 0.0;
+    int ctx = s.context > 0 && s.context < 4096 ? (int)s.context : 4096;
+    bool manualRam = false, manualVram = false;
+    uint64_t gpuFreeBytes = 0, gpuTotalBytes = 0;
+    bool gpuMeasured = ggufQueryGpuMemory(&gpuFreeBytes, &gpuTotalBytes);
+    if (gpuMeasured) vramGiB = (double)gpuFreeBytes / 1073741824.0;
+#ifdef _WIN32
+    MEMORYSTATUSEX mem;
+    mem.dwLength = sizeof(mem);
+    if (GlobalMemoryStatusEx(&mem))
+        ramGiB = (double)mem.ullAvailPhys / 1073741824.0;
+#endif
+    for (int i = 4; i < argc; ++i) {
+        const char* option = argv[i];
+        if ((!strcmp(option, "--ram") || !strcmp(option, "--vram") ||
+             !strcmp(option, "--ctx")) && i + 1 < argc) {
+            char* end = NULL;
+            double n = strtod(argv[++i], &end);
+            if (!end || *end != '\0' || !isfinite(n) || n < 0.0) {
+                fprintf(stderr, "[ERROR] Invalid value for %s\n", option); return 1;
+            }
+            if (!strcmp(option, "--ram")) {ramGiB = n; manualRam = true;}
+            else if (!strcmp(option, "--vram")) {vramGiB = n; manualVram = true;}
+            else { if (n < 128.0 || n > 1048576.0) {
+                       fprintf(stderr, "[ERROR] --ctx must be in 128..1048576\n"); return 1;
+                   } ctx = (int)n; }
+        } else {
+            fprintf(stderr, "[ERROR] Unknown/unfinished option: %s\n", option);
+            return 1;
+        }
+    }
+    double weightsGiB = (double)s.fileBytes / 1073741824.0;
+    /* Conservative FP16 KV proxy: K+V, layers*context*embedding, NOT
+       the exact GQA/MLA or quantized KV memory of the runtime backend. */
+    double kvProxyGiB = s.layers && s.embedding ?
+        (2.0 * (double)s.layers * ctx * (double)s.embedding * 2.0 / 1073741824.0) : -1.0;
+    double cpuReserve = 1.0;
+    int gpuLayers = ggufRecommendGpuLayers(&s, ctx, vramGiB);
+    double cpuWeightsGiB = weightsGiB;
+    if (s.layers && gpuLayers > 0) cpuWeightsGiB *= (1.0 - (double)gpuLayers / (double)s.layers);
+    double neededRamProxy = cpuWeightsGiB + cpuReserve +
+                            (gpuLayers ? 0.0 : (kvProxyGiB > 0 ? kvProxyGiB : 0.5));
+    printf("Rudy Edge AI Memory Plan (DRY RUN / no model conversion)\n"
+           "  Model              : %s (%s)\n"
+           "  Weights file       : %.3f GiB (not total resident memory)\n"
+           "  Layers             : %llu\n"
+           "  Context            : %d tokens\n"
+           "  RAM budget         : %s %.2f GiB\n"
+           "  VRAM budget        : %s %.2f GiB\n",
+           path, s.architecture, weightsGiB,
+           (unsigned long long)s.layers, ctx,
+           manualRam ? "specified:" : "available/auto:", ramGiB,
+           manualVram ? "specified:" : (gpuMeasured ? "measured free:" : "unknown:"), vramGiB);
+    if (kvProxyGiB < 0)
+        printf("  KV cache proxy     : unknown (missing model dimensions)\n");
+    else
+        printf("  KV cache proxy     : %.3f GiB (FP16 upper-width approximation; verify runtime)\n",
+               kvProxyGiB);
+    printf("  GPU layer estimate : %d / %llu (fractional file-size heuristic)\n"
+           "  CPU RAM proxy      : %.3f GiB incl. %.1f GiB reserve\n",
+           gpuLayers, (unsigned long long)s.layers, neededRamProxy, cpuReserve);
+    if (ramGiB <= 0.0) {
+        printf("  Assessment         : RAM not measurable; use --ram <free GiB>\n");
+    } else if (neededRamProxy > ramGiB) {
+        printf("  Assessment         : EXCEEDS RAM budget; mmap/SSD paging may be extremely slow\n"
+               "  Suggestion         : reduce context/model size, add RAM, or increase offload\n");
+    } else {
+        printf("  Assessment         : estimated fit only; validate actual process RSS/VRAM/KV\n");
+    }
+    if (s.layers && vramGiB > 0.0)
+        printf("  Suggested command  : rudy serve \"%s\" --ctx %d --gpu-layers %d\n",
+               path, ctx, gpuLayers);
+    else
+        printf("  Suggested command  : rudy serve \"%s\" --ctx %d --gpu-layers 0\n",
+               path, ctx);
+    printf("  Note               : architecture, quantization, KV allocation and OS behavior can change actual memory significantly\n");
+    return 0;
+}
+
 int handleModelCommand(int argc, const char** argv) {
     if (argc < 3) {
         printf("Usage: rudy model <info|run|compress|bench|to-asm|inject-dendritic> <file.rmdl> [options]\n"
@@ -501,6 +658,8 @@ int handleModelCommand(int argc, const char** argv) {
                "       rudy model inject-dendritic <input.rmdl> [-o <out.rmdl>] [--branches <N>] [--alpha <val>]\n\n"
                "Commands:\n"
                "  info <file>        Inspect model architecture, parameters and layers\n"
+               "  capabilities <file>  Explain verified executable backend limits and architecture readiness\n"
+               "  plan <file> [--ram GiB] [--vram GiB] [--ctx N]  Conservative memory plan, no mutation\n"
                "  run <file>         Load model and execute forward inference\n"
                "  compress <in> -o <out> Compress/quantize model to bit0.125, bit0.25, bit0.5, bit1, ternary, int2-8, fp16, bf16, fp32\n"
                "  bench <file>       Benchmark inference latency and throughput\n"
@@ -540,6 +699,8 @@ int handleModelCommand(int argc, const char** argv) {
         else if (strcmp(verb, "svd-lora") == 0 || strcmp(verb, "svd") == 0) isSvd = true;
         else if (strcmp(verb, "train-lora") == 0 || strcmp(verb, "train") == 0) isTrain = true;
         else if (strcmp(verb, "inject-dendritic") == 0 || strcmp(verb, "dendritic") == 0) isInjectDendritic = true;
+        else if (strcmp(verb, "capabilities") == 0) return rudyModelCapabilities(modelPath);
+        else if (strcmp(verb, "plan") == 0 || strcmp(verb, "optimize") == 0) return rudyModelEdgePlan(modelPath, argc, argv);
     }
 
     char resolvedModelPath[1024];
@@ -559,7 +720,23 @@ int handleModelCommand(int argc, const char** argv) {
                 else if (strcmp(argv[i], "--bench") == 0) benchFlag = true;
                 else if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) benchIters = atoi(argv[++i]);
             }
-            return ggufRunModelCli(resolvedModelPath, prompt, benchFlag, benchIters);
+            int layers = -1, ctxSize = 2048, tokens = benchFlag ? 32 : 128;
+            for (int i = 2; i < argc; ++i) {
+                if ((!strcmp(argv[i], "--gpu-layers") || !strcmp(argv[i], "--ctx") ||
+                     !strcmp(argv[i], "--max-tokens")) && i + 1 < argc) {
+                    const char* opt = argv[i];
+                    char* end = NULL;
+                    long value = strtol(argv[++i], &end, 10);
+                    if (!end || *end || value < 0 || value > 1048576) {
+                        fprintf(stderr, "[ERROR] Invalid option value for %s\n", opt); return 1;
+                    }
+                    if (!strcmp(opt, "--gpu-layers")) layers = (int)value;
+                    else if (!strcmp(opt, "--ctx")) ctxSize = (int)value;
+                    else tokens = (int)value;
+                }
+            }
+            return ggufRunModelCli(resolvedModelPath, prompt, benchFlag, benchIters,
+                                   layers, ctxSize, tokens);
         }
     }
 

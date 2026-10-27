@@ -669,8 +669,16 @@ static Value onnxVersionNative(int argCount, Value* args) {
 }
 
 static Value onnxSessionNative(int argCount, Value* args) {
-    const char* modelPath = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "model.onnx";
+    const char* modelPath = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : NULL;
+    if (!modelPath) {
+        runtimeError("onnx.Session requires a model path");
+        return NONE_VAL;
+    }
     OnnxSession* s = onnxSessionCreate(modelPath);
+    if (!s) {
+        runtimeError("%s", getOnnxLastError());
+        return NONE_VAL;
+    }
     ObjDict* sessionDict = newDict();
     push(OBJ_VAL(sessionDict));
     dictSetByCString(sessionDict, "model_path", OBJ_VAL(copyString(s->modelPath, (int)strlen(s->modelPath))));
@@ -682,10 +690,32 @@ static Value onnxSessionNative(int argCount, Value* args) {
 }
 
 static Value onnxRunNative(int argCount, Value* args) {
-    OnnxSession* s = onnxSessionCreate("model.onnx");
-    Value inputs = (argCount >= 1) ? args[0] : NONE_VAL;
-    Value result = onnxSessionRun(s, inputs);
-    onnxSessionFree(s);
+    if (argCount != 2 || !IS_DICT(args[1])) {
+        runtimeError("onnx.run(model_path_or_session, input_dict) requires two arguments");
+        return NONE_VAL;
+    }
+    const char* path = NULL;
+    if (IS_STRING(args[0])) path = AS_CSTRING(args[0]);
+    else if (IS_DICT(args[0])) {
+        Value p = NONE_VAL;
+        if (dictGetByCString(AS_DICT(args[0]), "model_path", &p) && IS_STRING(p))
+            path = AS_CSTRING(p);
+    }
+    if (!path) {
+        runtimeError("onnx.run requires model path or session dictionary from onnx.Session");
+        return NONE_VAL;
+    }
+    OnnxSession* session = onnxSessionCreate(path);
+    if (!session) {
+        runtimeError("%s", getOnnxLastError());
+        return NONE_VAL;
+    }
+    Value result = onnxSessionRun(session, args[1]);
+    onnxSessionFree(session);
+    if (!IS_DICT(result)) {
+        runtimeError("%s", getOnnxLastError());
+        return NONE_VAL;
+    }
     return result;
 }
 
