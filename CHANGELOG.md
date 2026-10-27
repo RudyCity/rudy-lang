@@ -4,6 +4,19 @@
 
 ### Added
 
+- **Honest package registry (Task 49)**: `rudy pkg publish`, `search`, and
+  `verify` no longer fake success — remote registries fail with
+  `NOT_IMPLEMENTED` (exit code 2) instead of printing fabricated `[OK]`
+  upload messages or invented search results, and dependency resolution no
+  longer writes a fabricated SHA-256 (records `UNVERIFIED` instead). A real
+  local-directory registry workflow replaces the theater:
+  `pkgBuildPackageArchive` packs a deterministic `RDYPKG1` archive with
+  read-back hash confirmation, publish writes it under
+  `$RUDY_REGISTRY/<name>/<version>/` with metadata, install verifies the
+  SHA-256 before unpacking and marks the lockfile checksum verified, and
+  `pkg verify` recomputes checksums against installed artifacts (corruption
+  is rejected). Negative tests plus the full publish/install/lock/verify
+  roundtrip live in `tests/test_suite_pkg_registry.c`.
 - **Talk slide deck (Task 48)**: `blog/talk-slides.md`, a Marp-format
   presentation-ready deck (~30 slides with speaker notes) built from the
   Task 47 talk-package outline — the zero-dependency thesis with the

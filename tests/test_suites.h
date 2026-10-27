@@ -223,6 +223,7 @@ void testDendriticArchSuite(void);
 void testDendriticEcosystemSuite(void);
 void testGgufDendriticSuite(void);
 void testModelCompressionSuite(void);
+void testPkgRegistrySuite(void); /* Task 49: registry honesty + roundtrip */
 
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);

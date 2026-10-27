@@ -14,12 +14,36 @@ layout**, and the **resolution algorithm** the tool uses.
 | `rudy pkg add <package>` | Install package (with auto polyglot ecosystem delegation). | `rudy pkg add npm:express`<br>`rudy pkg add pip:requests` |
 | `rudy pkg install` | Install all dependencies listed in project manifest. | `rudy pkg install` |
 | `rudy pkg list` | List all locally installed packages under `rudy_modules/`. | `rudy pkg list` |
-| `rudy pkg search <query>`| Search the central package registry for matching packages. | `rudy pkg search torch` |
+| `rudy pkg search <query>`| Search a **local** registry directory (`RUDY_REGISTRY`). Remote search is NOT_IMPLEMENTED (exit 2) rather than fabricated. | `RUDY_REGISTRY=./registry rudy pkg search torch` |
 | `rudy pkg lock` | Resolve dependencies with PubGrub solver and write `rudy.lock`. | `rudy pkg lock` |
-| `rudy pkg verify` | Verify SHA-256 integrity checksums in `rudy.lock`. | `rudy pkg verify` |
+| `rudy pkg verify` | Recompute and verify SHA-256 checksums in `rudy.lock` against installed artifacts; missing or corrupted artifacts fail loudly. | `rudy pkg verify` |
 | `rudy pkg remove <name>` | Delete `rudy_modules/<name>/`. | `rudy pkg remove my_pkg` |
 | `rudy pkg run <script>` | Run a defined task or script in package manifest. | `rudy pkg run start` |
-| `rudy pkg publish` | Bundle and publish package to the Rudy Global Registry. | `rudy pkg publish` |
+| `rudy pkg publish` | Pack the package (`RDYPKG1`, SHA-256 read-back verified) into the local registry at `RUDY_REGISTRY`. Remote publishing is NOT_IMPLEMENTED (exit 2) - no fake success. | `RUDY_REGISTRY=./registry rudy pkg publish` |
+
+### Registry reality: local is real, remote is honestly NOT_IMPLEMENTED (Task 49)
+
+The tooling previously printed success-looking output for `publish` and
+`search` without performing any upload - a false-positive success. Since
+Task 49 honesty is enforced by construction:
+
+- **Remote registries** (`https://...`, or no registry configured) fail with
+  exit code **2** (`NOT_IMPLEMENTED`) and an explicit stderr explanation.
+  Nothing is fabricated.
+- **Local registries are fully real.** Point `RUDY_REGISTRY` at a directory:
+
+  ```powershell
+  $env:RUDY_REGISTRY = "./registry"
+  rudy pkg publish            # packs RDYPKG1 archive, read-back SHA-256 verified
+  mkdir demo; cd demo
+  rudy pkg add hello_pkg      # downloads, verifies SHA-256, unpacks, updates rudy.lock
+  rudy pkg verify             # recomputes checksums; corruption fails loudly
+  ```
+
+- Lockfiles record `UNVERIFIED` until an artifact is actually installed from
+  a registry; `pkg install` then replaces the marker with the verified hash.
+- The `RDYPKG1` archive stores each file with its size; publish re-reads the
+  written archive and re-hashes it as the upload confirmation.
 
 ## `rudy_package.json` — manifest
 

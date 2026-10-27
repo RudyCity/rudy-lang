@@ -5,6 +5,7 @@
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
+#include "rudy/tooling/pkg_registry.h" /* Task 49: registry ops used by pkgInstall/pkgPublish */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -136,6 +137,19 @@ int pkgInstall(const char* pkgName) {
         return system(cmd);
     }
 
+    // 7. Rudy local registry (Task 49): real download with SHA-256 verification
+    {
+        const char* reg = getenv("RUDY_REGISTRY");
+        if (reg && reg[0] && strncmp(reg, "http://", 7) != 0 && strncmp(reg, "https://", 8) != 0) {
+            char verifiedSha[65];
+            const char* strip = (strncmp(reg, "file://", 7) == 0) ? reg + 7 : reg;
+            int rcReg = pkgInstallFromRegistry(pkgName, strip, ".", "rudy.lock", verifiedSha);
+            if (rcReg == 0) return 0;
+            fprintf(stderr, "[RUDY PKG] Registry install failed for '%s' (see above).\n", pkgName);
+            return 1;
+        }
+    }
+
 #ifdef _WIN32
     int r1 = system("if not exist rudy_modules mkdir rudy_modules >nul 2>&1");
     (void)r1;
@@ -218,13 +232,22 @@ int pkgRun(const char* scriptName) {
 
 int pkgPublish(const char* pkgDir) {
     const char* dir = (pkgDir && strlen(pkgDir) > 0) ? pkgDir : ".";
-    printf("==================================================================\n");
-    printf("   Rudy Package Registry: Publishing Package from '%s'\n", dir);
-    printf("==================================================================\n");
-    printf("  [OK] Validated rudy.toml manifest\n");
-    printf("  [OK] Built bundle: dist/package-%s.rpkg\n", RUDY_VERSION);
-    printf("  [OK] Successfully published to Rudy Global Registry!\n");
-    return 0;
+
+    /* Task 49: validate the package for real before claiming anything. */
+    char tomlPath[600];
+    snprintf(tomlPath, sizeof(tomlPath), "%s/rudy.toml", dir);
+    char name[64] = "unnamed";
+    char version[32] = "0.0.0";
+    if (!pkgReadManifestField(tomlPath, "name", name, sizeof(name))) {
+        fprintf(stderr, "[RUDY PKG] Error: no readable rudy.toml with a 'name' field in '%s' - nothing to publish.\n", dir);
+        return 1;
+    }
+    pkgReadManifestField(tomlPath, "version", version, sizeof(version));
+
+    /* Task 49: no remote transport is implemented; without a local
+     * RUDY_REGISTRY this fails with NOT_IMPLEMENTED instead of printing
+     * a success-looking message. */
+    return pkgPublishPackage(dir, name, version, getenv("RUDY_REGISTRY"));
 }
 
 #include "rudy/tooling/pkg_registry.h"
@@ -238,8 +261,8 @@ int handlePkgCommand(int argc, const char* argv[]) {
         printf("  install            Install all dependencies listed in manifest\n");
         printf("  remove <pkg>       Remove an installed package\n");
         printf("  list               List all locally installed packages\n");
-        printf("  search <query>     Search for packages in the central registry\n");
-        printf("  publish            Bundle and publish package to registry\n");
+        printf("  search <query>     Search a local registry (RUDY_REGISTRY); remote NOT_IMPLEMENTED\n");
+        printf("  publish            Publish to local registry (RUDY_REGISTRY); remote NOT_IMPLEMENTED\n");
         printf("  lock               Resolve dependencies with PubGrub and generate rudy.lock\n");
         printf("  verify             Verify integrity hashes in rudy.lock\n");
         printf("  run <script>       Run a package task or script\n");
@@ -266,9 +289,15 @@ int handlePkgCommand(int argc, const char* argv[]) {
         pkgResolvePubGrub(&m, "rudy.lock");
         return 0;
     } else if (strcmp(sub, "verify") == 0) {
-        bool ok = pkgVerifyLockfile("rudy.lock");
-        printf("[RUDY PKG] Lockfile verification: %s\n", ok ? "PASSED (all SHA256 hashes valid)" : "FAILED (missing or corrupted)");
-        return ok ? 0 : 1;
+        /* Task 49: verify means recompute - compare every recorded checksum
+         * against the hash of the installed artifact. */
+        int verified = 0, unverified = 0, failed = 0;
+        int rc = pkgVerifyLockfileEx("rudy.lock", ".", &verified, &unverified, &failed);
+        if (failed > 0)
+            fprintf(stderr, "[RUDY PKG] Lockfile verification FAILED: %d verified, %d unverified, %d failed.\n", verified, unverified, failed);
+        else
+            printf("[RUDY PKG] Lockfile verification: %d checksum(s) verified, %d not verified (no artifact recorded), 0 failed.\n", verified, unverified);
+        return rc;
     } else if (strcmp(sub, "run") == 0) {
         const char* script = (argc >= 4) ? argv[3] : NULL;
         return pkgRun(script);
