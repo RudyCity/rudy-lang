@@ -2,6 +2,7 @@
 #include "rudy/core/exceptions.h"
 #include "rudy/core/diagnostic.h"
 #include "rudy/web/http_server.h"
+#include "rudy/web/react_server_actions.h"
 #include "rudy/polyglot/python_bridge.h"
 #include "rudy/ai/llama_engine.h"
 
@@ -227,6 +228,10 @@ void freeVM(void) {
     freeJsEngine();
     freeFlutterBridge();
     pyResetBridge();
+    /* Task 51: C-static registries hold GC objects from THIS VM's heap; drop
+     * them here or the next VM's markRoots reads freed memory (heap-use-
+     * after-free found by the Task 50 ASan leg). */
+    reactResetServerActionRegistry();
     validateObjects("in freeVM before freeTable");
     freeTable(&vm.globals);
     freeTable(&vm.strings);

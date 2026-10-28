@@ -136,3 +136,55 @@ The ASan runtime DLL (`clang_rt.asan_dynamic-x86_64.dll`,
 `build-asan/Release/rudy_test.exe` (most reliable) or prepend its directory
 to `PATH`. Without it the binary exits with `0xC0000135`
 (STATUS_DLL_NOT_FOUND) — distinct from a test failure.
+
+## Resolution (Task 51, 28 October 2026): cross-VM static registry lifetime
+
+Root cause confirmed and fixed: the react server-action registry
+(`src/web/react_server_actions.c`) is a C-static `Table` whose keys and
+values are GC objects allocated in the current VM's heap. `freeVM()`
+released the whole heap but left the entries in place, so the next VM's
+first collection reached the freed objects through `markRoots` ->
+`markTable` (the KI-27/T33 root-marking that keeps the registry alive is
+also what made the stale read observable). The ASan allocation/free/use
+trio maps exactly onto that path: `reactServerActionNative` (allocate the
+action id) -> the previous suite's `freeVM` (free) -> the next suite's
+`initVM`-time collection (use).
+
+Fix (post-`b15dbdf`):
+- `reactResetServerActionRegistry()` drops the entries at VM teardown;
+  the registry re-initializes lazily on next use.
+- `stopHttpServer()` clears the static router root `s_currentRouter` -
+  the only other C-static holder that `markRoots` marks (same bug class;
+  latent via the background-server teardown path).
+- `rmdlGetModelInfo()` (and its streaming twin in the same file)
+  terminate the metadata buffer unconditionally - with
+  `metadataLen == 0` the old guard left a `malloc(1)` buffer
+  uninitialized and the info-dict `strlen` read past the allocation
+  (heap-buffer-overflow, the second ASan finding, exposed by the first
+  post-fix attempt at `testRmdlNoExecSuite`).
+- New `testVmRegistryLifecycleSuite` forces the sequence
+  deterministically: register server actions, teardown, collect garbage,
+  allocation churn, re-register into the reset registry.
+
+Result: ASan full-suite runs pass twice consecutively post-fix (223/223
+suites each, including the new suite), and the release leg passes
+223/223 suites with CPython differential fuzz parity 100% (90/90).
+
+The first post-registry-fix attempt honestly still failed - at
+`testRmdlNoExecSuite`, with the heap-buffer-overflow above (evidence
+`20261028T030903Z-asan-fix1`). After the rmdl fix, sweep
+`20261028T031820Z-asan-fix1` and `20261028T032146Z-asan-fix2` are green
+back-to-back (223/223 suites each, zero sanitizer reports), and release
+sweep `20261028T032438Z-release` passes all 9 gates including CPython
+differential fuzz parity 100% (90/90). The red evidence directory is
+kept on purpose: it is the record of what the sanitizer gate is for.
+
+Remaining static-holder audit (documented follow-up, not waived): the
+cached statics in `src/ai/ai_rsi_dpo.c` (dict-key `ObjString*` cache),
+`src/stdlib/builtin_stdlib_itertools.c` (class caches),
+`src/stdlib/orm.c` (last-created handles) and `src/runtime/jit.c`
+(`g_recFn`) hold GC objects across VM lifetimes but are NOT marked by
+`markRoots` and see no cross-VM read in the current suite set - the
+Task 50/51 ASan runs prove no such read fires today. If a future suite
+touches these across VM lifetimes, they need the same reset treatment as
+the registry above.

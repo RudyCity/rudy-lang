@@ -422,6 +422,7 @@ add_executable(rudy_test
     tests/test_suite_gguf_dendritic.c
     tests/test_suite_model_compression.c
     tests/test_suite_pkg_registry.c # Task 49: registry honesty + roundtrip
+    tests/test_suite_vm_registry_lifecycle.c # Task 51: cross-VM static registry lifetime
     tests/test_version_sync.c)
 
 if(WIN32)

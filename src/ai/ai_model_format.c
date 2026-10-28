@@ -814,8 +814,16 @@ Value rmdlLoadModel(const char* filepath) {
 
     // Read metadata
     char* metaBuf = (char*)malloc((size_t)header.metadataLen + 1);
-    if (metaBuf && header.metadataLen > 0) {
-        size_t metaGot = fread(metaBuf, 1, (size_t)header.metadataLen, f);
+    if (metaBuf) {
+        size_t metaGot = 0;
+        if (header.metadataLen > 0) {
+            metaGot = fread(metaBuf, 1, (size_t)header.metadataLen, f);
+        }
+        /* Task 51: terminate unconditionally - with metadataLen == 0 the
+         * old guard skipped the write and left the malloc(1) buffer
+         * uninitialized, so keyStr(metaBuf) strlen-read past the
+         * allocation (ASan heap-buffer-overflow in rmdlGetModelInfo,
+         * found by the asan-fix1 gate sweep at testRmdlNoExecSuite). */
         metaBuf[metaGot] = '\0';
     }
 
@@ -1468,8 +1476,16 @@ Value rmdlGetModelInfo(const char* filepath) {
     }
 
     char* metaBuf = (char*)malloc((size_t)header.metadataLen + 1);
-    if (metaBuf && header.metadataLen > 0) {
-        size_t metaGot = fread(metaBuf, 1, (size_t)header.metadataLen, f);
+    if (metaBuf) {
+        size_t metaGot = 0;
+        if (header.metadataLen > 0) {
+            metaGot = fread(metaBuf, 1, (size_t)header.metadataLen, f);
+        }
+        /* Task 51: terminate unconditionally - with metadataLen == 0 the
+         * old guard skipped the write and left the malloc(1) buffer
+         * uninitialized, so keyStr(metaBuf) strlen-read past the
+         * allocation (ASan heap-buffer-overflow in rmdlGetModelInfo,
+         * found by the asan-fix1 gate sweep at testRmdlNoExecSuite). */
         metaBuf[metaGot] = '\0';
     }
     fclose(f);

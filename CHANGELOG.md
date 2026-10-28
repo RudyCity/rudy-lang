@@ -4,6 +4,21 @@
 
 ### Added
 
+- **GC-safe cross-VM registries (Task 51)**: fixed the heap-use-after-free
+  found by the first Task 50 ASan run - the C-static react server-action
+  registry kept `ObjString` keys and closures from a torn-down VM heap, and
+  the next VM's first collection read them through `markRoots`. `freeVM()`
+  now drops the registry via `reactResetServerActionRegistry()`, and
+  `stopHttpServer()` clears the static router root (same bug class,
+  latent).   A second latent finding surfaced on the first green attempt and is
+  fixed too: `rmdlGetModelInfo` left its `malloc(metadataLen + 1)`
+  metadata buffer unterminated when `metadataLen == 0`, so the info-dict
+  strlen read past a 1-byte allocation (heap-buffer-overflow; both call
+  sites patched). New `testVmRegistryLifecycleSuite` forces the register /
+  teardown / collect / churn / re-register sequence deterministically;
+  ASan full-suite runs pass twice in a row and the release leg passes
+  223/223 suites with fuzz parity 100% (90/90).
+
 - **Local gate sweep runner (Task 50)**: new `tools/dev/run_local_gates.py`
   runs the full local gate leg in one command - focused suites, LSP/DAP
   selftests, the 222-suite run, optional CPython differential fuzz parity,

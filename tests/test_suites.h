@@ -224,6 +224,7 @@ void testDendriticEcosystemSuite(void);
 void testGgufDendriticSuite(void);
 void testModelCompressionSuite(void);
 void testPkgRegistrySuite(void); /* Task 49: registry honesty + roundtrip */
+void testVmRegistryLifecycleSuite(void); /* Task 51: cross-VM static registry lifetime */
 
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);

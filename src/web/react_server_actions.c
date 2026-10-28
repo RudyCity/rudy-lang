@@ -28,6 +28,17 @@ static bool serverActionRegistryInitialized = false;
 Table* reactGetServerActionRegistry(void) {
     return &serverActionRegistry;
 }
+
+/* Task 51: the registry is a C-static Table whose keys/values are GC objects
+ * allocated in the CURRENT VM's heap. freeVM() releases that whole heap, so
+ * the entries must be dropped at teardown or the next VM's markRoots (KI-27/
+ * T33 marks this table) reads freed memory - the heap-use-after-free found
+ * by the Task 50 ASan leg (suite 200/222). Re-registration after a reset
+ * lazily re-initializes the table via ensureRegistryInit(). */
+void reactResetServerActionRegistry(void) {
+    freeTable(&serverActionRegistry);
+    serverActionRegistryInitialized = false;
+}
 static uint32_t suspenseCounter = 1000;
 static char activeHeadBuffer[4096] = "";
 

@@ -12,6 +12,9 @@ extern "C" {
 // Registers Server Actions, Suspense Streaming SSR, and Head Hoisting into the 'react' module
 void registerReactServerActions(ObjModule* reactMod);
 
+/* Task 51: drop all registry entries at VM teardown (see react_server_actions.c). */
+void reactResetServerActionRegistry(void);
+
 Value reactServerActionNative(int argCount, Value* args);
 Value reactDispatchActionNative(int argCount, Value* args);
 Value reactRenderToStreamNative(int argCount, Value* args);

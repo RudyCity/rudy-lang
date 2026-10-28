@@ -927,6 +927,11 @@ void stopHttpServer(void) {
         CLOSE_SOCKET(s);
     }
     s_isHttpListening = false;
+    /* Task 51: the router dict lives in the VM heap; once the server is
+     * down the static root must go, or the next VM's markRoots (via
+     * getHttpServerRouter) marks a stale object from a previous VM
+     * lifetime. */
+    s_currentRouter = NONE_VAL;
 #ifdef _WIN32
     if (s_bgServerThread != NULL) {
         WaitForSingleObject(s_bgServerThread, 1500);
