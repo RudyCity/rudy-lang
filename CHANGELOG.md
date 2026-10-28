@@ -4,6 +4,18 @@
 
 ### Added
 
+- **Local gate sweep runner (Task 50)**: new `tools/dev/run_local_gates.py`
+  runs the full local gate leg in one command - focused suites, LSP/DAP
+  selftests, the 222-suite run, optional CPython differential fuzz parity,
+  root-artifact cleanup (dry-run then apply) and a `git status` tree check -
+  writing per-gate logs, a GRAND_PLAN section 9 evidence summary and SHA256
+  checksums under `build/reports/local-gates/`. The release leg is green on
+  `c6ff726` (222/222 suites, fuzz parity 100% 90/90, cleanup 0 errors, tree
+  unchanged); the first MSVC `/fsanitize=address` full-suite configuration
+  exposed an intermittent heap-use-after-free in nursery GC marking during
+  `initVM` - recorded honestly in `docs/local-gates.md` (gate FAIL until
+  fixed).
+
 - **Honest package registry (Task 49)**: `rudy pkg publish`, `search`, and
   `verify` no longer fake success — remote registries fail with
   `NOT_IMPLEMENTED` (exit code 2) instead of printing fabricated `[OK]`

@@ -60,3 +60,6 @@ build_*/
 
 # Generated test directory (archive with tools/dev/cleanup_root_artifacts.py)
 /rudy_glob_test_tmp/
+
+# Local AddressSanitizer build directory (Task 50 gate evidence)
+/build-asan/
