@@ -4,6 +4,18 @@
 
 ### Added
 
+- **Serving, quantization and tri-benchmark gates (Task 52)**:
+  three stdlib-only gates close the agent-actionable legs of
+  GRAND_PLAN priority D - a seeded HTTP parser/protocol fuzzer for
+  `rudy serve` (`tools/dev/fuzz_serve_parser.py`), a multi-dtype
+  end-to-end gate covering every advertised `.rmdl` precision
+  (int4/q8_0/bf16/fp32 via `compress-model`, each served and exercised
+  through health, models, embeddings and SSE streaming;
+  `tools/dev/verify_p2_7_quant_serving.py`), and a repeatable
+  tri-benchmark (GGUF vs RMDL vs exported GGUF) that rewrites
+  `benchmarks/benchmark_report_tri_qwen25_05b.md` with dated
+  measurements and honest caveats (`tools/dev/run_tri_benchmark.py`).
+  See `docs/serving-gates.md`.
 - **GC-safe cross-VM registries (Task 51)**: fixed the heap-use-after-free
   found by the first Task 50 ASan run - the C-static react server-action
   registry kept `ObjString` keys and closures from a torn-down VM heap, and
