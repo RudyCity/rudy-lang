@@ -81,3 +81,36 @@ All three gates are stdlib-only Python, run against a freshly built
 `build/Release/rudy.exe`, and leave the repository tree unchanged
 (evidence under gitignored `build/reports/`, the tri-benchmark Markdown
 report being the single committed artifact).
+
+## Known finding (Task 52, run 1)
+
+The multi-dtype gate's first full run surfaced a severe compressor bug:
+`rudy compress-model --quant int4|int8|bf16|fp32` produced outputs 12x to
+90x the 479 MB input (int4 5.3 GB, int8 10.6 GB, bf16 21.3 GB, fp32 above
+40 GB and still growing when the run was stopped to protect the drive,
+which had 25 GB free). Output size scales with the target bit width at a
+constant ~17x element inflation, and the CLI reports the output size as
+"-1 bytes" while still printing "COMPRESSION COMPLETED SUCCESSFULLY" (a
+32-bit `ftell` overflow on files above 2 GiB). The gguf-to-rmdl `convert`
+path is unaffected (479 MB output in 7.3 s). The gates carry a disk
+pre-flight (minimum 20 GB free) and a size-sanity guard (abort above 2.5x
+input) so a recurrence fails loudly instead of filling the drive; the raw
+run log is preserved at
+`build/reports/quant_serving/p27_run1_killed_disk_guard.log`.
+
+## Resolution (Task 53)
+
+Fixed. Three defects compounded: the exporter's per-layer slot scan
+re-exported aliased tensors once per slot per layer (no cross-layer
+dedup - 394 tensors / 11.4G elements exported from a 630M-parameter
+model), the GGUF converter wrote layer-table indices that bound the
+wrong tensors and left unset slots aliasing tensor 0, and the CLI
+reported sizes through a 32-bit `ftell`. The writer now collects the
+canonical state_dict first and rebinds every aliasing slot to the
+existing entry, the converter resolves layer->tensor indices by name,
+sizes are 64-bit, and `tests/test_suite_model_compression.c` gained a
+sixth pillar that pins the contract (3 tensors / 1516 elements where
+the bug emitted 8 / 1596). A full P2-7 multi-dtype run on the fixed
+build passes: int4, int8, bf16 and fp32 artifacts are size-sane and
+serve end-to-end (health, models, embeddings, SSE stream) - dated
+evidence under `build/reports/quant_serving/`.

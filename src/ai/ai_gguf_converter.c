@@ -55,6 +55,15 @@ typedef struct {
     uint64_t rmdlOffset;
 } GgufInternalTensor;
 
+/* Task 53: resolve a tensor table index by exact name (-1 when absent). */
+static int32_t ggufFindTensorIdx(const GgufInternalTensor* tensors, uint32_t count,
+                                 const char* name) {
+    for (uint32_t t = 0; t < count; t++) {
+        if (strcmp(tensors[t].name, name) == 0) return (int32_t)t;
+    }
+    return -1;
+}
+
 static uint32_t adler32Checksum(const void* data, size_t len) {
     const uint8_t* bytes = (const uint8_t*)data;
     uint32_t a = 1, b = 0;
@@ -462,12 +471,36 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
     if (sLayers) {
+        /* Task 53: resolve layer->tensor indices by NAME. The old code wrote
+         * weightTensorIdx = b (layer position), but the tensor table follows
+         * GGUF order (output.weight first, token_embd second, blk.N.* after),
+         * so every block bound the WRONG tensor, and unset slots kept the
+         * calloc-zero index 0 - aliasing tensor 0 into every bias/mean/var
+         * slot of the reloaded model, which then multiplied the export. */
+        int32_t embIdx = ggufFindTensorIdx(tensors, convertedTensors, "token_embd.weight");
+        int32_t lmIdx = ggufFindTensorIdx(tensors, convertedTensors, "output.weight");
         strcpy(sLayers[0].typeName, "Embedding"); sLayers[0].inFeatures = (int32_t)vocabSize; sLayers[0].outFeatures = (int32_t)embeddingLength;
+        sLayers[0].weightTensorIdx = embIdx;
+        sLayers[0].biasTensorIdx = -1; sLayers[0].meanTensorIdx = -1; sLayers[0].varTensorIdx = -1;
         for (uint32_t b = 1; b <= blockCount; b++) {
-            strcpy(sLayers[b].typeName, "TransformerBlock"); sLayers[b].inFeatures = sLayers[b].outFeatures = (int32_t)embeddingLength; sLayers[b].weightTensorIdx = (int32_t)b;
+            strcpy(sLayers[b].typeName, "TransformerBlock"); sLayers[b].inFeatures = sLayers[b].outFeatures = (int32_t)embeddingLength;
+            char wName[128];
+            snprintf(wName, sizeof(wName), "blk.%d.attn_q.weight", (int)(b - 1));
+            int32_t wi = ggufFindTensorIdx(tensors, convertedTensors, wName);
+            if (wi < 0) {
+                char pfx[64];
+                snprintf(pfx, sizeof(pfx), "blk.%d.", (int)(b - 1));
+                size_t pfxLen = strlen(pfx);
+                for (uint32_t t = 0; t < convertedTensors && wi < 0; t++) {
+                    if (strncmp(tensors[t].name, pfx, pfxLen) == 0) wi = (int32_t)t;
+                }
+            }
+            sLayers[b].weightTensorIdx = wi;
+            sLayers[b].biasTensorIdx = -1; sLayers[b].meanTensorIdx = -1; sLayers[b].varTensorIdx = -1;
         }
         strcpy(sLayers[totalRmdlLayers - 1].typeName, "Linear"); sLayers[totalRmdlLayers - 1].inFeatures = (int32_t)embeddingLength; sLayers[totalRmdlLayers - 1].outFeatures = (int32_t)vocabSize;
-        sLayers[totalRmdlLayers - 1].weightTensorIdx = (int32_t)(convertedTensors > 0 ? convertedTensors - 1 : 0);
+        sLayers[totalRmdlLayers - 1].weightTensorIdx = lmIdx;
+        sLayers[totalRmdlLayers - 1].biasTensorIdx = -1; sLayers[totalRmdlLayers - 1].meanTensorIdx = -1; sLayers[totalRmdlLayers - 1].varTensorIdx = -1;
     }
 
     uint32_t graphLen = (uint32_t)(totalRmdlLayers * sizeof(GgufSerializedLayer) +

@@ -478,15 +478,24 @@ static int rmdlCompressCli(const char* inPath, const char* outPath, const char* 
 
     FILE* fIn = fopen(inPath, "rb");
     FILE* fOut = fopen(outPath, "rb");
-    long inSize = 0, outSize = 0;
-    if (fIn) { fseek(fIn, 0, SEEK_END); inSize = ftell(fIn); fclose(fIn); }
-    if (fOut) { fseek(fOut, 0, SEEK_END); outSize = ftell(fOut); fclose(fOut); }
+    /* Task 53: 64-bit file sizes - 32-bit ftell/long wraps to -1 above
+     * 2 GiB, which made compress-model print
+     * "Compressed Size : -0.00 MB (-1 bytes)" while still reporting
+     * COMPRESSION COMPLETED SUCCESSFULLY. */
+    long long inSize = 0, outSize = 0;
+#ifdef _MSC_VER
+    if (fIn) { fseek(fIn, 0, SEEK_END); inSize = _ftelli64(fIn); fclose(fIn); }
+    if (fOut) { fseek(fOut, 0, SEEK_END); outSize = _ftelli64(fOut); fclose(fOut); }
+#else
+    if (fIn) { fseek(fIn, 0, SEEK_END); inSize = ftello(fIn); fclose(fIn); }
+    if (fOut) { fseek(fOut, 0, SEEK_END); outSize = ftello(fOut); fclose(fOut); }
+#endif
 
     double ratio = (inSize > 0) ? ((double)outSize / (double)inSize) * 100.0 : 100.0;
     double saved = 100.0 - ratio;
 
-    printf("  Original Size   : %.2f MB (%ld bytes)\n"
-           "  Compressed Size : %.2f MB (%ld bytes)\n"
+    printf("  Original Size   : %.2f MB (%lld bytes)\n"
+           "  Compressed Size : %.2f MB (%lld bytes)\n"
            "  Size Reduction  : %.1f%% saved (ratio: %.2fx compression)\n"
            "  Processing Time : %.2f ms\n"
            "  Status          : COMPRESSION COMPLETED SUCCESSFULLY\n"

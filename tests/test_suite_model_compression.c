@@ -1,5 +1,7 @@
 #include "test_suites.h"
 #include "rudy/ai/ai_model_format.h"
+#include "rudy/core/object.h"
+#include "rudy/runtime/vm.h"
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_rmdl_prune.h"
 #include "rudy/ai/ai_rmdl_lowrank.h"
@@ -244,8 +246,177 @@ static void testKvCacheCompressionPillar(void) {
     printf("  [PASS] INT8 KV Cache Activation Compression Verified (Memory Reduction: %.1f%%)\n", memSavings);
 }
 
+/* Mirror of ai_model_format.c's SerializedLayer (the struct lives in the
+ * .c file, not the public header) - the regression needs its size to seek
+ * from the header to the tensor descriptor table. Keep field order in
+ * sync with ai_model_format.c. */
+typedef struct {
+    char typeName[64];
+    int32_t inFeatures;
+    int32_t outFeatures;
+    uint8_t hasBias;
+    double eps;
+    double momentum;
+    double dropoutP;
+    int32_t weightTensorIdx;
+    int32_t biasTensorIdx;
+    int32_t meanTensorIdx;
+    int32_t varTensorIdx;
+} T53SerializedLayerMirror;
+
 /* ============================================================================
- * 6. Master Test Suite Entrypoint
+ * 6. Pillar 6 (Task 53): compress-model writer dedup regression.
+ *
+ * Loaded GGUF-origin models alias ONE ObjTensor across many layer slots
+ * (the converter layer table left unset slots at index 0, so every
+ * layer's bias/mean/var pointed at the first tensor). The exporter's
+ * per-layer slot scan used to add that tensor once per slot per layer
+ * with no cross-layer dedup: compressing the 630M-parameter qwen2.5-0.5b
+ * emitted 394 tensors / 11.4G elements and wrote a 5.7 GB int4 file that
+ * still reported "COMPRESSION COMPLETED SUCCESSFULLY" (the size print
+ * itself wrapped to -1 via 32-bit ftell). Contract pinned here:
+ *   - every distinct tensor is exported exactly once,
+ *   - real state_dict names win over synthetic layer_N_* names,
+ *   - the roundtrip preserves tensor count, names and element counts,
+ *   - compressing the exported file stays sane (same 3 tensors).
+ * ============================================================================ */
+static void testCompressWriterDedupPillar(void) {
+    printf("  [PILLAR 6] Verifying compress-model writer dedup (shared tensors exported once)...\n");
+
+    /* The test runner never calls initVM (test_suite_1.c initializes it per
+     * test - same pattern here): newTensor/newDict push on the VM stack, and
+     * pushing with an uninitialized VM segfaults (ASan: memcpy-to-NULL in
+     * growStack from newTensor). */
+    initVM();
+
+    int64_t shapeA[1] = { 1000 };
+    int64_t shapeB[1] = { 16 };
+    int64_t shapeC[1] = { 500 };
+    /* Root each object on the VM stack IMMEDIATELY: newTensor/newDict push
+     * + pop internally, so a returned object is unrooted until the caller
+     * roots it - any allocation in that window can trigger a collection
+     * and free it (Task 53 segfault in the first attempt). */
+    ObjTensor* A = newTensor(1, shapeA); push(OBJ_VAL(A));
+    ObjTensor* B = newTensor(1, shapeB); push(OBJ_VAL(B));
+    ObjTensor* C = newTensor(1, shapeC); push(OBJ_VAL(C));
+    TEST_ASSERT(A && B && C);
+    for (int64_t i = 0; i < A->totalElements; i++) A->data[i] = 0.001 * (double)(i % 13);
+    for (int64_t i = 0; i < B->totalElements; i++) B->data[i] = 0.02 * (double)i;
+    for (int64_t i = 0; i < C->totalElements; i++) C->data[i] = -0.03 * (double)i;
+
+    /* Two layers sharing B across weight/bias/mean/var slots - the exact
+     * aliasing shape the GGUF loader produces for unset layer slots. */
+    ObjDict* l0 = newDict(); push(OBJ_VAL(l0));
+    ObjDict* l1 = newDict(); push(OBJ_VAL(l1));
+    dictSetByCString(l0, "weight", OBJ_VAL(A));
+    dictSetByCString(l0, "bias", OBJ_VAL(B));
+    dictSetByCString(l0, "running_mean", OBJ_VAL(B));
+    dictSetByCString(l0, "running_var", OBJ_VAL(B));
+    dictSetByCString(l1, "weight", OBJ_VAL(C));
+    dictSetByCString(l1, "bias", OBJ_VAL(B));
+    dictSetByCString(l1, "running_mean", OBJ_VAL(B));
+    dictSetByCString(l1, "running_var", OBJ_VAL(B));
+
+    ObjList* layers = newList(); push(OBJ_VAL(layers));
+    listAppend(layers, OBJ_VAL(l0));
+    listAppend(layers, OBJ_VAL(l1));
+
+    ObjDict* sd = newDict(); push(OBJ_VAL(sd));
+    dictSetByCString(sd, "a_w", OBJ_VAL(A));
+    dictSetByCString(sd, "shared_b", OBJ_VAL(B));
+    dictSetByCString(sd, "c_w", OBJ_VAL(C));
+
+    ObjDict* model = newDict(); push(OBJ_VAL(model));
+    dictSetByCString(model, "layers", OBJ_VAL(layers));
+    dictSetByCString(model, "state_dict", OBJ_VAL(sd));
+
+    const char* path = "build/t53_compress_dedup.rmdl";
+    remove(path);
+    TEST_ASSERT(rmdlExportModelEx(model, path, NULL, RMDL_FLAG_INT4));
+
+    FILE* f = fopen(path, "rb");
+    TEST_ASSERT(f != NULL);
+    RmdlHeader h;
+    TEST_ASSERT(fread(&h, sizeof(RmdlHeader), 1, f) == 1);
+    /* Pre-fix this suite exported 8 tensors / 1596 elements (the shared
+     * tensor re-exported once per slot per layer). Contract: 3 / 1516. */
+    TEST_ASSERT(h.tensorCount == 3);
+    TEST_ASSERT(h.totalElements == 1000 + 16 + 500);
+    uint64_t expectWeights = rmdlCalculateTensorWeightBytes(1000, RMDL_FLAG_INT4)
+                           + rmdlCalculateTensorWeightBytes(16, RMDL_FLAG_INT4)
+                           + rmdlCalculateTensorWeightBytes(500, RMDL_FLAG_INT4);
+    TEST_ASSERT(h.weightsLen == expectWeights);
+
+    TEST_ASSERT(fseek(f, (long)(sizeof(RmdlHeader) + h.metadataLen
+                               + (size_t)h.layerCount * sizeof(T53SerializedLayerMirror)), SEEK_SET) == 0);
+    for (uint32_t t = 0; t < h.tensorCount; t++) {
+        uint32_t nl = 0;
+        TEST_ASSERT(fread(&nl, sizeof(uint32_t), 1, f) == 1 && nl > 0 && nl < 128);
+        char nm[128];
+        TEST_ASSERT(fread(nm, 1, nl, f) == nl);
+        nm[nl] = '\0';
+        TEST_ASSERT(strncmp(nm, "layer_", 6) != 0);  /* real names win */
+        uint32_t nd = 0;
+        uint64_t shape[8], te = 0, off = 0;
+        TEST_ASSERT(fread(&nd, sizeof(uint32_t), 1, f) == 1);
+        TEST_ASSERT(fread(shape, sizeof(uint64_t), 8, f) == 8);
+        TEST_ASSERT(fread(&te, sizeof(uint64_t), 1, f) == 1);
+        TEST_ASSERT(fread(&off, sizeof(uint64_t), 1, f) == 1);
+        if (strcmp(nm, "a_w") == 0) TEST_ASSERT(te == 1000);
+        else if (strcmp(nm, "shared_b") == 0) TEST_ASSERT(te == 16);
+        else if (strcmp(nm, "c_w") == 0) TEST_ASSERT(te == 500);
+        else TEST_ASSERT(0 && "unexpected tensor name in table");
+    }
+    fclose(f);
+
+    /* Roundtrip through the loader keeps names, counts and element counts. */
+    Value rt = rmdlLoadModel(path);
+    TEST_ASSERT(IS_DICT(rt));
+    push(rt);
+    {
+        ObjDict* rtd = AS_DICT(rt);
+        Value rtSd;
+        TEST_ASSERT(dictGetByCString(rtd, "state_dict", &rtSd) && IS_DICT(rtSd));
+        Value vA, vB, vC;
+        TEST_ASSERT(dictGetByCString(AS_DICT(rtSd), "a_w", &vA) && IS_TENSOR(vA));
+        TEST_ASSERT(AS_TENSOR(vA)->totalElements == 1000);
+        TEST_ASSERT(dictGetByCString(AS_DICT(rtSd), "shared_b", &vB) && IS_TENSOR(vB));
+        TEST_ASSERT(AS_TENSOR(vB)->totalElements == 16);
+        TEST_ASSERT(dictGetByCString(AS_DICT(rtSd), "c_w", &vC) && IS_TENSOR(vC));
+        TEST_ASSERT(AS_TENSOR(vC)->totalElements == 500);
+    }
+
+    /* Compressing the roundtripped file stays sane (no slot dupes). */
+    const char* cpath = "build/t53_compress_dedup_i4.rmdl";
+    remove(cpath);
+    TEST_ASSERT(rmdlCompressModel(path, cpath, RMDL_FLAG_INT4));
+    {
+        FILE* fc = fopen(cpath, "rb");
+        TEST_ASSERT(fc != NULL);
+        RmdlHeader hc;
+        TEST_ASSERT(fread(&hc, sizeof(RmdlHeader), 1, fc) == 1);
+        TEST_ASSERT(hc.tensorCount == 3);
+        TEST_ASSERT(hc.totalElements == 1000 + 16 + 500);
+        fclose(fc);
+    }
+
+    pop(); /* rt */
+    pop(); /* model */
+    pop(); /* sd */
+    pop(); /* layers */
+    pop(); /* l1 */
+    pop(); /* l0 */
+    pop(); /* C */
+    pop(); /* B */
+    pop(); /* A */
+    remove(path);
+    remove(cpath);
+
+    printf("  [PASS] Writer Dedup Verified (3 tensors / 1516 elements, names preserved, roundtrip + compress sane)\n");
+}
+
+/* ============================================================================
+ * 7. Master Test Suite Entrypoint
  * ============================================================================ */
 void testModelCompressionSuite(void) {
     printf("======================================================================\n");
@@ -257,8 +428,9 @@ void testModelCompressionSuite(void) {
     testDistillationPillar();
     testLowRankPillar();
     testKvCacheCompressionPillar();
+    testCompressWriterDedupPillar();
 
     printf("======================================================================\n");
-    printf("  [✓] ALL 5 MODEL COMPRESSION PILLARS PASSED RIGOROUS SCIENTIFIC TESTS\n");
+    printf("  [✓] ALL 6 MODEL COMPRESSION PILLARS PASSED RIGOROUS SCIENTIFIC TESTS\n");
     printf("======================================================================\n");
 }

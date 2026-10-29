@@ -4,6 +4,19 @@
 
 ### Added
 
+- **Compress-model 18x inflation fix (Task 53)**: the .rmdl exporter's
+  per-layer slot scan re-exported aliased tensors once per slot per layer
+  (compressing the 630M-parameter qwen2.5-0.5b emitted 394 tensors /
+  11.4G elements and a 5.7 GB int4 file that still reported success),
+  the GGUF converter bound layer slots to the wrong tensor-table
+  indices with unset slots aliasing tensor 0, and the CLI printed
+  "-1 bytes" above 2 GiB via 32-bit ftell. The writer now dedups
+  globally with state_dict names canonical, the converter resolves
+  layer->tensor indices by name, file sizes are 64-bit, and a sixth
+  compression pillar pins the contract
+  (`tests/test_suite_model_compression.c`). The P2-7 multi-dtype gate
+  (int4/int8/bf16/fp32 served end-to-end) now passes; see
+  `docs/serving-gates.md`.
 - **Serving, quantization and tri-benchmark gates (Task 52)**:
   three stdlib-only gates close the agent-actionable legs of
   GRAND_PLAN priority D - a seeded HTTP parser/protocol fuzzer for

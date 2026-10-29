@@ -180,6 +180,40 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     int tensorCount = 0;
     uint64_t currentOffset = 0;
 
+    /* Task 53: collect the canonical state_dict FIRST so real tensor names
+     * win. The per-layer slot scan below can see the same ObjTensor many
+     * times (GGUF-origin layer tables bind several slots - and, before the
+     * index fix, several LAYERS - to one tensor), and the first layer to
+     * touch a tensor used to re-baptise it "layer_N_weight", hiding names
+     * the serve engine and state_dict consumers look up. */
+    {
+        Value sdPreVal;
+        if (dictGetByCString(model, "state_dict", &sdPreVal) && IS_DICT(sdPreVal)) {
+            ObjDict* sdPre = AS_DICT(sdPreVal);
+            for (int e = 0; e < sdPre->capacity && tensorCount < 2048; e++) {
+                if (!sdPre->entries[e].isOccupied || !IS_STRING(sdPre->entries[e].key)) continue;
+                if (!IS_TENSOR(sdPre->entries[e].value)) continue;
+                ObjTensor* t = AS_TENSOR(sdPre->entries[e].value);
+                bool alreadyCollected = false;
+                for (int q = 0; q < tensorCount; q++) {
+                    if (sTensors[q].tensor == t) { alreadyCollected = true; break; }
+                }
+                if (alreadyCollected) continue;
+                const char* kstr = AS_CSTRING(sdPre->entries[e].key);
+                snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name), "%s", kstr);
+                sTensors[tensorCount].ndim = (uint32_t)t->ndim;
+                for (int d = 0; d < t->ndim && d < 8; d++) {
+                    sTensors[tensorCount].shape[d] = (uint64_t)t->shape[d];
+                }
+                sTensors[tensorCount].totalElements = (uint64_t)t->totalElements;
+                sTensors[tensorCount].offset = currentOffset;
+                sTensors[tensorCount].tensor = t;
+                currentOffset += (uint64_t)t->totalElements;
+                tensorCount++;
+            }
+        }
+    }
+
     for (int i = 0; i < layerCount; i++) {
         ObjDict* lDict = NULL;
         if (layersList) {
@@ -235,6 +269,22 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 Value tensorVal;
                 if (dictGetByCString(lDict, allSlots[k][s], &tensorVal) && IS_TENSOR(tensorVal)) {
                     ObjTensor* t = AS_TENSOR(tensorVal);
+                    /* Task 53: dedup against every tensor already collected.
+                     * Loaded models alias one ObjTensor across layer slots
+                     * (unset converter slots all pointed at tensor 0); the
+                     * old unconditional add re-exported it once per slot per
+                     * layer and inflated compress-model output up to 18x
+                     * (394 tensors / 11.4G elements from a 630M model).
+                     * Rebind this slot to the existing entry instead. */
+                    int existingIdx = -1;
+                    for (int q = 0; q < tensorCount; q++) {
+                        if (sTensors[q].tensor == t) { existingIdx = q; break; }
+                    }
+                    if (existingIdx >= 0) {
+                        *tensorIndices[k] = existingIdx;
+                        if (k == 1) sLayers[i].hasBias = 1;
+                        break;
+                    }
                     if (tensorCount < 2048) {
                         snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name),
                                  "layer_%d_%s", i, allSlots[k][s]);
