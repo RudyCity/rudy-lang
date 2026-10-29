@@ -11,6 +11,7 @@ Authoritative reference manual, architectural specifications, and module guides 
 | Document | Topic & Scope |
 |---|---|
 | [`../FEATURES.md`](../FEATURES.md) | Curated feature catalog — what Rudy ships, by subsystem. |
+| [`../GRAND_PLAN.md`](../GRAND_PLAN.md) | Auditable four-phase development checklist, acceptance criteria, evidence links and blockers. |
 | [`repository-layout.md`](repository-layout.md) | Directory organization and safe archival of generated root artifacts. |
 | [`inspirations.md`](inspirations.md) | Programming language inspirations, design references, interoperable ecosystems and attribution boundaries. |
 | [`../SUPPORT.md`](../SUPPORT.md) | Support tiers T1/T2/T3: coverage contract and CI mapping. |

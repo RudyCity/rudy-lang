@@ -96,6 +96,7 @@ print("norm :", torch.linalg.norm(A).item())
 | Link | What it is |
 |---|---|
 | [FEATURES.md](FEATURES.md) | Curated feature catalog, by subsystem |
+| [GRAND_PLAN.md](GRAND_PLAN.md) | Development checklist, test evidence and open release blockers |
 | [docs/README.md](docs/README.md) | Full documentation index (40+ reference pages) |
 | [docs/repository-layout.md](docs/repository-layout.md) | Root directory structure, legacy files and safe artifact cleanup |
 | [docs/showcase.md](docs/showcase.md) | Historical v7.256.1 feature showcase (verbatim) |
