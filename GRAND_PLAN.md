@@ -148,7 +148,7 @@
   - **Acceptance:** signed-off run artifacts comparing opt-in and off-mode semantics on the same commit.
 
 - [ ] **P2-E · Experimental Edge AI tiered GGUF, 32B/70B certification** (new explicit tracking)
-  - **Already implemented:** [runtime notes](docs/EDGE_AI_RUNTIME.md), [edge smoke tests](tools/dev/verify_edge_ai.py), [hard process limit harness](tools/dev/verify_edge_job_limit.py), [strict 32B/70B certifier](tools/dev/certify_large_gguf.py), [opt-in model downloader](tools/dev/download_and_certify_large_gguf.py).
+  - **Already implemented:** [runtime notes](docs/EDGE_AI_RUNTIME.md), [edge smoke tests](tools/dev/verify_edge_ai.py), [hard process limit harness](tools/dev/verify_edge_job_limit.py), [strict 32B/70B certifier](tools/dev/certify_large_gguf.py), [opt-in model downloader](tools/dev/download_and_certify_large_gguf.py). M1/M2 now also provide standalone budget/residency metadata in [`rudy_tier_budget.c`](src/ai/rudy_tier_budget.c) and [`rudy_tensor_residency.c`](src/ai/rudy_tensor_residency.c), with ownership/pinning/generation-safe eviction tests; these modules do **not** move physical tensor bytes yet.
   - **Evidence scope:** real **0.5B** CPU/GPU inference, token-boundary state checkpoint+reload, GPU↔CPU changes, mmap, Q8 KV, and Windows **process** memory limits; **not** genuine physical-low-RAM model-large execution.
   - **Still to prove:** complete licensed 32B and 70B weights, actual inference on a small-physical-RAM device, cold storage I/O, throughput, failure recovery, and whether a true **per-layer tensor scheduler** (not model reload and OS paging) is practical.
   - **Acceptance:** certifier reports linked with full weights/checksums/hardware data and explicit fail/pass criteria. Until then: **NOT CERTIFIED**.
