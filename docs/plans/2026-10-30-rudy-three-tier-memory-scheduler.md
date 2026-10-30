@@ -81,18 +81,29 @@ Not yet implemented:
 - [x] SHA-256 verification for persisted cold pages before residency commit.
 - [ ] Predictive layer-use prefetch policy.
 
-## M4 target: llama integration
+## M4: llama integration
 
-Integrate the scheduler through an ABI-safe adapter. Keep current static llama.cpp layer offload as the default. New scheduler must have an explicit opt-in feature flag and kill switch until parity/performance evidence exists.
+Foundation implemented:
 
-Required gates:
+- [x] Explicit opt-in via `RUDY_EDGE_LLAMA_SCHEDULER`; default remains OFF.
+- [x] Per-model scheduler bridge lifecycle attached to `ObjLlamaModel`.
+- [x] Optional extension ABI probe with exact ABI version gate.
+- [x] Fail-closed states: `disabled`, `abi_unavailable`, `abi_mismatch`, `inventory_error`, `ready`.
+- [x] Stable tensor IDs from validated name/size/layer inventory; duplicate names/IDs reject the inventory.
+- [x] `model.info()` exposes scheduler status, readiness and tensor count.
+- [x] Real 0.5B production probe with the current stock llama DLL reports `abi_unavailable`, `ready=false`, tensor count 0, then continues on native static offload.
+- [x] Dedicated fake-provider tests cover disabled/missing/mismatch/valid/duplicate inventory paths.
 
-1. enumerate stable tensor/layer identity from the selected llama backend;
-2. map physical CPU/GPU/file handles into transfer callbacks;
-3. pin currently decoding layer tensors;
-4. prefetch upcoming layer(s) without blocking unrelated models;
-5. deterministic fallback to current static mmap/layer-offload path;
-6. no residency metadata commit before physical copy and integrity validation succeed.
+Still required before real per-layer scheduling:
+
+1. [ ] Export the Rudy scheduler extension ABI from the ABI-matched llama build and certify tensor inventory against complete GGUF weights.
+2. [ ] Map inspected llama/ggml tensors to physical CPU/GPU/file handles and transfer callbacks.
+3. [ ] Pin currently decoding layer tensors.
+4. [ ] Prefetch upcoming layer(s) without blocking unrelated models.
+5. [x] Deterministic fallback to current static mmap/layer-offload path.
+6. [x] No scheduler residency metadata commit before physical copy and integrity validation succeeds.
+
+Do not call M4 complete merely because the bridge is `ready`; physical tensor ownership and backend-safe movement still require explicit evidence.
 
 ## M5 certification ladder
 

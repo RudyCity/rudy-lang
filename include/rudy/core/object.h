@@ -704,6 +704,10 @@ typedef struct ObjLlamaModel {
     bool isClosed;
     ObjList* vocabulary;
     void* fallbackModel;
+    /* Optional Rudy edge scheduler capability/inventory bridge. The stock
+     * llama ABI does not expose model tensors, so this remains fail-closed
+     * unless an ABI-matched Rudy llama extension is present. */
+    void* schedulerBridge;
 } ObjLlamaModel;
 
 typedef struct ObjLlamaContext {

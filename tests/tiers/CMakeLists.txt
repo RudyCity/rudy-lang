@@ -61,6 +61,13 @@ add_executable(rudy_tensor_cuda_adapter_test
     ../../src/ai/rudy_tier_budget.c)
 target_include_directories(rudy_tensor_cuda_adapter_test PRIVATE ../../include)
 
+add_executable(rudy_llama_scheduler_bridge_test
+    test_llama_scheduler_bridge.c
+    ../../src/ai/rudy_llama_scheduler_bridge.c
+    ../../src/ai/rudy_tensor_residency.c
+    ../../src/ai/rudy_tier_budget.c)
+target_include_directories(rudy_llama_scheduler_bridge_test PRIVATE ../../include)
+
 add_executable(rudy_residency_concurrency_test
     test_residency_concurrency.c
     ../../src/ai/rudy_tensor_residency.c
@@ -74,6 +81,7 @@ if(NOT WIN32)
     target_link_libraries(rudy_tensor_mmap_adapter_test Threads::Threads)
     target_link_libraries(rudy_tensor_worker_pool_test Threads::Threads)
     target_link_libraries(rudy_tensor_cuda_adapter_test Threads::Threads)
+    target_link_libraries(rudy_llama_scheduler_bridge_test Threads::Threads)
     target_link_libraries(rudy_residency_concurrency_test Threads::Threads)
 endif()
 
@@ -85,4 +93,5 @@ add_test(NAME tensor_file_adapter COMMAND rudy_tensor_file_adapter_test)
 add_test(NAME tensor_mmap_adapter COMMAND rudy_tensor_mmap_adapter_test)
 add_test(NAME tensor_worker_pool COMMAND rudy_tensor_worker_pool_test)
 add_test(NAME tensor_cuda_adapter COMMAND rudy_tensor_cuda_adapter_test)
+add_test(NAME llama_scheduler_bridge COMMAND rudy_llama_scheduler_bridge_test)
 add_test(NAME residency_concurrency COMMAND rudy_residency_concurrency_test)

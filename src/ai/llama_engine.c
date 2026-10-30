@@ -10,6 +10,7 @@
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/stdlib/builtin.h"
+#include "rudy_llama_scheduler_bridge.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -374,6 +375,7 @@ ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered
     model->isClosed = false;
     model->vocabulary = newList();
     model->fallbackModel = NULL;
+    model->schedulerBridge = NULL;
 
     char resolvedPath[1024] = {0};
     uint32_t rmdlFlags = 0;
@@ -431,6 +433,22 @@ ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered
         }
     }
 
+    if (model->nativeModel) {
+        int schedulerRequested = rudy_llama_scheduler_requested();
+        model->schedulerBridge = rudy_llama_scheduler_bridge_create_dynamic(
+            model->nativeModel, (void *)g_llama.dll, schedulerRequested);
+        if (schedulerRequested && model->schedulerBridge) {
+            RudyLlamaSchedulerBridge *bridge =
+                (RudyLlamaSchedulerBridge *)model->schedulerBridge;
+            if (bridge->status != RUDY_LLAMA_SCHEDULER_READY) {
+                fprintf(stderr,
+                        "[rudy/edge] llama tensor scheduler requested but unavailable (%s); "
+                        "continuing with native static offload\n",
+                        rudy_llama_scheduler_status_name(bridge->status));
+            }
+        }
+    }
+
     if (!model->nativeModel) {
         if (strstr(path, "qwen") || strstr(path, "Qwen")) {
             model->vocabSize = 151936;
@@ -457,6 +475,11 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
 
 void closeLlamaModel(ObjLlamaModel* model) {
     if (!model || model->isClosed) return;
+    if (model->schedulerBridge) {
+        rudy_llama_scheduler_bridge_destroy(
+            (RudyLlamaSchedulerBridge *)model->schedulerBridge);
+        model->schedulerBridge = NULL;
+    }
     if (model->nativeModel) {
         LlamaModelCacheSlot* slot = findCacheSlotByModel(model->nativeModel);
         if (slot) {
@@ -867,6 +890,17 @@ Value llamaModelInfo(ObjLlamaModel* model) {
 
     const char* backendDesc = g_llama.isDllLoaded ? "llama.cpp native hardware C-ABI" : "Rudy C11 pure GGUF engine";
     dictSetByCString(dict, "backend", OBJ_VAL(copyString(backendDesc, (int)strlen(backendDesc))));
+
+    RudyLlamaSchedulerBridge *bridge =
+        (RudyLlamaSchedulerBridge *)model->schedulerBridge;
+    const char *schedulerStatus = bridge ?
+        rudy_llama_scheduler_status_name(bridge->status) : "disabled";
+    dictSetByCString(dict, "edge_scheduler_status",
+                     OBJ_VAL(copyString(schedulerStatus, (int)strlen(schedulerStatus))));
+    dictSetByCString(dict, "edge_scheduler_tensor_count",
+                     INT_VAL(bridge ? (int64_t)bridge->tensor_count : 0));
+    dictSetByCString(dict, "edge_scheduler_ready",
+                     BOOL_VAL(bridge && bridge->status == RUDY_LLAMA_SCHEDULER_READY));
     dictSet(dict, OBJ_VAL(copyString("is_closed", 9)), BOOL_VAL(model->isClosed));
 
     return pop();
