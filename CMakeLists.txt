@@ -247,6 +247,7 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_quant_stream.c
     src/ai/rudy_tier_budget.c
     src/ai/rudy_tensor_residency.c
+    src/ai/rudy_tensor_transfer.c
     src/ai/ai_retrain_distill.c
     src/ai/ai_rmdl_block_quant.c
     src/ai/ai_rmdl_engine.c

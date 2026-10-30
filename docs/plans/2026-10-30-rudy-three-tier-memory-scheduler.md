@@ -1,75 +1,96 @@
-# RudyLang three-tier memory scheduler: M0–M2
+# RudyLang three-tier memory scheduler: M0–M3 foundation
 
 Date: 2026-10-30
 Branch: master
 
 ## Scope and guardrails
 
-Do not call this real 3-tier streaming yet. Existing llama.cpp GPU layer mapping, CPU mmap and OS file cache remain separate from application-managed eviction. M1/M2 add deterministic accounting and residency metadata; they do not yet copy tensor bytes between devices.
+Do not call this real 3-tier streaming yet. Existing llama.cpp GPU layer mapping, CPU mmap and OS file cache remain separate from application-managed eviction. M1–M3 now provide accounting, thread-safe residency metadata, and a bounded transfer state machine, but no llama tensor adapter or asynchronous disk/GPU worker has been enabled.
 
 ## M0: baseline
 
-- [x] Build Release `rudy`, `rudy_test` (exit 0).
+- [x] Build Release `rudy`, `rudy_test`.
 - [x] Focused Trace JIT, ONNX, LSP 27/27, DAP 10/10.
 - [x] Full local `rudy_test` sweep: **223/223 passed**, 30 Oct 2026.
 - [ ] Sanitizer sweep.
-- [ ] Real GGUF inference and low-memory stress test on current commit.
+- [ ] Real GGUF inference and low-memory stress test on current scheduler commit.
 - [ ] Remote GitHub Actions successful runs.
 
-## M1: accounting-only foundation
+## M1: accounting foundation
 
-- [x] Standalone C11 memory budget module.
-- [x] VRAM/RAM/disk quota accounting.
-- [x] Reserve-before-release transitions; failed moves preserve source accounting.
-- [x] Overflow and double-release checks.
+- [x] Standalone C11 VRAM/RAM/disk memory budget module.
+- [x] Reserve-before-release transitions.
+- [x] Overflow and double-release protection.
 - [x] Sources compiled by the main Rudy CMake target.
-- [ ] Integrate accounting with the physical model allocation lifecycle.
-- [ ] Real GPU->CPU copies, mapped file-backed storage, and I/O integrity checks.
+- [ ] Wire budgets to physical llama allocation lifecycle.
 
-The M1 API never allocates GPU/CPU memory or moves tensor bytes. A tier value is accounting metadata, not proof of physical residency.
+A tier budget remains accounting metadata. It does not prove physical residency.
 
-## M2: residency safety foundation
+## M2: thread-safe residency safety
+
+Completed foundation:
+
+- [x] Immutable tensor identity while registered.
+- [x] Runtime content integrity tag and payload verifier.
+- [x] Generation counters reject stale transitions.
+- [x] Anonymous reference ownership plus distinct owner tokens.
+- [x] Pin count and in-flight I/O state.
+- [x] Cross-thread manager locking on Windows and pthread platforms.
+- [x] Snapshot APIs for concurrent readers.
+- [x] Deterministic LRU eviction candidates.
+- [x] Active, pinned, or in-flight tensors excluded from eviction.
+- [x] Atomic transfer commit/abort helpers.
+- [x] Concurrent acquire/release stress test.
+- [x] Physical source/destination handles and lifecycle callbacks exist at the M3 transfer boundary.
+
+Still deliberately deferred:
+
+- [ ] Persisted cold-page cryptographic SHA-256 verification.
+- [ ] Real device buffer ownership and llama tensor handles.
+- [ ] Mid-copy worker cancellation/fault injection across real OS I/O.
+
+## M3: bounded transfer queue foundation
 
 Implemented:
 
-- [x] Immutable tensor identity while a record is registered.
-- [x] Stored content integrity tag and payload verification helper.
-- [x] Generation counters for stale-transition rejection.
-- [x] Owner/reference count.
-- [x] Pin count.
-- [x] In-flight I/O count.
-- [x] Deterministic LRU eviction candidate selection.
-- [x] Active, pinned, or in-flight tensors excluded from eviction.
-- [x] Failed budget transition leaves tier and generation unchanged.
-- [x] Dedicated Release tests for residency state transitions.
+- [x] Thread-safe bounded queue.
+- [x] Priority scheduling with FIFO sequence tie-break.
+- [x] Explicit maximum outstanding bytes.
+- [x] Duplicate active transfer rejection per tensor.
+- [x] State machine: queued -> copying -> verified -> committed.
+- [x] Failure path: copy/verify failure -> rolled back.
+- [x] Queued cancellation.
+- [x] Residency metadata commits only after payload verification.
+- [x] Failed copy or verification preserves source tier and generation.
+- [x] Callback-based physical source/destination handles.
+- [x] Dedicated tests for byte budget, priority, cancellation, successful commit, copy failure, and verification failure.
 
-Still open before calling M2 complete:
+Not yet implemented:
 
-- [ ] Cross-thread locking around manager mutation.
-- [ ] Distinct owner tokens / diagnostics instead of aggregate owner count only.
-- [ ] Physical buffer handles and lifecycle callbacks.
-- [ ] Cryptographic content verification for persisted cold pages where required.
-- [ ] Fault injection around interrupted transfer and rollback.
+- [ ] Worker thread pool / truly asynchronous execution.
+- [ ] Bounded read/write chunking and page windows.
+- [ ] Real NVMe file adapter and mmap/page-prefetch adapter.
+- [ ] CUDA/VRAM copy adapter.
+- [ ] Mid-copy cancellation with destination cleanup.
+- [ ] SHA-256 verification for persisted cold pages.
+- [ ] Predictive layer-use prefetch policy.
 
-## M3 target: asynchronous page movement
+## M4 target: llama integration
 
-Build a bounded, cancellable prefetch/eviction queue with:
+Integrate the scheduler through an ABI-safe adapter. Keep current static llama.cpp layer offload as the default. New scheduler must have an explicit opt-in feature flag and kill switch until parity/performance evidence exists.
 
-1. source and destination physical handles;
-2. transfer state machine: queued -> copying -> verified -> committed or rolled back;
-3. priority based on predicted layer use;
-4. checksum validation before residency metadata commit;
-5. explicit maximum in-flight bytes;
-6. Windows and Linux adapters;
-7. fail-closed behavior on short read/write, cancellation, stale generation or OOM.
+Required gates:
 
-## M4 target: inference integration
-
-Integrate the scheduler into the llama backend only through an ABI-safe adapter. Keep the current static layer-offload path as the default and provide an explicit feature flag / kill switch for the application-managed scheduler.
+1. enumerate stable tensor/layer identity from the selected llama backend;
+2. map physical CPU/GPU/file handles into transfer callbacks;
+3. pin currently decoding layer tensors;
+4. prefetch upcoming layer(s) without blocking unrelated models;
+5. deterministic fallback to current static mmap/layer-offload path;
+6. no residency metadata commit before physical copy and integrity validation succeed.
 
 ## M5 certification ladder
 
-Test complete weights in this order: 0.5B -> 2B -> 7B -> 14B -> 32B. Record physical RAM, working set/RSS, VRAM, real storage I/O, TTFT, tok/s, p50/p95 token latency and recovery behavior. A 32B/70B claim requires complete weights and real constrained hardware.
+Test complete weights in this order: 0.5B -> 2B -> 7B -> 14B -> 32B. Record physical RAM, RSS/working set, VRAM, storage reads, TTFT, tok/s, p50/p95 token latency and recovery. 32B/70B claims require complete weights and genuinely constrained hardware.
 
 ## Verification commands
 
@@ -78,6 +99,7 @@ cmake -S tests/tiers -B build/tier-budget-test
 cmake --build build/tier-budget-test --config Release
 ctest --test-dir build/tier-budget-test -C Release --output-on-failure
 
+cmake -S . -B build
 cmake --build build --config Release --target rudy rudy_test -- /m:1 /v:minimal
 ./build/Release/rudy_test.exe
 git diff --check

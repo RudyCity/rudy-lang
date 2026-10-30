@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.10)
 project(rudy_tier_tests C)
 set(CMAKE_C_STANDARD 11)
 
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+endif()
+
 add_executable(rudy_tier_budget_test
     test_tier_budget.c
     ../../src/ai/rudy_tier_budget.c)
@@ -13,6 +17,27 @@ add_executable(rudy_tensor_residency_test
     ../../src/ai/rudy_tier_budget.c)
 target_include_directories(rudy_tensor_residency_test PRIVATE ../../include)
 
+add_executable(rudy_tensor_transfer_test
+    test_tensor_transfer.c
+    ../../src/ai/rudy_tensor_transfer.c
+    ../../src/ai/rudy_tensor_residency.c
+    ../../src/ai/rudy_tier_budget.c)
+target_include_directories(rudy_tensor_transfer_test PRIVATE ../../include)
+
+add_executable(rudy_residency_concurrency_test
+    test_residency_concurrency.c
+    ../../src/ai/rudy_tensor_residency.c
+    ../../src/ai/rudy_tier_budget.c)
+target_include_directories(rudy_residency_concurrency_test PRIVATE ../../include)
+
+if(NOT WIN32)
+    target_link_libraries(rudy_tensor_residency_test Threads::Threads)
+    target_link_libraries(rudy_tensor_transfer_test Threads::Threads)
+    target_link_libraries(rudy_residency_concurrency_test Threads::Threads)
+endif()
+
 enable_testing()
 add_test(NAME tier_budget COMMAND rudy_tier_budget_test)
 add_test(NAME tensor_residency COMMAND rudy_tensor_residency_test)
+add_test(NAME tensor_transfer COMMAND rudy_tensor_transfer_test)
+add_test(NAME residency_concurrency COMMAND rudy_residency_concurrency_test)

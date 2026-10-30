@@ -11,6 +11,7 @@ int main(void) {
     const char payload[] = "tensor-a";
     uint64_t payload_bytes = (uint64_t)strlen(payload);
     uint64_t hash = rudy_tensor_hash64(payload, (size_t)payload_bytes);
+    RudyTensorRecord snap;
 
     CHECK(hash != 0);
     CHECK(rudy_residency_init(&m, records, 4, 128, 128, 1024));
@@ -25,6 +26,13 @@ int main(void) {
     CHECK(rudy_residency_verify_content(&m, 10, payload, strlen(payload)));
     CHECK(!rudy_residency_verify_content(&m, 10, "tensor-b", strlen("tensor-b")));
 
+    CHECK(rudy_residency_acquire_owner(&m, 10, 1001));
+    CHECK(!rudy_residency_acquire_owner(&m, 10, 1001));
+    CHECK(rudy_residency_snapshot(&m, 10, &snap));
+    CHECK(snap.owner_count == 1 && snap.owner_tokens[0] == 1001);
+    CHECK(rudy_residency_release_owner(&m, 10, 1001));
+    CHECK(!rudy_residency_release_owner(&m, 10, 1001));
+
     CHECK(rudy_residency_acquire(&m, 10));
     CHECK(rudy_residency_pick_evictable(&m, RUDY_TIER_VRAM) == b);
     CHECK(rudy_residency_pin(&m, 20));
@@ -34,7 +42,8 @@ int main(void) {
     CHECK(rudy_residency_unpin(&m, 20));
 
     CHECK(rudy_residency_begin_io(&m, 20));
-    CHECK(rudy_residency_pick_evictable(&m, RUDY_TIER_VRAM) == a);
+    CHECK(rudy_residency_pick_evictable_snapshot(&m, RUDY_TIER_VRAM, &snap));
+    CHECK(snap.tensor_id == 10);
     CHECK(rudy_residency_end_io(&m, 20));
 
     uint64_t gen = a->generation;
@@ -53,6 +62,7 @@ int main(void) {
     CHECK(m.budget.used[RUDY_TIER_VRAM] == 0);
     CHECK(m.budget.used[RUDY_TIER_RAM] == 0);
     CHECK(m.budget.used[RUDY_TIER_DISK] == 0);
+    rudy_residency_destroy(&m);
 
     puts("tensor residency ownership/generation/eviction: PASS");
     return 0;
