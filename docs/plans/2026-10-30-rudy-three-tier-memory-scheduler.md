@@ -5,7 +5,7 @@ Branch: master
 
 ## Scope and guardrails
 
-Do not call this real 3-tier streaming yet. Existing llama.cpp GPU layer mapping, CPU mmap and OS file cache remain separate from application-managed eviction. M1–M3 now provide accounting, thread-safe residency metadata, a bounded transfer state machine, managed asynchronous workers, chunked file prefetch, and an OS mmap/page-prefetch adapter. No llama tensor adapter or CUDA/VRAM transfer adapter is enabled yet.
+Do not call this real 3-tier streaming yet. Existing llama.cpp GPU layer mapping, CPU mmap and OS file cache remain separate from application-managed eviction. M1–M3 now provide accounting, thread-safe residency metadata, a bounded transfer state machine, managed asynchronous workers, chunked file prefetch, and an OS mmap/page-prefetch adapter. No llama tensor adapter is enabled yet; CUDA/VRAM transfer primitives are available behind the scheduler adapter boundary.
 
 ## M0: baseline
 
@@ -67,6 +67,8 @@ Implemented:
 - [x] Queue statistics snapshot for worker idle detection.
 - [x] Managed worker pool consumes jobs asynchronously and preserves transfer commit/rollback semantics.
 - [x] Mmap source adapter performs bounded chunk copies after OS page-prefetch hints.
+- [x] CUDA adapter supports injectable backends for deterministic failure/rollback tests and the production cudaAutograd backend.
+- [x] Hardware CUDA autograd/device smoke suite passed on the current machine.
 
 Not yet implemented:
 
@@ -74,7 +76,7 @@ Not yet implemented:
 - [x] Bounded chunked file reads with 64-bit offsets.
 - [x] Real file/NVMe-style file-to-RAM prefetch adapter.
 - [x] OS mmap/page-prefetch adapter using PrefetchVirtualMemory on Windows and madvise(MADV_WILLNEED) where available on POSIX.
-- [ ] CUDA/VRAM copy adapter.
+- [x] CUDA/VRAM H2D and D2H copy adapter using the existing cudaAutograd backend, with chunking, cooperative cancellation boundaries, destination cleanup, and SHA-256 certification verification.
 - [x] Mid-copy cooperative cancellation; failed/short reads zero the targeted destination range.
 - [x] SHA-256 verification for persisted cold pages before residency commit.
 - [ ] Predictive layer-use prefetch policy.
