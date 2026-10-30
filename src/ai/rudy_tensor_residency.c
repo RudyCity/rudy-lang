@@ -201,6 +201,26 @@ int rudy_residency_register(RudyResidencyManager *manager,
     return 1;
 }
 
+int rudy_residency_set_sha256(RudyResidencyManager *manager,
+                                 uint64_t tensor_id,
+                                 const uint8_t digest[32]) {
+    if (!digest || !lock_manager(manager)) return 0;
+    RudyTensorRecord *r = find_unlocked(manager, tensor_id);
+    if (!r || r->owner_count || r->pin_count || r->inflight_count) {
+        unlock_manager(manager);
+        return 0;
+    }
+    if (r->has_sha256) {
+        int same = memcmp(r->content_sha256, digest, 32) == 0;
+        unlock_manager(manager);
+        return same;
+    }
+    memcpy(r->content_sha256, digest, 32);
+    r->has_sha256 = 1;
+    unlock_manager(manager);
+    return 1;
+}
+
 int rudy_residency_unregister(RudyResidencyManager *manager, uint64_t tensor_id) {
     if (!lock_manager(manager)) return 0;
     RudyTensorRecord *r = find_unlocked(manager, tensor_id);

@@ -143,6 +143,7 @@ set(RUDY_CORE_SOURCES
     src/core/diagnostic.c
     src/core/exceptions.c
     src/core/psutil.c
+    src/core/sha256.c
     # frontend: lexer + Pratt compiler
     src/frontend/lexer.c
     src/frontend/compiler.c
@@ -248,6 +249,7 @@ set(RUDY_CORE_SOURCES
     src/ai/rudy_tier_budget.c
     src/ai/rudy_tensor_residency.c
     src/ai/rudy_tensor_transfer.c
+    src/ai/rudy_tensor_file_adapter.c
     src/ai/ai_retrain_distill.c
     src/ai/ai_rmdl_block_quant.c
     src/ai/ai_rmdl_engine.c

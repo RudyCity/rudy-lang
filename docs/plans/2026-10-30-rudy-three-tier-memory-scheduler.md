@@ -45,9 +45,9 @@ Completed foundation:
 
 Still deliberately deferred:
 
-- [ ] Persisted cold-page cryptographic SHA-256 verification.
+- [x] Persisted cold-page SHA-256 metadata and verification for the file-to-RAM adapter.
 - [ ] Real device buffer ownership and llama tensor handles.
-- [ ] Mid-copy worker cancellation/fault injection across real OS I/O.
+- [x] Cooperative mid-copy cancellation and short-read cleanup across real file I/O.
 
 ## M3: bounded transfer queue foundation
 
@@ -67,12 +67,13 @@ Implemented:
 
 Not yet implemented:
 
-- [ ] Worker thread pool / truly asynchronous execution.
-- [ ] Bounded read/write chunking and page windows.
-- [ ] Real NVMe file adapter and mmap/page-prefetch adapter.
+- [ ] Managed worker thread pool / truly asynchronous queue ownership. The thread-safe queue can already be driven from external worker threads.
+- [x] Bounded chunked file reads with 64-bit offsets.
+- [x] Real file/NVMe-style file-to-RAM prefetch adapter.
+- [ ] OS mmap/page-prefetch adapter.
 - [ ] CUDA/VRAM copy adapter.
-- [ ] Mid-copy cancellation with destination cleanup.
-- [ ] SHA-256 verification for persisted cold pages.
+- [x] Mid-copy cooperative cancellation; failed/short reads zero the targeted destination range.
+- [x] SHA-256 verification for persisted cold pages before residency commit.
 - [ ] Predictive layer-use prefetch policy.
 
 ## M4 target: llama integration

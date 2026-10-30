@@ -10,6 +10,11 @@ typedef CRITICAL_SECTION RudyTransferMutex;
 typedef pthread_mutex_t RudyTransferMutex;
 #endif
 
+typedef struct RudyCancelCtx {
+    RudyTransferQueue *queue;
+    uint64_t job_id;
+} RudyCancelCtx;
+
 static int queue_mutex_init(RudyTransferQueue *queue) {
     RudyTransferMutex *m = (RudyTransferMutex *)malloc(sizeof(*m));
     if (!m) return 0;
@@ -78,6 +83,15 @@ static void finish_outstanding_unlocked(RudyTransferQueue *queue, RudyTransferJo
     if (!queue || !job) return;
     if (job->bytes <= queue->outstanding_bytes) queue->outstanding_bytes -= job->bytes;
     else queue->outstanding_bytes = 0;
+}
+
+static int should_cancel_job(void *ctx) {
+    RudyCancelCtx *cancel = (RudyCancelCtx *)ctx;
+    if (!cancel || !cancel->queue || !queue_lock(cancel->queue)) return 1;
+    RudyTransferJob *job = find_job_unlocked(cancel->queue, cancel->job_id);
+    int requested = !job || job->cancel_requested || job->state == RUDY_TRANSFER_CANCELLED;
+    queue_unlock(cancel->queue);
+    return requested;
 }
 
 int rudy_transfer_queue_init(RudyTransferQueue *queue,
@@ -177,14 +191,24 @@ int rudy_transfer_enqueue(RudyTransferQueue *queue,
 int rudy_transfer_cancel(RudyTransferQueue *queue, uint64_t job_id) {
     if (!queue_lock(queue)) return 0;
     RudyTransferJob *job = find_job_unlocked(queue, job_id);
-    if (!job || job->state != RUDY_TRANSFER_QUEUED) {
+    if (!job) {
         queue_unlock(queue);
         return 0;
     }
-    job->state = RUDY_TRANSFER_CANCELLED;
-    finish_outstanding_unlocked(queue, job);
+    if (job->state == RUDY_TRANSFER_QUEUED) {
+        job->cancel_requested = 1;
+        job->state = RUDY_TRANSFER_CANCELLED;
+        finish_outstanding_unlocked(queue, job);
+        queue_unlock(queue);
+        return 1;
+    }
+    if (job->state == RUDY_TRANSFER_COPYING) {
+        job->cancel_requested = 1;
+        queue_unlock(queue);
+        return 1;
+    }
     queue_unlock(queue);
-    return 1;
+    return 0;
 }
 
 int rudy_transfer_snapshot(RudyTransferQueue *queue,
@@ -219,6 +243,7 @@ int rudy_transfer_run_next(RudyTransferQueue *queue, RudyTransferJob *out_result
 
     job->state = RUDY_TRANSFER_COPYING;
     RudyTransferJob local = *job;
+    RudyCancelCtx cancel_ctx = { queue, local.job_id };
     queue_unlock(queue);
 
     RudyTensorRecord current;
@@ -227,25 +252,33 @@ int rudy_transfer_run_next(RudyTransferQueue *queue, RudyTransferJob *out_result
                 current.tier == local.source_tier &&
                 rudy_residency_begin_io(queue->residency, local.tensor_id);
 
-    int copied = began && local.copy_fn(local.callback_ctx,
-                                        local.tensor_id,
-                                        local.source_handle,
-                                        local.destination_handle,
-                                        local.bytes);
-    int verified = copied && local.verify_fn(local.callback_ctx,
-                                             local.tensor_id,
-                                             local.destination_handle,
-                                             local.bytes,
-                                             current.content_hash);
+    int copied = began && !should_cancel_job(&cancel_ctx) &&
+                 local.copy_fn(local.callback_ctx,
+                               local.tensor_id,
+                               local.source_handle,
+                               local.destination_handle,
+                               local.bytes,
+                               should_cancel_job,
+                               &cancel_ctx);
 
-    if (verified) {
+    int cancelled = should_cancel_job(&cancel_ctx);
+    int verified = copied && !cancelled &&
+                   local.verify_fn(local.callback_ctx,
+                                   local.tensor_id,
+                                   local.destination_handle,
+                                   local.bytes,
+                                   &current);
+
+    cancelled = cancelled || should_cancel_job(&cancel_ctx);
+    if (verified && !cancelled) {
         if (queue_lock(queue)) {
-            job->state = RUDY_TRANSFER_VERIFIED;
+            RudyTransferJob *live = find_job_unlocked(queue, local.job_id);
+            if (live) live->state = RUDY_TRANSFER_VERIFIED;
             queue_unlock(queue);
         }
     }
 
-    int committed = verified &&
+    int committed = verified && !cancelled &&
                     rudy_residency_commit_transfer(queue->residency,
                                                    local.tensor_id,
                                                    local.destination_tier,
@@ -258,9 +291,16 @@ int rudy_transfer_run_next(RudyTransferQueue *queue, RudyTransferJob *out_result
     }
 
     if (!queue_lock(queue)) return 0;
-    job->state = committed ? RUDY_TRANSFER_COMMITTED : RUDY_TRANSFER_ROLLED_BACK;
-    finish_outstanding_unlocked(queue, job);
-    if (out_result) *out_result = *job;
+    RudyTransferJob *live = find_job_unlocked(queue, local.job_id);
+    if (!live) {
+        queue_unlock(queue);
+        return 0;
+    }
+    cancelled = cancelled || live->cancel_requested;
+    live->state = cancelled ? RUDY_TRANSFER_CANCELLED :
+                  (committed ? RUDY_TRANSFER_COMMITTED : RUDY_TRANSFER_ROLLED_BACK);
+    finish_outstanding_unlocked(queue, live);
+    if (out_result) *out_result = *live;
     queue_unlock(queue);
     return 1;
 }

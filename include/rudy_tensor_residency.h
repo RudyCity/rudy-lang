@@ -14,6 +14,7 @@ extern "C" {
 typedef struct RudyTensorRecord {
     uint64_t tensor_id;
     uint64_t content_hash;
+    uint8_t content_sha256[32];
     uint64_t bytes;
     uint64_t generation;
     uint64_t last_touch;
@@ -23,6 +24,7 @@ typedef struct RudyTensorRecord {
     uint32_t pin_count;
     uint32_t inflight_count;
     RudyTier tier;
+    int has_sha256;
     int present;
 } RudyTensorRecord;
 
@@ -60,6 +62,9 @@ int rudy_residency_register(RudyResidencyManager *manager,
                             RudyTier tier);
 
 int rudy_residency_unregister(RudyResidencyManager *manager, uint64_t tensor_id);
+int rudy_residency_set_sha256(RudyResidencyManager *manager,
+                                 uint64_t tensor_id,
+                                 const uint8_t digest[32]);
 int rudy_residency_verify_content(RudyResidencyManager *manager,
                                   uint64_t tensor_id,
                                   const void *data,

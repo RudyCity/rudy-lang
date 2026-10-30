@@ -19,16 +19,21 @@ typedef enum RudyTransferState {
     RUDY_TRANSFER_CANCELLED
 } RudyTransferState;
 
+typedef int (*RudyTransferCancelFn)(void *ctx);
+
 typedef int (*RudyTransferCopyFn)(void *ctx,
                                   uint64_t tensor_id,
                                   const void *source_handle,
                                   void *destination_handle,
-                                  uint64_t bytes);
+                                  uint64_t bytes,
+                                  RudyTransferCancelFn should_cancel,
+                                  void *cancel_ctx);
+
 typedef int (*RudyTransferVerifyFn)(void *ctx,
                                     uint64_t tensor_id,
                                     const void *destination_handle,
                                     uint64_t bytes,
-                                    uint64_t expected_content_hash);
+                                    const RudyTensorRecord *expected_record);
 
 typedef struct RudyTransferJob {
     uint64_t job_id;
@@ -37,6 +42,7 @@ typedef struct RudyTransferJob {
     uint64_t bytes;
     uint64_t sequence;
     int priority;
+    int cancel_requested;
     RudyTier source_tier;
     RudyTier destination_tier;
     RudyTransferState state;
@@ -77,11 +83,13 @@ int rudy_transfer_enqueue(RudyTransferQueue *queue,
                           void *callback_ctx,
                           uint64_t *out_job_id);
 
+/* Queued jobs are cancelled immediately. A copying job receives a
+ * cooperative cancellation request that chunked adapters can poll. */
 int rudy_transfer_cancel(RudyTransferQueue *queue, uint64_t job_id);
 
 /* Processes one highest-priority queued job synchronously.
- * The queue/state machine is thread-safe; worker threads may call this later.
- * Returns 1 when one queued job was processed, 0 when none was available. */
+ * The queue is thread-safe, so callers may run this function from worker
+ * threads. Returns 1 when a queued job was processed. */
 int rudy_transfer_run_next(RudyTransferQueue *queue, RudyTransferJob *out_result);
 
 int rudy_transfer_snapshot(RudyTransferQueue *queue,
