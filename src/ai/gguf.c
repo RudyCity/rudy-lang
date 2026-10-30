@@ -1,6 +1,7 @@
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/gguf_pure_inference.h"
 #include "rudy/ai/llama_engine.h"
+#include "rudy/ai/native/model.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -194,6 +195,9 @@ ObjGGUFModel* newGGUFModel(const char* path, uint64_t vocabSize, uint64_t dim, u
     model->nativeHardwareModel = NULL;
     model->nativeHardwareContext = NULL;
     model->nGpuLayers = 0;
+    model->nativeBinding = NULL;
+    model->capabilityStatus = 0;
+    model->isCertifiedNative = false;
 
     push(OBJ_VAL(model));
 
@@ -235,6 +239,11 @@ void freeGGUFModel(ObjGGUFModel* model) {
     }
     if (model->vocabHash) free(model->vocabHash);
     if (model->bpeRankHash) free(model->bpeRankHash);
+    if (model->nativeBinding) {
+        rudy_native_model_unbind((RudyNativeModelBinding*)model->nativeBinding);
+        free(model->nativeBinding);
+        model->nativeBinding = NULL;
+    }
     model->nativeHardwareContext = NULL;
     model->nativeHardwareModel = NULL;
     FREE(ObjGGUFModel, model);
@@ -295,6 +304,17 @@ Value ggufLoadNative(int argCount, Value* args) {
     model->tensorCount = tensorCount;
     model->metadataCount = metadataCount;
     model->nGpuLayers = nGpuLayers;
+
+    RudyNativeModelBinding* nativeBinding = (RudyNativeModelBinding*)calloc(1, sizeof(RudyNativeModelBinding));
+    if (nativeBinding && rudy_native_model_bind(path, nativeBinding)) {
+        model->nativeBinding = (void*)nativeBinding;
+        model->capabilityStatus = (int)nativeBinding->capability_status;
+        model->vocabSize = nativeBinding->vocab_size;
+        model->embeddingLength = nativeBinding->embedding_dim;
+    } else {
+        if (nativeBinding) free(nativeBinding);
+        model->capabilityStatus = 0;
+    }
 
     // Connect to CUDA hardware driver if available
     ObjLlamaModel* hwModel = newLlamaModel(path, nGpuLayers);

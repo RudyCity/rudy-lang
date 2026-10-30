@@ -59,6 +59,9 @@ typedef struct ObjGGUFModel {
     void*  nativeHardwareModel;
     void*  nativeHardwareContext;
     int    nGpuLayers;
+    void*  nativeBinding;      // struct RudyNativeModelBinding* when real tensors bound
+    int    capabilityStatus;   // RudyNativeCapabilityStatus (metadata_only, tensor_bound, etc.)
+    bool   isCertifiedNative;  // Strictly false for synthetic pure C generator
 } ObjGGUFModel;
 
 Value ggufLoadNative(int argCount, Value* args);

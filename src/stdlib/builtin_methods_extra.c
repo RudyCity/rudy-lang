@@ -399,7 +399,23 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
             dictSetByCString(d, "head_count", INT_VAL((int64_t)m->headCount));
             dictSetByCString(d, "embedding_dim", INT_VAL((int64_t)m->embeddingLength));
             dictSetByCString(d, "backend", OBJ_VAL(copyString("Native Rudy GGUF + CUDA Hardware Driver", 39)));
+            const char* capStr = (m->capabilityStatus == 1) ? "tensor_bound" :
+                                 ((m->capabilityStatus == 2) ? "forward_ready" :
+                                  ((m->capabilityStatus == 3) ? "generation_ready" : "metadata_only"));
+            dictSetByCString(d, "capability_status", OBJ_VAL(copyString(capStr, (int)strlen(capStr))));
+            dictSetByCString(d, "is_certified", BOOL_VAL(m->isCertifiedNative));
             *outResult = pop();
+            return true;
+        }
+        if (strcmp(methodName, "capability_status") == 0) {
+            const char* capStr = (m->capabilityStatus == 1) ? "tensor_bound" :
+                                 ((m->capabilityStatus == 2) ? "forward_ready" :
+                                  ((m->capabilityStatus == 3) ? "generation_ready" : "metadata_only"));
+            *outResult = OBJ_VAL(copyString(capStr, (int)strlen(capStr)));
+            return true;
+        }
+        if (strcmp(methodName, "is_certified") == 0) {
+            *outResult = BOOL_VAL(m->isCertifiedNative);
             return true;
         }
         if (strcmp(methodName, "tokenize") == 0) {

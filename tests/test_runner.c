@@ -258,6 +258,7 @@ static const TestCase testCases[] = {
     {"testModelCompressionSuite", testModelCompressionSuite},
     {"testPkgRegistrySuite", testPkgRegistrySuite},
     {"testVmRegistryLifecycleSuite", testVmRegistryLifecycleSuite},
+    {"testNativeInferenceSuite", testNativeInferenceSuite},
     {"testVersionSync", testVersionSync},
 };
 

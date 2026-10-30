@@ -274,6 +274,10 @@ static void pureApplyRoPE(float* q, float* k, int64_t pos, int64_t headDim, int6
 }
 
 char* ggufModelGeneratePureC(ObjGGUFModel* model, const char* prompt, int maxTokens) {
+    /* PROHIBIT SYNTHETIC EXECUTION FROM BEING REPORTED AS CERTIFIED NATIVE INFERENCE */
+    if (model) {
+        model->isCertifiedNative = false;
+    }
     if (!prompt) prompt = "";
     if (maxTokens <= 0) maxTokens = 32;
     if (maxTokens > 512) maxTokens = 512;
