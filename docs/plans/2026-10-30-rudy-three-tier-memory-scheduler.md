@@ -96,18 +96,20 @@ Foundation implemented:
 - [x] Independent GGUF tensor-table inventory loader validates alignment, tensor names, layer IDs, quant types, absolute file offsets and conservative storage spans without modifying llama.cpp.
 - [x] `inventory_only` bridge state exposes file-backed tensor inventory while keeping backend movement readiness false.
 - [x] Layer prefetch planner selects whole tensor file ranges by layer, sorts by disk offset before applying a hard byte budget, and can issue mmap page-prefetch hints without changing residency metadata.
+- [x] Bounded GGUF layer cache performs real mmap/disk -> RAM movement through the transfer queue, verifies SHA-256 before commit, obeys a hard RAM budget, and evicts RAM buffers back to the immutable GGUF disk source.
+- [x] Layer-cache tests prove full-budget blocking, successful eviction, generation changes and subsequent prefetch of another layer.
 - [ ] Automatic GGUF fallback attachment to the model loader remains pending; the fallback is available as an independent bridge API.
 
 Still required before real per-layer scheduling:
 
 1. [ ] Export the Rudy scheduler extension ABI from the ABI-matched llama build and certify tensor inventory against complete GGUF weights.
-2. [ ] Map inspected llama/ggml tensors to physical CPU/GPU/file handles and transfer callbacks.
+2. [~] File-backed inventory is now mapped to real mmap/RAM transfer handles in the independent layer cache; native llama/ggml tensor handles are still missing.
 3. [ ] Pin currently decoding layer tensors.
-4. [ ] Prefetch upcoming layer(s) without blocking unrelated models.
+4. [~] Independent layer prefetch/cache runs asynchronously through the managed worker pool; decoder-driven lookahead is still missing.
 5. [x] Deterministic fallback to current static mmap/layer-offload path.
 6. [x] No scheduler residency metadata commit before physical copy and integrity validation succeeds.
 
-Do not call M4 complete merely because the bridge is `ready`; physical tensor ownership and backend-safe movement still require explicit evidence.
+The independent layer cache is evidence of real file-backed movement, not evidence that llama.cpp decoder tensors are being evicted or replaced. Do not call M4 complete until backend tensor ownership, decode pinning and native-handle movement are proven.
 
 ## M5 certification ladder
 
