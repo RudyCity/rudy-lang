@@ -79,7 +79,7 @@ Not yet implemented:
 - [x] CUDA/VRAM H2D and D2H copy adapter using the existing cudaAutograd backend, with chunking, cooperative cancellation boundaries, destination cleanup, and SHA-256 certification verification.
 - [x] Mid-copy cooperative cancellation; failed/short reads zero the targeted destination range.
 - [x] SHA-256 verification for persisted cold pages before residency commit.
-- [ ] Predictive layer-use prefetch policy.
+- [x] Sequential transformer lookahead policy for the independent layer cache: active-layer pinning, bounded next-layer prefetch, stale-layer eviction and hard RAM budgeting.
 
 ## M4: llama integration
 
@@ -98,14 +98,15 @@ Foundation implemented:
 - [x] Layer prefetch planner selects whole tensor file ranges by layer, sorts by disk offset before applying a hard byte budget, and can issue mmap page-prefetch hints without changing residency metadata.
 - [x] Bounded GGUF layer cache performs real mmap/disk -> RAM movement through the transfer queue, verifies SHA-256 before commit, obeys a hard RAM budget, and evicts RAM buffers back to the immutable GGUF disk source.
 - [x] Layer-cache tests prove full-budget blocking, successful eviction, generation changes and subsequent prefetch of another layer.
+- [x] Layer scheduler tests prove active-layer pinning, eviction protection, sequential lookahead, stale-layer eviction and deterministic RAM reuse across transformer layers.
 - [ ] Automatic GGUF fallback attachment to the model loader remains pending; the fallback is available as an independent bridge API.
 
 Still required before real per-layer scheduling:
 
 1. [ ] Export the Rudy scheduler extension ABI from the ABI-matched llama build and certify tensor inventory against complete GGUF weights.
 2. [~] File-backed inventory is now mapped to real mmap/RAM transfer handles in the independent layer cache; native llama/ggml tensor handles are still missing.
-3. [ ] Pin currently decoding layer tensors.
-4. [~] Independent layer prefetch/cache runs asynchronously through the managed worker pool; decoder-driven lookahead is still missing.
+3. [~] The independent cache now pins the active scheduled layer and blocks eviction while pinned; a native decoder hook that identifies the actually decoding llama layer is still missing.
+4. [~] Sequential lookahead prefetch + stale-layer eviction is implemented and tested; the policy is not yet driven by llama.cpp decode events.
 5. [x] Deterministic fallback to current static mmap/layer-offload path.
 6. [x] No scheduler residency metadata commit before physical copy and integrity validation succeeds.
 

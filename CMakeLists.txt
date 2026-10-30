@@ -257,6 +257,7 @@ set(RUDY_CORE_SOURCES
     src/ai/rudy_gguf_tensor_inventory.c
     src/ai/rudy_llama_prefetch_planner.c
     src/ai/rudy_llama_layer_cache.c
+    src/ai/rudy_llama_layer_scheduler.c
     src/ai/rudy_llama_scheduler_bridge.c
     src/ai/ai_retrain_distill.c
     src/ai/ai_rmdl_block_quant.c
