@@ -50,6 +50,36 @@ bool rudy_native_scalar_matvec_f32(const float* weight,
  * 3. BitNet b1.58 I2_S Quantization, Dequantization & MatVec Kernels
  * ======================================================================== */
 
+/* Trust-boundary APIs: exact byte/element capacities are mandatory for model
+ * buffers originating from a GGUF file or other untrusted source. Legacy
+ * unsized APIs below require prior validation by the caller. */
+bool rudy_native_scalar_i2_s_get_scale_checked(const void* tensor_data,
+                                                size_t tensor_bytes,
+                                                uint64_t m_rows,
+                                                uint64_t k_cols,
+                                                float* out_scale);
+bool rudy_native_scalar_dequantize_row_i2_s_checked(const void* src_packed,
+                                                     size_t src_bytes,
+                                                     float* dst,
+                                                     size_t dst_capacity,
+                                                     uint64_t elements,
+                                                     float scale);
+bool rudy_native_scalar_row_dot_i2_s_checked(const void* row_packed,
+                                              size_t src_bytes,
+                                              const float* hidden,
+                                              size_t hidden_capacity,
+                                              uint64_t elements,
+                                              float scale,
+                                              float* out_score);
+bool rudy_native_scalar_matvec_i2_s_checked(const void* tensor_data,
+                                             size_t tensor_bytes,
+                                             const float* input,
+                                             size_t input_capacity,
+                                             float* output,
+                                             size_t output_capacity,
+                                             uint64_t m_rows,
+                                             uint64_t k_cols);
+
 /* Extracts the 32-bit float scale from the 32-byte tail block of an I2_S tensor */
 float rudy_native_scalar_i2_s_get_scale(const void* tensor_data, uint64_t total_elements);
 

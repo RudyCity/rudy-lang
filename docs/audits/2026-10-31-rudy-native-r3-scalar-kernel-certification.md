@@ -2,13 +2,15 @@
 
 **Date**: 2026-10-31  
 **Phase**: R3 (Native C11 Reference Operator Kernels)  
-**Status**: CERTIFIED & VERIFIED  
+**Status**: R3 OPERATOR UNIT/REGRESSION VERIFIED; REVISED AFTER INDEPENDENT REMEDIATION (R4 FORWARD PARITY STILL PENDING)
 **Worktree / Branch**: `master` (HEAD: `06f086d`)  
 **Target Architecture**: C11 CPU Reference Scalar Operators (Zero llama.cpp / ggml runtime dependencies)  
 **Verification Target**: `models/ggml-model-i2_s.gguf` (SHA256: `4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162`)  
 **Full Test Suite**: 224 / 224 Test Suites Passed (100% OK, 32.89 seconds)
 
 ---
+
+> **2026-10-31 re-audit amendment:** This document describes the original R3 operator tests. An independent source review discovered an interleaved-vs-NeoX RoPE error, an unscaled generic I2_S path, and defensive gaps. These were remediated after this baseline. See [independent findings](2026-10-31-rudy-native-r0-r3-independent-reaudit.md) and [remediation verification](2026-10-31-rudy-native-r3-remediation-verification.md). Full BitNet intermediate/logit and generation parity remain R4/R5 gates; earlier assertions of blanket mathematical/memory-safety certification are not evidence of these gates.
 
 ## 1. Executive Summary
 

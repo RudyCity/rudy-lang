@@ -377,30 +377,29 @@ bool rudy_native_tensor_view_create(const RudyNativeTensorRegistry* registry,
 }
 
 static size_t calculate_row_byte_size(uint32_t quant_type, uint64_t row_elements) {
-    switch (quant_type) {
-        case RUDY_NATIVE_QUANT_F32:
-            return (size_t)(row_elements * sizeof(float));
-        case RUDY_NATIVE_QUANT_F16:
-            return (size_t)(row_elements * sizeof(uint16_t));
-        case RUDY_NATIVE_QUANT_Q8_0: {
-            uint64_t blocks = (row_elements + 31) / 32;
-            return (size_t)(blocks * 34); // 2 bytes scale + 32 bytes int8
-        }
-        case RUDY_NATIVE_QUANT_Q5_0: {
-            uint64_t blocks = (row_elements + 31) / 32;
-            return (size_t)(blocks * 22); // 2 bytes scale + 4 bytes qh + 16 bytes qs
-        }
-        case RUDY_NATIVE_QUANT_Q4_0: {
-            uint64_t blocks = (row_elements + 31) / 32;
-            return (size_t)(blocks * 18); // 2 bytes scale + 16 bytes qs
-        }
-        case RUDY_NATIVE_QUANT_I2_S: {
-            uint64_t blocks = (row_elements + 127) / 128;
-            return (size_t)(blocks * 32); // 4 elements per byte (128 elements per 32-byte block)
-        }
-        default:
-            return 0;
+    if (row_elements == 0) return 0;
+    uint64_t block_count = 0;
+    size_t bytes_per_block = 0;
+    if (quant_type == RUDY_NATIVE_QUANT_F32) {
+        if (row_elements > SIZE_MAX / sizeof(float)) return 0;
+        return (size_t)row_elements * sizeof(float);
     }
+    if (quant_type == RUDY_NATIVE_QUANT_F16) {
+        if (row_elements > SIZE_MAX / sizeof(uint16_t)) return 0;
+        return (size_t)row_elements * sizeof(uint16_t);
+    }
+    switch (quant_type) {
+        case RUDY_NATIVE_QUANT_Q8_0: bytes_per_block = 34; break;
+        case RUDY_NATIVE_QUANT_Q5_0: bytes_per_block = 22; break;
+        case RUDY_NATIVE_QUANT_Q4_0: bytes_per_block = 18; break;
+        case RUDY_NATIVE_QUANT_I2_S: bytes_per_block = 32; break;
+        default: return 0;
+    }
+    uint64_t block_elems = quant_type == RUDY_NATIVE_QUANT_I2_S ? 128u : 32u;
+    if (row_elements > UINT64_MAX - (block_elems - 1u)) return 0;
+    block_count = (row_elements + block_elems - 1u) / block_elems;
+    if (block_count > SIZE_MAX / bytes_per_block) return 0;
+    return (size_t)block_count * bytes_per_block;
 }
 
 bool rudy_native_tensor_view_row(const RudyNativeTensorView* view,
@@ -506,7 +505,9 @@ bool rudy_native_dequantize_row_f32(uint32_t quant_type,
     }
 
     if (quant_type == RUDY_NATIVE_QUANT_I2_S) {
-        return rudy_native_scalar_dequantize_row_i2_s(src, dst, elements, 1.0f);
+        // The matrix-wide I2_S scale lives at the tensor tail, not in a row.
+        // This API has no tensor span/scale: refuse inaccurate unit-scale output.
+        return false;
     }
 
     return false;
@@ -607,7 +608,9 @@ bool rudy_native_row_dot_f32(uint32_t quant_type,
     }
 
     if (quant_type == RUDY_NATIVE_QUANT_I2_S) {
-        return rudy_native_scalar_row_dot_i2_s(row_ptr, hidden, elements, 1.0f, out_score);
+        // A row pointer cannot recover the matrix-wide GGUF I2_S scale.
+        // Call the explicit-scale scalar kernel with validated tensor metadata.
+        return false;
     }
 
     return false;
