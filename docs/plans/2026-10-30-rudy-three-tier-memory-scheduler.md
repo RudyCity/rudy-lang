@@ -5,7 +5,7 @@ Branch: master
 
 ## Scope and guardrails
 
-Do not call this real 3-tier streaming yet. Existing llama.cpp GPU layer mapping, CPU mmap and OS file cache remain separate from application-managed eviction. M1–M3 now provide accounting, thread-safe residency metadata, and a bounded transfer state machine, but no llama tensor adapter or asynchronous disk/GPU worker has been enabled.
+Do not call this real 3-tier streaming yet. Existing llama.cpp GPU layer mapping, CPU mmap and OS file cache remain separate from application-managed eviction. M1–M3 now provide accounting, thread-safe residency metadata, a bounded transfer state machine, managed asynchronous workers, chunked file prefetch, and an OS mmap/page-prefetch adapter. No llama tensor adapter or CUDA/VRAM transfer adapter is enabled yet.
 
 ## M0: baseline
 
@@ -64,13 +64,16 @@ Implemented:
 - [x] Failed copy or verification preserves source tier and generation.
 - [x] Callback-based physical source/destination handles.
 - [x] Dedicated tests for byte budget, priority, cancellation, successful commit, copy failure, and verification failure.
+- [x] Queue statistics snapshot for worker idle detection.
+- [x] Managed worker pool consumes jobs asynchronously and preserves transfer commit/rollback semantics.
+- [x] Mmap source adapter performs bounded chunk copies after OS page-prefetch hints.
 
 Not yet implemented:
 
-- [ ] Managed worker thread pool / truly asynchronous queue ownership. The thread-safe queue can already be driven from external worker threads.
+- [x] Managed cross-platform worker thread pool with wake/idle signaling and queue-stat idle detection.
 - [x] Bounded chunked file reads with 64-bit offsets.
 - [x] Real file/NVMe-style file-to-RAM prefetch adapter.
-- [ ] OS mmap/page-prefetch adapter.
+- [x] OS mmap/page-prefetch adapter using PrefetchVirtualMemory on Windows and madvise(MADV_WILLNEED) where available on POSIX.
 - [ ] CUDA/VRAM copy adapter.
 - [x] Mid-copy cooperative cancellation; failed/short reads zero the targeted destination range.
 - [x] SHA-256 verification for persisted cold pages before residency commit.

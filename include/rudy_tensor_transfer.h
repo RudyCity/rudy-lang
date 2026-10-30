@@ -65,6 +65,13 @@ typedef struct RudyTransferQueue {
     int lock_initialized;
 } RudyTransferQueue;
 
+typedef struct RudyTransferQueueStats {
+    size_t queued_jobs;
+    size_t copying_jobs;
+    size_t verified_jobs;
+    uint64_t outstanding_bytes;
+} RudyTransferQueueStats;
+
 int rudy_transfer_queue_init(RudyTransferQueue *queue,
                              RudyResidencyManager *residency,
                              RudyTransferJob *storage,
@@ -95,6 +102,9 @@ int rudy_transfer_run_next(RudyTransferQueue *queue, RudyTransferJob *out_result
 int rudy_transfer_snapshot(RudyTransferQueue *queue,
                            uint64_t job_id,
                            RudyTransferJob *out_job);
+
+int rudy_transfer_queue_stats(RudyTransferQueue *queue,
+                              RudyTransferQueueStats *out_stats);
 
 #ifdef __cplusplus
 }

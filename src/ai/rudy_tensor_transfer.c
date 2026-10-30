@@ -304,3 +304,20 @@ int rudy_transfer_run_next(RudyTransferQueue *queue, RudyTransferJob *out_result
     queue_unlock(queue);
     return 1;
 }
+
+int rudy_transfer_queue_stats(RudyTransferQueue *queue,
+                              RudyTransferQueueStats *out_stats) {
+    if (!out_stats || !queue_lock(queue)) return 0;
+    memset(out_stats, 0, sizeof(*out_stats));
+    out_stats->outstanding_bytes = queue->outstanding_bytes;
+    for (size_t i = 0; i < queue->capacity; ++i) {
+        switch (queue->jobs[i].state) {
+            case RUDY_TRANSFER_QUEUED: out_stats->queued_jobs++; break;
+            case RUDY_TRANSFER_COPYING: out_stats->copying_jobs++; break;
+            case RUDY_TRANSFER_VERIFIED: out_stats->verified_jobs++; break;
+            default: break;
+        }
+    }
+    queue_unlock(queue);
+    return 1;
+}

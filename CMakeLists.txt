@@ -250,6 +250,8 @@ set(RUDY_CORE_SOURCES
     src/ai/rudy_tensor_residency.c
     src/ai/rudy_tensor_transfer.c
     src/ai/rudy_tensor_file_adapter.c
+    src/ai/rudy_tensor_mmap_adapter.c
+    src/ai/rudy_tensor_worker_pool.c
     src/ai/ai_retrain_distill.c
     src/ai/ai_rmdl_block_quant.c
     src/ai/ai_rmdl_engine.c
