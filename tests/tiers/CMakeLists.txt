@@ -118,6 +118,21 @@ add_executable(rudy_llama_layer_scheduler_test
     ../../src/ai/rudy_tier_budget.c)
 target_include_directories(rudy_llama_layer_scheduler_test PRIVATE ../../include)
 
+add_executable(rudy_layer_cache_probe
+    ../../tools/dev/rudy_layer_cache_probe.c
+    ../../src/core/sha256.c
+    ../../src/ai/rudy_llama_layer_cache.c
+    ../../src/ai/rudy_llama_prefetch_planner.c
+    ../../src/ai/rudy_tensor_mmap_adapter.c
+    ../../src/ai/rudy_tensor_file_adapter.c
+    ../../src/ai/rudy_tensor_worker_pool.c
+    ../../src/ai/rudy_tensor_transfer.c
+    ../../src/ai/rudy_llama_scheduler_bridge.c
+    ../../src/ai/rudy_gguf_tensor_inventory.c
+    ../../src/ai/rudy_tensor_residency.c
+    ../../src/ai/rudy_tier_budget.c)
+target_include_directories(rudy_layer_cache_probe PRIVATE ../../include)
+
 add_executable(rudy_residency_concurrency_test
     test_residency_concurrency.c
     ../../src/ai/rudy_tensor_residency.c
@@ -136,6 +151,7 @@ if(NOT WIN32)
     target_link_libraries(rudy_llama_prefetch_planner_test Threads::Threads)
     target_link_libraries(rudy_llama_layer_cache_test Threads::Threads)
     target_link_libraries(rudy_llama_layer_scheduler_test Threads::Threads)
+    target_link_libraries(rudy_layer_cache_probe Threads::Threads)
     target_link_libraries(rudy_residency_concurrency_test Threads::Threads)
 endif()
 

@@ -99,6 +99,7 @@ Foundation implemented:
 - [x] Bounded GGUF layer cache performs real mmap/disk -> RAM movement through the transfer queue, verifies SHA-256 before commit, obeys a hard RAM budget, and evicts RAM buffers back to the immutable GGUF disk source.
 - [x] Layer-cache tests prove full-budget blocking, successful eviction, generation changes and subsequent prefetch of another layer.
 - [x] Layer scheduler tests prove active-layer pinning, eviction protection, sequential lookahead, stale-layer eviction and deterministic RAM reuse across transformer layers.
+- [x] Real Qwen2.5-0.5B GGUF probe validates inventory -> mmap -> bounded RAM -> SHA-256 commit -> eviction with 4/8/64 MiB RAM budgets; evidence: `docs/audits/2026-10-30-rudy-real-0.5b-layer-cache-verification.md`.
 - [ ] Automatic GGUF fallback attachment to the model loader remains pending; the fallback is available as an independent bridge API.
 
 Still required before real per-layer scheduling:
