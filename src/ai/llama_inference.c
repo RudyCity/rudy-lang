@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <float.h>
 #include <time.h>
 
 // =============================================================================
@@ -110,10 +111,13 @@ static bool checkStopTokens(const char* buf, size_t bufLen, ObjList* stopTokens,
 
 Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTokens,
                              double temp, double topP, ObjList* stopTokens, const char* grammar) {
-    if (temp > 0.0 || topP > 0.0) {
-        double useTemp = (temp > 0.0) ? temp : (ctx->temperature > 0.0 ? ctx->temperature : 0.7);
-        double useTopP = (topP > 0.0) ? topP : (ctx->topP > 0.0 ? ctx->topP : 0.9);
-        llamaContextUpdateSampler(ctx, useTemp, useTopP, ctx->topK, ctx->minP, ctx->repeatPenalty);
+    {
+        double useTemp = (temp >= 0.0) ? temp : ctx->temperature;
+        double useTopP = (topP > 0.0 && topP <= 1.0)
+            ? topP
+            : (ctx->topP > 0.0 && ctx->topP <= 1.0 ? ctx->topP : 0.9);
+        llamaContextUpdateSampler(ctx, useTemp, useTopP,
+                                  ctx->topK, ctx->minP, ctx->repeatPenalty);
     }
     if (maxTokens <= 0) maxTokens = 128;
 
@@ -551,6 +555,112 @@ Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens
 // =============================================================================
 // Embeddings, Stats & KV Management
 // =============================================================================
+
+Value llamaContextTopLogits(ObjLlamaContext* ctx, const char* prompt, int topK) {
+    ObjList* out = newList();
+    push(OBJ_VAL(out));
+
+    if (!ctx || ctx->isClosed || !ctx->nativeContext || !ctx->model ||
+        !ctx->model->nativeVocab || !g_llama.tokenize || !g_llama.decode ||
+        !g_llama.batch_get_one || !g_llama.get_logits_ith) {
+        return pop();
+    }
+
+    if (topK < 1) topK = 10;
+    if (topK > 100) topK = 100;
+
+    char* wrappedOwned = wrapPromptForActiveLlamaAbi(prompt ? prompt : "");
+    const char* wrapped = wrappedOwned ? wrappedOwned : (prompt ? prompt : "");
+    int textLen = (int)strlen(wrapped);
+    int maxTokens = textLen + 128;
+    int32_t* tokens = (int32_t*)malloc(sizeof(int32_t) * (size_t)maxTokens);
+    if (!tokens) {
+        free(wrappedOwned);
+        return pop();
+    }
+
+    int n = g_llama.tokenize(ctx->model->nativeVocab, wrapped, textLen,
+                             tokens, maxTokens, true, true);
+    if (n <= 0) {
+        free(tokens);
+        free(wrappedOwned);
+        return pop();
+    }
+
+    llama_memory_t mem = g_llama.get_memory ?
+        g_llama.get_memory(ctx->nativeContext) : NULL;
+    if (mem && g_llama.memory_clear) {
+        g_llama.memory_clear(mem, false);
+    }
+
+    llama_batch batch = g_llama.batch_get_one(tokens, n);
+    if (batch.pos) {
+        for (int i = 0; i < n; ++i) batch.pos[i] = (llama_pos)i;
+    }
+
+    int rc = g_llama.decode(ctx->nativeContext, batch);
+    free(tokens);
+    free(wrappedOwned);
+    if (rc != 0) return pop();
+
+    float* logits = g_llama.get_logits_ith(ctx->nativeContext, -1);
+    int vocab = (int)ctx->model->vocabSize;
+    if (!logits || vocab <= 0 || vocab > 1000000) return pop();
+
+    int* bestIds = (int*)malloc(sizeof(int) * (size_t)topK);
+    float* bestVals = (float*)malloc(sizeof(float) * (size_t)topK);
+    if (!bestIds || !bestVals) {
+        free(bestIds);
+        free(bestVals);
+        return pop();
+    }
+
+    for (int i = 0; i < topK; ++i) {
+        bestIds[i] = -1;
+        bestVals[i] = -FLT_MAX;
+    }
+
+    for (int token = 0; token < vocab; ++token) {
+        float value = logits[token];
+        if (value <= bestVals[topK - 1]) continue;
+
+        int pos = topK - 1;
+        while (pos > 0 && value > bestVals[pos - 1]) {
+            bestVals[pos] = bestVals[pos - 1];
+            bestIds[pos] = bestIds[pos - 1];
+            --pos;
+        }
+        bestVals[pos] = value;
+        bestIds[pos] = token;
+    }
+
+    for (int i = 0; i < topK; ++i) {
+        ObjDict* item = newDict();
+        push(OBJ_VAL(item));
+        dictSetByCString(item, "token_id", INT_VAL((int64_t)bestIds[i]));
+        dictSetByCString(item, "logit", NUMBER_VAL((double)bestVals[i]));
+
+        char piece[256] = {0};
+        int nPiece = 0;
+        if (g_llama.token_to_piece && bestIds[i] >= 0) {
+            nPiece = g_llama.token_to_piece(ctx->model->nativeVocab,
+                                            (llama_token)bestIds[i],
+                                            piece, sizeof(piece) - 1, 0, true);
+        }
+        if (nPiece > 0) {
+            piece[nPiece] = '\0';
+            dictSetByCString(item, "piece", OBJ_VAL(copyString(piece, nPiece)));
+        } else {
+            dictSetByCString(item, "piece", OBJ_VAL(copyString("", 0)));
+        }
+        listAppend(out, OBJ_VAL(item));
+        pop();
+    }
+
+    free(bestIds);
+    free(bestVals);
+    return pop();
+}
 
 Value llamaContextEmbeddings(ObjLlamaContext* ctx, const char* text) {
     // Full model embedding dimension - the old 128 cap truncated real models

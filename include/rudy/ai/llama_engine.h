@@ -56,6 +56,7 @@ int llamaContextStreamWithCallback(ObjLlamaContext* ctx, const char* prompt, int
                                    double temp, double topP, ObjList* stopTokens,
                                    LlamaStreamTokenCallback callback, void* userData);
 Value llamaContextEmbeddings(ObjLlamaContext* ctx, const char* text);
+Value llamaContextTopLogits(ObjLlamaContext* ctx, const char* prompt, int topK);
 Value llamaContextStats(ObjLlamaContext* ctx);
 Value llamaContextClearKV(ObjLlamaContext* ctx);
 Value llamaContextLoadLora(ObjLlamaContext* ctx, const char* loraPath, double scale);

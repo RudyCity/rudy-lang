@@ -80,6 +80,7 @@ typedef void (*pfn_llama_sampler_free)(struct llama_sampler* smpl);
 
 typedef struct llama_batch (*pfn_llama_batch_get_one)(llama_token* tokens, int32_t n_tokens);
 typedef int32_t (*pfn_llama_decode)(struct llama_context* ctx, struct llama_batch batch);
+typedef float* (*pfn_llama_get_logits_ith)(struct llama_context* ctx, int32_t i);
 typedef bool (*pfn_llama_vocab_is_eog)(const struct llama_vocab* vocab, llama_token token);
 typedef llama_memory_t (*pfn_llama_get_memory)(const struct llama_context* ctx);
 typedef void (*pfn_llama_memory_clear)(llama_memory_t mem, bool data);
@@ -159,6 +160,7 @@ typedef struct LlamaDriver {
     pfn_llama_token_to_piece token_to_piece;
     pfn_llama_batch_get_one batch_get_one;
     pfn_llama_decode decode;
+    pfn_llama_get_logits_ith get_logits_ith;
     pfn_llama_vocab_is_eog vocab_is_eog;
 
     pfn_llama_sampler_chain_init sampler_chain_init;

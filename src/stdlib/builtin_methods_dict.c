@@ -960,6 +960,27 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     );
                     return true;
                 }
+                if (strcmp(typeStr, "GGUFModule") == 0 && strcmp(methodName, "top_logits") == 0) {
+                    Value ctxVal;
+                    if (!dictGetByCString(dict, "__llama_ctx__", &ctxVal) || !IS_OBJ(ctxVal)) {
+                        runtimeError("GGUFModule.top_logits() requires an active native llama context.");
+                        return false;
+                    }
+                    if (argCount < 1 || !IS_STRING(args[0])) {
+                        runtimeError("GGUFModule.top_logits(prompt, [k]) requires a prompt string.");
+                        return false;
+                    }
+                    int k = 10;
+                    if (argCount >= 2 && (IS_INT(args[1]) || IS_NUMBER(args[1]))) {
+                        k = (int)AS_NUMBER(args[1]);
+                    }
+                    *outResult = llamaContextTopLogits(
+                        (ObjLlamaContext*)AS_OBJ(ctxVal),
+                        AS_CSTRING(args[0]),
+                        k
+                    );
+                    return true;
+                }
                 if (strcmp(typeStr, "GGUFModule") == 0 && strcmp(methodName, "detokenize") == 0) {
                     Value llamaModelVal;
                     if (!dictGetByCString(dict, "__llama_model__", &llamaModelVal) ||

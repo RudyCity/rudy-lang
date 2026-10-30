@@ -1668,7 +1668,7 @@ Value torchExportModelNative(int argCount, Value* args) {
 
 Value torchLoadModelNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("torch.load_model(filepath, [gpu=True]) requires a string path.");
+        runtimeError("torch.load_model(filepath, [gpu_or_options], [options]) requires a string path.");
         return NONE_VAL;
     }
     const char* filepath = AS_CSTRING(args[0]);
@@ -1750,6 +1750,90 @@ Value torchLoadModelNative(int argCount, Value* args) {
             }
         }
     }
+    /* Compatibility: torch.load_model(path, gpu_bool, options_dict).
+     * The historical parser only consumed args[1], so callers using a bool
+     * followed by a config dict silently ran with default context/batch/thread
+     * settings. Parse args[2] as an explicit override without changing the
+     * existing dict-in-args[1] form. */
+    if (argCount >= 3 && IS_DICT(args[2])) {
+        ObjDict* opt = AS_DICT(args[2]);
+        Value v;
+
+        if (dictGetByCString(opt, "gpu", &v) && IS_BOOL(v)) {
+            useGpu = AS_BOOL(v);
+            nGpuLayers = useGpu ? 99 : 0;
+        }
+        if (dictGetByCString(opt, "use_gpu", &v) && IS_BOOL(v)) {
+            useGpu = AS_BOOL(v);
+            nGpuLayers = useGpu ? 99 : 0;
+        }
+        if ((dictGetByCString(opt, "gpu_layers", &v) ||
+             dictGetByCString(opt, "n_gpu_layers", &v)) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            nGpuLayers = (int)AS_NUMBER(v);
+            useGpu = (nGpuLayers > 0);
+        }
+        if ((dictGetByCString(opt, "ctx", &v) ||
+             dictGetByCString(opt, "n_ctx", &v) ||
+             dictGetByCString(opt, "context_size", &v)) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            nCtx = (int)AS_NUMBER(v);
+        }
+        if ((dictGetByCString(opt, "batch", &v) ||
+             dictGetByCString(opt, "n_batch", &v)) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            nBatch = (int)AS_NUMBER(v);
+        }
+        if ((dictGetByCString(opt, "threads", &v) ||
+             dictGetByCString(opt, "n_threads", &v)) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            nThreads = (int)AS_NUMBER(v);
+        }
+        if ((dictGetByCString(opt, "temp", &v) ||
+             dictGetByCString(opt, "temperature", &v)) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            temp = AS_NUMBER(v);
+        }
+        if (dictGetByCString(opt, "top_p", &v) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            topP = AS_NUMBER(v);
+        }
+        if (dictGetByCString(opt, "top_k", &v) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            topK = (int)AS_NUMBER(v);
+        }
+        if (dictGetByCString(opt, "min_p", &v) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            minP = AS_NUMBER(v);
+        }
+        if ((dictGetByCString(opt, "repeat_penalty", &v) ||
+             dictGetByCString(opt, "repetition_penalty", &v)) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            repPenalty = AS_NUMBER(v);
+        }
+        if (dictGetByCString(opt, "fast_path", &v) && IS_BOOL(v)) {
+            fastPath = AS_BOOL(v);
+        }
+        if ((dictGetByCString(opt, "neuron_sparsity", &v) ||
+             dictGetByCString(opt, "sparsity_threshold", &v)) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            neuronSparsity = (float)AS_NUMBER(v);
+        }
+        if (dictGetByCString(opt, "layer_skip_mask", &v) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            layerSkipMask = (uint64_t)AS_NUMBER(v);
+        }
+        if ((dictGetByCString(opt, "layer_skip_interval", &v) ||
+             dictGetByCString(opt, "layer_skip", &v)) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            layerSkipInterval = (int)AS_NUMBER(v);
+        }
+        if (dictGetByCString(opt, "early_exit_layer", &v) &&
+            (IS_INT(v) || IS_NUMBER(v))) {
+            earlyExitLayer = (int)AS_NUMBER(v);
+        }
+    }
+
     if (nThreads <= 0) {
         nThreads = getHardwareThreadCount();
     }

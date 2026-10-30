@@ -30,16 +30,15 @@ LlamaDriver g_llama = {0};
 #define LLAMA_MODEL_CACHE_MAX_SLOTS 8
 typedef struct {
     struct llama_model* nativeModel;
-    struct llama_context* nativeContext; /* one context per cached model */
-    struct llama_model* contextModel;    /* model the context was built from */
     char path[1024];
     uint64_t lastUsed;
     int nGpuLayers;
     bool tiered;
-    int contextNctx;
-    int contextNbatch;
-    int contextKvType;
+    int refCount; /* active Rudy wrappers sharing nativeModel */
 } LlamaModelCacheSlot;
+
+/* Contexts are owned exclusively by ObjLlamaContext wrappers.
+ * Native-model cache slots never own or share llama_context pointers. */
 static LlamaModelCacheSlot s_cacheSlots[LLAMA_MODEL_CACHE_MAX_SLOTS];
 static int s_cacheCapacity = 1;
 static uint64_t s_cacheTick = 0;
@@ -64,25 +63,14 @@ static LlamaModelCacheSlot* findCacheSlotByModel(struct llama_model* m) {
     return NULL;
 }
 
-static void clearCacheSlotContext(LlamaModelCacheSlot* slot) {
-    if (slot->nativeContext && g_llama.context_free) {
-        g_llama.context_free(slot->nativeContext);
-    }
-    slot->nativeContext = NULL;
-    slot->contextModel = NULL;
-    slot->contextNctx = 0;
-    slot->contextNbatch = 0;
-    slot->contextKvType = -1;
-}
-
 static void freeCacheSlot(LlamaModelCacheSlot* slot) {
-    clearCacheSlotContext(slot);
     if (slot->nativeModel && g_llama.model_free) {
         g_llama.model_free(slot->nativeModel);
     }
     slot->nativeModel = NULL;
     slot->path[0] = '\0';
     slot->lastUsed = 0;
+    slot->refCount = 0;
 }
 
 // Pick the slot to occupy for a new load: the first free slot within the
@@ -92,10 +80,14 @@ static LlamaModelCacheSlot* acquireCacheSlot(void) {
     for (int i = 0; i < cap; i++) {
         if (!s_cacheSlots[i].nativeModel) return &s_cacheSlots[i];
     }
-    LlamaModelCacheSlot* victim = &s_cacheSlots[0];
-    for (int i = 1; i < cap; i++) {
-        if (s_cacheSlots[i].lastUsed < victim->lastUsed) victim = &s_cacheSlots[i];
+    LlamaModelCacheSlot* victim = NULL;
+    for (int i = 0; i < cap; i++) {
+        if (s_cacheSlots[i].refCount != 0) continue;
+        if (!victim || s_cacheSlots[i].lastUsed < victim->lastUsed) {
+            victim = &s_cacheSlots[i];
+        }
     }
+    if (!victim) return NULL; /* all resident slots are actively referenced */
     freeCacheSlot(victim);
     return victim;
 }
@@ -112,7 +104,7 @@ void llamaEngineSetCacheCapacity(int capacity) {
         if (live <= capacity) break;
         LlamaModelCacheSlot* victim = NULL;
         for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
-            if (!s_cacheSlots[i].nativeModel) continue;
+            if (!s_cacheSlots[i].nativeModel || s_cacheSlots[i].refCount != 0) continue;
             if (!victim || s_cacheSlots[i].lastUsed < victim->lastUsed) victim = &s_cacheSlots[i];
         }
         if (!victim) break;
@@ -261,6 +253,8 @@ void initLlamaDriver(void) {
             (pfn_llama_batch_get_one)GET_SYM(g_llama.dll, "llama_batch_get_one");
         g_llama.decode = g_llama.useBitnetB158LegacyAbi ? NULL :
             (pfn_llama_decode)GET_SYM(g_llama.dll, "llama_decode");
+        g_llama.get_logits_ith = g_llama.useBitnetB158LegacyAbi ? NULL :
+            (pfn_llama_get_logits_ith)GET_SYM(g_llama.dll, "llama_get_logits_ith");
         g_llama.vocab_is_eog = g_llama.useBitnetB158LegacyAbi ? NULL :
             (pfn_llama_vocab_is_eog)GET_SYM(g_llama.dll, "llama_vocab_is_eog");
         if (g_llama.useBitnetB158LegacyAbi) {
@@ -460,6 +454,7 @@ ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered
     LlamaModelCacheSlot* slot = findCacheSlotByPath(resolvedPath, nGpuLayers, tiered);
     if (slot) {
         model->nativeModel = slot->nativeModel;
+        slot->refCount++;
         slot->lastUsed = ++s_cacheTick;
         if (g_llama.useBitnetB158LegacyAbi) {
             model->nativeVocab = model->nativeModel; /* old tokenizer APIs take model */
@@ -529,12 +524,15 @@ ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered
                 fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", resolvedPath);
             } else {
                 slot = acquireCacheSlot();
-                slot->nativeModel = model->nativeModel;
-                slot->nGpuLayers = nGpuLayers;
-                slot->tiered = tiered;
-                strncpy(slot->path, resolvedPath, sizeof(slot->path) - 1);
-                slot->path[sizeof(slot->path) - 1] = '\0';
-                slot->lastUsed = ++s_cacheTick;
+                if (slot) {
+                    slot->nativeModel = model->nativeModel;
+                    slot->nGpuLayers = nGpuLayers;
+                    slot->tiered = tiered;
+                    slot->refCount = 1;
+                    strncpy(slot->path, resolvedPath, sizeof(slot->path) - 1);
+                    slot->path[sizeof(slot->path) - 1] = '\0';
+                    slot->lastUsed = ++s_cacheTick;
+                }
             }
             if (model->nativeModel && g_llama.useBitnetB158LegacyAbi) {
                 model->nativeVocab = model->nativeModel;
@@ -558,16 +556,18 @@ ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered
 
     if (model->nativeModel) {
         int schedulerRequested = rudy_llama_scheduler_requested();
-        model->schedulerBridge = rudy_llama_scheduler_bridge_create_dynamic(
-            model->nativeModel, (void *)g_llama.dll, schedulerRequested);
-        if (schedulerRequested && model->schedulerBridge) {
-            RudyLlamaSchedulerBridge *bridge =
-                (RudyLlamaSchedulerBridge *)model->schedulerBridge;
-            if (bridge->status != RUDY_LLAMA_SCHEDULER_READY) {
-                fprintf(stderr,
-                        "[rudy/edge] llama tensor scheduler requested but unavailable (%s); "
-                        "continuing with native static offload\n",
-                        rudy_llama_scheduler_status_name(bridge->status));
+        if (schedulerRequested) {
+            model->schedulerBridge = rudy_llama_scheduler_bridge_create_dynamic(
+                model->nativeModel, (void *)g_llama.dll, 1);
+            if (model->schedulerBridge) {
+                RudyLlamaSchedulerBridge *bridge =
+                    (RudyLlamaSchedulerBridge *)model->schedulerBridge;
+                if (bridge->status != RUDY_LLAMA_SCHEDULER_READY) {
+                    fprintf(stderr,
+                            "[rudy/edge] llama tensor scheduler requested but unavailable (%s); "
+                            "continuing with native static offload\n",
+                            rudy_llama_scheduler_status_name(bridge->status));
+                }
             }
         }
     }
@@ -598,6 +598,15 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
 
 void closeLlamaModel(ObjLlamaModel* model) {
     if (!model || model->isClosed) return;
+    /* Close the GC-owned cached context before releasing model ownership.
+     * Otherwise clearCacheSlotContext() can free the native context while
+     * ObjLlamaContext still retains that pointer, causing a later double-free
+     * when the GC finalizes the context wrapper. */
+    if (s_cachedRudyContext && s_cachedRudyContext->model == model &&
+        !s_cachedRudyContext->isClosed) {
+        closeLlamaContext(s_cachedRudyContext);
+    }
+
     if (model->schedulerBridge) {
         rudy_llama_scheduler_bridge_destroy(
             (RudyLlamaSchedulerBridge *)model->schedulerBridge);
@@ -606,11 +615,15 @@ void closeLlamaModel(ObjLlamaModel* model) {
     if (model->nativeModel) {
         LlamaModelCacheSlot* slot = findCacheSlotByModel(model->nativeModel);
         if (slot) {
-            freeCacheSlot(slot);
+            if (slot->refCount > 0) {
+                slot->refCount--;
+            }
+            slot->lastUsed = ++s_cacheTick;
         } else if (g_llama.model_free) {
             g_llama.model_free(model->nativeModel);
         }
         model->nativeModel = NULL;
+        model->nativeVocab = NULL;
     }
     if (s_cachedRudyContext && s_cachedRudyContext->model == model) {
         s_cachedRudyContext = NULL;
@@ -625,6 +638,11 @@ void closeLlamaModel(ObjLlamaModel* model) {
  */
 void llamaEngineResetCaches(void) {
     s_cachedRudyContext = NULL;
+    /* VM teardown invalidates every GC-owned model wrapper. Native contexts
+     * are wrapper-owned and finalized independently; only model refs reset. */
+    for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
+        s_cacheSlots[i].refCount = 0;
+    }
 }
 
 void freeLlamaModel(ObjLlamaModel* model) {
@@ -669,7 +687,6 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         memset(&cparams, 0, sizeof(cparams));
         memset(&bitnetParams, 0, sizeof(bitnetParams));
         memset(&legacyParams, 0, sizeof(legacyParams));
-        int contextKvType = (int)GGML_TYPE_F16;
 
         if (g_llama.useBitnetB158LegacyAbi) {
             legacyParams = g_llama.bitnet_legacy_context_default_params();
@@ -682,7 +699,6 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
             legacyParams.embeddings = false;
             legacyParams.offload_kqv = false;
             legacyParams.flash_attn = false;
-            contextKvType = legacyParams.type_k;
         } else if (g_llama.useBitnetB158Abi) {
             bitnetParams = g_llama.bitnet_context_default_params();
             bitnetParams.n_ctx = (uint32_t)ctx->nCtx;
@@ -690,12 +706,11 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
             bitnetParams.n_ubatch = 512;
             if (bitnetParams.n_ubatch > bitnetParams.n_batch) bitnetParams.n_ubatch = bitnetParams.n_batch;
             bitnetParams.n_threads = (int32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
-            bitnetParams.n_threads_batch = 8;
-            bitnetParams.ctx_type = 0;
-            bitnetParams.offload_kqv = true;
-            bitnetParams.op_offload = true;
-            bitnetParams.flash_attn_type = 1;
-            bitnetParams.kv_unified = true;
+            /* Match llama.cpp CLI semantics: --threads also controls batch
+             * threads unless --threads-batch is explicitly supplied. Keep
+             * flash_attn_type, offload_kqv, op_offload, swa_full and
+             * kv_unified exactly as returned by the ABI-matched DLL defaults. */
+            bitnetParams.n_threads_batch = bitnetParams.n_threads;
             const char* nativePerf = getenv("RUDY_LLAMA_NATIVE_PERF");
             if (nativePerf && strcmp(nativePerf, "1") == 0) {
                 bitnetParams.no_perf = false;
@@ -705,7 +720,6 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
                 bitnetParams.type_k = (int32_t)GGML_TYPE_Q8_0;
                 bitnetParams.type_v = (int32_t)GGML_TYPE_Q8_0;
             }
-            contextKvType = bitnetParams.type_k;
         } else {
             cparams = g_llama.context_default_params();
             cparams.n_ctx = (uint32_t)ctx->nCtx;
@@ -723,38 +737,14 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
                 cparams.type_k = GGML_TYPE_Q8_0;
                 cparams.type_v = GGML_TYPE_Q8_0;
             }
-            contextKvType = (int)cparams.type_k;
         }
 
-        LlamaModelCacheSlot* slot = findCacheSlotByModel(model->nativeModel);
-        if (slot && slot->nativeContext && slot->contextModel == model->nativeModel &&
-            slot->contextNctx == ctx->nCtx && slot->contextNbatch == ctx->nBatch &&
-            slot->contextKvType == contextKvType) {
-            ctx->nativeContext = slot->nativeContext;
-            slot->lastUsed = ++s_cacheTick;
-        } else {
-            if (slot && slot->nativeContext && g_llama.context_free) {
-                g_llama.context_free(slot->nativeContext);
-                slot->nativeContext = NULL;
-                slot->contextModel = NULL;
-                slot->contextNctx = 0;
-                slot->contextNbatch = 0;
-            }
-            if (g_llama.useBitnetB158LegacyAbi)
-                ctx->nativeContext = g_llama.bitnet_legacy_new_context_with_model(model->nativeModel, legacyParams);
-            else if (g_llama.useBitnetB158Abi)
-                ctx->nativeContext = g_llama.bitnet_init_from_model(model->nativeModel, bitnetParams);
-            else
-                ctx->nativeContext = g_llama.init_from_model(model->nativeModel, cparams);
-            if (ctx->nativeContext && slot) {
-                slot->nativeContext = ctx->nativeContext;
-                slot->contextModel = model->nativeModel;
-                slot->contextNctx = ctx->nCtx;
-                slot->contextNbatch = ctx->nBatch;
-                slot->contextKvType = contextKvType;
-                slot->lastUsed = ++s_cacheTick;
-            }
-        }
+        if (g_llama.useBitnetB158LegacyAbi)
+            ctx->nativeContext = g_llama.bitnet_legacy_new_context_with_model(model->nativeModel, legacyParams);
+        else if (g_llama.useBitnetB158Abi)
+            ctx->nativeContext = g_llama.bitnet_init_from_model(model->nativeModel, bitnetParams);
+        else
+            ctx->nativeContext = g_llama.init_from_model(model->nativeModel, cparams);
 
         // Full Sampler Chain with Penalties: top_k -> top_p -> min_p -> temp -> penalties -> dist(seed)
         if (temp <= 0.0 && g_llama.sampler_init_greedy) {
@@ -794,13 +784,6 @@ void closeLlamaContext(ObjLlamaContext* ctx) {
         ctx->nativeSampler = NULL;
     }
     if (ctx->nativeContext && g_llama.context_free) {
-        for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
-            if (s_cacheSlots[i].nativeContext == ctx->nativeContext) {
-                s_cacheSlots[i].nativeContext = NULL;
-                s_cacheSlots[i].contextModel = NULL;
-                break;
-            }
-        }
         g_llama.context_free(ctx->nativeContext);
         ctx->nativeContext = NULL;
     }
