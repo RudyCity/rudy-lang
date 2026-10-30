@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.10)
+project(rudy_tier_budget_test C)
+set(CMAKE_C_STANDARD 11)
+add_executable(rudy_tier_budget_test test_tier_budget.c ../../src/ai/rudy_tier_budget.c)
+target_include_directories(rudy_tier_budget_test PRIVATE ../../include)
+enable_testing()
+add_test(NAME tier_budget COMMAND rudy_tier_budget_test)
