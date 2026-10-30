@@ -3,6 +3,8 @@
 #include "rudy/ai/gguf_pure_inference.h"
 #include "rudy/ai/native/model.h"
 #include "rudy/ai/native/tensor.h"
+#include "rudy/ai/native/tokenizer.h"
+#include "oracle_fixtures.h"
 #include "rudy/runtime/vm.h"
 #include "test_suites.h"
 
@@ -281,9 +283,203 @@ static void testSecondaryModelQwenSupport(void) {
     printf("  [PASS] Secondary Model Architecture Parity (Qwen2.5-0.5B Q8_0 LM Head & Q5_0 Embedding)\n");
 }
 
-void testNativeInferenceSuite(void) {
-    printf("Running Native Inference Runtime & Real Tensor Binding Suite (Phase R1)...\n");
+static void testNativeTokenizerGGUFLoadAndBounds(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not found on disk, skipping tokenizer load test\n", model_path);
+        return;
+    }
+    fclose(f);
 
+    RudyNativeTokenizer tok;
+    bool ok = rudy_native_tokenizer_load_gguf(model_path, &tok);
+    assert(ok && "Failed to load native tokenizer from BitNet GGUF");
+    assert(tok.is_loaded && "Tokenizer must be marked loaded");
+    assert(tok.vocab_size == 128256 && "BitNet b1.58 vocab_size must be 128256");
+    assert(tok.merges_count == 280147 && "BitNet b1.58 merges_count must be 280147");
+    assert(tok.model_type == RUDY_NATIVE_TOKENIZER_MODEL_GPT2 && "Model type must be GPT2/BPE");
+    assert(tok.pre_profile == RUDY_NATIVE_PRE_PROFILE_LLAMA3 && "Pre-tokenizer profile must be Llama-3");
+    assert(tok.bos_token_id == 128000 && "BOS token ID must be 128000");
+    assert(tok.eos_token_id == 128001 && "EOS token ID must be 128001");
+    assert(tok.eot_token_id == 128009 && "EOT token ID must be 128009");
+
+    // Check direct single-byte tokens table (0..255)
+    assert(tok.byte_to_token_id[32] == 220 && "Byte 32 (' ') must map to token 220 (Ġ)");
+    assert(tok.byte_to_token_id[10] == 198 && "Byte 10 ('\\n') must map to token 198 (Ċ)");
+    assert(tok.byte_to_token_id[65] == 32 && "Byte 65 ('A') must map to token 32 ('A')");
+    assert(tok.byte_to_token_id[255] == 187 && "Byte 255 must map to token 187");
+
+    // Check special tokens registration
+    assert(tok.special_tokens_count >= 256 && "Must register special tokens");
+
+    rudy_native_tokenizer_free(&tok);
+    assert(!tok.is_loaded && "Free must reset loaded flag");
+    assert(tok.vocab_size == 0 && "Free must reset vocab size");
+    assert(tok.merges_count == 0 && "Free must reset merges count");
+
+    printf("  [PASS] Native GGUF BitNet Tokenizer Load & Metadata Bounds (128256 tokens, 280147 merges)\n");
+}
+
+static void testNativeTokenizerOracleParity(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not found on disk, skipping oracle parity test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyNativeTokenizer tok;
+    assert(rudy_native_tokenizer_load_gguf(model_path, &tok));
+
+    int32_t tokens_buf[1024];
+
+    for (size_t i = 0; i < RUDY_ORACLE_TEST_COUNT; i++) {
+        const RudyOracleTestCase* tc = &k_oracle_test_cases[i];
+        size_t count = 0;
+        bool enc_ok = rudy_native_tokenizer_encode(&tok,
+                                                   tc->text,
+                                                   -1,
+                                                   tokens_buf,
+                                                   1024,
+                                                   &count,
+                                                   false, // add_bos
+                                                   tc->parse_special);
+        assert(enc_ok && "Encoding must succeed for oracle test case");
+        assert(count == tc->expected_count && "Emitted token count must match oracle exactly");
+
+        for (size_t j = 0; j < count; j++) {
+            if (tokens_buf[j] != tc->expected_tokens[j]) {
+                printf("  [FAIL] Token mismatch in test case '%s' at index %zu: got %d, expected %d\n",
+                       tc->name, j, tokens_buf[j], tc->expected_tokens[j]);
+                assert(tokens_buf[j] == tc->expected_tokens[j]);
+            }
+        }
+
+        // Test detokenizer roundtrip
+        size_t dec_len = 0;
+        char* decoded = rudy_native_tokenizer_decode(&tok, tokens_buf, count, false, &dec_len);
+        assert(decoded != NULL && "Detokenizer must produce string");
+        assert(strcmp(decoded, tc->text) == 0 && "Detokenizer must reproduce original text 100%");
+        free(decoded);
+    }
+
+    // Also test with add_bos = true
+    size_t count_bos = 0;
+    assert(rudy_native_tokenizer_encode(&tok, "Hello", -1, tokens_buf, 1024, &count_bos, true, false));
+    assert(count_bos == 2 && "Must emit BOS + Hello token");
+    assert(tokens_buf[0] == 128000 && "First token must be 128000 (BOS)");
+    assert(tokens_buf[1] == 9906 && "Second token must be 9906 ('Hello')");
+
+    rudy_native_tokenizer_free(&tok);
+    printf("  [PASS] 100%% Exact Token ID & Detokenizer Roundtrip Parity Across 19 Oracle Test Cases\n");
+}
+
+static void testNativeStreamingDetokenizer(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not found on disk, skipping streaming detokenizer test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyNativeTokenizer tok;
+    assert(rudy_native_tokenizer_load_gguf(model_path, &tok));
+
+    // Test text containing multi-byte UTF-8 emoji and Indonesian
+    const char* test_text = "Halo dunia! 🚀 Selamat pagi Indonesia!";
+    int32_t tokens[256];
+    size_t count = 0;
+    assert(rudy_native_tokenizer_encode(&tok, test_text, -1, tokens, 256, &count, false, false));
+
+    // Initialize streaming detokenizer
+    RudyNativeStreamingDetokenizer sdet;
+    rudy_native_streaming_detokenizer_init(&sdet, &tok, false);
+
+    char accumulated[512];
+    size_t acc_len = 0;
+
+    char piece[64];
+    for (size_t i = 0; i < count; i++) {
+        size_t emitted = 0;
+        bool ok = rudy_native_streaming_detokenizer_feed(&sdet, tokens[i], piece, sizeof(piece), &emitted);
+        assert(ok && "Streaming feed must succeed");
+        if (emitted > 0) {
+            memcpy(accumulated + acc_len, piece, emitted);
+            acc_len += emitted;
+        }
+    }
+
+    size_t flushed = 0;
+    assert(rudy_native_streaming_detokenizer_flush(&sdet, piece, sizeof(piece), &flushed));
+    if (flushed > 0) {
+        memcpy(accumulated + acc_len, piece, flushed);
+        acc_len += flushed;
+    }
+    accumulated[acc_len] = '\0';
+
+    assert(strcmp(accumulated, test_text) == 0 && "Streaming detokenizer must reproduce test text exactly");
+
+    rudy_native_tokenizer_free(&tok);
+    printf("  [PASS] Native Streaming Detokenizer State Machine & Multi-byte UTF-8 Buffering\n");
+}
+
+static void testNativeTokenizerFailClosedAndMalformedUTF8(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not found on disk, skipping malformed test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyNativeTokenizer tok;
+    assert(rudy_native_tokenizer_load_gguf(model_path, &tok));
+
+    int32_t tokens[128];
+    size_t count = 0;
+
+    // 1. Truncated 2-byte UTF-8 sequence
+    const char bad1[] = "Hello \xC2";
+    assert(!rudy_native_tokenizer_encode(&tok, bad1, 7, tokens, 128, &count, false, false) && "Truncated UTF-8 must fail closed");
+
+    // 2. Truncated 3-byte UTF-8 sequence
+    const char bad2[] = "World \xE0\xA0";
+    assert(!rudy_native_tokenizer_encode(&tok, bad2, 8, tokens, 128, &count, false, false) && "Truncated 3-byte UTF-8 must fail closed");
+
+    // 3. Invalid continuation byte
+    const char bad3[] = "Test \x80\xBF";
+    assert(!rudy_native_tokenizer_encode(&tok, bad3, 7, tokens, 128, &count, false, false) && "Invalid continuation byte must fail closed");
+
+    // 4. Overlong encoding (0xC0 0xAF)
+    const char bad4[] = "Overlong \xC0\xAF";
+    assert(!rudy_native_tokenizer_encode(&tok, bad4, 11, tokens, 128, &count, false, false) && "Overlong encoding must fail closed");
+
+    // 5. Surrogate codepoint (0xED 0xA0 0x80 = U+D800)
+    const char bad5[] = "Surrogate \xED\xA0\x80";
+    assert(!rudy_native_tokenizer_encode(&tok, bad5, 13, tokens, 128, &count, false, false) && "Surrogate codepoint must fail closed");
+
+    // 6. Null argument handling
+    assert(!rudy_native_tokenizer_encode(NULL, "text", 4, tokens, 128, &count, false, false));
+    assert(!rudy_native_tokenizer_encode(&tok, NULL, 0, tokens, 128, &count, false, false));
+    assert(!rudy_native_tokenizer_encode(&tok, "text", 4, NULL, 128, &count, false, false));
+    assert(!rudy_native_tokenizer_encode(&tok, "text", 4, tokens, 128, NULL, false, false));
+
+    // 7. Non-existent GGUF file fails closed
+    RudyNativeTokenizer bad_tok;
+    assert(!rudy_native_tokenizer_load_gguf("non_existent_tokenizer_file.gguf", &bad_tok) && "Missing GGUF file must fail closed");
+    assert(!bad_tok.is_loaded);
+
+    rudy_native_tokenizer_free(&tok);
+    printf("  [PASS] Fail-Closed Defensive Rejection of Malformed UTF-8 & Unsupported Inputs\n");
+}
+
+void testNativeInferenceSuite(void) {
+    printf("Running Native Inference Runtime & Real Tensor Binding Suite (Phase R0 + R1 + R2)...\n");
+
+    // Phase R1 Tests (Preserved)
     testImmutableRegistryAndBounds();
     testRealEmbeddingBindingAndMicroParity();
     testRealLMHeadBindingAndLogitsMicroParity();
@@ -291,5 +487,11 @@ void testNativeInferenceSuite(void) {
     testFailClosedOnCorruptAndMissing();
     testSecondaryModelQwenSupport();
 
-    printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED!\n");
+    // Phase R2 Tests (Native Tokenizer & Detokenizer Certification)
+    testNativeTokenizerGGUFLoadAndBounds();
+    testNativeTokenizerOracleParity();
+    testNativeStreamingDetokenizer();
+    testNativeTokenizerFailClosedAndMalformedUTF8();
+
+    printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2)!\n");
 }
