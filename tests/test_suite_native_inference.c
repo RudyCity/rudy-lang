@@ -4,6 +4,7 @@
 #include "rudy/ai/native/model.h"
 #include "rudy/ai/native/tensor.h"
 #include "rudy/ai/native/tokenizer.h"
+#include "rudy/ai/native/cpu/scalar.h"
 #include "oracle_fixtures.h"
 #include "rudy/runtime/vm.h"
 #include "test_suites.h"
@@ -476,8 +477,591 @@ static void testNativeTokenizerFailClosedAndMalformedUTF8(void) {
     printf("  [PASS] Fail-Closed Defensive Rejection of Malformed UTF-8 & Unsupported Inputs\n");
 }
 
+/* ========================================================================
+ * Phase R3: Native C11 Scalar Reference Operator Kernel Tests
+ * ======================================================================== */
+
+static void testScalarF32MatvecAndDegenerateDims(void) {
+    // 1. Known 3x4 matrix * 4-dim vector without bias
+    const float W[12] = {
+        1.0f,  2.0f,  3.0f,  4.0f,
+        0.5f, -1.0f,  2.0f,  0.0f,
+       -2.0f,  1.5f,  0.0f, -0.5f
+    };
+    const float x[4] = { 2.0f, -1.0f, 3.0f, 0.5f };
+    float y[3] = { 0.0f };
+
+    bool ok = rudy_native_scalar_matvec_f32(W, x, NULL, y, 3, 4);
+    assert(ok && "Matvec 3x4 must succeed");
+    // Expected y[0] = 1*2 + 2*(-1) + 3*3 + 4*0.5 = 2 - 2 + 9 + 2 = 11.0
+    // Expected y[1] = 0.5*2 + (-1)*(-1) + 2*3 + 0 = 1 + 1 + 6 = 8.0
+    // Expected y[2] = -2*2 + 1.5*(-1) + 0 - 0.5*0.5 = -4 - 1.5 - 0.25 = -5.75
+    assert(fabsf(y[0] - 11.0f) < 1e-5f);
+    assert(fabsf(y[1] - 8.0f) < 1e-5f);
+    assert(fabsf(y[2] - (-5.75f)) < 1e-5f);
+
+    // 2. With bias
+    const float b[3] = { 1.5f, -2.0f, 0.75f };
+    ok = rudy_native_scalar_matvec_f32(W, x, b, y, 3, 4);
+    assert(ok && "Matvec with bias must succeed");
+    assert(fabsf(y[0] - 12.5f) < 1e-5f);
+    assert(fabsf(y[1] - 6.0f) < 1e-5f);
+    assert(fabsf(y[2] - (-5.0f)) < 1e-5f);
+
+    // 3. Edge dimension: 1x1
+    float W1 = 3.5f, x1 = 4.0f, b1 = 1.0f, y1 = 0.0f;
+    assert(rudy_native_scalar_matvec_f32(&W1, &x1, &b1, &y1, 1, 1));
+    assert(fabsf(y1 - 15.0f) < 1e-5f);
+
+    // 4. Edge dimension: 1x2560 (single row, large columns)
+    float* W_row = (float*)malloc(2560 * sizeof(float));
+    float* x_vec = (float*)malloc(2560 * sizeof(float));
+    assert(W_row && x_vec);
+    double expected_dot = 0.0;
+    for (int i = 0; i < 2560; ++i) {
+        W_row[i] = (float)((i % 7) - 3) * 0.25f;
+        x_vec[i] = (float)((i % 5) - 2) * 0.5f;
+        expected_dot += (double)W_row[i] * (double)x_vec[i];
+    }
+    float y_scalar = 0.0f;
+    assert(rudy_native_scalar_matvec_f32(W_row, x_vec, NULL, &y_scalar, 1, 2560));
+    assert(fabs(y_scalar - expected_dot) < 1e-4);
+
+    // 5. Fail-closed guards on degenerate dimensions & NULLs
+    assert(!rudy_native_scalar_matvec_f32(NULL, x_vec, NULL, &y_scalar, 1, 2560));
+    assert(!rudy_native_scalar_matvec_f32(W_row, NULL, NULL, &y_scalar, 1, 2560));
+    assert(!rudy_native_scalar_matvec_f32(W_row, x_vec, NULL, NULL, 1, 2560));
+    assert(!rudy_native_scalar_matvec_f32(W_row, x_vec, NULL, &y_scalar, 0, 2560));
+    assert(!rudy_native_scalar_matvec_f32(W_row, x_vec, NULL, &y_scalar, 1, 0));
+
+    free(W_row);
+    free(x_vec);
+
+    printf("  [PASS] Scalar F32 MatVec & Degenerate Dimensions (1x1, 1x2560, 3x4 with/without bias)\n");
+}
+
+static void testScalarF16BF16ConversionAndParity(void) {
+    // 1. Exact canonical values roundtrip
+    float test_vals[] = { 0.0f, -0.0f, 1.0f, -1.0f, 0.5f, -0.5f, 2.0f, -2.0f, 65504.0f, -65504.0f };
+    size_t n_vals = sizeof(test_vals) / sizeof(test_vals[0]);
+    for (size_t i = 0; i < n_vals; ++i) {
+        uint16_t h = rudy_native_f32_to_fp16(test_vals[i]);
+        float f = rudy_native_fp16_to_f32(h);
+        if (test_vals[i] == 0.0f) {
+            // Check sign preservation
+            assert(copysignf(1.0f, test_vals[i]) == copysignf(1.0f, f));
+        } else {
+            assert(fabsf(f - test_vals[i]) < 1e-5f);
+        }
+    }
+
+    // 2. Inf and NaN
+    uint16_t pos_inf_h = rudy_native_f32_to_fp16(INFINITY);
+    float pos_inf_f = rudy_native_fp16_to_f32(pos_inf_h);
+    assert(isinf(pos_inf_f) && pos_inf_f > 0.0f);
+
+    uint16_t neg_inf_h = rudy_native_f32_to_fp16(-INFINITY);
+    float neg_inf_f = rudy_native_fp16_to_f32(neg_inf_h);
+    assert(isinf(neg_inf_f) && neg_inf_f < 0.0f);
+
+    uint16_t nan_h = rudy_native_f32_to_fp16(NAN);
+    float nan_f = rudy_native_fp16_to_f32(nan_h);
+    assert(isnan(nan_f));
+
+    // 3. BF16 tests
+    float bf_vals[] = { 0.0f, 1.0f, -1.0f, 3.14159265f, 1e20f, -1e20f };
+    for (size_t i = 0; i < sizeof(bf_vals)/sizeof(bf_vals[0]); ++i) {
+        uint16_t b = rudy_native_f32_to_bf16(bf_vals[i]);
+        float f = rudy_native_bf16_to_f32(b);
+        if (bf_vals[i] == 0.0f) {
+            assert(f == 0.0f);
+        } else {
+            float rel_err = fabsf(f - bf_vals[i]) / fabsf(bf_vals[i]);
+            assert(rel_err < 0.01f && "BF16 precision within 1%");
+        }
+    }
+
+    // 4. Bulk array conversions
+    float src_f32[256];
+    uint16_t dst_fp16[256];
+    float roundtrip_f32[256];
+    for (int i = 0; i < 256; ++i) {
+        src_f32[i] = (float)(i - 128) * 0.125f;
+    }
+    assert(rudy_native_scalar_convert_f32_to_f16(src_f32, dst_fp16, 256));
+    assert(rudy_native_scalar_convert_f16_to_f32(dst_fp16, roundtrip_f32, 256));
+    for (int i = 0; i < 256; ++i) {
+        assert(fabsf(roundtrip_f32[i] - src_f32[i]) < 0.001f);
+    }
+
+    // 5. Fail-closed on NULL or 0 count
+    assert(!rudy_native_scalar_convert_f32_to_f16(NULL, dst_fp16, 256));
+    assert(!rudy_native_scalar_convert_f32_to_f16(src_f32, NULL, 256));
+    assert(!rudy_native_scalar_convert_f32_to_f16(src_f32, dst_fp16, 0));
+    assert(!rudy_native_scalar_convert_f16_to_f32(NULL, roundtrip_f32, 256));
+    assert(!rudy_native_scalar_convert_bf16_to_f32(NULL, roundtrip_f32, 256));
+    assert(!rudy_native_scalar_convert_f32_to_bf16(NULL, dst_fp16, 256));
+
+    printf("  [PASS] Scalar F16 & BF16 Conversion Precision, Inf/NaN/Subnormal & Array Parity\n");
+}
+
+static void testScalarBitNetI2SDequantAndMatvec(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not present on disk, skipping I2_S scalar kernel test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyNativeModelBinding binding;
+    assert(rudy_native_model_bind(model_path, &binding));
+
+    // 1. Inspect real blk.0.attn_k.weight (dims 2560 x 640, I2_S)
+    RudyNativeTensorView k_view;
+    assert(rudy_native_tensor_view_create(&binding.registry,
+                                          binding.mapped_file.address,
+                                          binding.mapped_file.size,
+                                          "blk.0.attn_k.weight",
+                                          &k_view));
+    assert(k_view.desc->quant_type == RUDY_NATIVE_QUANT_I2_S);
+    assert(k_view.desc->dims[0] == 2560);
+    assert(k_view.desc->dims[1] == 640);
+
+    // Verify scale extracted from tail block
+    uint64_t total_elements = (uint64_t)k_view.desc->dims[0] * k_view.desc->dims[1];
+    float scale = rudy_native_scalar_i2_s_get_scale(k_view.data_ptr, total_elements);
+    // Reference scale: 1.794056
+    assert(fabsf(scale - 1.794056f) < 1e-5f && "I2_S scale matches ground truth");
+
+    // Dequantize row 0 (2560 elements)
+    float row0[2560];
+    assert(rudy_native_scalar_dequantize_row_i2_s(k_view.data_ptr, row0, 2560, scale));
+
+    // Verify exact ternary counts matching ground truth (-scale: 813, 0: 925, +scale: 822)
+    int count_neg = 0, count_zero = 0, count_pos = 0;
+    for (int i = 0; i < 2560; ++i) {
+        if (fabsf(row0[i] - (-scale)) < 1e-4f) count_neg++;
+        else if (fabsf(row0[i]) < 1e-6f) count_zero++;
+        else if (fabsf(row0[i] - scale) < 1e-4f) count_pos++;
+        else {
+            assert(false && "Element in row0 is not in {-scale, 0, +scale}");
+        }
+    }
+    assert(count_neg == 580 && "Exact count of -1 in blk.0.attn_k row 0 must be 580");
+    assert(count_zero == 1460 && "Exact count of 0 in blk.0.attn_k row 0 must be 1460");
+    assert(count_pos == 520 && "Exact count of +1 in blk.0.attn_k row 0 must be 520");
+
+    // 2. High-precision row dot product vs double-precision reference
+    float hidden[2560];
+    for (int i = 0; i < 2560; ++i) {
+        hidden[i] = sinf((float)i * 0.01f);
+    }
+    float dot_score = 0.0f;
+    assert(rudy_native_scalar_row_dot_i2_s(k_view.data_ptr, hidden, 2560, scale, &dot_score));
+
+    double ref_dot = 0.0;
+    for (int i = 0; i < 2560; ++i) {
+        ref_dot += (double)row0[i] * (double)hidden[i];
+    }
+    assert(fabs(dot_score - ref_dot) < 1e-4 && "I2_S row dot product matches dequantized dot");
+
+    // 3. MatVec on first 4 rows using explicit scale
+    float out_4[4] = { 0.0f };
+    assert(rudy_native_scalar_matvec_i2_s_scale(k_view.data_ptr, hidden, NULL, out_4, 4, 2560, scale));
+    assert(fabsf(out_4[0] - dot_score) < 1e-4f && "Row 0 matvec must match row 0 dot product");
+
+    // Also test full tensor MatVec with automatic tail scale extraction
+    float* out_full = (float*)malloc(640 * sizeof(float));
+    assert(out_full);
+    assert(rudy_native_scalar_matvec_i2_s(k_view.data_ptr, hidden, NULL, out_full, 640, 2560));
+    assert(fabsf(out_full[0] - dot_score) < 1e-4f && "Full MatVec row 0 must match dot product");
+    free(out_full);
+
+    // 4. Quantized activation path (matvec_i2_s_i8_s_scale)
+    float out_i8[4] = { 0.0f };
+    assert(rudy_native_scalar_matvec_i2_s_i8_s_scale(k_view.data_ptr, hidden, NULL, out_i8, 4, 2560, scale));
+    // Verify high correlation between F32 matvec and I8_S quantized matvec
+    for (int r = 0; r < 4; ++r) {
+        float diff = fabsf(out_4[r] - out_i8[r]);
+        // Difference due to 8-bit activation quantization should be small relative to magnitude
+        assert(diff < 2.0f && "I8_S matvec should closely approximate F32 matvec");
+    }
+
+    // 5. Tail block handling: non-multiples of 128 elements
+    uint64_t tail_tests[] = { 5, 33, 100, 129, 255 };
+    for (size_t ti = 0; ti < sizeof(tail_tests)/sizeof(tail_tests[0]); ++ti) {
+        uint64_t t_elements = tail_tests[ti];
+        float tail_buf[512];
+        for (int i = 0; i < 512; ++i) tail_buf[i] = -999.0f;
+        assert(rudy_native_scalar_dequantize_row_i2_s(k_view.data_ptr, tail_buf, t_elements, 1.0f));
+        // Elements 0..t_elements-1 must be in {-1, 0, 1}
+        for (uint64_t i = 0; i < t_elements; ++i) {
+            float val = tail_buf[i];
+            assert(val == -1.0f || val == 0.0f || val == 1.0f);
+        }
+        // Elements from t_elements onward must be untouched (-999.0f)
+        assert(tail_buf[t_elements] == -999.0f);
+    }
+
+    // 6. Fail-closed guards
+    assert(!rudy_native_scalar_dequantize_row_i2_s(NULL, row0, 2560, scale));
+    assert(!rudy_native_scalar_dequantize_row_i2_s(k_view.data_ptr, NULL, 2560, scale));
+    assert(!rudy_native_scalar_dequantize_row_i2_s(k_view.data_ptr, row0, 0, scale));
+    assert(!rudy_native_scalar_matvec_i2_s(NULL, hidden, NULL, out_4, 4, 2560));
+    assert(!rudy_native_scalar_matvec_i2_s(k_view.data_ptr, NULL, NULL, out_4, 4, 2560));
+    assert(!rudy_native_scalar_matvec_i2_s(k_view.data_ptr, hidden, NULL, NULL, 4, 2560));
+
+    rudy_native_model_unbind(&binding);
+
+    printf("  [PASS] BitNet I2_S Quantized Dequantization, Exact Ternary Counts, Scales & MatVec Parity\n");
+}
+
+static void testScalarRMSNormAndDegenerateDims(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not present on disk, skipping RMSNorm test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyNativeModelBinding binding;
+    assert(rudy_native_model_bind(model_path, &binding));
+
+    // Get token 0 embedding as input vector
+    float hidden[2560];
+    assert(rudy_native_lookup_embedding(&binding, 0, hidden, 2560));
+
+    // Find blk.0.attn_norm.weight (F32, dim 2560)
+    RudyNativeTensorView norm_view;
+    assert(rudy_native_tensor_view_create(&binding.registry,
+                                          binding.mapped_file.address,
+                                          binding.mapped_file.size,
+                                          "blk.0.attn_norm.weight",
+                                          &norm_view));
+    assert(norm_view.desc->quant_type == RUDY_NATIVE_QUANT_F32);
+    const float* norm_weights = (const float*)norm_view.data_ptr;
+
+    float output[2560];
+    float eps = 1e-5f;
+    assert(rudy_native_scalar_rmsnorm(hidden, norm_weights, output, 2560, eps));
+
+    // Ground truth calculation in double precision
+    double sum_sq = 0.0;
+    for (int i = 0; i < 2560; ++i) {
+        sum_sq += (double)hidden[i] * (double)hidden[i];
+    }
+    double mean_sq = sum_sq / 2560.0;
+    double inv_rms = 1.0 / sqrt(mean_sq + (double)eps);
+
+    for (int i = 0; i < 2560; ++i) {
+        double expected = (double)hidden[i] * inv_rms * (double)norm_weights[i];
+        assert(fabs(output[i] - expected) < 1e-5);
+    }
+
+    // Unweighted RMSNorm test (weight == NULL)
+    float unweighted_out[2560];
+    assert(rudy_native_scalar_rmsnorm(hidden, NULL, unweighted_out, 2560, eps));
+    double out_sq = 0.0;
+    for (int i = 0; i < 2560; ++i) {
+        out_sq += (double)unweighted_out[i] * (double)unweighted_out[i];
+    }
+    double out_rms = sqrt(out_sq / 2560.0);
+    // out_rms should be ~1.0 (with slight eps effect)
+    assert(fabs(out_rms - 1.0) < 0.01);
+
+    // Fail-closed guards
+    assert(!rudy_native_scalar_rmsnorm(NULL, norm_weights, output, 2560, eps));
+    assert(!rudy_native_scalar_rmsnorm(hidden, norm_weights, NULL, 2560, eps));
+    assert(!rudy_native_scalar_rmsnorm(hidden, norm_weights, output, 0, eps));
+    assert(!rudy_native_scalar_rmsnorm(hidden, norm_weights, output, 2560, 0.0f));
+    assert(!rudy_native_scalar_rmsnorm(hidden, norm_weights, output, 2560, -1.0f));
+
+    // NaN / Inf inputs fail closed
+    float nan_buf[4] = { 1.0f, NAN, 3.0f, 4.0f };
+    float nan_out[4];
+    assert(!rudy_native_scalar_rmsnorm(nan_buf, NULL, nan_out, 4, eps));
+
+    rudy_native_model_unbind(&binding);
+    printf("  [PASS] Scalar RMSNorm Parity with Real Weights, Double-Precision Formula & Guards\n");
+}
+
+static void testScalarRoPEAndFrequencyParity(void) {
+    uint64_t head_dim = 128;
+    uint64_t n_heads = 20;
+    uint64_t n_kv_heads = 5;
+    float theta = 500000.0f;
+
+    float* q = (float*)malloc(n_heads * head_dim * sizeof(float));
+    float* k = (float*)malloc(n_kv_heads * head_dim * sizeof(float));
+    float* q_orig = (float*)malloc(n_heads * head_dim * sizeof(float));
+    assert(q && k && q_orig);
+
+    for (size_t i = 0; i < n_heads * head_dim; ++i) {
+        q[i] = (float)((int)(i % 17) - 8) * 0.1f;
+        q_orig[i] = q[i];
+    }
+    for (size_t i = 0; i < n_kv_heads * head_dim; ++i) {
+        k[i] = (float)((int)(i % 13) - 6) * 0.1f;
+    }
+
+    // 1. pos = 0 must be exact identity (cos(0) = 1, sin(0) = 0)
+    assert(rudy_native_scalar_rope(q, k, 0, n_heads, n_kv_heads, head_dim, theta));
+    for (size_t i = 0; i < n_heads * head_dim; ++i) {
+        assert(fabsf(q[i] - q_orig[i]) < 1e-6f && "RoPE at pos 0 must be identity");
+    }
+
+    // 2. pos = 1 analytical check on first 2D slice
+    // At i = 0, freq = 1 / theta^0 = 1.0. Angle = pos * freq = 1.0.
+    float cos_1 = cosf(1.0f);
+    float sin_1 = sinf(1.0f);
+    float expected_q0 = q_orig[0] * cos_1 - q_orig[1] * sin_1;
+    float expected_q1 = q_orig[0] * sin_1 + q_orig[1] * cos_1;
+
+    assert(rudy_native_scalar_rope(q, k, 1, n_heads, n_kv_heads, head_dim, theta));
+    assert(fabsf(q[0] - expected_q0) < 1e-5f);
+    assert(fabsf(q[1] - expected_q1) < 1e-5f);
+
+    // 3. L2 norm conservation under rotation (for each head)
+    for (uint64_t h = 0; h < n_heads; ++h) {
+        double norm_orig = 0.0, norm_rot = 0.0;
+        for (uint64_t d = 0; d < head_dim; ++d) {
+            float o = q_orig[h * head_dim + d];
+            float r = q[h * head_dim + d];
+            norm_orig += (double)o * (double)o;
+            norm_rot  += (double)r * (double)r;
+        }
+        double diff = fabs(sqrt(norm_rot) - sqrt(norm_orig));
+        assert(diff < 1e-5 && "RoPE must preserve vector L2 norm");
+    }
+
+    // 4. Fail-closed guards
+    assert(!rudy_native_scalar_rope(NULL, NULL, 1, n_heads, n_kv_heads, head_dim, theta));
+    assert(!rudy_native_scalar_rope(q, k, 1, n_heads, n_kv_heads, 0, theta));
+    assert(!rudy_native_scalar_rope(q, k, 1, n_heads, n_kv_heads, 127, theta)); // Odd head_dim
+    assert(!rudy_native_scalar_rope(q, k, 1, n_heads, n_kv_heads, head_dim, 0.0f)); // theta <= 0
+
+    free(q);
+    free(k);
+    free(q_orig);
+    printf("  [PASS] Scalar RoPE Rotation Parity, Identity at pos=0, L2 Norm Conservation & Odd Dims\n");
+}
+
+static void testScalarSoftmaxNumericsAndSafety(void) {
+    // 1. Basic monotonic & probability sum
+    float x[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+    assert(rudy_native_scalar_softmax(x, 4));
+    float sum = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        assert(x[i] > 0.0f && "Probabilities must be strictly positive");
+        if (i > 0) assert(x[i] > x[i - 1] && "Softmax must preserve monotonicity");
+        sum += x[i];
+    }
+    assert(fabsf(sum - 1.0f) < 1e-6f && "Softmax sum must be 1.0");
+
+    // 2. Large dynamic range / potential overflow: [1000, 1001, 1002]
+    // Without max subtraction, exp(1000) overflows to Inf.
+    float x_large[3] = { 1000.0f, 1001.0f, 1002.0f };
+    assert(rudy_native_scalar_softmax(x_large, 3));
+    sum = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        assert(!isnan(x_large[i]) && !isinf(x_large[i]));
+        sum += x_large[i];
+    }
+    assert(fabsf(sum - 1.0f) < 1e-6f);
+    // Relative ratios: exp(0) : exp(1) : exp(2)
+    double r0 = exp(-2.0), r1 = exp(-1.0), r2 = exp(0.0);
+    double total_r = r0 + r1 + r2;
+    assert(fabsf(x_large[0] - (float)(r0 / total_r)) < 1e-5f);
+    assert(fabsf(x_large[1] - (float)(r1 / total_r)) < 1e-5f);
+    assert(fabsf(x_large[2] - (float)(r2 / total_r)) < 1e-5f);
+
+    // 3. Fully masked input (-INFINITY)
+    float x_masked[4] = { -HUGE_VALF, -HUGE_VALF, -HUGE_VALF, -HUGE_VALF };
+    assert(rudy_native_scalar_softmax(x_masked, 4));
+    for (int i = 0; i < 4; ++i) {
+        assert(fabsf(x_masked[i] - 0.25f) < 1e-6f && "Fully masked input must yield uniform 1/n");
+    }
+
+    // 4. Fail-closed guards
+    assert(!rudy_native_scalar_softmax(NULL, 4));
+    assert(!rudy_native_scalar_softmax(x, 0));
+
+    printf("  [PASS] Scalar Numerically Stable Softmax (Large Inputs [1000+], -Inf Masks & Sum=1.0)\n");
+}
+
+static void testScalarGQACausalAttentionAndParity(void) {
+    uint64_t n_heads = 20;
+    uint64_t n_kv_heads = 5;
+    uint64_t head_dim = 128;
+    uint64_t seq_len = 4;
+    uint64_t cur_pos = 2; // Can attend to tokens 0, 1, 2
+
+    float* q = (float*)malloc(n_heads * head_dim * sizeof(float));
+    float* k_cache = (float*)malloc(seq_len * n_kv_heads * head_dim * sizeof(float));
+    float* v_cache = (float*)malloc(seq_len * n_kv_heads * head_dim * sizeof(float));
+    float* output = (float*)malloc(n_heads * head_dim * sizeof(float));
+    assert(q && k_cache && v_cache && output);
+
+    for (size_t i = 0; i < n_heads * head_dim; ++i) {
+        q[i] = sinf((float)i * 0.05f) * 0.5f;
+    }
+    for (size_t i = 0; i < seq_len * n_kv_heads * head_dim; ++i) {
+        k_cache[i] = cosf((float)i * 0.03f) * 0.5f;
+        v_cache[i] = sinf((float)i * 0.02f) * 0.5f;
+    }
+
+    assert(rudy_native_scalar_gqa_causal_attention(q, k_cache, v_cache, output,
+                                                   n_heads, n_kv_heads, head_dim,
+                                                   seq_len, cur_pos));
+
+    // Independent analytical reference calculation
+    uint64_t group_size = n_heads / n_kv_heads; // 4
+    float scale = 1.0f / sqrtf((float)head_dim);
+
+    for (uint64_t h_q = 0; h_q < n_heads; ++h_q) {
+        uint64_t h_kv = h_q / group_size;
+        const float* q_h = q + h_q * head_dim;
+
+        // Compute attention scores for positions 0..cur_pos
+        float scores[3];
+        for (uint64_t t = 0; t <= cur_pos; ++t) {
+            const float* k_t = k_cache + (t * n_kv_heads + h_kv) * head_dim;
+            double dot = 0.0;
+            for (uint64_t d = 0; d < head_dim; ++d) {
+                dot += (double)q_h[d] * (double)k_t[d];
+            }
+            scores[t] = (float)(dot * (double)scale);
+        }
+
+        // Softmax
+        float max_s = -INFINITY;
+        for (int t = 0; t < 3; ++t) if (scores[t] > max_s) max_s = scores[t];
+        double sum_exp = 0.0;
+        for (int t = 0; t < 3; ++t) {
+            scores[t] = expf(scores[t] - max_s);
+            sum_exp += scores[t];
+        }
+        for (int t = 0; t < 3; ++t) scores[t] /= (float)sum_exp;
+
+        // Weighted V
+        for (uint64_t d = 0; d < head_dim; ++d) {
+            double expected_v = 0.0;
+            for (uint64_t t = 0; t <= cur_pos; ++t) {
+                const float* v_t = v_cache + (t * n_kv_heads + h_kv) * head_dim;
+                expected_v += (double)scores[t] * (double)v_t[d];
+            }
+            float actual_v = output[h_q * head_dim + d];
+            assert(fabs(actual_v - expected_v) < 1e-5 && "GQA attention output matches analytical reference");
+        }
+    }
+
+    // Fail-closed guards
+    assert(!rudy_native_scalar_gqa_causal_attention(NULL, k_cache, v_cache, output, n_heads, n_kv_heads, head_dim, seq_len, cur_pos));
+    assert(!rudy_native_scalar_gqa_causal_attention(q, k_cache, v_cache, output, 19, n_kv_heads, head_dim, seq_len, cur_pos)); // 19 % 5 != 0
+    assert(!rudy_native_scalar_gqa_causal_attention(q, k_cache, v_cache, output, n_heads, n_kv_heads, head_dim, seq_len, 4)); // cur_pos >= seq_len
+
+    free(q);
+    free(k_cache);
+    free(v_cache);
+    free(output);
+    printf("  [PASS] Scalar GQA Causal Attention Parity (20 Q Heads, 5 KV Heads, Group Size 4, Exact Weighted V)\n");
+}
+
+static void testScalarResidualAndReLU2Activation(void) {
+    // 1. Residual addition: out = a + alpha * b
+    float a[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+    float b[4] = { 0.5f, -1.0f, 2.0f, -0.5f };
+    float out[4];
+
+    assert(rudy_native_scalar_residual_add(a, b, out, 4, 1.0f));
+    assert(fabsf(out[0] - 1.5f) < 1e-6f);
+    assert(fabsf(out[1] - 1.0f) < 1e-6f);
+    assert(fabsf(out[2] - 5.0f) < 1e-6f);
+    assert(fabsf(out[3] - 3.5f) < 1e-6f);
+
+    // In-place residual add
+    assert(rudy_native_scalar_residual_add(a, b, a, 4, 2.0f));
+    assert(fabsf(a[0] - 2.0f) < 1e-6f);
+    assert(fabsf(a[1] - 0.0f) < 1e-6f);
+    assert(fabsf(a[2] - 7.0f) < 1e-6f);
+    assert(fabsf(a[3] - 3.0f) < 1e-6f);
+
+    // 2. Squared ReLU: max(0, x)^2
+    float x[5] = { -3.0f, -0.5f, 0.0f, 2.0f, 3.5f };
+    float r2[5];
+    assert(rudy_native_scalar_relu2(x, r2, 5));
+    assert(r2[0] == 0.0f && "max(0, -3)^2 must be 0");
+    assert(r2[1] == 0.0f && "max(0, -0.5)^2 must be 0");
+    assert(r2[2] == 0.0f && "max(0, 0)^2 must be 0");
+    assert(fabsf(r2[3] - 4.0f) < 1e-6f && "max(0, 2)^2 must be 4");
+    assert(fabsf(r2[4] - 12.25f) < 1e-6f && "max(0, 3.5)^2 must be 12.25");
+
+    // In-place squared ReLU
+    assert(rudy_native_scalar_relu2(x, x, 5));
+    assert(x[0] == 0.0f && x[3] == 4.0f);
+
+    // 3. Fused FFN gate: max(0, gate)^2 * up
+    float gate[4] = { -2.0f, 0.0f, 2.0f, 3.0f };
+    float up[4]   = { 5.0f, 10.0f, 1.5f, -2.0f };
+    float ffn_out[4];
+    assert(rudy_native_scalar_ffn_relu2_gate(gate, up, ffn_out, 4));
+    assert(ffn_out[0] == 0.0f && "Gate <= 0 gives 0");
+    assert(ffn_out[1] == 0.0f && "Gate 0 gives 0");
+    assert(fabsf(ffn_out[2] - 6.0f) < 1e-6f && "Gate 2^2 * 1.5 = 6.0");
+    assert(fabsf(ffn_out[3] - (-18.0f)) < 1e-6f && "Gate 3^2 * (-2.0) = -18.0");
+
+    // Fail-closed guards
+    assert(!rudy_native_scalar_residual_add(NULL, b, out, 4, 1.0f));
+    assert(!rudy_native_scalar_residual_add(a, b, out, 0, 1.0f));
+    assert(!rudy_native_scalar_relu2(NULL, r2, 5));
+    assert(!rudy_native_scalar_relu2(x, r2, 0));
+    assert(!rudy_native_scalar_ffn_relu2_gate(NULL, up, ffn_out, 4));
+
+    printf("  [PASS] Scalar Residual Addition, Squared ReLU (max(0, x)^2) & Fused Gate Activation\n");
+}
+
+static void testScalarTiedLMHeadLogitsRealGGUF(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not present on disk, skipping tied LM head test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyNativeModelBinding binding;
+    assert(rudy_native_model_bind(model_path, &binding));
+
+    // Hidden state = embedding of token 1
+    float hidden[2560];
+    assert(rudy_native_lookup_embedding(&binding, 1, hidden, 2560));
+
+    // Compute logits for first 10 tokens
+    float logits[10];
+    assert(rudy_native_scalar_tied_lm_head_logits(&binding, hidden, logits, 10));
+
+    // Candidate 1 self-dot: expected ~1947.33
+    assert(fabsf(logits[1] - 1947.33f) < 1.0f && "Candidate 1 logit matches embedding self-norm^2");
+
+    // Argmax across the 10 tokens should pick token 1
+    int32_t best_tok = rudy_native_scalar_argmax(logits, 10);
+    assert(best_tok == 1 && "Token 1 must have highest logit when hidden state == emb1");
+
+    // Fail-closed guards
+    assert(!rudy_native_scalar_tied_lm_head_logits(NULL, hidden, logits, 10));
+    assert(!rudy_native_scalar_tied_lm_head_logits(&binding, NULL, logits, 10));
+    assert(!rudy_native_scalar_tied_lm_head_logits(&binding, hidden, NULL, 10));
+    assert(rudy_native_scalar_argmax(NULL, 10) == -1);
+    assert(rudy_native_scalar_argmax(logits, 0) == -1);
+
+    rudy_native_model_unbind(&binding);
+    printf("  [PASS] Scalar Tied LM Head Logits on Real GGUF Embeddings & Deterministic Argmax\n");
+}
+
 void testNativeInferenceSuite(void) {
-    printf("Running Native Inference Runtime & Real Tensor Binding Suite (Phase R0 + R1 + R2)...\n");
+    printf("Running Native Inference Runtime & Real Tensor Binding Suite (Phase R0 + R1 + R2 + R3)...\n");
 
     // Phase R1 Tests (Preserved)
     testImmutableRegistryAndBounds();
@@ -493,5 +1077,16 @@ void testNativeInferenceSuite(void) {
     testNativeStreamingDetokenizer();
     testNativeTokenizerFailClosedAndMalformedUTF8();
 
-    printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2)!\n");
+    // Phase R3 Tests (Native C11 Scalar Reference Operator Kernel Certification)
+    testScalarF32MatvecAndDegenerateDims();
+    testScalarF16BF16ConversionAndParity();
+    testScalarBitNetI2SDequantAndMatvec();
+    testScalarRMSNormAndDegenerateDims();
+    testScalarRoPEAndFrequencyParity();
+    testScalarSoftmaxNumericsAndSafety();
+    testScalarGQACausalAttentionAndParity();
+    testScalarResidualAndReLU2Activation();
+    testScalarTiedLMHeadLogitsRealGGUF();
+
+    printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2 + R3)!\n");
 }

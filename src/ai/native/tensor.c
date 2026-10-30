@@ -1,4 +1,5 @@
 #include "rudy/ai/native/tensor.h"
+#include "rudy/ai/native/cpu/scalar.h"
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -393,6 +394,10 @@ static size_t calculate_row_byte_size(uint32_t quant_type, uint64_t row_elements
             uint64_t blocks = (row_elements + 31) / 32;
             return (size_t)(blocks * 18); // 2 bytes scale + 16 bytes qs
         }
+        case RUDY_NATIVE_QUANT_I2_S: {
+            uint64_t blocks = (row_elements + 127) / 128;
+            return (size_t)(blocks * 32); // 4 elements per byte (128 elements per 32-byte block)
+        }
         default:
             return 0;
     }
@@ -500,6 +505,10 @@ bool rudy_native_dequantize_row_f32(uint32_t quant_type,
         return true;
     }
 
+    if (quant_type == RUDY_NATIVE_QUANT_I2_S) {
+        return rudy_native_scalar_dequantize_row_i2_s(src, dst, elements, 1.0f);
+    }
+
     return false;
 }
 
@@ -595,6 +604,10 @@ bool rudy_native_row_dot_f32(uint32_t quant_type,
         }
         *out_score = sum;
         return true;
+    }
+
+    if (quant_type == RUDY_NATIVE_QUANT_I2_S) {
+        return rudy_native_scalar_row_dot_i2_s(row_ptr, hidden, elements, 1.0f, out_score);
     }
 
     return false;
