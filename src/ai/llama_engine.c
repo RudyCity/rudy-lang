@@ -757,7 +757,9 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         }
 
         // Full Sampler Chain with Penalties: top_k -> top_p -> min_p -> temp -> penalties -> dist(seed)
-        if (g_llama.sampler_chain_init && g_llama.sampler_chain_add &&
+        if (temp <= 0.0 && g_llama.sampler_init_greedy) {
+            ctx->nativeSampler = g_llama.sampler_init_greedy();
+        } else if (g_llama.sampler_chain_init && g_llama.sampler_chain_add &&
             g_llama.sampler_init_top_k && g_llama.sampler_init_top_p &&
             g_llama.sampler_init_temp && g_llama.sampler_init_dist) {
             struct llama_sampler_chain_params sparams = {0};
@@ -765,7 +767,7 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
             if (ctx->nativeSampler) {
                 int k = (topK > 0) ? topK : 40;
                 float p = (topP > 0.0 && topP <= 1.0) ? (float)topP : 0.9f;
-                float t = (temp > 0.0) ? (float)temp : 0.7f;
+                float t = (float)temp;
                 if (g_llama.sampler_init_top_k) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_top_k(k));
                 if (g_llama.sampler_init_top_p) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_top_p(p, 1));
                 if (g_llama.sampler_init_min_p && minP > 0.0) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_min_p((float)minP, 1));
@@ -958,7 +960,9 @@ void llamaContextUpdateSampler(ObjLlamaContext* ctx, double temp, double topP, i
         ctx->nativeSampler = NULL;
     }
 
-    if (g_llama.sampler_chain_init && g_llama.sampler_chain_add &&
+    if (temp <= 0.0 && g_llama.sampler_init_greedy) {
+        ctx->nativeSampler = g_llama.sampler_init_greedy();
+    } else if (g_llama.sampler_chain_init && g_llama.sampler_chain_add &&
         g_llama.sampler_init_top_k && g_llama.sampler_init_top_p &&
         g_llama.sampler_init_temp && g_llama.sampler_init_dist) {
         struct llama_sampler_chain_params sparams = {0};
@@ -966,7 +970,7 @@ void llamaContextUpdateSampler(ObjLlamaContext* ctx, double temp, double topP, i
         if (ctx->nativeSampler) {
             int k = (topK > 0) ? topK : 40;
             float p = (topP > 0.0 && topP <= 1.0) ? (float)topP : 0.9f;
-            float t = (temp > 0.0) ? (float)temp : 0.7f;
+            float t = (float)temp;
             if (g_llama.sampler_init_top_k) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_top_k(k));
             if (g_llama.sampler_init_top_p) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_top_p(p, 1));
             if (g_llama.sampler_init_min_p && minP > 0.0) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_min_p((float)minP, 1));
