@@ -105,8 +105,28 @@ int main(void) {
     CHECK(tensor->exact_bytes == 0);
 
     rudy_llama_scheduler_bridge_destroy(bridge);
+
+    /* Automatic bridge selection must fall back from a missing extension ABI
+     * to validated GGUF inventory-only mode without claiming READY. */
+    bridge = rudy_llama_scheduler_bridge_create_auto((const void *)1, NULL, path, 1);
+    CHECK(bridge != NULL);
+    CHECK(bridge->status == RUDY_LLAMA_SCHEDULER_INVENTORY_ONLY);
+    CHECK(bridge->tensor_count == 3);
+    CHECK(rudy_llama_scheduler_tensor(bridge, 2)->layer == 1);
+    rudy_llama_scheduler_bridge_destroy(bridge);
+
+    bridge = rudy_llama_scheduler_bridge_create_auto((const void *)1, NULL, NULL, 1);
+    CHECK(bridge != NULL);
+    CHECK(bridge->status == RUDY_LLAMA_SCHEDULER_ABI_UNAVAILABLE);
+    rudy_llama_scheduler_bridge_destroy(bridge);
+
+    bridge = rudy_llama_scheduler_bridge_create_auto((const void *)1, NULL, path, 0);
+    CHECK(bridge != NULL);
+    CHECK(bridge->status == RUDY_LLAMA_SCHEDULER_DISABLED);
+    rudy_llama_scheduler_bridge_destroy(bridge);
+
     remove(path);
 
-    puts("GGUF tensor inventory + inventory-only bridge: PASS");
+    puts("GGUF tensor inventory + automatic fallback bridge: PASS");
     return 0;
 }

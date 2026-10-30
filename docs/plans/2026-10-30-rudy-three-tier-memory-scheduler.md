@@ -100,7 +100,7 @@ Foundation implemented:
 - [x] Layer-cache tests prove full-budget blocking, successful eviction, generation changes and subsequent prefetch of another layer.
 - [x] Layer scheduler tests prove active-layer pinning, eviction protection, sequential lookahead, stale-layer eviction and deterministic RAM reuse across transformer layers.
 - [x] Real Qwen2.5-0.5B GGUF probe validates inventory -> mmap -> bounded RAM -> SHA-256 commit -> eviction with 4/8/64 MiB RAM budgets; evidence: `docs/audits/2026-10-30-rudy-real-0.5b-layer-cache-verification.md`.
-- [ ] Automatic GGUF fallback attachment to the model loader remains pending; the fallback is available as an independent bridge API.
+- [~] Automatic bridge selection helper is implemented: native extension ABI is tried first, then validated GGUF inventory-only fallback. Wiring that helper into the model loader remains pending because loader files currently contain separate uncommitted BitNet ABI work.
 
 Still required before real per-layer scheduling:
 

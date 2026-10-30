@@ -69,6 +69,18 @@ RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create_gguf(
     const char *gguf_path,
     int enabled);
 
+/* Automatic fail-closed selection:
+ * 1. try the native scheduler extension ABI;
+ * 2. if it is unavailable/mismatched/inventory-invalid, fall back to a
+ *    validated GGUF inventory-only bridge when gguf_path is available;
+ * 3. never report READY for a GGUF fallback because native movement hooks are
+ *    still absent. */
+RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create_auto(
+    const void *native_model,
+    void *dll_handle,
+    const char *gguf_path,
+    int enabled);
+
 void rudy_llama_scheduler_bridge_destroy(RudyLlamaSchedulerBridge *bridge);
 
 const char *rudy_llama_scheduler_status_name(RudyLlamaSchedulerStatus status);

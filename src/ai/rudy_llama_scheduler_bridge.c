@@ -212,6 +212,33 @@ RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create_gguf(
     return bridge;
 }
 
+RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create_auto(
+    const void *native_model,
+    void *dll_handle,
+    const char *gguf_path,
+    int enabled) {
+    if (!enabled) return alloc_bridge(RUDY_LLAMA_SCHEDULER_DISABLED);
+
+    RudyLlamaSchedulerBridge *native =
+        rudy_llama_scheduler_bridge_create_dynamic(native_model, dll_handle, 1);
+    if (!native) return NULL;
+
+    if (native->status == RUDY_LLAMA_SCHEDULER_READY) return native;
+
+    RudyLlamaSchedulerStatus native_status = native->status;
+    rudy_llama_scheduler_bridge_destroy(native);
+
+    if (gguf_path && *gguf_path) {
+        RudyLlamaSchedulerBridge *fallback =
+            rudy_llama_scheduler_bridge_create_gguf(gguf_path, 1);
+        if (!fallback) return NULL;
+        if (fallback->status == RUDY_LLAMA_SCHEDULER_INVENTORY_ONLY) return fallback;
+        rudy_llama_scheduler_bridge_destroy(fallback);
+    }
+
+    return alloc_bridge(native_status);
+}
+
 void rudy_llama_scheduler_bridge_destroy(RudyLlamaSchedulerBridge *bridge) {
     if (!bridge) return;
     free(bridge->tensors);
