@@ -16,14 +16,18 @@ typedef enum RudyLlamaSchedulerStatus {
     RUDY_LLAMA_SCHEDULER_ABI_UNAVAILABLE,
     RUDY_LLAMA_SCHEDULER_ABI_MISMATCH,
     RUDY_LLAMA_SCHEDULER_READY,
+    RUDY_LLAMA_SCHEDULER_INVENTORY_ONLY,
     RUDY_LLAMA_SCHEDULER_INVENTORY_ERROR
 } RudyLlamaSchedulerStatus;
 
 typedef struct RudyLlamaTensorInfo {
     uint64_t tensor_id;
     uint64_t bytes;
+    uint64_t file_offset;
+    uint32_t quant_type;
     int32_t layer;
     int32_t device_tier;
+    int exact_bytes;
     char name[RUDY_LLAMA_TENSOR_NAME_MAX];
 } RudyLlamaTensorInfo;
 
@@ -59,6 +63,10 @@ RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create(
 RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create_dynamic(
     const void *native_model,
     void *dll_handle,
+    int enabled);
+
+RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create_gguf(
+    const char *gguf_path,
     int enabled);
 
 void rudy_llama_scheduler_bridge_destroy(RudyLlamaSchedulerBridge *bridge);

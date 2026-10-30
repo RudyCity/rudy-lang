@@ -93,6 +93,9 @@ Foundation implemented:
 - [x] `model.info()` exposes scheduler status, readiness and tensor count.
 - [x] Real 0.5B production probe with the current stock llama DLL reports `abi_unavailable`, `ready=false`, tensor count 0, then continues on native static offload.
 - [x] Dedicated fake-provider tests cover disabled/missing/mismatch/valid/duplicate inventory paths.
+- [x] Independent GGUF tensor-table inventory loader validates alignment, tensor names, layer IDs, quant types, absolute file offsets and conservative storage spans without modifying llama.cpp.
+- [x] `inventory_only` bridge state exposes file-backed tensor inventory while keeping backend movement readiness false.
+- [ ] Automatic GGUF fallback attachment in `llama_engine.c` is intentionally deferred while another uncommitted llama ABI change overlaps that file; do not mix the two changes.
 
 Still required before real per-layer scheduling:
 

@@ -1,4 +1,5 @@
 #include "rudy_llama_scheduler_bridge.h"
+#include "rudy_gguf_tensor_inventory.h"
 #include "rudy_tensor_residency.h"
 
 #include <stdlib.h>
@@ -108,8 +109,11 @@ RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create(
 
         info->tensor_id = tensor_id;
         info->bytes = bytes;
+        info->file_offset = 0;
+        info->quant_type = UINT32_MAX;
         info->layer = layer;
         info->device_tier = device_tier;
+        info->exact_bytes = 1;
         strncpy(info->name, name, sizeof(info->name) - 1);
         info->name[sizeof(info->name) - 1] = '\0';
     }
@@ -148,6 +152,66 @@ RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create_dynamic(
         native_model, 1, &provider);
 }
 
+RudyLlamaSchedulerBridge *rudy_llama_scheduler_bridge_create_gguf(
+    const char *gguf_path,
+    int enabled) {
+    if (!enabled) return alloc_bridge(RUDY_LLAMA_SCHEDULER_DISABLED);
+    if (!gguf_path || !*gguf_path) {
+        return alloc_bridge(RUDY_LLAMA_SCHEDULER_INVENTORY_ERROR);
+    }
+
+    RudyGgufTensorInventory inventory;
+    if (!rudy_gguf_tensor_inventory_load(gguf_path, &inventory)) {
+        return alloc_bridge(RUDY_LLAMA_SCHEDULER_INVENTORY_ERROR);
+    }
+
+    RudyLlamaSchedulerBridge *bridge =
+        alloc_bridge(RUDY_LLAMA_SCHEDULER_INVENTORY_ERROR);
+    if (!bridge) {
+        rudy_gguf_tensor_inventory_free(&inventory);
+        return NULL;
+    }
+
+    bridge->tensors = (RudyLlamaTensorInfo *)calloc(
+        inventory.count, sizeof(*bridge->tensors));
+    if (!bridge->tensors) {
+        rudy_gguf_tensor_inventory_free(&inventory);
+        free(bridge);
+        return NULL;
+    }
+
+    for (size_t i = 0; i < inventory.count; ++i) {
+        const RudyGgufTensorEntry *entry = &inventory.entries[i];
+        RudyLlamaTensorInfo *info = &bridge->tensors[i];
+        uint64_t tensor_id = stable_tensor_id(
+            entry->name, entry->storage_span, entry->layer);
+
+        for (size_t prior = 0; prior < i; ++prior) {
+            if (bridge->tensors[prior].tensor_id == tensor_id ||
+                strcmp(bridge->tensors[prior].name, entry->name) == 0) {
+                rudy_gguf_tensor_inventory_free(&inventory);
+                rudy_llama_scheduler_bridge_destroy(bridge);
+                return alloc_bridge(RUDY_LLAMA_SCHEDULER_INVENTORY_ERROR);
+            }
+        }
+
+        info->tensor_id = tensor_id;
+        info->bytes = entry->storage_span;
+        info->file_offset = entry->file_offset;
+        info->quant_type = entry->quant_type;
+        info->layer = entry->layer;
+        info->device_tier = 2;
+        info->exact_bytes = 0;
+        strncpy(info->name, entry->name, sizeof(info->name) - 1);
+        info->name[sizeof(info->name) - 1] = '\0';
+    }
+
+    bridge->tensor_count = inventory.count;
+    bridge->status = RUDY_LLAMA_SCHEDULER_INVENTORY_ONLY;
+    rudy_gguf_tensor_inventory_free(&inventory);
+    return bridge;
+}
+
 void rudy_llama_scheduler_bridge_destroy(RudyLlamaSchedulerBridge *bridge) {
     if (!bridge) return;
     free(bridge->tensors);
@@ -162,6 +226,7 @@ const char *rudy_llama_scheduler_status_name(RudyLlamaSchedulerStatus status) {
         case RUDY_LLAMA_SCHEDULER_ABI_UNAVAILABLE: return "abi_unavailable";
         case RUDY_LLAMA_SCHEDULER_ABI_MISMATCH: return "abi_mismatch";
         case RUDY_LLAMA_SCHEDULER_READY: return "ready";
+        case RUDY_LLAMA_SCHEDULER_INVENTORY_ONLY: return "inventory_only";
         case RUDY_LLAMA_SCHEDULER_INVENTORY_ERROR: return "inventory_error";
         default: return "unknown";
     }
@@ -170,7 +235,9 @@ const char *rudy_llama_scheduler_status_name(RudyLlamaSchedulerStatus status) {
 const RudyLlamaTensorInfo *rudy_llama_scheduler_tensor(
     const RudyLlamaSchedulerBridge *bridge,
     size_t index) {
-    if (!bridge || bridge->status != RUDY_LLAMA_SCHEDULER_READY ||
+    if (!bridge ||
+        (bridge->status != RUDY_LLAMA_SCHEDULER_READY &&
+         bridge->status != RUDY_LLAMA_SCHEDULER_INVENTORY_ONLY) ||
         index >= bridge->tensor_count) {
         return NULL;
     }

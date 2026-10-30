@@ -5,6 +5,7 @@
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
 #include "rudy/ai/llama_engine.h"
+#include "rudy/ai/llama_bitnet_abi.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -100,6 +101,13 @@ typedef struct LlamaDriver {
 
     pfn_llama_backend_init backend_init;
     pfn_llama_backend_free backend_free;
+
+    bool useBitnetB158Abi;
+    pfn_rudy_bitnet_model_default_params bitnet_model_default_params;
+    pfn_rudy_bitnet_model_load_from_file bitnet_model_load_from_file;
+    pfn_rudy_bitnet_context_default_params bitnet_context_default_params;
+    pfn_rudy_bitnet_init_from_model bitnet_init_from_model;
+
     pfn_llama_model_default_params model_default_params;
     pfn_llama_model_load_from_file model_load_from_file;
     pfn_llama_model_free model_free;
