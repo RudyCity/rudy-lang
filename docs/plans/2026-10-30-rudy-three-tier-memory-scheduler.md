@@ -95,7 +95,8 @@ Foundation implemented:
 - [x] Dedicated fake-provider tests cover disabled/missing/mismatch/valid/duplicate inventory paths.
 - [x] Independent GGUF tensor-table inventory loader validates alignment, tensor names, layer IDs, quant types, absolute file offsets and conservative storage spans without modifying llama.cpp.
 - [x] `inventory_only` bridge state exposes file-backed tensor inventory while keeping backend movement readiness false.
-- [ ] Automatic GGUF fallback attachment in `llama_engine.c` is intentionally deferred while another uncommitted llama ABI change overlaps that file; do not mix the two changes.
+- [x] Layer prefetch planner selects whole tensor file ranges by layer, sorts by disk offset before applying a hard byte budget, and can issue mmap page-prefetch hints without changing residency metadata.
+- [ ] Automatic GGUF fallback attachment to the model loader remains pending; the fallback is available as an independent bridge API.
 
 Still required before real per-layer scheduling:
 
