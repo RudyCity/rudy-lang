@@ -56,6 +56,37 @@ char* wrapChatML(const char* prompt) {
     return out;
 }
 
+static char* wrapBitnetB158Prompt(const char* prompt) {
+    if (!prompt) prompt = "";
+    if (strstr(prompt, "<|eot_id|>") != NULL && strstr(prompt, "Assistant:") != NULL) {
+        return _strdup(prompt);
+    }
+    /* Official microsoft/bitnet-b1.58-2B-4T tokenizer chat template:
+     *   User: <content><|eot_id|>Assistant:
+     * Do not inject a synthetic System role because it breaks parity with the
+     * published tokenizer_config.json. */
+    const char* prefix = "User: ";
+    const char* suffix = "<|eot_id|>Assistant: ";
+    size_t pLen = strlen(prompt);
+    size_t total = strlen(prefix) + pLen + strlen(suffix) + 1;
+    char* result = (char*)malloc(total);
+    if (!result) return NULL;
+    char* w = result;
+    memcpy(w, prefix, strlen(prefix)); w += strlen(prefix);
+    memcpy(w, prompt, pLen); w += pLen;
+    memcpy(w, suffix, strlen(suffix)); w += strlen(suffix);
+    *w = 0;
+    return result;
+}
+
+static char* wrapPromptForActiveLlamaAbi(const char* prompt) {
+    const char* abi = getenv("RUDY_LLAMA_ABI");
+    if (abi && strcmp(abi, "bitnet-b158") == 0) {
+        return wrapBitnetB158Prompt(prompt);
+    }
+    return wrapChatML(prompt);
+}
+
 // Check if buffer ends with any user-provided stop token.
 static bool checkStopTokens(const char* buf, size_t bufLen, ObjList* stopTokens, size_t* outTrimLen) {
     if (!stopTokens || bufLen == 0) return false;
@@ -86,8 +117,14 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
     }
     if (maxTokens <= 0) maxTokens = 128;
 
+    const char* nativePerfEnv = getenv("RUDY_LLAMA_NATIVE_PERF");
+    const bool nativePerfEnabled = nativePerfEnv && strcmp(nativePerfEnv, "1") == 0;
+    if (nativePerfEnabled && ctx->nativeContext && g_llama.perf_context_reset) {
+        g_llama.perf_context_reset(ctx->nativeContext);
+    }
+
     clock_t start = clock();
-    char* chatml = wrapChatML(prompt ? prompt : "");
+    char* chatml = wrapPromptForActiveLlamaAbi(prompt ? prompt : "");
     const char* wrapped = chatml ? chatml : (prompt ? prompt : "");
     int wrappedLen = (int)strlen(wrapped);
 
@@ -322,6 +359,21 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                         ctx->totalTokensGenerated += generatedCount;
                         ctx->lastEvalLatencyMs = latency;
                         ctx->lastSampleLatencyMs = 0.5;
+                        if (nativePerfEnabled && g_llama.perf_context) {
+                            struct llama_perf_context_data perf =
+                                g_llama.perf_context(ctx->nativeContext);
+                            double promptTps = perf.t_p_eval_ms > 0.0
+                                ? (double)perf.n_p_eval * 1000.0 / perf.t_p_eval_ms : 0.0;
+                            double decodeTps = perf.t_eval_ms > 0.0
+                                ? (double)perf.n_eval * 1000.0 / perf.t_eval_ms : 0.0;
+                            fprintf(stderr,
+                                "[rudy/edge] Native llama perf: prompt=%d tokens / %.2f ms "
+                                "(%.2f tok/s), decode=%d tokens / %.2f ms (%.2f tok/s), "
+                                "graphs_reused=%d\n",
+                                perf.n_p_eval, perf.t_p_eval_ms, promptTps,
+                                perf.n_eval, perf.t_eval_ms, decodeTps,
+                                perf.n_reused);
+                        }
                         if (chatml) free(chatml);
                         Value result = OBJ_VAL(copyString(outputBuf, (int)outOffset));
                         free(outputBuf);
@@ -362,7 +414,7 @@ int llamaContextStreamWithCallback(ObjLlamaContext* ctx, const char* prompt, int
     if (maxTokens <= 0) maxTokens = 128;
 
     clock_t start = clock();
-    char* chatml = wrapChatML(prompt ? prompt : "");
+    char* chatml = wrapPromptForActiveLlamaAbi(prompt ? prompt : "");
     const char* wrapped = chatml ? chatml : (prompt ? prompt : "");
     int wrappedLen = (int)strlen(wrapped);
     int totalGenerated = 0;

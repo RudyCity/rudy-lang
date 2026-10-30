@@ -941,6 +941,42 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     *outResult = nnForwardDict(dict, argCount, args);
                     return true;
                 }
+                if (strcmp(typeStr, "GGUFModule") == 0 && strcmp(methodName, "tokenize") == 0) {
+                    Value llamaModelVal;
+                    if (!dictGetByCString(dict, "__llama_model__", &llamaModelVal) ||
+                        !IS_LLAMA_MODEL(llamaModelVal)) {
+                        runtimeError("GGUFModule.tokenize() requires an active native llama model.");
+                        return false;
+                    }
+                    if (argCount < 1 || !IS_STRING(args[0])) {
+                        runtimeError("GGUFModule.tokenize(text, [add_special]) requires a string.");
+                        return false;
+                    }
+                    bool addSpecial = (argCount >= 2 && IS_BOOL(args[1])) ? AS_BOOL(args[1]) : true;
+                    *outResult = llamaModelTokenize(
+                        AS_LLAMA_MODEL(llamaModelVal),
+                        AS_CSTRING(args[0]),
+                        addSpecial
+                    );
+                    return true;
+                }
+                if (strcmp(typeStr, "GGUFModule") == 0 && strcmp(methodName, "detokenize") == 0) {
+                    Value llamaModelVal;
+                    if (!dictGetByCString(dict, "__llama_model__", &llamaModelVal) ||
+                        !IS_LLAMA_MODEL(llamaModelVal)) {
+                        runtimeError("GGUFModule.detokenize() requires an active native llama model.");
+                        return false;
+                    }
+                    if (argCount < 1 || !IS_LIST(args[0])) {
+                        runtimeError("GGUFModule.detokenize(tokens) requires a list of token ints.");
+                        return false;
+                    }
+                    *outResult = llamaModelDetokenize(
+                        AS_LLAMA_MODEL(llamaModelVal),
+                        AS_LIST(args[0])
+                    );
+                    return true;
+                }
                 if (strcmp(methodName, "generate") == 0 || strcmp(methodName, "chat") == 0) {
                     return modelDispatchGenerate(dict, methodName, argCount, args, outResult);
                 }

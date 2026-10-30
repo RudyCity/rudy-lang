@@ -189,11 +189,37 @@ void initLlamaDriver(void) {
 #endif
 
     if (g_llama.dll) {
+        const char* abiOverride = getenv("RUDY_LLAMA_ABI");
+        g_llama.useBitnetB158Abi = abiOverride && strcmp(abiOverride, "bitnet-b158") == 0;
+        g_llama.useBitnetB158LegacyAbi =
+            abiOverride && strcmp(abiOverride, "bitnet-b158-2025") == 0;
+
         g_llama.backend_init = (pfn_llama_backend_init)GET_SYM(g_llama.dll, "llama_backend_init");
         g_llama.backend_free = (pfn_llama_backend_free)GET_SYM(g_llama.dll, "llama_backend_free");
         g_llama.model_default_params = (pfn_llama_model_default_params)GET_SYM(g_llama.dll, "llama_model_default_params");
         g_llama.model_load_from_file = (pfn_llama_model_load_from_file)GET_SYM(g_llama.dll, "llama_model_load_from_file");
-        g_llama.model_free = (pfn_llama_model_free)GET_SYM(g_llama.dll, "llama_model_free");
+        if (g_llama.useBitnetB158Abi) {
+            g_llama.bitnet_model_default_params = (pfn_rudy_bitnet_model_default_params)GET_SYM(g_llama.dll, "llama_model_default_params");
+            g_llama.bitnet_model_load_from_file = (pfn_rudy_bitnet_model_load_from_file)GET_SYM(g_llama.dll, "llama_model_load_from_file");
+        }
+        if (g_llama.useBitnetB158LegacyAbi) {
+            g_llama.bitnet_legacy_model_default_params =
+                (pfn_rudy_bitnet_legacy_model_default_params)GET_SYM(g_llama.dll, "llama_model_default_params");
+            g_llama.bitnet_legacy_load_model_from_file =
+                (pfn_rudy_bitnet_legacy_load_model_from_file)GET_SYM(g_llama.dll, "llama_load_model_from_file");
+            g_llama.bitnet_legacy_n_vocab =
+                (pfn_rudy_bitnet_legacy_n_vocab)GET_SYM(g_llama.dll, "llama_n_vocab");
+            g_llama.bitnet_legacy_n_ctx_train =
+                (pfn_rudy_bitnet_legacy_n_ctx_train)GET_SYM(g_llama.dll, "llama_n_ctx_train");
+            g_llama.bitnet_legacy_n_embd =
+                (pfn_rudy_bitnet_legacy_n_embd)GET_SYM(g_llama.dll, "llama_n_embd");
+            g_llama.bitnet_legacy_n_layer =
+                (pfn_rudy_bitnet_legacy_n_layer)GET_SYM(g_llama.dll, "llama_n_layer");
+            g_llama.bitnet_legacy_n_head =
+                (pfn_rudy_bitnet_legacy_n_head)GET_SYM(g_llama.dll, "llama_n_head");
+        }
+        g_llama.model_free = (pfn_llama_model_free)GET_SYM(g_llama.dll,
+            g_llama.useBitnetB158LegacyAbi ? "llama_free_model" : "llama_model_free");
         g_llama.model_get_vocab = (pfn_llama_model_get_vocab)GET_SYM(g_llama.dll, "llama_model_get_vocab");
         g_llama.vocab_n_tokens = (pfn_llama_vocab_n_tokens)GET_SYM(g_llama.dll, "llama_vocab_n_tokens");
         g_llama.model_n_ctx_train = (pfn_llama_model_n_ctx_train)GET_SYM(g_llama.dll, "llama_model_n_ctx_train");
@@ -206,6 +232,16 @@ void initLlamaDriver(void) {
 
         g_llama.context_default_params = (pfn_llama_context_default_params)GET_SYM(g_llama.dll, "llama_context_default_params");
         g_llama.init_from_model = (pfn_llama_init_from_model)GET_SYM(g_llama.dll, "llama_init_from_model");
+        if (g_llama.useBitnetB158Abi) {
+            g_llama.bitnet_context_default_params = (pfn_rudy_bitnet_context_default_params)GET_SYM(g_llama.dll, "llama_context_default_params");
+            g_llama.bitnet_init_from_model = (pfn_rudy_bitnet_init_from_model)GET_SYM(g_llama.dll, "llama_init_from_model");
+        }
+        if (g_llama.useBitnetB158LegacyAbi) {
+            g_llama.bitnet_legacy_context_default_params =
+                (pfn_rudy_bitnet_legacy_context_default_params)GET_SYM(g_llama.dll, "llama_context_default_params");
+            g_llama.bitnet_legacy_new_context_with_model =
+                (pfn_rudy_bitnet_legacy_new_context_with_model)GET_SYM(g_llama.dll, "llama_new_context_with_model");
+        }
         g_llama.context_free = (pfn_llama_free)GET_SYM(g_llama.dll, "llama_free");
         g_llama.state_get_size = (pfn_llama_state_get_size)GET_SYM(g_llama.dll, "llama_state_get_size");
         g_llama.state_get_data = (pfn_llama_state_get_data)GET_SYM(g_llama.dll, "llama_state_get_data");
@@ -214,12 +250,35 @@ void initLlamaDriver(void) {
         g_llama.memory_clear = (pfn_llama_memory_clear)GET_SYM(g_llama.dll, "llama_memory_clear");
         g_llama.memory_seq_rm = (pfn_llama_memory_seq_rm)GET_SYM(g_llama.dll, "llama_memory_seq_rm");
         g_llama.get_embeddings = (pfn_llama_get_embeddings)GET_SYM(g_llama.dll, "llama_get_embeddings");
+        g_llama.perf_context = (pfn_llama_perf_context)GET_SYM(g_llama.dll, "llama_perf_context");
+        g_llama.perf_context_reset = (pfn_llama_perf_context_reset)GET_SYM(g_llama.dll, "llama_perf_context_reset");
 
-        g_llama.tokenize = (pfn_llama_tokenize)GET_SYM(g_llama.dll, "llama_tokenize");
-        g_llama.token_to_piece = (pfn_llama_token_to_piece)GET_SYM(g_llama.dll, "llama_token_to_piece");
-        g_llama.batch_get_one = (pfn_llama_batch_get_one)GET_SYM(g_llama.dll, "llama_batch_get_one");
-        g_llama.decode = (pfn_llama_decode)GET_SYM(g_llama.dll, "llama_decode");
-        g_llama.vocab_is_eog = (pfn_llama_vocab_is_eog)GET_SYM(g_llama.dll, "llama_vocab_is_eog");
+        g_llama.tokenize = g_llama.useBitnetB158LegacyAbi ? NULL :
+            (pfn_llama_tokenize)GET_SYM(g_llama.dll, "llama_tokenize");
+        g_llama.token_to_piece = g_llama.useBitnetB158LegacyAbi ? NULL :
+            (pfn_llama_token_to_piece)GET_SYM(g_llama.dll, "llama_token_to_piece");
+        g_llama.batch_get_one = g_llama.useBitnetB158LegacyAbi ? NULL :
+            (pfn_llama_batch_get_one)GET_SYM(g_llama.dll, "llama_batch_get_one");
+        g_llama.decode = g_llama.useBitnetB158LegacyAbi ? NULL :
+            (pfn_llama_decode)GET_SYM(g_llama.dll, "llama_decode");
+        g_llama.vocab_is_eog = g_llama.useBitnetB158LegacyAbi ? NULL :
+            (pfn_llama_vocab_is_eog)GET_SYM(g_llama.dll, "llama_vocab_is_eog");
+        if (g_llama.useBitnetB158LegacyAbi) {
+            g_llama.bitnet_legacy_tokenize =
+                (pfn_rudy_bitnet_legacy_tokenize)GET_SYM(g_llama.dll, "llama_tokenize");
+            g_llama.bitnet_legacy_token_to_piece =
+                (pfn_rudy_bitnet_legacy_token_to_piece)GET_SYM(g_llama.dll, "llama_token_to_piece");
+            g_llama.bitnet_legacy_token_is_eog =
+                (pfn_rudy_bitnet_legacy_token_is_eog)GET_SYM(g_llama.dll, "llama_token_is_eog");
+            g_llama.bitnet_legacy_batch_get_one =
+                (pfn_rudy_bitnet_legacy_batch_get_one)GET_SYM(g_llama.dll, "llama_batch_get_one");
+            g_llama.bitnet_legacy_decode =
+                (pfn_rudy_bitnet_legacy_decode)GET_SYM(g_llama.dll, "llama_decode");
+            g_llama.bitnet_legacy_kv_cache_clear =
+                (pfn_rudy_bitnet_legacy_kv_cache_clear)GET_SYM(g_llama.dll, "llama_kv_cache_clear");
+            g_llama.bitnet_legacy_kv_cache_seq_rm =
+                (pfn_rudy_bitnet_legacy_kv_cache_seq_rm)GET_SYM(g_llama.dll, "llama_kv_cache_seq_rm");
+        }
 
         g_llama.sampler_chain_init = (pfn_llama_sampler_chain_init)GET_SYM(g_llama.dll, "llama_sampler_chain_init");
         g_llama.sampler_chain_add = (pfn_llama_sampler_chain_add)GET_SYM(g_llama.dll, "llama_sampler_chain_add");
@@ -229,8 +288,10 @@ void initLlamaDriver(void) {
         g_llama.sampler_init_top_p = (pfn_llama_sampler_init_top_p)GET_SYM(g_llama.dll, "llama_sampler_init_top_p");
         g_llama.sampler_init_min_p = (pfn_llama_sampler_init_min_p)GET_SYM(g_llama.dll, "llama_sampler_init_min_p");
         g_llama.sampler_init_temp = (pfn_llama_sampler_init_temp)GET_SYM(g_llama.dll, "llama_sampler_init_temp");
-        g_llama.sampler_init_penalties = (pfn_llama_sampler_init_penalties)GET_SYM(g_llama.dll, "llama_sampler_init_penalties");
-        g_llama.sampler_init_grammar = (pfn_llama_sampler_init_grammar)GET_SYM(g_llama.dll, "llama_sampler_init_grammar");
+        g_llama.sampler_init_penalties = g_llama.useBitnetB158LegacyAbi ? NULL :
+            (pfn_llama_sampler_init_penalties)GET_SYM(g_llama.dll, "llama_sampler_init_penalties");
+        g_llama.sampler_init_grammar = g_llama.useBitnetB158LegacyAbi ? NULL :
+            (pfn_llama_sampler_init_grammar)GET_SYM(g_llama.dll, "llama_sampler_init_grammar");
         g_llama.sampler_sample = (pfn_llama_sampler_sample)GET_SYM(g_llama.dll, "llama_sampler_sample");
         g_llama.sampler_accept = (pfn_llama_sampler_accept)GET_SYM(g_llama.dll, "llama_sampler_accept");
         g_llama.sampler_free = (pfn_llama_sampler_free)GET_SYM(g_llama.dll, "llama_sampler_free");
@@ -244,8 +305,20 @@ void initLlamaDriver(void) {
             g_llama.log_set((void*)&llamaLogFilterTrampoline, NULL);
         }
 
-        if (g_llama.model_load_from_file && g_llama.init_from_model) {
+        bool modelApiReady = g_llama.useBitnetB158LegacyAbi
+            ? (g_llama.bitnet_legacy_load_model_from_file && g_llama.bitnet_legacy_model_default_params &&
+               g_llama.bitnet_legacy_new_context_with_model && g_llama.bitnet_legacy_context_default_params)
+            : (g_llama.useBitnetB158Abi
+                ? (g_llama.bitnet_model_load_from_file && g_llama.bitnet_model_default_params &&
+                   g_llama.bitnet_init_from_model && g_llama.bitnet_context_default_params)
+                : (g_llama.model_load_from_file && g_llama.init_from_model));
+        if (modelApiReady) {
             g_llama.isDllLoaded = true;
+            if (g_llama.useBitnetB158LegacyAbi) {
+                fprintf(stderr, "[rudy/edge] Using opt-in Microsoft BitNet b1.58 April-2025 llama ABI adapter.\n");
+            } else if (g_llama.useBitnetB158Abi) {
+                fprintf(stderr, "[rudy/edge] Using opt-in Microsoft BitNet b1.58 current llama ABI adapter.\n");
+            }
             typedef void (*pfn_ggml_backend_load_all)(void);
 
 #ifdef _WIN32
@@ -388,7 +461,14 @@ ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered
     if (slot) {
         model->nativeModel = slot->nativeModel;
         slot->lastUsed = ++s_cacheTick;
-        if (g_llama.model_get_vocab) {
+        if (g_llama.useBitnetB158LegacyAbi) {
+            model->nativeVocab = model->nativeModel; /* old tokenizer APIs take model */
+            if (g_llama.bitnet_legacy_n_vocab) model->vocabSize = (int64_t)g_llama.bitnet_legacy_n_vocab(model->nativeModel);
+            if (g_llama.bitnet_legacy_n_ctx_train) model->contextLength = (int64_t)g_llama.bitnet_legacy_n_ctx_train(model->nativeModel);
+            if (g_llama.bitnet_legacy_n_embd) model->embeddingLength = (int64_t)g_llama.bitnet_legacy_n_embd(model->nativeModel);
+            if (g_llama.bitnet_legacy_n_layer) model->layerCount = (int64_t)g_llama.bitnet_legacy_n_layer(model->nativeModel);
+            if (g_llama.bitnet_legacy_n_head) model->headCount = (int64_t)g_llama.bitnet_legacy_n_head(model->nativeModel);
+        } else if (g_llama.model_get_vocab) {
             model->nativeVocab = (void*)g_llama.model_get_vocab(model->nativeModel);
             if (g_llama.vocab_n_tokens && model->nativeVocab) {
                 model->vocabSize = (int64_t)g_llama.vocab_n_tokens(model->nativeVocab);
@@ -399,16 +479,52 @@ ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered
             if (g_llama.model_n_head) model->headCount = (int64_t)g_llama.model_n_head(model->nativeModel);
         }
     } else {
-        if (g_llama.isDllLoaded && g_llama.model_load_from_file && g_llama.model_default_params) {
-            struct llama_model_params mparams = g_llama.model_default_params();
-            mparams.n_gpu_layers = nGpuLayers;
-            if (tiered) {
-                mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
-                mparams.lazy_mode = LLAMA_LAZY_MODE_ON;
+        bool modelLoaderReady = g_llama.isDllLoaded &&
+            (g_llama.useBitnetB158LegacyAbi
+                ? (g_llama.bitnet_legacy_load_model_from_file && g_llama.bitnet_legacy_model_default_params)
+                : (g_llama.useBitnetB158Abi
+                    ? (g_llama.bitnet_model_load_from_file && g_llama.bitnet_model_default_params)
+                    : (g_llama.model_load_from_file && g_llama.model_default_params)));
+        if (modelLoaderReady) {
+            if (g_llama.useBitnetB158LegacyAbi) {
+                if (tiered) {
+                    fprintf(stderr, "[rudy/edge] Legacy BitNet b1.58 ABI does not expose Rudy lazy/tiered fields; using normal mmap.\n");
+                    tiered = false;
+                }
+                RudyBitnetLegacyModelParams mparams = g_llama.bitnet_legacy_model_default_params();
+                mparams.n_gpu_layers = nGpuLayers;
+                mparams.split_mode = 0;
+                mparams.main_gpu = 0;
+                mparams.use_mmap = true;
+                mparams.use_mlock = false;
+                mparams.check_tensors = false;
+                model->nativeModel = g_llama.bitnet_legacy_load_model_from_file(resolvedPath, mparams);
+            } else if (g_llama.useBitnetB158Abi) {
+                if (tiered) {
+                    fprintf(stderr, "[rudy/edge] BitNet b1.58 ABI adapter does not expose Rudy lazy/tiered model fields; using normal mmap.\n");
+                    tiered = false;
+                }
+                RudyBitnetModelParams mparams = g_llama.bitnet_model_default_params();
+                mparams.n_gpu_layers = nGpuLayers;
+                mparams.split_mode = 0;
+                mparams.main_gpu = 0;
+                mparams.use_mmap = true;
+                mparams.use_direct_io = false;
+                mparams.use_mlock = false;
+                mparams.check_tensors = false;
+                mparams.use_extra_bufts = true;
+                model->nativeModel = g_llama.bitnet_model_load_from_file(resolvedPath, mparams);
+            } else {
+                struct llama_model_params mparams = g_llama.model_default_params();
+                mparams.n_gpu_layers = nGpuLayers;
+                if (tiered) {
+                    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+                    mparams.lazy_mode = LLAMA_LAZY_MODE_ON;
+                }
+                mparams.check_tensors = false;
+                mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
+                model->nativeModel = g_llama.model_load_from_file(resolvedPath, mparams);
             }
-            mparams.check_tensors = false;
-            mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
-            model->nativeModel = g_llama.model_load_from_file(resolvedPath, mparams);
             if (!model->nativeModel) {
                 fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", resolvedPath);
             } else {
@@ -420,7 +536,14 @@ ObjLlamaModel* newLlamaModelTiered(const char* path, int nGpuLayers, bool tiered
                 slot->path[sizeof(slot->path) - 1] = '\0';
                 slot->lastUsed = ++s_cacheTick;
             }
-            if (model->nativeModel && g_llama.model_get_vocab) {
+            if (model->nativeModel && g_llama.useBitnetB158LegacyAbi) {
+                model->nativeVocab = model->nativeModel;
+                if (g_llama.bitnet_legacy_n_vocab) model->vocabSize = (int64_t)g_llama.bitnet_legacy_n_vocab(model->nativeModel);
+                if (g_llama.bitnet_legacy_n_ctx_train) model->contextLength = (int64_t)g_llama.bitnet_legacy_n_ctx_train(model->nativeModel);
+                if (g_llama.bitnet_legacy_n_embd) model->embeddingLength = (int64_t)g_llama.bitnet_legacy_n_embd(model->nativeModel);
+                if (g_llama.bitnet_legacy_n_layer) model->layerCount = (int64_t)g_llama.bitnet_legacy_n_layer(model->nativeModel);
+                if (g_llama.bitnet_legacy_n_head) model->headCount = (int64_t)g_llama.bitnet_legacy_n_head(model->nativeModel);
+            } else if (model->nativeModel && g_llama.model_get_vocab) {
                 model->nativeVocab = (void*)g_llama.model_get_vocab(model->nativeModel);
                 if (g_llama.vocab_n_tokens && model->nativeVocab) {
                     model->vocabSize = (int64_t)g_llama.vocab_n_tokens(model->nativeVocab);
@@ -533,27 +656,80 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
     ctx->nPrevPrompt = 0;
     ctx->prevPromptCap = 0;
 
-    if (model->nativeModel && g_llama.isDllLoaded && g_llama.init_from_model && g_llama.context_default_params) {
-        struct llama_context_params cparams = g_llama.context_default_params();
-        cparams.n_ctx = (uint32_t)ctx->nCtx;
-        cparams.n_batch = ctx->nBatch > 0 ? (uint32_t)ctx->nBatch : 2048;
-        cparams.n_ubatch = 512;
-        if (cparams.n_ubatch > cparams.n_batch) cparams.n_ubatch = cparams.n_batch;
-        cparams.n_threads = (uint32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
-        cparams.n_threads_batch = 8;
-        cparams.offload_kqv = true;
-        cparams.op_offload = true;
-        cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
-        cparams.kv_unified = true;
-        const char* kvOption = getenv("RUDY_EDGE_KV_CACHE");
-        if (kvOption && strcmp(kvOption, "q8_0") == 0) {
-            cparams.type_k = GGML_TYPE_Q8_0;
-            cparams.type_v = GGML_TYPE_Q8_0;
+    bool contextApiReady = model->nativeModel && g_llama.isDllLoaded &&
+        (g_llama.useBitnetB158LegacyAbi
+            ? (g_llama.bitnet_legacy_new_context_with_model && g_llama.bitnet_legacy_context_default_params)
+            : (g_llama.useBitnetB158Abi
+                ? (g_llama.bitnet_init_from_model && g_llama.bitnet_context_default_params)
+                : (g_llama.init_from_model && g_llama.context_default_params)));
+    if (contextApiReady) {
+        struct llama_context_params cparams;
+        RudyBitnetContextParams bitnetParams;
+        RudyBitnetLegacyContextParams legacyParams;
+        memset(&cparams, 0, sizeof(cparams));
+        memset(&bitnetParams, 0, sizeof(bitnetParams));
+        memset(&legacyParams, 0, sizeof(legacyParams));
+        int contextKvType = (int)GGML_TYPE_F16;
+
+        if (g_llama.useBitnetB158LegacyAbi) {
+            legacyParams = g_llama.bitnet_legacy_context_default_params();
+            legacyParams.n_ctx = (uint32_t)ctx->nCtx;
+            legacyParams.n_batch = ctx->nBatch > 0 ? (uint32_t)ctx->nBatch : 512;
+            legacyParams.n_ubatch = legacyParams.n_batch < 512 ? legacyParams.n_batch : 512;
+            legacyParams.n_seq_max = 1;
+            legacyParams.n_threads = (int32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
+            legacyParams.n_threads_batch = legacyParams.n_threads;
+            legacyParams.embeddings = false;
+            legacyParams.offload_kqv = false;
+            legacyParams.flash_attn = false;
+            contextKvType = legacyParams.type_k;
+        } else if (g_llama.useBitnetB158Abi) {
+            bitnetParams = g_llama.bitnet_context_default_params();
+            bitnetParams.n_ctx = (uint32_t)ctx->nCtx;
+            bitnetParams.n_batch = ctx->nBatch > 0 ? (uint32_t)ctx->nBatch : 2048;
+            bitnetParams.n_ubatch = 512;
+            if (bitnetParams.n_ubatch > bitnetParams.n_batch) bitnetParams.n_ubatch = bitnetParams.n_batch;
+            bitnetParams.n_threads = (int32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
+            bitnetParams.n_threads_batch = 8;
+            bitnetParams.ctx_type = 0;
+            bitnetParams.offload_kqv = true;
+            bitnetParams.op_offload = true;
+            bitnetParams.flash_attn_type = 1;
+            bitnetParams.kv_unified = true;
+            const char* nativePerf = getenv("RUDY_LLAMA_NATIVE_PERF");
+            if (nativePerf && strcmp(nativePerf, "1") == 0) {
+                bitnetParams.no_perf = false;
+            }
+            const char* kvOption = getenv("RUDY_EDGE_KV_CACHE");
+            if (kvOption && strcmp(kvOption, "q8_0") == 0) {
+                bitnetParams.type_k = (int32_t)GGML_TYPE_Q8_0;
+                bitnetParams.type_v = (int32_t)GGML_TYPE_Q8_0;
+            }
+            contextKvType = bitnetParams.type_k;
+        } else {
+            cparams = g_llama.context_default_params();
+            cparams.n_ctx = (uint32_t)ctx->nCtx;
+            cparams.n_batch = ctx->nBatch > 0 ? (uint32_t)ctx->nBatch : 2048;
+            cparams.n_ubatch = 512;
+            if (cparams.n_ubatch > cparams.n_batch) cparams.n_ubatch = cparams.n_batch;
+            cparams.n_threads = (uint32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
+            cparams.n_threads_batch = 8;
+            cparams.offload_kqv = true;
+            cparams.op_offload = true;
+            cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+            cparams.kv_unified = true;
+            const char* kvOption = getenv("RUDY_EDGE_KV_CACHE");
+            if (kvOption && strcmp(kvOption, "q8_0") == 0) {
+                cparams.type_k = GGML_TYPE_Q8_0;
+                cparams.type_v = GGML_TYPE_Q8_0;
+            }
+            contextKvType = (int)cparams.type_k;
         }
+
         LlamaModelCacheSlot* slot = findCacheSlotByModel(model->nativeModel);
         if (slot && slot->nativeContext && slot->contextModel == model->nativeModel &&
             slot->contextNctx == ctx->nCtx && slot->contextNbatch == ctx->nBatch &&
-            slot->contextKvType == (int)cparams.type_k) {
+            slot->contextKvType == contextKvType) {
             ctx->nativeContext = slot->nativeContext;
             slot->lastUsed = ++s_cacheTick;
         } else {
@@ -564,13 +740,18 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
                 slot->contextNctx = 0;
                 slot->contextNbatch = 0;
             }
-            ctx->nativeContext = g_llama.init_from_model(model->nativeModel, cparams);
+            if (g_llama.useBitnetB158LegacyAbi)
+                ctx->nativeContext = g_llama.bitnet_legacy_new_context_with_model(model->nativeModel, legacyParams);
+            else if (g_llama.useBitnetB158Abi)
+                ctx->nativeContext = g_llama.bitnet_init_from_model(model->nativeModel, bitnetParams);
+            else
+                ctx->nativeContext = g_llama.init_from_model(model->nativeModel, cparams);
             if (ctx->nativeContext && slot) {
                 slot->nativeContext = ctx->nativeContext;
                 slot->contextModel = model->nativeModel;
                 slot->contextNctx = ctx->nCtx;
                 slot->contextNbatch = ctx->nBatch;
-                slot->contextKvType = (int)cparams.type_k;
+                slot->contextKvType = contextKvType;
                 slot->lastUsed = ++s_cacheTick;
             }
         }
@@ -808,11 +989,13 @@ Value llamaModelTokenize(ObjLlamaModel* model, const char* text, bool addSpecial
     ObjList* list = newList();
     push(OBJ_VAL(list));
 
-    if (model->nativeVocab && g_llama.tokenize) {
+    if (model->nativeVocab && (g_llama.tokenize || g_llama.bitnet_legacy_tokenize)) {
         int maxTokens = (int)strlen(text) + 16;
         int32_t* tokens = (int32_t*)malloc(sizeof(int32_t) * maxTokens);
         if (tokens) {
-            int n = g_llama.tokenize(model->nativeVocab, text, (int32_t)strlen(text), tokens, maxTokens, addSpecial, true);
+            int n = g_llama.useBitnetB158LegacyAbi
+                ? g_llama.bitnet_legacy_tokenize(model->nativeModel, text, (int32_t)strlen(text), tokens, maxTokens, addSpecial, true)
+                : g_llama.tokenize(model->nativeVocab, text, (int32_t)strlen(text), tokens, maxTokens, addSpecial, true);
             for (int i = 0; i < n; i++) {
                 listAppend(list, INT_VAL((int64_t)tokens[i]));
             }
@@ -830,14 +1013,16 @@ Value llamaModelTokenize(ObjLlamaModel* model, const char* text, bool addSpecial
 }
 
 Value llamaModelDetokenize(ObjLlamaModel* model, ObjList* tokens) {
-    if (model->nativeVocab && g_llama.token_to_piece) {
+    if (model->nativeVocab && (g_llama.token_to_piece || g_llama.bitnet_legacy_token_to_piece)) {
         char buf[8192] = {0};
         size_t offset = 0;
         for (int i = 0; i < tokens->items.count; i++) {
             if (IS_INT(tokens->items.values[i])) {
                 int32_t tok = (int32_t)AS_INT(tokens->items.values[i]);
                 char piece[256];
-                int n = g_llama.token_to_piece(model->nativeVocab, tok, piece, sizeof(piece), 0, true);
+                int n = g_llama.useBitnetB158LegacyAbi
+                    ? g_llama.bitnet_legacy_token_to_piece(model->nativeModel, tok, piece, sizeof(piece), 0, true)
+                    : g_llama.token_to_piece(model->nativeVocab, tok, piece, sizeof(piece), 0, true);
                 if (n > 0 && offset + (size_t)n < sizeof(buf) - 1) {
                     memcpy(buf + offset, piece, (size_t)n);
                     offset += (size_t)n;

@@ -707,7 +707,15 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
            loadSec, retries, gpuLayers, nCtx, ctx->nBatch);
 
     char formattedPrompt[4096];
-    if (strstr(effectivePrompt, "<|im_start|>") == NULL) {
+    const char* activeLlamaAbi = getenv("RUDY_LLAMA_ABI");
+    const bool bitnetB158Abi = activeLlamaAbi &&
+                               strcmp(activeLlamaAbi, "bitnet-b158") == 0;
+    if (bitnetB158Abi) {
+        /* llamaContextGenerate() applies the published BitNet chat template.
+         * Passing ChatML here would double-wrap the prompt. */
+        strncpy(formattedPrompt, effectivePrompt, sizeof(formattedPrompt) - 1);
+        formattedPrompt[sizeof(formattedPrompt) - 1] = '\0';
+    } else if (strstr(effectivePrompt, "<|im_start|>") == NULL) {
         snprintf(formattedPrompt, sizeof(formattedPrompt),
                  "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n", effectivePrompt);
     } else {

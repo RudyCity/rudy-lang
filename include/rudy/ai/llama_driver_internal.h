@@ -5,6 +5,8 @@
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
 #include "rudy/ai/llama_engine.h"
+#include "rudy/ai/llama_bitnet_abi.h"
+#include "rudy/ai/llama_bitnet_legacy_abi.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -83,6 +85,8 @@ typedef llama_memory_t (*pfn_llama_get_memory)(const struct llama_context* ctx);
 typedef void (*pfn_llama_memory_clear)(llama_memory_t mem, bool data);
 typedef bool (*pfn_llama_memory_seq_rm)(llama_memory_t mem, llama_seq_id seq_id, llama_pos p0, llama_pos p1);
 typedef float* (*pfn_llama_get_embeddings)(struct llama_context* ctx);
+typedef struct llama_perf_context_data (*pfn_llama_perf_context)(const struct llama_context* ctx);
+typedef void (*pfn_llama_perf_context_reset)(struct llama_context* ctx);
 typedef void (*pfn_llama_log_set)(void* callback, void* user_data);
 
 typedef struct llama_adapter_lora* (*pfn_llama_adapter_lora_init)(struct llama_model* model, const char* path_lora);
@@ -100,6 +104,31 @@ typedef struct LlamaDriver {
 
     pfn_llama_backend_init backend_init;
     pfn_llama_backend_free backend_free;
+
+    bool useBitnetB158Abi;
+    pfn_rudy_bitnet_model_default_params bitnet_model_default_params;
+    pfn_rudy_bitnet_model_load_from_file bitnet_model_load_from_file;
+    pfn_rudy_bitnet_context_default_params bitnet_context_default_params;
+    pfn_rudy_bitnet_init_from_model bitnet_init_from_model;
+
+    bool useBitnetB158LegacyAbi;
+    pfn_rudy_bitnet_legacy_model_default_params bitnet_legacy_model_default_params;
+    pfn_rudy_bitnet_legacy_load_model_from_file bitnet_legacy_load_model_from_file;
+    pfn_rudy_bitnet_legacy_context_default_params bitnet_legacy_context_default_params;
+    pfn_rudy_bitnet_legacy_new_context_with_model bitnet_legacy_new_context_with_model;
+    pfn_rudy_bitnet_legacy_n_vocab bitnet_legacy_n_vocab;
+    pfn_rudy_bitnet_legacy_n_ctx_train bitnet_legacy_n_ctx_train;
+    pfn_rudy_bitnet_legacy_n_embd bitnet_legacy_n_embd;
+    pfn_rudy_bitnet_legacy_n_layer bitnet_legacy_n_layer;
+    pfn_rudy_bitnet_legacy_n_head bitnet_legacy_n_head;
+    pfn_rudy_bitnet_legacy_tokenize bitnet_legacy_tokenize;
+    pfn_rudy_bitnet_legacy_token_to_piece bitnet_legacy_token_to_piece;
+    pfn_rudy_bitnet_legacy_token_is_eog bitnet_legacy_token_is_eog;
+    pfn_rudy_bitnet_legacy_batch_get_one bitnet_legacy_batch_get_one;
+    pfn_rudy_bitnet_legacy_decode bitnet_legacy_decode;
+    pfn_rudy_bitnet_legacy_kv_cache_clear bitnet_legacy_kv_cache_clear;
+    pfn_rudy_bitnet_legacy_kv_cache_seq_rm bitnet_legacy_kv_cache_seq_rm;
+
     pfn_llama_model_default_params model_default_params;
     pfn_llama_model_load_from_file model_load_from_file;
     pfn_llama_model_free model_free;
@@ -123,6 +152,8 @@ typedef struct LlamaDriver {
     pfn_llama_memory_clear memory_clear;
     pfn_llama_memory_seq_rm memory_seq_rm;
     pfn_llama_get_embeddings get_embeddings;
+    pfn_llama_perf_context perf_context;
+    pfn_llama_perf_context_reset perf_context_reset;
 
     pfn_llama_tokenize tokenize;
     pfn_llama_token_to_piece token_to_piece;
