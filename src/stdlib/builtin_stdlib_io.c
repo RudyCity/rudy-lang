@@ -81,7 +81,7 @@ static Value subprocessRunNative(int argCount, Value* args) {
         runtimeError("subprocess.run() requires a command argument.");
         return NONE_VAL;
     }
-    char cmdBuf[32768] = {0};
+    char cmdBuf[1024] = {0};
     if (IS_STRING(args[0])) {
         strncpy(cmdBuf, AS_CSTRING(args[0]), sizeof(cmdBuf) - 1);
     } else if (IS_LIST(args[0])) {
