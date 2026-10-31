@@ -127,11 +127,26 @@ void rudy_bitnet_model_free(RudyBitNetModel* model);
 bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len);
 void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv);
 void rudy_bitnet_kv_cache_clear(RudyBitNetKVCache* kv);
+bool rudy_bitnet_kv_cache_reset(RudyBitNetKVCache* kv);
+bool rudy_bitnet_kv_cache_truncate(RudyBitNetKVCache* kv, uint64_t new_len);
 
 /* Scratchpad initialization */
 bool rudy_bitnet_scratchpad_init(RudyBitNetScratchpad* scratch);
 
-/* BitLinear matrix-vector multiplication with checked spans */
+/* Checked BitLinear matrix-vector multiplication with explicit capacities & fail-closed validation */
+bool rudy_bitnet_bitlinear_checked(const RudyNativeTensorView* weight_view,
+                                   float weight_scale,
+                                   const float* input,
+                                   size_t input_capacity,
+                                   float* output,
+                                   size_t output_capacity,
+                                   uint64_t m_rows,
+                                   uint64_t k_cols,
+                                   RudyBitLinearMode mode,
+                                   int8_t* q_act_scratch,
+                                   size_t q_act_capacity);
+
+/* BitLinear matrix-vector multiplication legacy wrapper (delegates to checked interface) */
 bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
                            float weight_scale,
                            const float* input,

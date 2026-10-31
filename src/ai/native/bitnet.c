@@ -44,9 +44,49 @@ bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
     return true;
 }
 
+bool rudy_bitnet_kv_cache_reset(RudyBitNetKVCache* kv) {
+    if (!kv || !kv->is_allocated || !kv->k_data || !kv->v_data) {
+        return false;
+    }
+    uint64_t total_elements = (uint64_t)RUDY_BITNET_LAYER_COUNT * kv->max_seq_len * 640;
+    memset(kv->k_data, 0, total_elements * sizeof(float));
+    memset(kv->v_data, 0, total_elements * sizeof(float));
+    kv->current_len = 0;
+    return true;
+}
+
 void rudy_bitnet_kv_cache_clear(RudyBitNetKVCache* kv) {
-    if (kv && kv->is_allocated) {
-        kv->current_len = 0;
+    rudy_bitnet_kv_cache_reset(kv);
+}
+
+bool rudy_bitnet_kv_cache_truncate(RudyBitNetKVCache* kv, uint64_t new_len) {
+    if (!kv || !kv->is_allocated || !kv->k_data || !kv->v_data) {
+        return false;
+    }
+    if (new_len > kv->current_len) {
+        return false; // Cannot truncate beyond currently committed length
+    }
+    if (new_len == kv->current_len) {
+        return true;
+    }
+    // Zero out invalidated slots across all 30 layers
+    for (uint32_t l = 0; l < RUDY_BITNET_LAYER_COUNT; ++l) {
+        uint64_t start_offset = ((uint64_t)l * kv->max_seq_len + new_len) * 640;
+        uint64_t count = (kv->current_len - new_len) * 640;
+        memset(kv->k_data + start_offset, 0, count * sizeof(float));
+        memset(kv->v_data + start_offset, 0, count * sizeof(float));
+    }
+    kv->current_len = new_len;
+    return true;
+}
+
+static void kv_cache_rollback_token(RudyBitNetKVCache* kv, uint64_t pos) {
+    if (!kv || !kv->is_allocated || !kv->k_data || !kv->v_data) return;
+    if (pos >= kv->max_seq_len) return;
+    for (uint32_t l = 0; l < RUDY_BITNET_LAYER_COUNT; ++l) {
+        uint64_t offset = ((uint64_t)l * kv->max_seq_len + pos) * 640;
+        memset(kv->k_data + offset, 0, 640 * sizeof(float));
+        memset(kv->v_data + offset, 0, 640 * sizeof(float));
     }
 }
 
@@ -261,19 +301,67 @@ void rudy_bitnet_model_free(RudyBitNetModel* model) {
     memset(model, 0, sizeof(*model));
 }
 
-bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
-                           float weight_scale,
-                           const float* input,
-                           float* output,
-                           uint64_t m_rows,
-                           uint64_t k_cols,
-                           RudyBitLinearMode mode,
-                           int8_t* q_act_scratch) {
-    if (!weight_view || !weight_view->is_valid || !weight_view->data_ptr ||
+bool rudy_bitnet_bitlinear_checked(const RudyNativeTensorView* weight_view,
+                                   float weight_scale,
+                                   const float* input,
+                                   size_t input_capacity,
+                                   float* output,
+                                   size_t output_capacity,
+                                   uint64_t m_rows,
+                                   uint64_t k_cols,
+                                   RudyBitLinearMode mode,
+                                   int8_t* q_act_scratch,
+                                   size_t q_act_capacity) {
+    if (!weight_view || !weight_view->is_valid || !weight_view->data_ptr || !weight_view->desc ||
         !input || !output || m_rows == 0 || k_cols == 0) {
         return false;
     }
+
+    if (input_capacity < (size_t)k_cols || output_capacity < (size_t)m_rows) {
+        return false;
+    }
+
+    if (mode != RUDY_BITLINEAR_F32 && mode != RUDY_BITLINEAR_I8_S) {
+        return false;
+    }
+
+    // Rank and dimension validation
+    if (weight_view->desc->n_dims != 2) {
+        return false;
+    }
+    // GGUF stores 2D tensors as dims[0] = columns (k_cols), dims[1] = rows (m_rows)
+    if (weight_view->desc->dims[0] != k_cols || weight_view->desc->dims[1] != m_rows) {
+        return false;
+    }
+    if (weight_view->desc->quant_type != RUDY_NATIVE_QUANT_I2_S) {
+        return false;
+    }
+
+    // Overflow-safe packed span and row arithmetic
+    if (k_cols > UINT64_MAX - 127) return false;
+    uint64_t blocks_per_row = (k_cols + 127) / 128;
+    if (blocks_per_row > UINT64_MAX / 32) return false;
+    uint64_t row_bytes = blocks_per_row * 32;
+    if (m_rows > UINT64_MAX / row_bytes) return false;
+    uint64_t packed_bytes = m_rows * row_bytes;
+    if (packed_bytes > UINT64_MAX - sizeof(float)) return false;
+    uint64_t expected_total_bytes = packed_bytes + sizeof(float);
+
+    if ((uint64_t)weight_view->byte_length < expected_total_bytes) {
+        return false;
+    }
+
+    // Scale validation (parameter and global scale tail)
     if (!isfinite(weight_scale) || weight_scale <= 0.0f) {
+        return false;
+    }
+
+    float tail_scale = 0.0f;
+    memcpy(&tail_scale, (const uint8_t*)weight_view->data_ptr + packed_bytes, sizeof(float));
+    if (!isfinite(tail_scale) || tail_scale <= 0.0f) {
+        return false;
+    }
+    if (fabsf(weight_scale - tail_scale) > 1e-4f * tail_scale) {
         return false;
     }
 
@@ -283,13 +371,15 @@ bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
             weight_view->data_ptr, input, NULL, output, m_rows, k_cols, weight_scale);
     }
 
-    // mode == RUDY_BITLINEAR_I8_S: scale-aware 8-bit activation quantization
+    // mode == RUDY_BITLINEAR_I8_S: scale-aware 8-bit activation quantization (zero heap allocation)
     int8_t* q_act = q_act_scratch;
     bool allocated = false;
     if (!q_act) {
         q_act = (int8_t*)malloc(k_cols * sizeof(int8_t));
         if (!q_act) return false;
         allocated = true;
+    } else if (q_act_capacity < (size_t)k_cols) {
+        return false;
     }
 
     float act_scale = 0.0f;
@@ -308,10 +398,7 @@ bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
     }
 
     const uint8_t* base = (const uint8_t*)weight_view->data_ptr;
-    uint64_t blocks_per_row = (k_cols + 127) / 128;
-    uint64_t row_bytes = blocks_per_row * 32;
     float inv_act_scale = 1.0f / act_scale;
-
     static const int8_t k_map2bit_i8[4] = { -1, 0, 1, 0 };
 
     for (uint64_t r = 0; r < m_rows; ++r) {
@@ -348,6 +435,27 @@ bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
     return true;
 }
 
+bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
+                           float weight_scale,
+                           const float* input,
+                           float* output,
+                           uint64_t m_rows,
+                           uint64_t k_cols,
+                           RudyBitLinearMode mode,
+                           int8_t* q_act_scratch) {
+    return rudy_bitnet_bitlinear_checked(weight_view,
+                                         weight_scale,
+                                         input,
+                                         (size_t)k_cols,
+                                         output,
+                                         (size_t)m_rows,
+                                         m_rows,
+                                         k_cols,
+                                         mode,
+                                         q_act_scratch,
+                                         q_act_scratch ? (size_t)k_cols : 0);
+}
+
 bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
                                uint32_t layer_idx,
                                const float* x_in,
@@ -361,8 +469,28 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
         !x_in || !x_out || !scratch) {
         return false;
     }
+    if (mode != RUDY_BITLINEAR_F32 && mode != RUDY_BITLINEAR_I8_S) {
+        return false;
+    }
     const RudyBitNetLayerWeights* layer = &model->layers[layer_idx];
     if (!layer->is_valid) return false;
+
+    // KV Cache sequence & corruption guards
+    if (kv) {
+        if (!kv->is_allocated || !kv->k_data || !kv->v_data || kv->max_seq_len == 0) {
+            return false;
+        }
+        if (pos >= kv->max_seq_len) {
+            return false;
+        }
+        // Sequential entry invariant: pos must not skip ahead of current_len
+        if (pos > kv->current_len) {
+            return false;
+        }
+    } else {
+        // kv == NULL fallback only valid for single-token pos 0
+        if (pos != 0) return false;
+    }
 
     // 1. Attention Pre-Norm
     if (!rudy_native_scalar_rmsnorm(x_in,
@@ -373,20 +501,23 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
         return false;
     }
 
-    // 2. Q, K, V Projections via BitLinear
-    if (!rudy_bitnet_bitlinear(&layer->attn_q, layer->scale_q, scratch->norm_attn,
-                               scratch->q, RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM,
-                               mode, scratch->q_act_2560)) {
+    // 2. Q, K, V Projections via Checked BitLinear with explicit buffer capacities
+    if (!rudy_bitnet_bitlinear_checked(&layer->attn_q, layer->scale_q, scratch->norm_attn,
+                                       RUDY_BITNET_EMBEDDING_DIM, scratch->q, RUDY_BITNET_EMBEDDING_DIM,
+                                       RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM,
+                                       mode, scratch->q_act_2560, RUDY_BITNET_EMBEDDING_DIM)) {
         return false;
     }
-    if (!rudy_bitnet_bitlinear(&layer->attn_k, layer->scale_k, scratch->norm_attn,
-                               scratch->k, 640, RUDY_BITNET_EMBEDDING_DIM,
-                               mode, scratch->q_act_2560)) {
+    if (!rudy_bitnet_bitlinear_checked(&layer->attn_k, layer->scale_k, scratch->norm_attn,
+                                       RUDY_BITNET_EMBEDDING_DIM, scratch->k, 640,
+                                       640, RUDY_BITNET_EMBEDDING_DIM,
+                                       mode, scratch->q_act_2560, RUDY_BITNET_EMBEDDING_DIM)) {
         return false;
     }
-    if (!rudy_bitnet_bitlinear(&layer->attn_v, layer->scale_v, scratch->norm_attn,
-                               scratch->v, 640, RUDY_BITNET_EMBEDDING_DIM,
-                               mode, scratch->q_act_2560)) {
+    if (!rudy_bitnet_bitlinear_checked(&layer->attn_v, layer->scale_v, scratch->norm_attn,
+                                       RUDY_BITNET_EMBEDDING_DIM, scratch->v, 640,
+                                       640, RUDY_BITNET_EMBEDDING_DIM,
+                                       mode, scratch->q_act_2560, RUDY_BITNET_EMBEDDING_DIM)) {
         return false;
     }
 
@@ -401,8 +532,6 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
 
     // 4. KV Cache Update & GQA Scaled Dot-Product Attention
     if (kv && kv->is_allocated) {
-        if (pos >= kv->max_seq_len) return false;
-
         uint64_t kv_offset = ((uint64_t)layer_idx * kv->max_seq_len + pos) * 640;
         memcpy(kv->k_data + kv_offset, scratch->k, 640 * sizeof(float));
         memcpy(kv->v_data + kv_offset, scratch->v, 640 * sizeof(float));
@@ -422,9 +551,6 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
             return false;
         }
     } else {
-        // kv == NULL fallback for single-token single-layer testing at pos = 0
-        if (pos != 0) return false; // Multi-token requires allocated KV cache
-
         // At pos 0, attention score softmax of single token is identically 1.0.
         // Grouped Query Attention (4:1): replicate each of 5 KV heads 4 times into 20 Q heads.
         for (uint64_t h_q = 0; h_q < RUDY_BITNET_HEAD_COUNT; ++h_q) {
@@ -445,9 +571,10 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
     }
 
     // 6. Attention Output Projection
-    if (!rudy_bitnet_bitlinear(&layer->attn_output, layer->scale_output, scratch->sub_norm_attn,
-                               scratch->attn_out, RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM,
-                               mode, scratch->q_act_2560)) {
+    if (!rudy_bitnet_bitlinear_checked(&layer->attn_output, layer->scale_output, scratch->sub_norm_attn,
+                                       RUDY_BITNET_EMBEDDING_DIM, scratch->attn_out, RUDY_BITNET_EMBEDDING_DIM,
+                                       RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM,
+                                       mode, scratch->q_act_2560, RUDY_BITNET_EMBEDDING_DIM)) {
         return false;
     }
 
@@ -468,14 +595,16 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
     }
 
     // 9. FFN Gate & Up Projections
-    if (!rudy_bitnet_bitlinear(&layer->ffn_gate, layer->scale_gate, scratch->norm_ffn,
-                               scratch->gate, RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM,
-                               mode, scratch->q_act_2560)) {
+    if (!rudy_bitnet_bitlinear_checked(&layer->ffn_gate, layer->scale_gate, scratch->norm_ffn,
+                                       RUDY_BITNET_EMBEDDING_DIM, scratch->gate, RUDY_BITNET_FFN_DIM,
+                                       RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM,
+                                       mode, scratch->q_act_2560, RUDY_BITNET_EMBEDDING_DIM)) {
         return false;
     }
-    if (!rudy_bitnet_bitlinear(&layer->ffn_up, layer->scale_up, scratch->norm_ffn,
-                               scratch->up, RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM,
-                               mode, scratch->q_act_2560)) {
+    if (!rudy_bitnet_bitlinear_checked(&layer->ffn_up, layer->scale_up, scratch->norm_ffn,
+                                       RUDY_BITNET_EMBEDDING_DIM, scratch->up, RUDY_BITNET_FFN_DIM,
+                                       RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM,
+                                       mode, scratch->q_act_2560, RUDY_BITNET_EMBEDDING_DIM)) {
         return false;
     }
 
@@ -496,9 +625,10 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
     }
 
     // 12. FFN Down Projection
-    if (!rudy_bitnet_bitlinear(&layer->ffn_down, layer->scale_down, scratch->sub_norm_ffn,
-                               scratch->ffn_out, RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_FFN_DIM,
-                               mode, scratch->q_act_6912)) {
+    if (!rudy_bitnet_bitlinear_checked(&layer->ffn_down, layer->scale_down, scratch->sub_norm_ffn,
+                                       RUDY_BITNET_FFN_DIM, scratch->ffn_out, RUDY_BITNET_EMBEDDING_DIM,
+                                       RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_FFN_DIM,
+                                       mode, scratch->q_act_6912, RUDY_BITNET_FFN_DIM)) {
         return false;
     }
 
@@ -540,6 +670,22 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
                                RudyBitLinearMode mode) {
     if (!model || !model->is_fully_bound || !scratch) return false;
     if (token_id >= RUDY_BITNET_VOCAB_SIZE) return false;
+    if (mode != RUDY_BITLINEAR_F32 && mode != RUDY_BITLINEAR_I8_S) return false;
+
+    // Strict sequential position and KV integrity contract
+    if (kv) {
+        if (!kv->is_allocated || !kv->k_data || !kv->v_data || kv->max_seq_len == 0) {
+            return false;
+        }
+        if (pos != kv->current_len) {
+            return false; // Strict sequential contract: reject skipped positions or accidental overwrites
+        }
+        if (pos >= kv->max_seq_len) {
+            return false; // Exceeds allocated context capacity
+        }
+    } else if (pos != 0) {
+        return false;
+    }
 
     // 1. Lookup embedding for token_id
     if (!rudy_native_lookup_embedding(&model->base, token_id, scratch->hidden_in, RUDY_BITNET_EMBEDDING_DIM)) {
@@ -552,6 +698,8 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
 
     for (uint32_t l = 0; l < RUDY_BITNET_LAYER_COUNT; ++l) {
         if (!rudy_bitnet_forward_layer(model, l, cur, next, pos, kv, scratch, mode, NULL)) {
+            // Transaction failure safety: zero out partial K/V for this token so cache stays uncorrupted
+            if (kv) kv_cache_rollback_token(kv, pos);
             return false;
         }
         // Ping-pong buffers
@@ -566,6 +714,7 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
                                     scratch->final_norm,
                                     RUDY_BITNET_EMBEDDING_DIM,
                                     RUDY_BITNET_RMS_EPS)) {
+        if (kv) kv_cache_rollback_token(kv, pos);
         return false;
     }
 
@@ -575,12 +724,13 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
                                                     scratch->final_norm,
                                                     out_logits,
                                                     RUDY_BITNET_VOCAB_SIZE)) {
+            if (kv) kv_cache_rollback_token(kv, pos);
             return false;
         }
     }
 
-    // 5. Update KV cache sequence length
-    if (kv && kv->is_allocated && (pos + 1 > kv->current_len)) {
+    // 5. Atomic commit: update KV sequence length only upon 100% complete token success
+    if (kv) {
         kv->current_len = pos + 1;
     }
 
@@ -597,14 +747,40 @@ bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
     if (!model || !model->is_fully_bound || !tokens || n_tokens == 0 || !scratch) {
         return false;
     }
-    if (kv && n_tokens > kv->max_seq_len) return false;
+    if (mode != RUDY_BITLINEAR_F32 && mode != RUDY_BITLINEAR_I8_S) {
+        return false;
+    }
 
+    // Cache initial state guard: prefill must start with a clean cache at pos 0
+    if (kv) {
+        if (!kv->is_allocated || !kv->k_data || !kv->v_data || kv->max_seq_len == 0) {
+            return false;
+        }
+        if (kv->current_len != 0) {
+            return false; // Reject non-empty KV cache to prevent silent corruption/overwrite
+        }
+        if (n_tokens > kv->max_seq_len) {
+            return false;
+        }
+    }
+
+    // Pre-validate all prompt token IDs before mutating any state
     for (uint64_t t = 0; t < n_tokens; ++t) {
         int32_t tok = tokens[t];
-        if (tok < 0 || (uint64_t)tok >= RUDY_BITNET_VOCAB_SIZE) return false;
+        if (tok < 0 || (uint64_t)tok >= RUDY_BITNET_VOCAB_SIZE) {
+            return false;
+        }
+    }
 
+    // Process tokens sequentially
+    for (uint64_t t = 0; t < n_tokens; ++t) {
+        uint64_t tok = (uint64_t)tokens[t];
         float* step_logits = (t == n_tokens - 1) ? out_logits : NULL;
-        if (!rudy_bitnet_forward_token(model, (uint64_t)tok, t, kv, scratch, step_logits, mode)) {
+        if (!rudy_bitnet_forward_token(model, tok, t, kv, scratch, step_logits, mode)) {
+            // Aborted prefill: transaction rollback - wipe cache clean so no stale partial state remains
+            if (kv) {
+                rudy_bitnet_kv_cache_reset(kv);
+            }
             return false;
         }
     }

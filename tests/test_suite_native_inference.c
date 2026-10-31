@@ -1253,6 +1253,95 @@ static void testBitNetScratchpadAndKVCache(void) {
     printf("  [PASS] BitNet Zero-Malloc Scratchpad & Bounded KV Cache Lifecycle\n");
 }
 
+static void testBitNetKVCacheSequenceIntegrity(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not present on disk, skipping KV sequence integrity test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyBitNetModel model;
+    assert(rudy_bitnet_model_load(model_path, &model));
+
+    RudyBitNetScratchpad scratch;
+    rudy_bitnet_scratchpad_init(&scratch);
+
+    // 1. Unallocated / missing KV cache rejection
+    RudyBitNetKVCache unalloc_kv;
+    memset(&unalloc_kv, 0, sizeof(unalloc_kv));
+    assert(!rudy_bitnet_forward_token(&model, 1, 0, &unalloc_kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+
+    // 2. Strict sequential pos == current_len (Reject skipped position pos > current_len)
+    RudyBitNetKVCache kv;
+    assert(rudy_bitnet_kv_cache_init(&kv, 8));
+    assert(kv.current_len == 0);
+    // Try feeding token at pos = 1 when cache is at pos = 0
+    assert(!rudy_bitnet_forward_token(&model, 1, 1, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 0 && "Skipped position must not mutate current_len");
+
+    // Try feeding token at pos = 5
+    assert(!rudy_bitnet_forward_token(&model, 1, 5, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 0);
+
+    // 3. Sequential entry pos 0 succeeds and commits atomically
+    assert(rudy_bitnet_forward_token(&model, 1, 0, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 1 && "Token 0 must commit current_len to 1");
+
+    // 4. Overwrite rejection: try re-feeding pos = 0 (pos < current_len)
+    assert(!rudy_bitnet_forward_token(&model, 1, 0, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 1 && "Overwrite must be rejected and current_len untouched");
+
+    // 5. Sequential entry pos 1 succeeds and commits atomically
+    assert(rudy_bitnet_forward_token(&model, 1, 1, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 2);
+
+    // 6. Prefill on non-empty KV cache rejection
+    int32_t prompt[2] = { 1, 2 };
+    assert(!rudy_bitnet_forward_prefill(&model, prompt, 2, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 2 && "Prefill on non-empty KV must fail closed");
+
+    // 7. Explicit truncate API
+    assert(!rudy_bitnet_kv_cache_truncate(&kv, 5) && "Truncate beyond current_len must fail");
+    assert(rudy_bitnet_kv_cache_truncate(&kv, 1));
+    assert(kv.current_len == 1);
+    // Position 1 in layer 0 must be zeroed out
+    assert(kv.k_data[640] == 0.0f);
+    assert(kv.v_data[640] == 0.0f);
+
+    // 8. Explicit reset API
+    assert(rudy_bitnet_kv_cache_reset(&kv));
+    assert(kv.current_len == 0);
+    assert(kv.k_data[0] == 0.0f);
+    assert(kv.v_data[0] == 0.0f);
+
+    // 9. Prefill pre-validation: bad token fails before mutating cache
+    int32_t bad_prompt[3] = { 1, -1, 2 };
+    assert(!rudy_bitnet_forward_prefill(&model, bad_prompt, 3, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 0 && "Prefill validation failure must not mutate cache");
+
+    int32_t oob_prompt[2] = { 1, (int32_t)RUDY_BITNET_VOCAB_SIZE + 10 };
+    assert(!rudy_bitnet_forward_prefill(&model, oob_prompt, 2, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 0);
+
+    // 10. Max context boundary: small cache with max_seq_len = 2
+    rudy_bitnet_kv_cache_free(&kv);
+    assert(rudy_bitnet_kv_cache_init(&kv, 2));
+    assert(rudy_bitnet_forward_token(&model, 1, 0, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 1);
+    assert(rudy_bitnet_forward_token(&model, 1, 1, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 2);
+    // Token at pos = 2 exceeds max_seq_len (2)
+    assert(!rudy_bitnet_forward_token(&model, 1, 2, &kv, &scratch, NULL, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 2);
+
+    rudy_bitnet_kv_cache_free(&kv);
+    rudy_bitnet_model_free(&model);
+
+    printf("  [PASS] BitNet KV Cache Sequence Integrity & Transactional Invariants (P0-02)\n");
+}
+
 static void testBitNetBitLinearParity(void) {
     const char* model_path = "models/ggml-model-i2_s.gguf";
     FILE* f = fopen(model_path, "rb");
@@ -1291,7 +1380,83 @@ static void testBitNetBitLinearParity(void) {
     float cs = nativeCosineSimilarity(out_f32, out_i8s, 640);
     assert(cs > 0.999f && "I8_S BitLinear must maintain > 0.999 cosine similarity with F32");
 
-    // Fail-closed guards
+    // Phase R4 Remediation: P0-01 Checked BitLinear API & Exhaustive Defensive Guards
+    // 1. Success on checked API with explicit capacities
+    float out_checked[640] = { 0.0f };
+    assert(rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                         hidden, 2560, out_checked, 640, 640, 2560,
+                                         RUDY_BITLINEAR_F32, NULL, 0));
+    for (int i = 0; i < 640; ++i) {
+        assert(fabsf(out_checked[i] - out_f32[i]) < 1e-6f);
+    }
+
+    // 2. Truncated byte length view (must fail closed)
+    RudyNativeTensorView trunc_view = model.layers[0].attn_k;
+    trunc_view.byte_length = 100; // Far below required 640 * 640 + 4
+    assert(!rudy_bitnet_bitlinear_checked(&trunc_view, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 640, 640, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+
+    // 3. Truncated by 1 byte missing scale tail
+    uint64_t expected_k_bytes = (uint64_t)640 * ((2560 + 127) / 128 * 32) + sizeof(float);
+    trunc_view.byte_length = (size_t)(expected_k_bytes - 1);
+    assert(!rudy_bitnet_bitlinear_checked(&trunc_view, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 640, 640, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+
+    // 4. Mismatched scale: caller passes wrong scale vs global scale tail
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k * 1.5f,
+                                          hidden, 2560, out_checked, 640, 640, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, -1.0f,
+                                          hidden, 2560, out_checked, 640, 640, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+
+    // 5. Mismatched dimensions (m_rows / k_cols do not match view desc)
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 640, 641, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 640, 640, 2561,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+
+    // 6. Rank mismatch (desc->n_dims != 2)
+    RudyNativeTensorDesc bad_rank_desc = *model.layers[0].attn_k.desc;
+    bad_rank_desc.n_dims = 1;
+    RudyNativeTensorView bad_rank_view = model.layers[0].attn_k;
+    bad_rank_view.desc = &bad_rank_desc;
+    assert(!rudy_bitnet_bitlinear_checked(&bad_rank_view, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 640, 640, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+
+    // 7. Quantization type mismatch (desc->quant_type != I2_S)
+    RudyNativeTensorDesc bad_quant_desc = *model.layers[0].attn_k.desc;
+    bad_quant_desc.quant_type = RUDY_NATIVE_QUANT_F32;
+    RudyNativeTensorView bad_quant_view = model.layers[0].attn_k;
+    bad_quant_view.desc = &bad_quant_desc;
+    assert(!rudy_bitnet_bitlinear_checked(&bad_quant_view, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 640, 640, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+
+    // 8. Buffer capacity checks (input_capacity < k_cols or output_capacity < m_rows)
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                          hidden, 2559, out_checked, 640, 640, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 639, 640, 2560,
+                                          RUDY_BITLINEAR_F32, NULL, 0));
+
+    // 9. Invalid mode enum
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 640, 640, 2560,
+                                          (RudyBitLinearMode)99, NULL, 0));
+
+    // 10. I8_S mode requires valid scratchpad with capacity >= k_cols
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                          hidden, 2560, out_checked, 640, 640, 2560,
+                                          RUDY_BITLINEAR_I8_S, scratch.q_act_2560, 2559));
+
+    // Legacy wrapper fail-closed guards
     assert(!rudy_bitnet_bitlinear(NULL, 1.0f, hidden, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
     assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, -1.0f, hidden, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
     assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, 1.0f, NULL, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
@@ -1508,6 +1673,7 @@ void testNativeInferenceSuite(void) {
     // Phase R4 Tests (First-Party Native C11 BitNet b1.58 Forward Pass Certification)
     testBitNetModelLoadAndValidation();
     testBitNetScratchpadAndKVCache();
+    testBitNetKVCacheSequenceIntegrity();
     testBitNetBitLinearParity();
     testBitNetLayer0ForwardParity();
     testBitNetFullModel30LayerForward();
