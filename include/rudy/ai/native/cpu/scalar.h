@@ -189,6 +189,19 @@ bool rudy_native_scalar_gqa_causal_attention(const float* q,
                                              uint64_t seq_len,
                                              uint64_t cur_pos);
 
+/* Bounded score workspace GQA causal attention (zero heap allocation during forward) */
+bool rudy_native_scalar_gqa_causal_attention_scratch(const float* q,
+                                                     const float* k_cache,
+                                                     const float* v_cache,
+                                                     float* output,
+                                                     uint64_t n_heads,
+                                                     uint64_t n_kv_heads,
+                                                     uint64_t head_dim,
+                                                     uint64_t seq_len,
+                                                     uint64_t cur_pos,
+                                                     float* score_scratch,
+                                                     size_t score_scratch_capacity);
+
 /* ========================================================================
  * 8. Residual Addition
  * ======================================================================== */

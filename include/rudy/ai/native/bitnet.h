@@ -24,6 +24,11 @@ extern "C" {
 #define RUDY_BITNET_RMS_EPS 1e-5f
 #define RUDY_BITNET_ROPE_FREQ_BASE 500000.0f
 
+#define RUDY_BITNET_KV_ELEMENTS_PER_TOKEN ((uint64_t)RUDY_BITNET_LAYER_COUNT * RUDY_BITNET_KV_HEAD_COUNT * RUDY_BITNET_HEAD_DIM) /* 19,200 floats */
+#define RUDY_BITNET_KV_BYTES_PER_TOKEN (RUDY_BITNET_KV_ELEMENTS_PER_TOKEN * sizeof(float) * 2) /* 153,600 bytes */
+#define RUDY_BITNET_KV_MAX_BUDGET_BYTES ((uint64_t)RUDY_BITNET_CONTEXT_LENGTH * RUDY_BITNET_KV_BYTES_PER_TOKEN) /* 629,145,600 bytes (~600 MiB) */
+#define RUDY_BITNET_KV_DEFAULT_BUDGET_BYTES ((uint64_t)512 * RUDY_BITNET_KV_BYTES_PER_TOKEN) /* 78,643,200 bytes (~75 MiB) */
+
 /* BitLinear execution mode */
 typedef enum RudyBitLinearMode {
     RUDY_BITLINEAR_F32 = 0,    /* Exact scalar F32 dot product (oracle parity) */
@@ -66,12 +71,14 @@ typedef struct RudyBitNetModel {
     bool is_fully_bound;
 } RudyBitNetModel;
 
-/* KV cache buffer for 30 layers up to max_seq_len */
+/* KV cache buffer for 30 layers up to max_seq_len with configurable memory budget cap */
 typedef struct RudyBitNetKVCache {
     float* k_data;        /* 30 * max_seq_len * 640 */
     float* v_data;        /* 30 * max_seq_len * 640 */
     uint64_t max_seq_len;
     uint64_t current_len;
+    uint64_t allocated_bytes;
+    uint64_t max_budget_bytes;
     bool is_allocated;
 } RudyBitNetKVCache;
 
@@ -123,7 +130,8 @@ typedef struct RudyBitNetLayerDiagnostics {
 bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model);
 void rudy_bitnet_model_free(RudyBitNetModel* model);
 
-/* KV Cache lifecycle */
+/* KV Cache lifecycle with bounded memory budget cap */
+bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes);
 bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len);
 void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv);
 void rudy_bitnet_kv_cache_clear(RudyBitNetKVCache* kv);

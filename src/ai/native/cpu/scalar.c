@@ -619,16 +619,18 @@ bool rudy_native_scalar_softmax(float* x, uint64_t n) {
  * 7. Grouped-Query Attention (GQA) with Causal Masking
  * ======================================================================== */
 
-bool rudy_native_scalar_gqa_causal_attention(const float* q,
-                                             const float* k_cache,
-                                             const float* v_cache,
-                                             float* output,
-                                             uint64_t n_heads,
-                                             uint64_t n_kv_heads,
-                                             uint64_t head_dim,
-                                             uint64_t seq_len,
-                                             uint64_t cur_pos) {
-    if (!q || !k_cache || !v_cache || !output) return false;
+bool rudy_native_scalar_gqa_causal_attention_scratch(const float* q,
+                                                     const float* k_cache,
+                                                     const float* v_cache,
+                                                     float* output,
+                                                     uint64_t n_heads,
+                                                     uint64_t n_kv_heads,
+                                                     uint64_t head_dim,
+                                                     uint64_t seq_len,
+                                                     uint64_t cur_pos,
+                                                     float* score_scratch,
+                                                     size_t score_scratch_capacity) {
+    if (!q || !k_cache || !v_cache || !output || !score_scratch) return false;
     if (n_heads == 0 || n_kv_heads == 0 || head_dim == 0 || seq_len == 0 || cur_pos >= seq_len) {
         return false;
     }
@@ -637,15 +639,16 @@ bool rudy_native_scalar_gqa_causal_attention(const float* q,
         n_kv_heads > UINT64_MAX / head_dim ||
         seq_len > UINT64_MAX / n_kv_heads ||
         seq_len * n_kv_heads > UINT64_MAX / head_dim ||
-        cur_pos == UINT64_MAX ||
-        cur_pos + 1 > SIZE_MAX / sizeof(float)) return false;
+        cur_pos == UINT64_MAX) return false;
+
+    uint64_t valid_len = cur_pos + 1;
+    if (score_scratch_capacity < (size_t)valid_len) {
+        return false; // Scratch buffer capacity exceeded
+    }
 
     uint64_t group_size = n_heads / n_kv_heads;
     float scale = 1.0f / sqrtf((float)head_dim);
-
-    uint64_t valid_len = cur_pos + 1;
-    float* scores = (float*)malloc(valid_len * sizeof(float));
-    if (!scores) return false;
+    float* scores = score_scratch;
 
     for (uint64_t h_q = 0; h_q < n_heads; ++h_q) {
         uint64_t h_kv = h_q / group_size;
@@ -663,7 +666,7 @@ bool rudy_native_scalar_gqa_causal_attention(const float* q,
         }
 
         // 2. Safe softmax across causal window
-        if (!rudy_native_scalar_softmax(scores, valid_len)) { free(scores); return false; }
+        if (!rudy_native_scalar_softmax(scores, valid_len)) return false;
 
         // 3. Weighted accumulation over V vectors
         for (uint64_t d = 0; d < head_dim; ++d) {
@@ -676,8 +679,33 @@ bool rudy_native_scalar_gqa_causal_attention(const float* q,
         }
     }
 
-    free(scores);
     return true;
+}
+
+bool rudy_native_scalar_gqa_causal_attention(const float* q,
+                                             const float* k_cache,
+                                             const float* v_cache,
+                                             float* output,
+                                             uint64_t n_heads,
+                                             uint64_t n_kv_heads,
+                                             uint64_t head_dim,
+                                             uint64_t seq_len,
+                                             uint64_t cur_pos) {
+    if (cur_pos >= seq_len || cur_pos == UINT64_MAX) return false;
+    uint64_t valid_len = cur_pos + 1;
+    float stack_scores[512];
+    if (valid_len <= 512) {
+        return rudy_native_scalar_gqa_causal_attention_scratch(
+            q, k_cache, v_cache, output, n_heads, n_kv_heads, head_dim, seq_len, cur_pos,
+            stack_scores, 512);
+    }
+    float* scores = (float*)malloc(valid_len * sizeof(float));
+    if (!scores) return false;
+    bool ok = rudy_native_scalar_gqa_causal_attention_scratch(
+        q, k_cache, v_cache, output, n_heads, n_kv_heads, head_dim, seq_len, cur_pos,
+        scores, (size_t)valid_len);
+    free(scores);
+    return ok;
 }
 
 /* ========================================================================

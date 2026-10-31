@@ -61,6 +61,15 @@ typedef struct RudyNativeTensorRegistry {
     uint32_t alignment;
     char model_path[512];
     bool is_immutable;
+
+    // Parsed canonical GGUF metadata
+    char architecture[64];
+    uint64_t block_count;
+    uint64_t context_length;
+    uint64_t embedding_length;
+    uint64_t feed_forward_length;
+    uint64_t head_count;
+    uint64_t head_count_kv;
 } RudyNativeTensorRegistry;
 
 /* Checked tensor view referencing a mapped file region */

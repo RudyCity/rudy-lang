@@ -1026,6 +1026,33 @@ static void testScalarGQACausalAttentionAndParity(void) {
         }
     }
 
+    // Phase R4 Remediation: P1-01 Bounded Heap-Free Scratch Interface Test
+    float scratch_scores[16];
+    float* output_scratch = (float*)malloc(n_heads * head_dim * sizeof(float));
+    assert(output_scratch != NULL);
+    assert(rudy_native_scalar_gqa_causal_attention_scratch(q, k_cache, v_cache, output_scratch,
+                                                           n_heads, n_kv_heads, head_dim,
+                                                           seq_len, cur_pos,
+                                                           scratch_scores, 16));
+    for (size_t i = 0; i < n_heads * head_dim; ++i) {
+        assert(fabsf(output_scratch[i] - output[i]) < 1e-6f && "Scratch GQA must match heap GQA bit-for-bit");
+    }
+
+    // Fail-closed guards for scratch attention
+    assert(!rudy_native_scalar_gqa_causal_attention_scratch(q, k_cache, v_cache, output_scratch,
+                                                            n_heads, n_kv_heads, head_dim,
+                                                            seq_len, cur_pos,
+                                                            scratch_scores, 2)); // capacity (2) < seq_len (4)
+    assert(!rudy_native_scalar_gqa_causal_attention_scratch(q, k_cache, v_cache, output_scratch,
+                                                            n_heads, n_kv_heads, head_dim,
+                                                            seq_len, cur_pos,
+                                                            NULL, 16)); // NULL scratch buffer
+    assert(!rudy_native_scalar_gqa_causal_attention_scratch(q, k_cache, v_cache, output_scratch,
+                                                            n_heads, n_kv_heads, head_dim,
+                                                            seq_len, cur_pos,
+                                                            scratch_scores, 0)); // zero capacity
+    free(output_scratch);
+
     // Fail-closed guards
     assert(!rudy_native_scalar_gqa_causal_attention(NULL, k_cache, v_cache, output, n_heads, n_kv_heads, head_dim, seq_len, cur_pos));
     assert(!rudy_native_scalar_gqa_causal_attention(q, k_cache, v_cache, output, 19, n_kv_heads, head_dim, seq_len, cur_pos)); // 19 % 5 != 0
@@ -1212,12 +1239,34 @@ static void testBitNetModelLoadAndValidation(void) {
     assert(model.layers[29].is_valid && "Layer 29 must be valid");
     assert(model.layers[29].scale_down > 0.0f);
 
+    // Phase R4 Remediation: P1-03 Canonical GGUF Metadata & Schema Validation
+    assert(strcmp(model.base.registry.architecture, "bitnet-b1.58") == 0 && "Metadata architecture must be bitnet-b1.58");
+    assert(model.base.registry.block_count == 30 && "Block count must be 30");
+    assert(model.base.registry.context_length == 4096 && "Context length must be 4096");
+    assert(model.base.registry.embedding_length == 2560 && "Embedding length must be 2560");
+    assert(model.base.registry.feed_forward_length == 6912 && "FFN length must be 6912");
+    assert(model.base.registry.head_count == 20 && "Head count must be 20");
+    assert(model.base.registry.head_count_kv == 5 && "Head count KV must be 5");
+
+    // Re-initialization safety: loading again into already loaded struct must succeed cleanly
+    assert(rudy_bitnet_model_load(model_path, &model) && "Re-initializing loaded model must succeed cleanly");
+    assert(model.is_fully_bound && "Model must remain fully bound after re-init");
+
     // Fail-closed guards
     RudyBitNetModel bad_model;
     assert(!rudy_bitnet_model_load(NULL, &bad_model) && "NULL path must fail closed");
     assert(!rudy_bitnet_model_load("", &bad_model) && "Empty path must fail closed");
     assert(!rudy_bitnet_model_load(model_path, NULL) && "NULL model pointer must fail closed");
     assert(!rudy_bitnet_model_load("non_existent_file.gguf", &bad_model) && "Missing file must fail closed");
+
+    // Negative fixture: non-bitnet architecture rejection (fail closed)
+    const char* qwen_path = "models/qwen2.5-0.5b-instruct-q8_0.gguf";
+    FILE* f_qwen = fopen(qwen_path, "rb");
+    if (f_qwen) {
+        fclose(f_qwen);
+        RudyBitNetModel qwen_model;
+        assert(!rudy_bitnet_model_load(qwen_path, &qwen_model) && "BitNet loader must reject non-bitnet GGUF");
+    }
 
     rudy_bitnet_model_free(&model);
     assert(!model.is_fully_bound && "Free must clear fully bound flag");
@@ -1249,6 +1298,35 @@ static void testBitNetScratchpadAndKVCache(void) {
     rudy_bitnet_kv_cache_free(&kv);
     assert(!kv.is_allocated && "Free must clear allocation flag");
     assert(kv.k_data == NULL && kv.v_data == NULL);
+
+    // Phase R4 Remediation: P1-04 KV Memory Budget Enforcement & Re-init Safety
+    RudyBitNetKVCache budget_kv;
+    memset(&budget_kv, 0, sizeof(budget_kv));
+
+    // 256 tokens requirement: 256 * 30 * 2 * 640 * 4 = 39,321,600 bytes (~37.5 MiB)
+    uint64_t req_256 = (uint64_t)256 * RUDY_BITNET_KV_BYTES_PER_TOKEN;
+    assert(!rudy_bitnet_kv_cache_init_budget(&budget_kv, 256, 1000) && "Insufficient byte budget must fail closed");
+    assert(!rudy_bitnet_kv_cache_init_budget(&budget_kv, 256, req_256 - 1) && "1 byte below requirement must fail closed");
+
+    // Sufficient budget succeeds and populates telemetry fields
+    assert(rudy_bitnet_kv_cache_init_budget(&budget_kv, 256, 40000000) && "Sufficient budget must succeed");
+    assert(budget_kv.is_allocated);
+    assert(budget_kv.allocated_bytes == req_256);
+    assert(budget_kv.max_budget_bytes == 40000000);
+
+    // Re-initialization safety: init again without manual free must cleanly free previous buffer
+    assert(rudy_bitnet_kv_cache_init(&budget_kv, 64) && "Re-init without explicit free must succeed cleanly");
+    assert(budget_kv.is_allocated);
+    assert(budget_kv.max_seq_len == 64);
+    assert(budget_kv.allocated_bytes == (uint64_t)64 * RUDY_BITNET_KV_BYTES_PER_TOKEN);
+    rudy_bitnet_kv_cache_free(&budget_kv);
+
+    // Full 4096 context memory allocation (~600 MiB)
+    RudyBitNetKVCache full_kv;
+    assert(rudy_bitnet_kv_cache_init(&full_kv, 4096) && "Full 4096 context KV cache must succeed");
+    assert(full_kv.allocated_bytes == (uint64_t)4096 * RUDY_BITNET_KV_BYTES_PER_TOKEN);
+    assert(full_kv.allocated_bytes == RUDY_BITNET_KV_MAX_BUDGET_BYTES);
+    rudy_bitnet_kv_cache_free(&full_kv);
 
     printf("  [PASS] BitNet Zero-Malloc Scratchpad & Bounded KV Cache Lifecycle\n");
 }
@@ -1633,6 +1711,72 @@ static void testBitNetFullModel30LayerForward(void) {
     // Verified next token after '"' is 'Ham' (token ID 41041)
     assert(top_decode[0].token_id == 41041 && "Next token predicted after quote must be 'Ham' (41041)");
 
+    // Phase R4 Remediation: P1-02 Repeated Decode Step at position 13
+    float* logits_decode2 = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
+    assert(logits_decode2 != NULL);
+
+    assert(rudy_bitnet_forward_token(&model, 41041, 13, &kv, &scratch, logits_decode2, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 14 && "KV cache length must increment to 14 after 2nd decode step");
+
+    NativeTopToken top_decode2[5];
+    nativeFindTopKLogits(logits_decode2, RUDY_BITNET_VOCAB_SIZE, 5, top_decode2);
+    printf("ACTUAL DECODE STEP 2 TOP 5 (pos 13):\n");
+    for (int k = 0; k < 5; ++k) {
+        printf("  [%d] token_id=%d, logit=%.6f\n", k, top_decode2[k].token_id, top_decode2[k].logit);
+    }
+    // Verified next token after 'Ham' is 'let' (token ID 1169)
+    assert(top_decode2[0].token_id == 1169 && "Repeated decode after 'Ham' must predict 'let' (1169)");
+    free(logits_decode2);
+
+    // Phase R4 Remediation: P1-02 Multi-Prompt Oracle Parity on Indonesian Prompt
+    // Prompt: "User: Ibu kota Indonesia adalah<|eot_id|>Assistant: "
+    const char* indo_prompt = "User: Ibu kota Indonesia adalah<|eot_id|>Assistant: ";
+    int32_t indo_tokens[64];
+    size_t indo_token_count = 0;
+    assert(rudy_native_tokenizer_load_gguf(model_path, &tok));
+    assert(rudy_native_tokenizer_encode(&tok, indo_prompt, -1, indo_tokens, 64, &indo_token_count, true, true));
+    rudy_native_tokenizer_free(&tok);
+
+    printf("INDONESIAN PROMPT TOKEN COUNT = %zu:\n", indo_token_count);
+    assert(indo_token_count == 13 && "Indonesian prompt must tokenize to 13 tokens");
+
+    rudy_bitnet_kv_cache_clear(&kv);
+    assert(rudy_bitnet_forward_prefill(&model, indo_tokens, indo_token_count, &kv, &scratch, logits, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == indo_token_count && "KV cache length must match Indonesian prompt token count");
+
+    NativeTopToken top10_indo[10];
+    nativeFindTopKLogits(logits, RUDY_BITNET_VOCAB_SIZE, 10, top10_indo);
+    printf("ACTUAL INDONESIAN PREFILL TOP 10 (F32):\n");
+    for (int k = 0; k < 10; ++k) {
+        printf("  [%d] token_id=%d, logit=%.6f\n", k, top10_indo[k].token_id, top10_indo[k].logit);
+    }
+
+    // Official logit probe reference: Top-1 token ID 42 ('K'), logit 11.784433
+    // Top candidates: [42, 40, 1451, 33, 64690, 26489, 34, 1, 7189, 50668]
+    assert(top10_indo[0].token_id == 42 && "Indonesian prompt Top-1 token must be 42 ('K') matching probe");
+    assert(fabsf(top10_indo[0].logit - 11.784433f) < 0.10f && "Indonesian prompt Top-1 logit within 0.10 of probe");
+    assert(top10_indo[1].token_id == 40 && "Top-2 token must be 40 ('J')");
+
+    // Phase R4 Remediation: P1-02 Whole-Model I8_S Quantized Activation Forward Pass & Parity Check
+    float* logits_i8s = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
+    assert(logits_i8s != NULL);
+
+    rudy_bitnet_kv_cache_clear(&kv);
+    assert(rudy_bitnet_forward_prefill(&model, indo_tokens, indo_token_count, &kv, &scratch, logits_i8s, RUDY_BITLINEAR_I8_S));
+    assert(kv.current_len == indo_token_count);
+
+    NativeTopToken top10_indo_i8s[10];
+    nativeFindTopKLogits(logits_i8s, RUDY_BITNET_VOCAB_SIZE, 10, top10_indo_i8s);
+    printf("ACTUAL INDONESIAN PREFILL TOP 10 (I8_S):\n");
+    for (int k = 0; k < 10; ++k) {
+        printf("  [%d] token_id=%d, logit=%.6f\n", k, top10_indo_i8s[k].token_id, top10_indo_i8s[k].logit);
+    }
+
+    float cs_indo = nativeCosineSimilarity(logits, logits_i8s, RUDY_BITNET_VOCAB_SIZE);
+    printf("Indonesian prompt F32 vs I8_S whole-model logit cosine similarity: %.6f\n", cs_indo);
+    assert(cs_indo > 0.98f && "I8_S whole-model forward must maintain > 0.98 cosine similarity with F32 reference");
+
+    free(logits_i8s);
     free(logits_decode);
     free(logits);
     rudy_bitnet_kv_cache_free(&kv);

@@ -164,6 +164,18 @@ static int compare_raw_offsets(const void *a, const void *b) {
     return 0;
 }
 
+static bool read_gguf_u64_value(FILE* file, uint32_t value_type, uint64_t* out_val) {
+    if (value_type == 4 || value_type == 5) {
+        uint32_t v32 = 0;
+        if (!read_u32(file, &v32)) return false;
+        *out_val = (uint64_t)v32;
+        return true;
+    } else if (value_type == 10 || value_type == 11) {
+        return read_u64(file, out_val) != 0;
+    }
+    return false;
+}
+
 bool rudy_native_tensor_registry_load(const char* path, RudyNativeTensorRegistry* out_registry) {
     if (!path || !path[0] || !out_registry) return false;
     memset(out_registry, 0, sizeof(*out_registry));
@@ -222,6 +234,40 @@ bool rudy_native_tensor_registry_load(const char* path, RudyNativeTensorRegistry
                 return false;
             }
             continue;
+        }
+
+        if (strcmp(key, "general.architecture") == 0 && value_type == 8) {
+            if (!read_text(file, out_registry->architecture, sizeof(out_registry->architecture), file_size)) {
+                fclose(file);
+                return false;
+            }
+            continue;
+        }
+
+        // Generic <arch>.* metadata keys (handle architectures with dots, e.g. bitnet-b1.58)
+        const char* subkey = NULL;
+        size_t arch_len = strlen(out_registry->architecture);
+        if (arch_len > 0 && strncmp(key, out_registry->architecture, arch_len) == 0 && key[arch_len] == '.') {
+            subkey = key + arch_len + 1;
+        } else {
+            const char* dot = strchr(key, '.');
+            if (dot) subkey = dot + 1;
+        }
+
+        if (subkey) {
+            if (strcmp(subkey, "block_count") == 0) {
+                if (read_gguf_u64_value(file, value_type, &out_registry->block_count)) continue;
+            } else if (strcmp(subkey, "context_length") == 0) {
+                if (read_gguf_u64_value(file, value_type, &out_registry->context_length)) continue;
+            } else if (strcmp(subkey, "embedding_length") == 0) {
+                if (read_gguf_u64_value(file, value_type, &out_registry->embedding_length)) continue;
+            } else if (strcmp(subkey, "feed_forward_length") == 0) {
+                if (read_gguf_u64_value(file, value_type, &out_registry->feed_forward_length)) continue;
+            } else if (strcmp(subkey, "attention.head_count") == 0 || strcmp(subkey, "head_count") == 0) {
+                if (read_gguf_u64_value(file, value_type, &out_registry->head_count)) continue;
+            } else if (strcmp(subkey, "attention.head_count_kv") == 0 || strcmp(subkey, "head_count_kv") == 0) {
+                if (read_gguf_u64_value(file, value_type, &out_registry->head_count_kv)) continue;
+            }
         }
 
         if (!skip_type(file, value_type, file_size, 0)) {
