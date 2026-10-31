@@ -25,3 +25,11 @@ Implementer: direct edits through `@s009`, no delegation or new worktree.
 - Negative syntax tests / parser fuzz / sanitizer: not exhaustive. Full Python generator and iterator semantics are not certified.
 - No modifications to existing R5/native inference files or the unrelated `src/stdlib/builtin_stdlib_io.c`; all such earlier changes remain uncommitted and outside this patch.
 - No Git worktree created, no push.
+
+## Final full-suite disposition (follow-up verification)
+
+The independent MSVC Release build completed and its `testGenerators` suite passed **1/1**. A separate full regression process (PID 100768) reached suite **223/224** (native BitNet inference), with no earlier suite failure reported, but did **not** emit the final 224-suite summary. The log advanced through R5 P0-G1 before spending substantial CPU time in native tests. We stopped **only our own verification process** to release compute resources. This was **not a PASS** and does not establish that the native code failed. The log is at `C:\Users\USER\AppData\Local\Temp\rudy-modern-expr-full-regression-20261101.log`.
+
+All **7/7** standalone modern expression fixtures passed on the final `rudy.exe` build (including the GC-rooting improvement). Since the full test binary was compiled before that last GC-only change, its unfinished run could not have certified the final source snapshot even if it had completed.
+
+**Full 224-suite certification on the final combined R5/language commit remains PENDING.** Only targeted modern expression gates are declared PASS here. No production release or full Python compatibility claim is made.
