@@ -1,4 +1,4 @@
-#include "rudy/frontend/compiler_internal.h"
+﻿#include "rudy/frontend/compiler_internal.h"
 #include "rudy/web/jsx_parser.h"
 
 static void ellipsisLiteral(bool canAssign) {
@@ -105,6 +105,7 @@ ParseRule rules[] = {
     [TOKEN_ARROW]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_QUESTION_DOT]  = {NULL,     safeDot, PREC_CALL},
     [TOKEN_QUESTION_QUESTION] = {NULL, nullCoalesce, PREC_OR},
+    [TOKEN_QUESTION_QUESTION_EQUAL] = {NULL, NULL, PREC_NONE},
     [TOKEN_PIPE_GREATER]  = {NULL,     pipeOp, PREC_ASSIGNMENT},
     [TOKEN_ELLIPSIS]      = {ellipsisLiteral, NULL, PREC_NONE},
     [TOKEN_ERROR]         = {NULL,     NULL,   PREC_NONE},

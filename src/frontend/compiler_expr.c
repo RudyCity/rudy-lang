@@ -1,4 +1,4 @@
-#include "rudy/frontend/compiler_internal.h"
+﻿#include "rudy/frontend/compiler_internal.h"
 #include <math.h>
 #include <string.h>
 
@@ -262,13 +262,31 @@ void nullCoalesce(bool canAssign) {
     patchJump(endJump);
 }
 
+/* Modern pipeline syntax: value |> fn, value |> fn(a, b), chained pipes.
+ * The left-hand expression becomes the FIRST positional call argument.
+ * Parse explicit right-hand arguments once, left-to-right, and avoid
+ * interpreting fn(...) as an early call without the piped value. */
 void pipeOp(bool canAssign) {
     (void)canAssign;
     consume(TOKEN_IDENTIFIER, "Expected function name after '|>'.");
     Token funcTok = parser.previous;
     namedVariable(funcTok, false);
-    emitByte(OP_SWAP);
-    emitBytes(OP_CALL, 1);
+    emitByte(OP_SWAP); /* [value, fn] -> [fn, value] */
+    int argc = 1;
+    if (match(TOKEN_LPAREN)) {
+        if (!check(TOKEN_RPAREN)) {
+            do {
+                if (argc == 254) {
+                    error("Too many pipeline function arguments.");
+                    break;
+                }
+                expression();
+                ++argc;
+            } while (match(TOKEN_COMMA));
+        }
+        consume(TOKEN_RPAREN, "Expected ')' after pipeline function arguments.");
+    }
+    emitBytes(OP_CALL, (uint8_t)argc);
 }
 
 void subscript(bool canAssign) {
@@ -927,6 +945,32 @@ void namedVariable(Token name, bool canAssign) {
         getOp16 = OP_GET_GLOBAL_16;
         setOp = OP_SET_GLOBAL;
         setOp16 = OP_SET_GLOBAL_16;
+    }
+
+    /* Nullish assignment: evaluate RHS exactly once, only when the
+     * existing binding is None. Unlike ?? this is an lvalue operation.
+     * Preserve non-None values including 0, false and empty containers. */
+    if (canAssign && match(TOKEN_QUESTION_QUESTION_EQUAL)) {
+        if (getOp16) emitConstOp(getOp, getOp16, arg);
+        else if (getOp == OP_GET_LOCAL && arg <= 7)
+            emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
+        else emitBytes(getOp, (uint8_t)arg);
+        emitByte(OP_DUP);
+        emitByte(OP_NONE);
+        emitByte(OP_EQUAL);
+        int keepExisting = emitJump(OP_JUMP_IF_FALSE);
+        emitByte(OP_POP); /* equality true */
+        emitByte(OP_POP); /* old None */
+        expression();
+        if (setOp16) emitConstOp(setOp, setOp16, arg);
+        else if (setOp == OP_SET_LOCAL && arg <= 7)
+            emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
+        else emitBytes(setOp, (uint8_t)arg);
+        int endJump = emitJump(OP_JUMP);
+        patchJump(keepExisting);
+        emitByte(OP_POP); /* equality false; existing value stays */
+        patchJump(endJump);
+        return;
     }
 
     if (canAssign && match(TOKEN_WALRUS)) {

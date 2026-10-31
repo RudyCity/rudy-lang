@@ -1,0 +1,58 @@
+# Nullish assignment and pipeline-call modern syntax.
+calls = []
+def fallback():
+    calls.append("called")
+    return 42
+
+x = None
+x ??= fallback()
+assert x == 42
+assert calls == ["called"]
+x ??= fallback()
+assert x == 42
+assert calls == ["called"]
+
+zero = 0
+zero ??= fallback()
+assert zero == 0
+false_value = False
+false_value ??= fallback()
+assert false_value == False
+assert calls == ["called"]
+
+empty = []
+empty ??= fallback()
+assert empty == []
+assert calls == ["called"]
+
+def local_test():
+    value = None
+    value ??= 7
+    value ??= 8
+    assert value == 7
+    return value
+assert local_test() == 7
+
+def double(n):
+    return n * 2
+def offset(n, dx):
+    return n + dx
+def combine(n, a, b):
+    return n + a * b
+
+assert (5 |> double) == 10
+assert (5 |> offset(3)) == 8
+assert (3 |> offset(4) |> double) == 14
+assert (2 |> combine(3, 4)) == 14
+
+assert (None ?? 12) == 12
+assert (0 ?? 12) == 0
+assert (1 if True else 2) == 1
+assert (2 if False else 3) == 3
+g = lambda n: n + 1
+assert g(5) == 6
+
+assert sum((i for i in [1, 2, 3]), 10) == 16
+assert min(i for i in [3, 2, 1]) == 1
+assert max(i for i in [3, 2, 1]) == 3
+print("MODERN_OPERATORS_AND_NULLISH_PASS")

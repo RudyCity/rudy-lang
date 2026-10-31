@@ -1,4 +1,4 @@
-#include "rudy/runtime/vm_internal.h"
+﻿#include "rudy/runtime/vm_internal.h"
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/polyglot/python_bridge.h"
 #include "rudy/ai/ai_quant_stream.h"
@@ -809,7 +809,10 @@ bool vmExecuteIter(void) {
         ObjList* list = newList();
         push(OBJ_VAL(list));
         while (!gen->isCompleted) {
-            Value item = builtinNext(1, &v);
+            /* Normal exhaustion is not an exception. A generator may yield
+             * None, so check isCompleted rather than sentinel equality. */
+            Value nextArgs[2] = {v, NONE_VAL};
+            Value item = builtinNext(2, nextArgs);
             if (!gen->isCompleted) listAppend(list, item);
         }
         pop(); // list

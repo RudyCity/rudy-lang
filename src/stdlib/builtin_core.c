@@ -266,75 +266,164 @@ static Value builtinAbs(int argCount, Value* args) {
     return NONE_VAL;
 }
 
-static Value builtinMin(int argCount, Value* args) {
-    if (argCount == 0) { runtimeError("min() requires at least 1 argument."); return NONE_VAL; }
-    if (argCount == 1 && IS_LIST(args[0])) {
-        ObjList* list = AS_LIST(args[0]);
-        if (list->items.count == 0) return NONE_VAL;
-        Value minVal = list->items.values[0];
-        for (int i = 1; i < list->items.count; i++) {
-            if (AS_NUMBER(list->items.values[i]) < AS_NUMBER(minVal)) minVal = list->items.values[i];
+/* Expression-iterator adapter for the language's built-in collections and
+ * suspended generators. Generator callers keep source GC-protected for the
+ * lifetime of iteration. An exhausted generator is distinct from yielded None.
+ * Container iteration is snapshot-free; callers must not mutate the source. */
+typedef struct {
+    Value source;
+    int cursor;
+} RudyExpressionIterator;
+
+static bool expressionIterSupported(Value source) {
+    return IS_GENERATOR(source) || IS_LIST(source) || IS_TUPLE(source) ||
+           IS_SET(source) || IS_DICT(source) || IS_STRING(source);
+}
+
+static bool expressionIterNext(RudyExpressionIterator* it, Value* out) {
+    Value source = it->source;
+    if (IS_GENERATOR(source)) {
+        ObjGenerator* gen = AS_GENERATOR(source);
+        if (gen->isCompleted) return false;
+        Value nextArgs[2] = {source, NONE_VAL};
+        Value item = builtinNext(2, nextArgs);
+        if (gen->isCompleted) return false;
+        *out = item;
+        return true;
+    }
+    if (IS_LIST(source)) {
+        ObjList* list = AS_LIST(source);
+        if (it->cursor >= list->items.count) return false;
+        *out = list->items.values[it->cursor++];
+        return true;
+    }
+    if (IS_TUPLE(source)) {
+        ObjTuple* tuple = AS_TUPLE(source);
+        if (it->cursor >= tuple->items.count) return false;
+        *out = tuple->items.values[it->cursor++];
+        return true;
+    }
+    if (IS_SET(source)) {
+        ObjSet* set = AS_SET(source);
+        while (it->cursor < set->capacity) {
+            int i = it->cursor++;
+            if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                *out = set->entries[i].key;
+                return true;
+            }
         }
-        return minVal;
+        return false;
     }
-    Value minVal = args[0];
-    for (int i = 1; i < argCount; i++) {
-        if (AS_NUMBER(args[i]) < AS_NUMBER(minVal)) minVal = args[i];
+    if (IS_DICT(source)) {
+        ObjDict* dict = AS_DICT(source);
+        while (it->cursor < dict->capacity) {
+            int i = it->cursor++;
+            if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
+                *out = dict->entries[i].key;
+                return true;
+            }
+        }
+        return false;
     }
-    return minVal;
+    if (IS_STRING(source)) {
+        ObjString* str = AS_STRING(source);
+        if (it->cursor >= str->length) return false;
+        *out = OBJ_VAL(copyString(&objStringChars(str)[it->cursor++], 1));
+        return true;
+    }
+    return false;
+}
+
+static Value builtinNumericExtreme(int argCount, Value* args, bool wantMax) {
+    if (argCount == 0) {
+        runtimeError(wantMax ? "max() requires an argument." :
+                               "min() requires an argument.");
+        return NONE_VAL;
+    }
+    Value best = NONE_VAL;
+    bool hasBest = false;
+    if (argCount == 1 && expressionIterSupported(args[0])) {
+        RudyExpressionIterator it = {.source = args[0], .cursor = 0};
+        bool rooted = IS_GENERATOR(args[0]) || IS_STRING(args[0]);
+        if (rooted) gcProtectTemp(args[0]);
+        Value item;
+        while (expressionIterNext(&it, &item)) {
+            if (!IS_NUMBER(item)) {
+                if (rooted) gcPopTemps(1);
+                runtimeError("min/max expects numeric elements.");
+                return NONE_VAL;
+            }
+            if (!hasBest || (wantMax ? AS_NUMBER(item) > AS_NUMBER(best) :
+                                       AS_NUMBER(item) < AS_NUMBER(best))) {
+                best = item;
+                hasBest = true;
+            }
+        }
+        if (rooted) gcPopTemps(1);
+        if (!hasBest) {
+            runtimeError(wantMax ? "max() arg is an empty sequence." :
+                                   "min() arg is an empty sequence.");
+            return NONE_VAL;
+        }
+        return best;
+    }
+    for (int i = 0; i < argCount; ++i) {
+        if (!IS_NUMBER(args[i])) {
+            runtimeError("min/max expects numeric arguments or an iterable.");
+            return NONE_VAL;
+        }
+        if (!hasBest || (wantMax ? AS_NUMBER(args[i]) > AS_NUMBER(best) :
+                                   AS_NUMBER(args[i]) < AS_NUMBER(best))) {
+            best = args[i];
+            hasBest = true;
+        }
+    }
+    return best;
+}
+
+static Value builtinMin(int argCount, Value* args) {
+    return builtinNumericExtreme(argCount, args, false);
 }
 
 static Value builtinMax(int argCount, Value* args) {
-    if (argCount == 0) { runtimeError("max() requires at least 1 argument."); return NONE_VAL; }
-    if (argCount == 1 && IS_LIST(args[0])) {
-        ObjList* list = AS_LIST(args[0]);
-        if (list->items.count == 0) return NONE_VAL;
-        Value maxVal = list->items.values[0];
-        for (int i = 1; i < list->items.count; i++) {
-            if (AS_NUMBER(list->items.values[i]) > AS_NUMBER(maxVal)) maxVal = list->items.values[i];
-        }
-        return maxVal;
-    }
-    Value maxVal = args[0];
-    for (int i = 1; i < argCount; i++) {
-        if (AS_NUMBER(args[i]) > AS_NUMBER(maxVal)) maxVal = args[i];
-    }
-    return maxVal;
+    return builtinNumericExtreme(argCount, args, true);
 }
 
 static Value builtinSum(int argCount, Value* args) {
-    if (argCount != 1 || (!IS_LIST(args[0]) && !IS_GENERATOR(args[0]))) {
-        runtimeError("sum() requires a list or generator.");
+    if (argCount < 1 || argCount > 2 || !expressionIterSupported(args[0])) {
+        runtimeError("sum() expects an iterable and an optional numeric start.");
         return NONE_VAL;
     }
-    Value source = args[0];
-    bool generator = IS_GENERATOR(source);
-    bool isFloat = false;
-    double sumFloat = 0.0;
-    int64_t sumInt = 0;
-    ObjList* list = generator ? NULL : AS_LIST(source);
-    int index = 0;
-    if (generator) gcProtectTemp(source);
-    for (;;) {
-        Value val;
-        if (generator) {
-            if (AS_GENERATOR(source)->isCompleted) break;
-            Value nextArgs[2] = {source, NONE_VAL};
-            val = builtinNext(2, nextArgs);
-            if (AS_GENERATOR(source)->isCompleted) break;
-        } else {
-            if (index >= list->items.count) break;
-            val = list->items.values[index++];
+    Value start = (argCount == 2) ? args[1] : INT_VAL(0);
+    if (!IS_NUMBER(start)) {
+        runtimeError("sum() start must be numeric.");
+        return NONE_VAL;
+    }
+    bool isFloat = IS_FLOAT(start);
+    double sumFloat = isFloat ? AS_FLOAT(start) : 0.0;
+    int64_t sumInt = isFloat ? 0 : AS_INT(start);
+    RudyExpressionIterator it = {.source = args[0], .cursor = 0};
+    bool rooted = IS_GENERATOR(args[0]) || IS_STRING(args[0]);
+    if (rooted) gcProtectTemp(args[0]);
+    Value item;
+    while (expressionIterNext(&it, &item)) {
+        if (!IS_NUMBER(item)) {
+            if (rooted) gcPopTemps(1);
+            runtimeError("sum() requires numeric items.");
+            return NONE_VAL;
         }
-        if (IS_FLOAT(val)) {
+        if (IS_FLOAT(item)) {
             if (!isFloat) { sumFloat = (double)sumInt; isFloat = true; }
-            sumFloat += AS_FLOAT(val);
-        } else if (IS_INT(val)) {
-            if (isFloat) sumFloat += (double)AS_INT(val);
-            else sumInt = (int64_t)((uint64_t)sumInt + (uint64_t)AS_INT(val));
+            sumFloat += AS_FLOAT(item);
+        } else if (isFloat) {
+            sumFloat += (double)AS_INT(item);
+        } else {
+            /* Integer summation uses explicit 2's-complement wrap, avoiding
+             * signed-overflow UB. Future checked-arithmetic is out of scope. */
+            sumInt = (int64_t)((uint64_t)sumInt + (uint64_t)AS_INT(item));
         }
     }
-    if (generator) gcPopTemps(1);
+    if (rooted) gcPopTemps(1);
     return isFloat ? FLOAT_VAL(sumFloat) : INT_VAL(sumInt);
 }
 
@@ -895,101 +984,117 @@ static Value builtinSet(int argCount, Value* args) {
 }
 
 static Value builtinEnumerate(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) {
-        return OBJ_VAL(newList());
+    if (argCount < 1 || argCount > 2 || !expressionIterSupported(args[0]) ||
+        (argCount == 2 && !IS_INT(args[1]))) {
+        runtimeError("enumerate() requires an iterable and optional integer start.");
+        return NONE_VAL;
     }
-    ObjList* src = AS_LIST(args[0]);
-    int start = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
+    int64_t ordinal = (argCount == 2) ? AS_INT(args[1]) : 0;
+    RudyExpressionIterator it = {.source = args[0], .cursor = 0};
+    bool rooted = IS_GENERATOR(args[0]) || IS_STRING(args[0]);
     ObjList* res = newList();
     push(OBJ_VAL(res));
-    for (int i = 0; i < src->items.count; i++) {
+    if (rooted) gcProtectTemp(args[0]);
+    Value item;
+    while (expressionIterNext(&it, &item)) {
+        /* Yielded heap values must stay rooted across pair allocation. */
+        gcProtectTemp(item);
         ObjList* pair = newList();
         push(OBJ_VAL(pair));
-        listAppend(pair, INT_VAL(start + i));
-        listAppend(pair, src->items.values[i]);
+        listAppend(pair, INT_VAL(ordinal));
+        listAppend(pair, item);
         listAppend(res, OBJ_VAL(pair));
-        pop(); // pair
+        pop();
+        gcPopTemps(1);
+        ordinal = (int64_t)((uint64_t)ordinal + 1);
     }
-    pop(); // res
+    if (rooted) gcPopTemps(1);
+    pop();
     return OBJ_VAL(res);
 }
 
 static Value builtinZip(int argCount, Value* args) {
-    if (argCount < 1) return OBJ_VAL(newList());
-    int minLen = 1000000;
-    for (int i = 0; i < argCount; i++) {
-        if (IS_LIST(args[i])) {
-            int c = AS_LIST(args[i])->items.count;
-            if (c < minLen) minLen = c;
-        } else {
-            minLen = 0;
-            break;
-        }
+    if (argCount == 0) return OBJ_VAL(newList());
+    if (argCount > 32) {
+        runtimeError("zip() currently supports at most 32 iterables.");
+        return NONE_VAL;
     }
-    if (minLen == 1000000) minLen = 0;
-
+    RudyExpressionIterator it[32];
+    int rooted = 0;
+    for (int i=0; i<argCount; ++i) {
+        if (!expressionIterSupported(args[i])) {
+            runtimeError("zip() expects iterable arguments.");
+            return NONE_VAL;
+        }
+        it[i] = (RudyExpressionIterator){.source = args[i], .cursor = 0};
+    }
     ObjList* res = newList();
     push(OBJ_VAL(res));
-    for (int r = 0; r < minLen; r++) {
+    /* Protect all potentially resumable or temporary string iterables. */
+    for (int i=0; i<argCount; ++i) {
+        if (IS_GENERATOR(args[i]) || IS_STRING(args[i])) {
+            gcProtectTemp(args[i]);
+            ++rooted;
+        }
+    }
+    for (;;) {
         ObjList* row = newList();
         push(OBJ_VAL(row));
-        for (int c = 0; c < argCount; c++) {
-            listAppend(row, AS_LIST(args[c])->items.values[r]);
+        bool complete = true;
+        for (int i=0; i<argCount; ++i) {
+            Value item;
+            if (!expressionIterNext(&it[i], &item)) {
+                complete = false;
+                break;
+            }
+            gcProtectTemp(item);
+            listAppend(row, item);
+            gcPopTemps(1);
         }
-        listAppend(res, OBJ_VAL(row));
-        pop(); // row
+        if (complete) listAppend(res, OBJ_VAL(row));
+        pop();
+        if (!complete) break;
     }
-    pop(); // res
+    if (rooted) gcPopTemps(rooted);
+    pop();
     return OBJ_VAL(res);
 }
 
 static Value builtinAny(int argCount, Value* args) {
-    if (argCount < 1) return BOOL_VAL(false);
-    Value v = args[0];
-    if (IS_GENERATOR(v)) {
-        ObjGenerator* gen = AS_GENERATOR(v);
-        gcProtectTemp(v);
-        while (!gen->isCompleted) {
-            Value nextArgs[2] = {v, NONE_VAL};
-            Value item = builtinNext(2, nextArgs);
-            if (!gen->isCompleted && isTruthy(item)) {
-                gcPopTemps(1);
-                return BOOL_VAL(true); /* lazy short circuit */
-            }
+    if (argCount != 1 || !expressionIterSupported(args[0])) {
+        runtimeError("any() expects one iterable.");
+        return NONE_VAL;
+    }
+    RudyExpressionIterator it = {.source = args[0], .cursor = 0};
+    bool rooted = IS_GENERATOR(args[0]) || IS_STRING(args[0]);
+    if (rooted) gcProtectTemp(args[0]);
+    Value item;
+    while (expressionIterNext(&it, &item)) {
+        if (isTruthy(item)) {
+            if (rooted) gcPopTemps(1);
+            return BOOL_VAL(true);
         }
-        gcPopTemps(1);
-        return BOOL_VAL(false);
     }
-    if (!IS_LIST(v)) return BOOL_VAL(false);
-    ObjList* list = AS_LIST(v);
-    for (int i = 0; i < list->items.count; i++) {
-        if (isTruthy(list->items.values[i])) return BOOL_VAL(true);
-    }
+    if (rooted) gcPopTemps(1);
     return BOOL_VAL(false);
 }
 
 static Value builtinAll(int argCount, Value* args) {
-    if (argCount < 1) return BOOL_VAL(true);
-    Value v = args[0];
-    if (IS_GENERATOR(v)) {
-        ObjGenerator* gen = AS_GENERATOR(v);
-        gcProtectTemp(v);
-        while (!gen->isCompleted) {
-            Value nextArgs[2] = {v, NONE_VAL};
-            Value item = builtinNext(2, nextArgs);
-            if (!gen->isCompleted && !isTruthy(item)) {
-                gcPopTemps(1);
-                return BOOL_VAL(false); /* lazy short circuit */
-            }
+    if (argCount != 1 || !expressionIterSupported(args[0])) {
+        runtimeError("all() expects one iterable.");
+        return NONE_VAL;
+    }
+    RudyExpressionIterator it = {.source = args[0], .cursor = 0};
+    bool rooted = IS_GENERATOR(args[0]) || IS_STRING(args[0]);
+    if (rooted) gcProtectTemp(args[0]);
+    Value item;
+    while (expressionIterNext(&it, &item)) {
+        if (!isTruthy(item)) {
+            if (rooted) gcPopTemps(1);
+            return BOOL_VAL(false);
         }
-        gcPopTemps(1);
-        return BOOL_VAL(true);
     }
-    if (!IS_LIST(v)) return BOOL_VAL(true);
-    ObjList* list = AS_LIST(v);
-    for (int i = 0; i < list->items.count; i++) {
-        if (!isTruthy(list->items.values[i])) return BOOL_VAL(false);
-    }
+    if (rooted) gcPopTemps(1);
     return BOOL_VAL(true);
 }
 
@@ -1512,7 +1617,7 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "abs", builtinAbs, 1);
     defineNativeInTable(&vm.globals, "min", builtinMin, -1);
     defineNativeInTable(&vm.globals, "max", builtinMax, -1);
-    defineNativeInTable(&vm.globals, "sum", builtinSum, 1);
+    defineNativeInTable(&vm.globals, "sum", builtinSum, -1);
     defineNativeInTable(&vm.globals, "round", builtinRound, -1);
     defineNativeInTable(&vm.globals, "clock", builtinClock, 0);
     defineNativeInTable(&vm.globals, "time", builtinTime, 0);

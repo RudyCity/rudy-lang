@@ -1,0 +1,25 @@
+# Modern Rudy pipeline operator: piped value is the first argument.
+def double(x):
+    return x * 2
+
+def add(x, n):
+    return x + n
+
+def clamp(x, low, high):
+    if x < low:
+        return low
+    if x > high:
+        return high
+    return x
+
+assert (3 |> double) == 6
+assert (3 |> add(4)) == 7
+assert (3 |> add(4) |> double) == 14
+assert (20 |> clamp(0, 10)) == 10
+assert (-5 |> clamp(0, 10)) == 0
+assert (5 |> clamp(0, 10)) == 5
+assert ((3 |> double) + (4 |> add(2))) == 12
+
+factor = 5
+assert (2 |> add(factor)) == 7
+print("MODERN_PIPELINE_EXPRESSIONS_PASS")

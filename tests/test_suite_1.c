@@ -261,7 +261,20 @@ void testGenerators(void) {
         "assert {x: x*2 for x in [1,2]}[2] == 4\n"
         "assert {x*10+y: x+y for x in [1,2] for y in [3,4]}[24] == 6\n"
         "assert len({(x,y): x+y for x in [1,2] for y in [3,4]}) == 4\n"
-        "assert [(x,y) for x in [1,2] if x > 1 for y in [1,2] if y != x] == [(2,1)]\n";
+        "assert [(x,y) for x in [1,2] if x > 1 for y in [1,2] if y != x] == [(2,1)]\n"
+        "assert [x for x in (y for y in [1,2,3])] == [1,2,3]\n"
+        "assert sum((x for x in [1,2,3]), 10) == 16\n"
+        "assert min(x for x in [4,2,3]) == 2\n"
+        "assert max(x for x in [4,2,3]) == 4\n"
+        "assert enumerate((x for x in [3,4]), 5) == [[5,3],[6,4]]\n"
+        "assert zip((x for x in [1,2]), (y for y in [3,4])) == [[1,3],[2,4]]\n"
+        "nullish = None\n"
+        "nullish ??= 7\n"
+        "nullish ??= 8\n"
+        "assert nullish == 7\n"
+        "def piped_add(x, n):\n"
+        "    return x+n\n"
+        "assert (3 |> piped_add(4)) == 7\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {
