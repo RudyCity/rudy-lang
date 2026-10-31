@@ -1,4 +1,4 @@
-#include "rudy/common.h"
+﻿#include "rudy/common.h"
 #include "rudy/tooling/cli.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/tooling/format.h"
@@ -232,7 +232,27 @@ void testGenerators(void) {
         "g = counter()\n"
         "print('Yield 1:', next(g))\n"
         "print('Yield 2:', next(g))\n"
-        "print('Yield 3:', next(g))\n";
+        "print('Yield 3:', next(g))\n"
+        "assert next(g, 'done') == 'done'\n"
+        "assert any(x == 102 for x in [101, 102, 103])\n"
+        "assert not any(x > 5 for x in [1, 2])\n"
+        "assert all(x > 0 for x in [1, 2, 3])\n"
+        "assert not all(x < 3 for x in [1, 2, 3])\n"
+        "assert sum(x*x for x in [1, 2, 3]) == 14\n"
+        "assert list((x*2 for x in [1, 2, 3] if x > 1)) == [4, 6]\n"
+        "assert list(a+b for a, b in [[1,2],[3,4]]) == [3, 7]\n"
+        "seen = []\n"
+        "def touch(x):\n"
+        "    seen.append(x)\n"
+        "    return x\n"
+        "g2 = (touch(x) for x in [1,2,3])\n"
+        "assert seen == []\n"
+        "assert next(g2) == 1 and seen == [1]\n"
+        "assert any(touch(x) == 2 for x in [1,2,3])\n"
+        "assert seen == [1,1,2]\n"
+        "def make_gen(mult):\n"
+        "    return (mult*x for x in [1,2])\n"
+        "assert list(make_gen(5)) == [5, 10]\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

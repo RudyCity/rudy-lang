@@ -170,6 +170,8 @@ void variable(bool canAssign);
 void grouping(bool canAssign);
 void call(bool canAssign);
 void listLiteral(bool canAssign);
+bool generatorExpressionAhead(void);
+void generatorExpression(void);
 void subscript(bool canAssign);
 void dictOrSetLiteral(bool canAssign);
 void dot(bool canAssign);

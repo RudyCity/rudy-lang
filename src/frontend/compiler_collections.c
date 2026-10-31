@@ -659,3 +659,228 @@ void dictOrSetLiteral(bool canAssign) {
     emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
     endScope();
 }
+
+
+/* Real lazy Python-style generator expression for:
+ *     (expr for item in iterable if predicate)
+ *     any(expr for item in iterable)
+ * Unlike a list comprehension this compiles a nested isGenerator function
+ * containing OP_YIELD and returns its suspended generator object.
+ * The outermost iterable is evaluated once at generator creation time.
+ */
+bool generatorExpressionAhead(void) {
+    Lexer savedLexer = lexer;
+    Token savedCurrent = parser.current;
+    Token savedPrevious = parser.previous;
+    Token tok = savedCurrent;
+    int depth = 0;
+    bool found = false;
+    while (tok.type != TOKEN_EOF) {
+        if (depth == 0 && tok.type == TOKEN_FOR) { found = true; break; }
+        if (depth == 0 && (tok.type == TOKEN_COMMA || tok.type == TOKEN_RPAREN ||
+                           tok.type == TOKEN_COLON)) break;
+        if (tok.type == TOKEN_LPAREN || tok.type == TOKEN_LBRACKET ||
+            tok.type == TOKEN_LBRACE) depth++;
+        else if (tok.type == TOKEN_RPAREN || tok.type == TOKEN_RBRACKET ||
+                 tok.type == TOKEN_RBRACE) {
+            if (depth == 0) break;
+            depth--;
+        }
+        tok = scanToken();
+    }
+    lexer = savedLexer;
+    parser.current = savedCurrent;
+    parser.previous = savedPrevious;
+    return found;
+}
+
+static void compileGeneratorSpan(const char* start, int length) {
+    if (length <= 0 || length > 65536) {
+        error("Expected expression in generator.");
+        return;
+    }
+    char* buffer = ALLOCATE(char, length + 1);
+    memcpy(buffer, start, length);
+    buffer[length] = '\0';
+    Lexer savedLexer = lexer;
+    Token savedCurrent = parser.current, savedPrevious = parser.previous;
+    initLexer(buffer);
+    lexer.parenDepth = 1;
+    parser.current = scanToken();
+    expression();
+    if (!check(TOKEN_EOF)) errorAtCurrent("Unexpected token in generator expression.");
+    lexer = savedLexer;
+    parser.current = savedCurrent;
+    parser.previous = savedPrevious;
+    FREE_ARRAY(char, buffer, length + 1);
+}
+
+void generatorExpression(void) {
+    const char* elemStart = parser.current.start;
+    int depth = 0;
+    while (!check(TOKEN_EOF)) {
+        if (check(TOKEN_FOR) && depth == 0) break;
+        if (check(TOKEN_LPAREN) || check(TOKEN_LBRACKET) ||
+            check(TOKEN_LBRACE)) depth++;
+        else if (check(TOKEN_RPAREN) || check(TOKEN_RBRACKET) ||
+                 check(TOKEN_RBRACE)) {
+            if (depth == 0) break;
+            depth--;
+        }
+        advance();
+    }
+    int elemLength = (int)(parser.previous.start + parser.previous.length - elemStart);
+    if (elemLength < 0) elemLength = 0;
+    consume(TOKEN_FOR, "Expected 'for' in generator expression.");
+
+    Token targets[16];
+    int targetCount = 0;
+    int starIndex = -1;
+    bool parens = match(TOKEN_LPAREN);
+    bool brackets = !parens && match(TOKEN_LBRACKET);
+    do {
+        bool star = match(TOKEN_STAR);
+        consume(TOKEN_IDENTIFIER, "Expected generator loop variable.");
+        if (targetCount == 16) {
+            error("Too many generator loop variables.");
+            return;
+        }
+        if (star) {
+            if (starIndex != -1) error("Multiple starred generator variables.");
+            starIndex = targetCount;
+        }
+        targets[targetCount++] = parser.previous;
+        if ((parens && check(TOKEN_RPAREN)) ||
+            (brackets && check(TOKEN_RBRACKET))) break;
+    } while (match(TOKEN_COMMA));
+    if (parens) consume(TOKEN_RPAREN, "Expected ')' after generator variables.");
+    if (brackets) consume(TOKEN_RBRACKET, "Expected ']' after generator variables.");
+    consume(TOKEN_IN, "Expected 'in' in generator expression.");
+
+    /* Evaluate iterable eagerly in enclosing scope (not in generator body).
+     * The iterator is the single argument to the generated closure. */
+    parsePrecedence(PREC_OR);
+    emitByte(OP_ITER);
+
+    const char* filterStart = NULL;
+    int filterLength = 0;
+    if (match(TOKEN_IF)) {
+        filterStart = parser.current.start;
+        int filterDepth = 0;
+        while (!check(TOKEN_EOF)) {
+            if (check(TOKEN_LPAREN) || check(TOKEN_LBRACKET) ||
+                check(TOKEN_LBRACE)) filterDepth++;
+            else if (check(TOKEN_RPAREN) || check(TOKEN_RBRACKET) ||
+                     check(TOKEN_RBRACE)) {
+                if (filterDepth == 0) break;
+                filterDepth--;
+            }
+            advance();
+        }
+        filterLength = (int)(parser.previous.start + parser.previous.length - filterStart);
+        if (filterLength < 0) filterLength = 0;
+    }
+    consume(TOKEN_RPAREN, "Expected ')' after generator expression.");
+
+    Compiler gen;
+    initCompiler(&gen, TYPE_FUNCTION);
+    gen.function->name = copyString("<genexpr>", 9);
+    gen.function->isGenerator = true;
+    gen.function->arity = 1;
+    beginScope();
+
+    /* Slot 0: generator closure, slot 1: source collection argument. */
+    Token hidden = {.start = "", .length = 0};
+    addLocal(hidden);
+    markInitialized();
+    int seqSlot = current->localCount - 1;
+
+    emitConstant(INT_VAL(0));
+    addLocal(hidden);
+    markInitialized();
+    int idxSlot = current->localCount - 1;
+
+    int varSlots[16];
+    for (int t=0; t<targetCount; ++t) {
+        emitByte(OP_NONE);
+        addLocal(targets[t]);
+        markInitialized();
+        varSlots[t] = current->localCount - 1;
+    }
+
+    /* Cache len() once; seq can be a list, tuple, string or other indexable. */
+    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+    Token lenToken = {.start = "len", .length = 3};
+    int lenConst = identifierConstant(&lenToken);
+    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, lenConst);
+    emitByte(0);
+    addLocal(hidden);
+    markInitialized();
+    int lenSlot = current->localCount - 1;
+
+    int loopStart = currentChunk()->count;
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitBytes(OP_GET_LOCAL, (uint8_t)lenSlot);
+    emitByte(OP_LESS);
+    int exitJump = emitJump(OP_JUMP_IF_FALSE);
+    emitByte(OP_POP);
+
+    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitByte(OP_GET_INDEX);
+    if (targetCount > 1 || starIndex != -1) {
+        if (starIndex != -1) {
+            emitBytes(OP_UNPACK_EX, (uint8_t)starIndex);
+            emitByte((uint8_t)(targetCount - 1 - starIndex));
+        } else {
+            emitBytes(OP_UNPACK, (uint8_t)targetCount);
+        }
+        for (int t=0; t<targetCount; ++t) {
+            emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[t]);
+            emitByte(OP_POP);
+        }
+    } else {
+        emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[0]);
+        emitByte(OP_POP);
+    }
+
+    int skipYield = -1;
+    if (filterStart) {
+        compileGeneratorSpan(filterStart, filterLength);
+        skipYield = emitJump(OP_JUMP_IF_FALSE);
+        emitByte(OP_POP);
+    }
+
+    compileGeneratorSpan(elemStart, elemLength);
+    emitByte(OP_YIELD);
+
+    if (skipYield != -1) {
+        int jumpAfterFilter = emitJump(OP_JUMP);
+        patchJump(skipYield);
+        emitByte(OP_POP);
+        patchJump(jumpAfterFilter);
+    }
+
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitConstant(INT_VAL(1));
+    emitByte(OP_ADD);
+    emitBytes(OP_SET_LOCAL, (uint8_t)idxSlot);
+    emitByte(OP_POP);
+    emitLoop(loopStart);
+    patchJump(exitJump);
+    emitByte(OP_POP);
+
+    ObjFunction* fn = endCompiler();
+    push(OBJ_VAL(fn));
+    int index = makeConstant(OBJ_VAL(fn));
+    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, index);
+    for (int i=0; i<fn->upvalueCount; ++i) {
+        emitByte(gen.upvalues[i].isLocal ? 1 : 0);
+        emitByte(gen.upvalues[i].index);
+    }
+    pop();
+
+    /* Stack before closure: [iterable]; reorder as [closure, iterable]. */
+    emitByte(OP_SWAP);
+    emitBytes(OP_CALL, 1);
+}

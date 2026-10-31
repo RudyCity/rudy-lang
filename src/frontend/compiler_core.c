@@ -416,6 +416,16 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
     bool hasKwargs = false;
     bool hasDictOnStack = false;
 
+    /* A bare generator expression is the sole positional call argument.
+     * Example: any(x > 3 for x in values if x != 0)
+     * Its parser consumes the final ')' itself. */
+    if (!check(TOKEN_RPAREN) && generatorExpressionAhead()) {
+        generatorExpression();
+        if (outHasVarargs) *outHasVarargs = false;
+        if (outHasKwargs) *outHasKwargs = false;
+        return 1;
+    }
+
     if (!check(TOKEN_RPAREN)) {
         do {
             if (check(TOKEN_RPAREN)) break;

@@ -371,6 +371,10 @@ void grouping(bool canAssign) {
         emitBytes(OP_BUILD_TUPLE, 0);
         return;
     }
+    if (generatorExpressionAhead()) {
+        generatorExpression();
+        return;
+    }
     expression();
     if (match(TOKEN_COMMA)) {
         int count = 1;

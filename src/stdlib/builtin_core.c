@@ -303,21 +303,38 @@ static Value builtinMax(int argCount, Value* args) {
 }
 
 static Value builtinSum(int argCount, Value* args) {
-    if (argCount != 1 || !IS_LIST(args[0])) { runtimeError("sum() takes exactly 1 list argument."); return NONE_VAL; }
-    ObjList* list = AS_LIST(args[0]);
+    if (argCount != 1 || (!IS_LIST(args[0]) && !IS_GENERATOR(args[0]))) {
+        runtimeError("sum() requires a list or generator.");
+        return NONE_VAL;
+    }
+    Value source = args[0];
+    bool generator = IS_GENERATOR(source);
     bool isFloat = false;
     double sumFloat = 0.0;
     int64_t sumInt = 0;
-    for (int i = 0; i < list->items.count; i++) {
-        Value val = list->items.values[i];
+    ObjList* list = generator ? NULL : AS_LIST(source);
+    int index = 0;
+    if (generator) gcProtectTemp(source);
+    for (;;) {
+        Value val;
+        if (generator) {
+            if (AS_GENERATOR(source)->isCompleted) break;
+            Value nextArgs[2] = {source, NONE_VAL};
+            val = builtinNext(2, nextArgs);
+            if (AS_GENERATOR(source)->isCompleted) break;
+        } else {
+            if (index >= list->items.count) break;
+            val = list->items.values[index++];
+        }
         if (IS_FLOAT(val)) {
             if (!isFloat) { sumFloat = (double)sumInt; isFloat = true; }
             sumFloat += AS_FLOAT(val);
         } else if (IS_INT(val)) {
             if (isFloat) sumFloat += (double)AS_INT(val);
-            else sumInt += AS_INT(val);
+            else sumInt = (int64_t)((uint64_t)sumInt + (uint64_t)AS_INT(val));
         }
     }
+    if (generator) gcPopTemps(1);
     return isFloat ? FLOAT_VAL(sumFloat) : INT_VAL(sumInt);
 }
 
@@ -595,7 +612,13 @@ Value builtinNext(int argc, Value* args) {
     }
     InterpretResult res = run();
     gcPopTemps(1); /* KI-27 (T33) */
-    if (res == INTERPRET_OK) return pop();
+    if (res == INTERPRET_OK) {
+        Value yielded = pop();
+        if (!gen->isCompleted) return yielded;
+        if (argc >= 2) return args[1];
+        runtimeError("StopIteration: generator is exhausted.");
+        return NONE_VAL;
+    }
     if (argc >= 2) return args[1];
     return NONE_VAL;
 }
@@ -718,7 +741,8 @@ Value builtinList(int argCount, Value* args) {
         } else if (IS_GENERATOR(v)) {
             ObjGenerator* gen = AS_GENERATOR(v);
             while (!gen->isCompleted) {
-                Value item = builtinNext(1, &v);
+                Value nextArgs[2] = {v, NONE_VAL};
+                Value item = builtinNext(2, nextArgs);
                 if (!gen->isCompleted) listAppend(list, item);
             }
         } else if (IS_INSTANCE(v)) {
@@ -727,7 +751,8 @@ Value builtinList(int argCount, Value* args) {
                 push(it); /* KI-27 (T33): root the iterator across listAppend growths */
                 ObjGenerator* gen = AS_GENERATOR(it);
                 while (!gen->isCompleted) {
-                    Value item = builtinNext(1, &it);
+                    Value nextArgs[2] = {it, NONE_VAL};
+                    Value item = builtinNext(2, nextArgs);
                     if (!gen->isCompleted) listAppend(list, item);
                 }
                 pop();
@@ -893,8 +918,24 @@ static Value builtinZip(int argCount, Value* args) {
 }
 
 static Value builtinAny(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) return BOOL_VAL(false);
-    ObjList* list = AS_LIST(args[0]);
+    if (argCount < 1) return BOOL_VAL(false);
+    Value v = args[0];
+    if (IS_GENERATOR(v)) {
+        ObjGenerator* gen = AS_GENERATOR(v);
+        gcProtectTemp(v);
+        while (!gen->isCompleted) {
+            Value nextArgs[2] = {v, NONE_VAL};
+            Value item = builtinNext(2, nextArgs);
+            if (!gen->isCompleted && isTruthy(item)) {
+                gcPopTemps(1);
+                return BOOL_VAL(true); /* lazy short circuit */
+            }
+        }
+        gcPopTemps(1);
+        return BOOL_VAL(false);
+    }
+    if (!IS_LIST(v)) return BOOL_VAL(false);
+    ObjList* list = AS_LIST(v);
     for (int i = 0; i < list->items.count; i++) {
         if (isTruthy(list->items.values[i])) return BOOL_VAL(true);
     }
@@ -902,8 +943,24 @@ static Value builtinAny(int argCount, Value* args) {
 }
 
 static Value builtinAll(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) return BOOL_VAL(true);
-    ObjList* list = AS_LIST(args[0]);
+    if (argCount < 1) return BOOL_VAL(true);
+    Value v = args[0];
+    if (IS_GENERATOR(v)) {
+        ObjGenerator* gen = AS_GENERATOR(v);
+        gcProtectTemp(v);
+        while (!gen->isCompleted) {
+            Value nextArgs[2] = {v, NONE_VAL};
+            Value item = builtinNext(2, nextArgs);
+            if (!gen->isCompleted && !isTruthy(item)) {
+                gcPopTemps(1);
+                return BOOL_VAL(false); /* lazy short circuit */
+            }
+        }
+        gcPopTemps(1);
+        return BOOL_VAL(true);
+    }
+    if (!IS_LIST(v)) return BOOL_VAL(true);
+    ObjList* list = AS_LIST(v);
     for (int i = 0; i < list->items.count; i++) {
         if (!isTruthy(list->items.values[i])) return BOOL_VAL(false);
     }
