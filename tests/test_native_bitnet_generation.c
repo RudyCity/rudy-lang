@@ -12,16 +12,40 @@ typedef struct {
     int call_count;
 } StreamTestCollector;
 
-static void test_stream_cb(const char* piece, size_t piece_len, int32_t token_id, void* userdata) {
+static bool test_stream_cb(const char* piece, size_t piece_len, int32_t token_id, void* userdata) {
     StreamTestCollector* c = (StreamTestCollector*)userdata;
     (void)token_id;
-    if (!c || !piece || piece_len == 0) return;
+    if (!c || !piece || piece_len == 0) return true;
     if (c->len + piece_len < sizeof(c->text)) {
         memcpy(c->text + c->len, piece, piece_len);
         c->len += piece_len;
         c->text[c->len] = '\0';
     }
     c->call_count++;
+    return true;
+}
+
+typedef struct {
+    int calls_before_abort;
+    int calls_observed;
+    char text[128];
+    size_t len;
+} AbortTestCollector;
+
+static bool test_abort_cb(const char* piece, size_t piece_len, int32_t token_id, void* userdata) {
+    AbortTestCollector* c = (AbortTestCollector*)userdata;
+    (void)token_id;
+    if (!c) return false;
+    c->calls_observed++;
+    if (piece && piece_len > 0 && c->len + piece_len < sizeof(c->text)) {
+        memcpy(c->text + c->len, piece, piece_len);
+        c->len += piece_len;
+        c->text[c->len] = '\0';
+    }
+    if (c->calls_observed >= c->calls_before_abort) {
+        return false; /* Simulate early consumer abort / stream disconnection */
+    }
+    return true;
 }
 
 /* R5: first-party native greedy decode, tested with real BitNet GGUF weights. */
@@ -175,6 +199,123 @@ void testBitNetNativeGeneration(void) {
     assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, out_text, 0, NULL, NULL, &text_res));
     assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, out_text, sizeof(out_text), NULL, NULL, NULL));
     printf("  [PASS] R5 defensive fail-closed validation on invalid arguments\n");
+
+    /* P0-G1: max_new_tokens overflow, boundary, and unchecked allocation fail-closed */
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, SIZE_MAX, out_text, sizeof(out_text), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 0 && out_text[0] == '\0');
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, (SIZE_MAX / sizeof(int32_t)) + 1, out_text, sizeof(out_text), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 0 && out_text[0] == '\0');
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, RUDY_BITNET_CONTEXT_LENGTH + 1, out_text, sizeof(out_text), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 0 && out_text[0] == '\0');
+
+    opts.max_new_tokens = SIZE_MAX;
+    opts.tokenizer = NULL;
+    opts.on_token = NULL;
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 8, &opts, &result));
+    opts.max_new_tokens = RUDY_BITNET_CONTEXT_LENGTH + 1;
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 8, &opts, &result));
+    opts.max_new_tokens = 0;
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 8, &opts, &result));
+    opts.max_new_tokens = 3;
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 0, &opts, &result));
+    printf("  [PASS] R5 P0-G1 max_new_tokens bounds, integer overflow & allocation fail-closed\n");
+
+    /* P1-G2: Silent output truncation prevention with boundary-exact & tiny capacities */
+    char tiny1[1] = {0};
+    memset(&text_res, 0xAA, sizeof(text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, tiny1, sizeof(tiny1), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 0 && text_res.finish_reason == RUDY_BITNET_FINISH_NONE && tiny1[0] == '\0');
+
+    char tiny2[2] = {0};
+    memset(&text_res, 0xAA, sizeof(text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, tiny2, sizeof(tiny2), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 0 && text_res.finish_reason == RUDY_BITNET_FINISH_NONE && tiny2[0] == '\0');
+
+    /* Exactly 7 bytes: '"Hamlet' (3 tokens = 1 + 3 + 3 = 7 bytes).
+     * Capacity 7 cannot fit the trailing null terminator, so it MUST fail-closed! */
+    char exact7[7] = {0};
+    memset(&text_res, 0xAA, sizeof(text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, exact7, sizeof(exact7), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 0 && text_res.finish_reason == RUDY_BITNET_FINISH_NONE && exact7[0] == '\0');
+
+    /* Capacity 8 fits 7 bytes + '\0' perfectly */
+    char exact8[8] = {0};
+    memset(&text_res, 0xAA, sizeof(text_res));
+    assert(rudy_bitnet_generate_text(&model, &tok, prompt, 3, exact8, sizeof(exact8), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 3 && strcmp(exact8, "\"Hamlet") == 0);
+    printf("  [PASS] R5 P1-G2 truncation defense: tiny buffer fail-closed & exact-boundary validation\n");
+
+    /* P1-G3: Streaming detokenizer failure detection */
+    /* Temporarily invalidate token 1 string representation */
+    char* saved_tok1 = tok.id_to_token[1];
+    tok.id_to_token[1] = NULL;
+    char detok_fail_text[64] = {0};
+    memset(&text_res, 0xAA, sizeof(text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, detok_fail_text, sizeof(detok_fail_text), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 0 && text_res.finish_reason == RUDY_BITNET_FINISH_NONE && detok_fail_text[0] == '\0');
+
+    assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
+    opts.max_new_tokens = 3;
+    opts.eos_token_id = -1;
+    opts.tokenizer = &tok;
+    opts.on_token = test_stream_cb;
+    opts.userdata = &collector;
+    memset(&result, 0xAA, sizeof(result));
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 3, &opts, &result));
+    assert(result.generated_count == 0 && result.finish_reason == RUDY_BITNET_FINISH_NONE);
+    assert(kv.current_len == 0);
+    rudy_bitnet_kv_cache_free(&kv);
+    tok.id_to_token[1] = saved_tok1; /* Restore */
+    printf("  [PASS] R5 P1-G3 detokenizer feed failure detection & transactional rollback\n");
+
+    /* P1-G4: Transactional callback semantics & abort propagation */
+    AbortTestCollector abort_col = {1, 0, {0}, 0}; /* Abort immediately after 1st token */
+    assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
+    opts.max_new_tokens = 3;
+    opts.eos_token_id = -1;
+    opts.tokenizer = &tok;
+    opts.on_token = test_abort_cb;
+    opts.userdata = &abort_col;
+    memset(&result, 0xAA, sizeof(result));
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 3, &opts, &result));
+    assert(abort_col.calls_observed == 1);
+    assert(result.generated_count == 0 && result.finish_reason == RUDY_BITNET_FINISH_NONE);
+    assert(kv.current_len == 0); /* Cache rolled back to 0 on abort */
+    rudy_bitnet_kv_cache_free(&kv);
+
+    /* Abort in rudy_bitnet_generate_text */
+    abort_col.calls_before_abort = 1;
+    abort_col.calls_observed = 0;
+    abort_col.text[0] = '\0';
+    char abort_text[64] = {0};
+    memset(&text_res, 0xAA, sizeof(text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, abort_text, sizeof(abort_text), test_abort_cb, &abort_col, &text_res));
+    assert(abort_col.calls_observed == 1);
+    assert(text_res.generated_count == 0 && text_res.finish_reason == RUDY_BITNET_FINISH_NONE);
+    assert(abort_text[0] == '\0'); /* Output text cleared on aborted generation */
+
+    /* Append rollback on abort: previous committed session prefix preserved */
+    assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
+    opts.max_new_tokens = 1;
+    opts.tokenizer = NULL;
+    opts.on_token = NULL;
+    assert(rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 1, &opts, &result));
+    assert(kv.current_len == n_prompt + 1);
+    uint64_t preserved_len = kv.current_len;
+
+    /* Now attempt append with aborting callback */
+    abort_col.calls_before_abort = 1;
+    abort_col.calls_observed = 0;
+    opts.max_new_tokens = 2;
+    opts.tokenizer = &tok;
+    opts.on_token = test_abort_cb;
+    opts.userdata = &abort_col;
+    int32_t append_prompt[] = {41041};
+    assert(!rudy_bitnet_generate_greedy_append(&model, append_prompt, 1, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 2, &opts, &result));
+    assert(kv.current_len == preserved_len); /* Exactly preserved to pre-call prefix */
+    assert(result.generated_count == 0);
+    rudy_bitnet_kv_cache_free(&kv);
+    printf("  [PASS] R5 P1-G4 transactional callback abort & multi-turn append rollback\n");
 
     assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
     rudy_native_tokenizer_free(&tok);

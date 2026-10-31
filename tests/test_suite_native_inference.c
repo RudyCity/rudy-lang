@@ -3034,5 +3034,5 @@ void testNativeInferenceSuite(void) {
     testBitNetFullModel30LayerForward();
     testBitNetNativeGeneration();
 
-    printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2 + R3 + R4)!\n");
+    printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2 + R3 + R4 + R5)!\n");
 }

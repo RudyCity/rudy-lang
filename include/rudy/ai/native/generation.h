@@ -13,8 +13,28 @@ extern "C" {
  * piece_len: length in bytes of piece
  * token_id: the generated token ID (or -1 on end-of-stream flush)
  * userdata: caller-provided opaque context pointer
+ * return: true to continue generation, false to abort generation immediately.
+ *
+ * TRANSACTIONAL CALLBACK & STREAMING CONTRACT (P1-G4):
+ * - Streaming emissions via on_token are synchronous, forward-only side effects.
+ * - Once emitted, token pieces are non-rollbackable by the generation runtime.
+ * - Callers/consumers must treat the final boolean return value of
+ *   rudy_bitnet_generate_greedy / rudy_bitnet_generate_text as the authoritative
+ *   transaction commit indicator.
+ * - If generation encounters an error, buffer truncation, detokenizer failure,
+ *   or an abort requested by on_token (returning false):
+ *     1. Generation stops immediately without further token projection.
+ *     2. The KV cache is rolled back to its pre-call committed state (start_len).
+ *     3. The function returns false.
+ *     4. The result structure is reset to an explicit failure state:
+ *        generated_count = 0, cache_length = 0, finish_reason = RUDY_BITNET_FINISH_NONE.
+ *     5. For rudy_bitnet_generate_text, out_text is cleared to an empty string ("").
+ * - Consumers streaming to external sinks (e.g. HTTP SSE, WebSocket, terminal)
+ *   must observe this abort: if the function returns false, any previously
+ *   streamed chunks belong to an uncommitted transaction and MUST be discarded
+ *   or explicitly marked as aborted in the client protocol.
  */
-typedef void (*RudyBitNetTokenCallback)(const char* piece, size_t piece_len, int32_t token_id, void* userdata);
+typedef bool (*RudyBitNetTokenCallback)(const char* piece, size_t piece_len, int32_t token_id, void* userdata);
 
 /* First-party BitNet R5 greedy-only decoding options.
  * EOS/EOT token IDs may be -1 to disable each stop criterion.
@@ -86,6 +106,15 @@ bool rudy_bitnet_generate_greedy_append(
  * executes 30-layer prefill + greedy decode, streams UTF-8 tokens to optional callback,
  * and writes the null-terminated decoded output string into out_text.
  * Zero-malloc during decode steps; memory admitted via process KV quota accounting.
+ *
+ * FAIL-CLOSED INTEGRITY & BOUNDARY SEMANTICS:
+ * - Rejects max_new_tokens == 0 or max_new_tokens > RUDY_BITNET_CONTEXT_LENGTH.
+ * - Safely checks arithmetic bounds (rejects SIZE_MAX / overflow attempts).
+ * - Detects insufficient out_text_capacity: if generated text cannot fit completely
+ *   including the null terminator, generation immediately aborts, out_text is cleared
+ *   to "", result is reset to all zeros, and false is returned (no silent truncation).
+ * - If streaming detokenizer feed or flush fails, or if on_token aborts (returns false),
+ *   generation terminates immediately with rollback, leaving caller in explicit failure.
  */
 bool rudy_bitnet_generate_text(
     const RudyBitNetModel* model,

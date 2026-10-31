@@ -1,6 +1,8 @@
 #include "rudy/ai/native/generation.h"
 
 #include <math.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,8 +41,11 @@ static bool generate_impl(
         result->finish_reason = RUDY_BITNET_FINISH_NONE;
     }
     if (!result || !model || !prompt_tokens || !kv || !scratch ||
-        !logits || !output_tokens || !options || prompt_count == 0 ||
-        options->max_new_tokens == 0 || logits_capacity < RUDY_BITNET_VOCAB_SIZE ||
+        !logits || !output_tokens || !options ||
+        prompt_count == 0 || prompt_count >= RUDY_BITNET_CONTEXT_LENGTH ||
+        options->max_new_tokens == 0 || options->max_new_tokens > RUDY_BITNET_CONTEXT_LENGTH ||
+        output_capacity == 0 ||
+        logits_capacity < RUDY_BITNET_VOCAB_SIZE ||
         (options->mode != RUDY_BITLINEAR_F32 && options->mode != RUDY_BITLINEAR_I8_S) ||
         options->eos_token_id < -1 || options->eot_token_id < -1 ||
         options->eos_token_id >= RUDY_BITNET_VOCAB_SIZE ||
@@ -114,11 +119,14 @@ static bool generate_impl(
         result->cache_length = kv->current_len;
 
         if (do_stream) {
-            char piece[64];
+            char piece[256];
             size_t emitted = 0;
-            if (rudy_native_streaming_detokenizer_feed(&sdet, next, piece, sizeof(piece), &emitted)) {
-                if (emitted > 0) {
-                    options->on_token(piece, emitted, next, options->userdata);
+            if (!rudy_native_streaming_detokenizer_feed(&sdet, next, piece, sizeof(piece), &emitted)) {
+                goto rollback;
+            }
+            if (emitted > 0) {
+                if (!options->on_token(piece, emitted, next, options->userdata)) {
+                    goto rollback;
                 }
             }
         }
@@ -130,17 +138,20 @@ static bool generate_impl(
         }
     }
 
-    result->finish_reason = options->max_new_tokens > remaining ?
+    result->finish_reason = (options->max_new_tokens > remaining) ?
                             RUDY_BITNET_FINISH_CONTEXT : RUDY_BITNET_FINISH_MAX_TOKENS;
     ok = true;
 
 stream_flush:
     if (do_stream) {
-        char piece[64];
+        char piece[256];
         size_t emitted = 0;
-        if (rudy_native_streaming_detokenizer_flush(&sdet, piece, sizeof(piece), &emitted)) {
-            if (emitted > 0) {
-                options->on_token(piece, emitted, -1, options->userdata);
+        if (!rudy_native_streaming_detokenizer_flush(&sdet, piece, sizeof(piece), &emitted)) {
+            goto rollback;
+        }
+        if (emitted > 0) {
+            if (!options->on_token(piece, emitted, -1, options->userdata)) {
+                goto rollback;
             }
         }
     }
@@ -152,9 +163,15 @@ rollback:
     if (!rudy_bitnet_kv_cache_truncate(kv, start_len)) {
         /* Leave caller with failure; cache reuse is not guaranteed. */
     }
-    result->generated_count = 0;
-    result->cache_length = 0;
-    result->finish_reason = RUDY_BITNET_FINISH_NONE;
+    if (output_tokens && output_capacity > 0) {
+        memset(output_tokens, 0, output_capacity * sizeof(int32_t));
+    }
+    if (result) {
+        result->generated_count = 0;
+        result->cache_length = 0;
+        result->finish_reason = RUDY_BITNET_FINISH_NONE;
+    }
+    ok = false;
 
 cleanup:
     rudy_bitnet_kv_cache_release(kv);
@@ -194,23 +211,29 @@ typedef struct TextAccumContext {
     char* out_text;
     size_t out_capacity;
     size_t written;
+    bool truncated;
     RudyBitNetTokenCallback user_cb;
     void* user_data;
 } TextAccumContext;
 
-static void text_accum_callback(const char* piece, size_t piece_len, int32_t token_id, void* userdata) {
+static bool text_accum_callback(const char* piece, size_t piece_len, int32_t token_id, void* userdata) {
     TextAccumContext* ctx = (TextAccumContext*)userdata;
-    if (!ctx) return;
+    if (!ctx) return false;
     if (piece && piece_len > 0) {
-        if (ctx->out_text && ctx->written + piece_len < ctx->out_capacity) {
-            memcpy(ctx->out_text + ctx->written, piece, piece_len);
-            ctx->written += piece_len;
-            ctx->out_text[ctx->written] = '\0';
+        if (!ctx->out_text || ctx->written + piece_len >= ctx->out_capacity) {
+            ctx->truncated = true;
+            return false; /* Insufficient output buffer: fail-closed immediately */
         }
+        memcpy(ctx->out_text + ctx->written, piece, piece_len);
+        ctx->written += piece_len;
+        ctx->out_text[ctx->written] = '\0';
     }
     if (ctx->user_cb) {
-        ctx->user_cb(piece, piece_len, token_id, ctx->user_data);
+        if (!ctx->user_cb(piece, piece_len, token_id, ctx->user_data)) {
+            return false; /* User callback requested abort */
+        }
     }
+    return true;
 }
 
 bool rudy_bitnet_generate_text(
@@ -229,11 +252,13 @@ bool rudy_bitnet_generate_text(
         result->cache_length = 0;
         result->finish_reason = RUDY_BITNET_FINISH_NONE;
     }
+    if (out_text && out_text_capacity > 0) {
+        out_text[0] = '\0';
+    }
     if (!model || !tokenizer || !prompt || !out_text || out_text_capacity == 0 ||
-        max_new_tokens == 0 || !result) {
+        max_new_tokens == 0 || max_new_tokens > RUDY_BITNET_CONTEXT_LENGTH || !result) {
         return false;
     }
-    out_text[0] = '\0';
 
     /* 1. Bounded prompt encoding: validate and encode within context bound */
     int32_t prompt_tokens[RUDY_BITNET_CONTEXT_LENGTH];
@@ -247,16 +272,26 @@ bool rudy_bitnet_generate_text(
         return false;
     }
 
-    /* 2. Determine context budget and check memory admission against process quota */
-    size_t total_seq = prompt_count + max_new_tokens;
+    /* 2. Determine bounded context budget and effective token limit */
+    size_t max_generatable = RUDY_BITNET_CONTEXT_LENGTH - prompt_count;
+    size_t effective_tokens = (max_new_tokens < max_generatable) ? max_new_tokens : max_generatable;
+    if (effective_tokens == 0) {
+        return false;
+    }
+
+    size_t total_seq = prompt_count + effective_tokens;
     if (total_seq > RUDY_BITNET_CONTEXT_LENGTH) {
         total_seq = RUDY_BITNET_CONTEXT_LENGTH;
     }
 
+    /* Checked byte computation for process KV quota */
+    if (total_seq > UINT64_MAX / RUDY_BITNET_KV_BYTES_PER_TOKEN) {
+        return false;
+    }
     uint64_t needed_bytes = (uint64_t)total_seq * RUDY_BITNET_KV_BYTES_PER_TOKEN;
     uint64_t quota = rudy_bitnet_get_process_kv_quota_bytes();
     uint64_t allocated = rudy_bitnet_get_process_kv_allocated_bytes();
-    if (quota > 0 && allocated + needed_bytes > quota) {
+    if (quota > 0 && (needed_bytes > quota || allocated > quota - needed_bytes)) {
         return false; /* Memory admission failure: process KV quota exceeded */
     }
 
@@ -266,10 +301,16 @@ bool rudy_bitnet_generate_text(
         return false;
     }
 
-    /* 4. Allocate temporary buffers */
+    /* 4. Allocate temporary buffers with checked multiplication */
+    if (effective_tokens > SIZE_MAX / sizeof(int32_t)) {
+        rudy_bitnet_kv_cache_free(&kv);
+        return false;
+    }
+    size_t output_alloc_bytes = effective_tokens * sizeof(int32_t);
+
     RudyBitNetScratchpad* scratch = (RudyBitNetScratchpad*)calloc(1, sizeof(*scratch));
     float* logits = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
-    int32_t* output_tokens = (int32_t*)malloc(max_new_tokens * sizeof(int32_t));
+    int32_t* output_tokens = (int32_t*)malloc(output_alloc_bytes);
     if (!scratch || !logits || !output_tokens) {
         free(scratch);
         free(logits);
@@ -283,6 +324,7 @@ bool rudy_bitnet_generate_text(
     accum_ctx.out_text = out_text;
     accum_ctx.out_capacity = out_text_capacity;
     accum_ctx.written = 0;
+    accum_ctx.truncated = false;
     accum_ctx.user_cb = on_token;
     accum_ctx.user_data = userdata;
 
@@ -298,11 +340,21 @@ bool rudy_bitnet_generate_text(
     /* 6. Execute greedy generation */
     bool ok = rudy_bitnet_generate_greedy(model, prompt_tokens, prompt_count,
                                           &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE,
-                                          output_tokens, max_new_tokens,
+                                          output_tokens, effective_tokens,
                                           &opts, result);
 
-    /* 7. Ensure null-termination */
-    out_text[out_text_capacity - 1] = '\0';
+    /* 7. Ensure fail-closed semantics on any truncation or error */
+    if (!ok || accum_ctx.truncated) {
+        out_text[0] = '\0';
+        if (result) {
+            result->generated_count = 0;
+            result->cache_length = 0;
+            result->finish_reason = RUDY_BITNET_FINISH_NONE;
+        }
+        ok = false;
+    } else {
+        out_text[accum_ctx.written] = '\0';
+    }
 
     /* 8. Teardown buffers and KV cache */
     free(output_tokens);
