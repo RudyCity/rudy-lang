@@ -317,6 +317,25 @@ void testBitNetNativeGeneration(void) {
     rudy_bitnet_kv_cache_free(&kv);
     printf("  [PASS] R5 P1-G4 transactional callback abort & multi-turn append rollback\n");
 
+
+    /* P0-G6: advertised capacity may exceed actual bounded token allocation.
+     * Failure rollback must clear at most the validated token count. */
+    assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
+    opts.max_new_tokens = 3;
+    opts.eos_token_id = -1;
+    opts.eot_token_id = -1;
+    opts.tokenizer = &tok;
+    opts.on_token = test_abort_cb;
+    opts.userdata = &abort_col;
+    abort_col.calls_before_abort = 1;
+    abort_col.calls_observed = 0;
+    generated[3] = 0x12345678;
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch,
+                logits, RUDY_BITNET_VOCAB_SIZE,
+                generated, SIZE_MAX, &opts, &result));
+    assert(result.generated_count == 0 && kv.current_len == 0);
+    assert(generated[3] == 0x12345678);
+    rudy_bitnet_kv_cache_free(&kv);
     assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
     rudy_native_tokenizer_free(&tok);
     rudy_bitnet_model_free(&model);

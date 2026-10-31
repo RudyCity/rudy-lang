@@ -163,8 +163,8 @@ rollback:
     if (!rudy_bitnet_kv_cache_truncate(kv, start_len)) {
         /* Leave caller with failure; cache reuse is not guaranteed. */
     }
-    if (output_tokens && output_capacity > 0) {
-        memset(output_tokens, 0, output_capacity * sizeof(int32_t));
+    if (output_tokens && limit > 0) {
+        memset(output_tokens, 0, limit * sizeof(*output_tokens));
     }
     if (result) {
         result->generated_count = 0;
@@ -220,7 +220,7 @@ static bool text_accum_callback(const char* piece, size_t piece_len, int32_t tok
     TextAccumContext* ctx = (TextAccumContext*)userdata;
     if (!ctx) return false;
     if (piece && piece_len > 0) {
-        if (!ctx->out_text || ctx->written + piece_len >= ctx->out_capacity) {
+        if (!ctx->out_text || ctx->written >= ctx->out_capacity || piece_len >= ctx->out_capacity - ctx->written) {
             ctx->truncated = true;
             return false; /* Insufficient output buffer: fail-closed immediately */
         }
