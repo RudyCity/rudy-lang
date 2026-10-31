@@ -1,0 +1,26 @@
+# Modern set/dict comprehensions with chained loops and filters.
+s = {x * y for x in [1, 2, 3] for y in [1, 2]}
+assert len(s) == 5
+assert 1 in s and 2 in s and 3 in s and 4 in s and 6 in s
+assert {x for x in [1, 1, 2, 3] if x > 1} == {2, 3}
+assert {x + y for x in [1, 2] if x > 1 for y in [3, 4] if y > 3} == {6}
+
+d = {x: x * 2 for x in [1, 2, 3]}
+assert d[1] == 2 and d[2] == 4 and d[3] == 6
+assert len(d) == 3
+
+d2 = {x * 10 + y: x + y for x in [1, 2] for y in [3, 4] if y != 3}
+assert len(d2) == 2
+assert d2[14] == 5 and d2[24] == 6
+
+d3 = {x: x for x in []}
+assert len(d3) == 0
+assert len({x for x in []}) == 0
+assert {x for x in [3,4]} == {3,4}
+
+# Elements are evaluated within generator scope; closures and nesting.
+k = 5
+assert {x + k: x for x in [1,2]}[6] == 1
+assert len({(x,y): x+y for x in [1,2] for y in [3,4]}) == 4
+
+print("MODERN_COLLECTION_EXPRESSIONS_PASS")

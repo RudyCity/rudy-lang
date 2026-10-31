@@ -1,4 +1,4 @@
-#include "rudy/frontend/compiler_internal.h"
+﻿#include "rudy/frontend/compiler_internal.h"
 
 // -------------------------------------------------------------------------
 // List Literals & List Comprehensions
@@ -87,232 +87,9 @@ void listLiteral(bool canAssign) {
         }
     }
 
-    // List Comprehension: [expr for var in seq] or [expr for var in seq if cond]
-    const char* exprStart = parser.current.start;
-    int exprDepth = 0;
-    while (!check(TOKEN_EOF)) {
-        if (check(TOKEN_FOR) && exprDepth == 0) break;
-        if (check(TOKEN_LBRACKET) || check(TOKEN_LPAREN) || check(TOKEN_LBRACE)) exprDepth++;
-        else if (check(TOKEN_RBRACKET) || check(TOKEN_RPAREN) || check(TOKEN_RBRACE)) {
-            if (exprDepth > 0) exprDepth--;
-        }
-        advance();
-    }
-    const char* exprEnd = parser.previous.start + parser.previous.length;
-    int exprLen = (int)(exprEnd - exprStart);
-    if (exprLen < 0) {
-        /* The element scan stopped before it started (e.g. "[  for x in y]"):
-         * the element expression is missing entirely, leaving exprEnd before
-         * exprStart. Clamp to zero so the sub-lexer below reports a clean
-         * syntax error instead of allocating with a wrapped-around size
-         * (found by the libFuzzer CI run: allocation-size-too-big). */
-        exprLen = 0;
-    }
-
-    consume(TOKEN_FOR, "Expected 'for' in list comprehension.");
-    bool isParen = match(TOKEN_LPAREN);
-    bool isBracket = !isParen && match(TOKEN_LBRACKET);
-    Token loopTargets[16];
-    int starIndex = -1;
-    int targetCount = 0;
-    do {
-        if (isParen && check(TOKEN_RPAREN)) break;
-        if (isBracket && check(TOKEN_RBRACKET)) break;
-        bool isStar = match(TOKEN_STAR);
-        consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
-        if (isStar) {
-            if (starIndex != -1) error("Multiple starred targets in comprehension.");
-            starIndex = targetCount;
-        }
-        loopTargets[targetCount++] = parser.previous;
-        if (targetCount >= 16) break;
-    } while (match(TOKEN_COMMA));
-    if (isParen) consume(TOKEN_RPAREN, "Expected ')' after targets.");
-    if (isBracket) consume(TOKEN_RBRACKET, "Expected ']' after targets.");
-
-    consume(TOKEN_IN, "Expected 'in' after comprehension variable.");
-
-    Compiler comp;
-    initCompiler(&comp, TYPE_FUNCTION);
-    comp.function->name = copyString("<listcomp>", 10);
-    beginScope();
-
-    // 1. Target list on stack: slot [list]
-    emitBytes(OP_BUILD_LIST, 0);
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int listSlot = current->localCount - 1;
-
-    // 2. Evaluate sequence expression -> stored in hidden slot (seq)
-    parsePrecedence(PREC_OR);
-    emitByte(OP_ITER);
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int seqSlot = current->localCount - 1;
-
-    // 3. Hidden index counter = 0
-    emitConstant(INT_VAL(0));
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int idxSlot = current->localCount - 1;
-
-    // 4. User variables = None
-    int varSlots[16];
-    for (int i = 0; i < targetCount; i++) {
-        emitByte(OP_NONE);
-        addLocal(loopTargets[i]);
-        markInitialized();
-        varSlots[i] = current->localCount - 1;
-    }
-
-    // Optional 'if' filter expression
-    const char* filterStart = NULL;
-    int filterLen = 0;
-    bool hasFilter = false;
-    if (match(TOKEN_IF)) {
-        filterStart = parser.current.start;
-        int filterDepth = 0;
-        while (!check(TOKEN_EOF)) {
-            if (check(TOKEN_LBRACKET)) filterDepth++;
-            else if (check(TOKEN_RBRACKET)) {
-                if (filterDepth == 0) break;
-                filterDepth--;
-            }
-            advance();
-        }
-        filterLen = (int)(parser.previous.start + parser.previous.length - filterStart);
-        hasFilter = (filterLen > 0);
-    }
-
-    consume(TOKEN_RBRACKET, "Expected ']' after list comprehension.");
-
-    // Loop header
-    int loopStart = currentChunk()->count;
-
-    // Condition: idx < len(seq)
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    Token lenTok = {.start = "len", .length = 3};
-    int lenConst = identifierConstant(&lenTok);
-    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, lenConst);
-    emitByte(0);
-    emitByte(OP_LESS);
-
-    int exitJump = emitJump(OP_JUMP_IF_FALSE);
-    emitByte(OP_POP);
-
-    // Assign seq[idx] to vars
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_GET_INDEX);
-    if (targetCount > 1 || starIndex != -1) {
-        if (starIndex != -1) {
-            uint8_t before = (uint8_t)starIndex;
-            uint8_t after = (uint8_t)(targetCount - 1 - starIndex);
-            emitBytes(OP_UNPACK_EX, before);
-            emitByte(after);
-        } else {
-            emitBytes(OP_UNPACK, (uint8_t)targetCount);
-        }
-        for (int i = 0; i < targetCount; i++) {
-            emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[i]);
-            emitByte(OP_POP);
-        }
-    } else {
-        emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[0]);
-        emitByte(OP_POP);
-    }
-
-    // Evaluate filter condition (if present); skip append if false
-    int filterJump = -1;
-    if (hasFilter) {
-        char* filterStr = ALLOCATE(char, filterLen + 1);
-        memcpy(filterStr, filterStart, filterLen);
-        filterStr[filterLen] = '\0';
-
-        Lexer filtLex = lexer;
-        Token filtPrev = parser.previous;
-        Token filtCurr = parser.current;
-
-        initLexer(filterStr);
-        parser.current = scanToken();
-        expression();
-
-        lexer = filtLex;
-        parser.previous = filtPrev;
-        parser.current = filtCurr;
-
-        FREE_ARRAY(char, filterStr, filterLen + 1);
-
-        filterJump = emitJump(OP_JUMP_IF_FALSE);
-        emitByte(OP_POP); // pop condition (true path)
-    }
-
-    // Push list for append
-    emitBytes(OP_GET_LOCAL, (uint8_t)listSlot);
-
-    // Sub-lexer compile expression
-    char* exprStr = ALLOCATE(char, exprLen + 1);
-    memcpy(exprStr, exprStart, exprLen);
-    exprStr[exprLen] = '\0';
-
-    Lexer innerLex = lexer;
-    Token innerPrev = parser.previous;
-    Token innerCurr = parser.current;
-
-    initLexer(exprStr);
-    lexer.parenDepth = 1; /* sub-lexed: suppress NEWLINE inside brackets */
-    parser.current = scanToken();
-    expression();
-
-    lexer = innerLex;
-    parser.previous = innerPrev;
-    parser.current = innerCurr;
-
-    FREE_ARRAY(char, exprStr, exprLen + 1);
-
-    // Append evaluated expr to list: list.append(expr)
-    Token appendTok = {.start = "append", .length = 6};
-    int appendConst = identifierConstant(&appendTok);
-    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, appendConst);
-    emitByte(1);
-    emitByte(OP_POP);
-
-    // Patch the filter skip jump (false path: pop condition, skip append)
-    if (filterJump != -1) {
-        int skipAppend = emitJump(OP_JUMP);
-        patchJump(filterJump);
-        emitByte(OP_POP); // pop condition (false path)
-        patchJump(skipAppend);
-    }
-
-    // Increment index: idx += 1
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitConstant(INT_VAL(1));
-    emitByte(OP_ADD);
-    emitBytes(OP_SET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_POP);
-
-    emitLoop(loopStart);
-
-    patchJump(exitJump);
-    emitByte(OP_POP);
-
-    // Return the list
-    emitBytes(OP_GET_LOCAL, (uint8_t)listSlot);
-    emitByte(OP_RETURN);
-
-    ObjFunction* fn = endCompiler();
-    push(OBJ_VAL(fn));
-    int constIdx = makeConstant(OBJ_VAL(fn));
-    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, constIdx);
-
-    for (int i = 0; i < fn->upvalueCount; i++) {
-        emitByte(comp.upvalues[i].isLocal ? 1 : 0);
-        emitByte(comp.upvalues[i].index);
-    }
-    pop();
-    emitBytes(OP_CALL, 0);
+    // Compile directly to OP_BUILD_LIST and append: cannot be broken by
+    // user variables named list, and avoids a redundant generator object.
+    generatorExpressionDelimited(TOKEN_RBRACKET);
 }
 
 // -------------------------------------------------------------------------
@@ -344,9 +121,9 @@ void dictOrSetLiteral(bool canAssign) {
     }
     Token tok;
     while ((tok = scanToken()).type != TOKEN_EOF) {
-        if (tok.type == TOKEN_LBRACE) {
+        if (tok.type == TOKEN_LBRACE || tok.type == TOKEN_LBRACKET || tok.type == TOKEN_LPAREN) {
             depth++;
-        } else if (tok.type == TOKEN_RBRACE) {
+        } else if (tok.type == TOKEN_RBRACE || tok.type == TOKEN_RBRACKET || tok.type == TOKEN_RPAREN) {
             if (depth == 0) break;
             depth--;
         } else if (tok.type == TOKEN_COLON && depth == 0) {
@@ -445,219 +222,8 @@ void dictOrSetLiteral(bool canAssign) {
         }
     }
 
-    // Comprehension: Set comprehension {expr for ...} or Dict comprehension {k: v for ...}
-    const char* exprStart = parser.current.start;
-    while (!check(TOKEN_FOR) && !check(TOKEN_EOF)) {
-        advance();
-    }
-    const char* exprEnd = parser.previous.start + parser.previous.length;
-    int exprLen = (int)(exprEnd - exprStart);
-    if (exprLen < 0) {
-        /* Same missing-element case as the list comprehension (e.g.
-         * "{  for x in y}"): clamp so the sub-lexer reports a clean
-         * syntax error instead of allocating with a wrapped-around size. */
-        exprLen = 0;
-    }
-
-    consume(TOKEN_FOR, "Expected 'for' in comprehension.");
-
-    bool isParen = match(TOKEN_LPAREN);
-    bool isBracket = !isParen && match(TOKEN_LBRACKET);
-    Token loopTargets[16];
-    int starIndex = -1;
-    int targetCount = 0;
-    do {
-        if (isParen && check(TOKEN_RPAREN)) break;
-        if (isBracket && check(TOKEN_RBRACKET)) break;
-        bool isStar = match(TOKEN_STAR);
-        consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
-        if (isStar) {
-            if (starIndex != -1) error("Multiple starred targets in comprehension.");
-            starIndex = targetCount;
-        }
-        loopTargets[targetCount++] = parser.previous;
-        if (targetCount >= 16) break;
-    } while (match(TOKEN_COMMA));
-    if (isParen) consume(TOKEN_RPAREN, "Expected ')' after targets.");
-    if (isBracket) consume(TOKEN_RBRACKET, "Expected ']' after targets.");
-
-    consume(TOKEN_IN, "Expected 'in' after comprehension variable.");
-
-    beginScope();
-
-    // 1. Target collection on stack: slot [coll]
-    if (hasColon) {
-        emitBytes(OP_BUILD_DICT, 0);
-    } else {
-        emitBytes(OP_BUILD_SET, 0);
-    }
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int collSlot = current->localCount - 1;
-
-    // 2. Evaluate sequence expression -> stored in hidden slot (seq)
-    parsePrecedence(PREC_OR);
-    emitByte(OP_ITER);
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int seqSlot = current->localCount - 1;
-
-    // 3. Hidden index counter = 0
-    emitConstant(INT_VAL(0));
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int idxSlot = current->localCount - 1;
-
-    // 4. User variables = None
-    int varSlots[16];
-    for (int i = 0; i < targetCount; i++) {
-        emitByte(OP_NONE);
-        addLocal(loopTargets[i]);
-        markInitialized();
-        varSlots[i] = current->localCount - 1;
-    }
-
-    // Optional 'if' filter expression
-    const char* filterStart = NULL;
-    int filterLen = 0;
-    bool hasFilter = false;
-    if (match(TOKEN_IF)) {
-        filterStart = parser.current.start;
-        int filterDepth = 0;
-        while (!check(TOKEN_EOF)) {
-            if (check(TOKEN_LBRACE)) filterDepth++;
-            else if (check(TOKEN_RBRACE)) {
-                if (filterDepth == 0) break;
-                filterDepth--;
-            }
-            advance();
-        }
-        filterLen = (int)(parser.previous.start + parser.previous.length - filterStart);
-        hasFilter = (filterLen > 0);
-    }
-
-    consume(TOKEN_RBRACE, "Expected '}' after comprehension.");
-
-    // Loop header
-    int loopStart = currentChunk()->count;
-
-    // Condition: idx < len(seq)
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    Token lenTok = {.start = "len", .length = 3};
-    int lenConst = identifierConstant(&lenTok);
-    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, lenConst);
-    emitByte(0);
-    emitByte(OP_LESS);
-
-    int exitJump = emitJump(OP_JUMP_IF_FALSE);
-    emitByte(OP_POP);
-
-    // Assign seq[idx] to vars
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_GET_INDEX);
-    if (targetCount > 1 || starIndex != -1) {
-        if (starIndex != -1) {
-            uint8_t before = (uint8_t)starIndex;
-            uint8_t after = (uint8_t)(targetCount - 1 - starIndex);
-            emitBytes(OP_UNPACK_EX, before);
-            emitByte(after);
-        } else {
-            emitBytes(OP_UNPACK, (uint8_t)targetCount);
-        }
-        for (int i = 0; i < targetCount; i++) {
-            emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[i]);
-            emitByte(OP_POP);
-        }
-    } else {
-        emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[0]);
-        emitByte(OP_POP);
-    }
-
-    // Evaluate filter condition (if present); skip append if false
-    int filterJump = -1;
-    if (hasFilter) {
-        char* filterStr = ALLOCATE(char, filterLen + 1);
-        memcpy(filterStr, filterStart, filterLen);
-        filterStr[filterLen] = '\0';
-
-        Lexer filtLex = lexer;
-        Token filtPrev = parser.previous;
-        Token filtCurr = parser.current;
-
-        initLexer(filterStr);
-        parser.current = scanToken();
-        expression();
-
-        lexer = filtLex;
-        parser.previous = filtPrev;
-        parser.current = filtCurr;
-
-        FREE_ARRAY(char, filterStr, filterLen + 1);
-
-        filterJump = emitJump(OP_JUMP_IF_FALSE);
-        emitByte(OP_POP);
-    }
-
-    // Push collection for mutation
-    emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
-
-    // Sub-lexer compile expression(s)
-    char* exprStr = ALLOCATE(char, exprLen + 1);
-    memcpy(exprStr, exprStart, exprLen);
-    exprStr[exprLen] = '\0';
-
-    Lexer innerLex = lexer;
-    Token innerPrev = parser.previous;
-    Token innerCurr = parser.current;
-
-    initLexer(exprStr);
-    lexer.parenDepth = 1; /* sub-lexed: suppress NEWLINE inside brackets */
-    parser.current = scanToken();
-
-    if (hasColon) {
-        // Dict comprehension: {k: v for ...}
-        expression(); // key
-        consume(TOKEN_COLON, "Expected ':' in dict comprehension.");
-        expression(); // value
-        emitByte(OP_SET_INDEX_POP);
-    } else {
-        // Set comprehension: {expr for ...}
-        expression(); // element
-        Token addTok = {.start = "add", .length = 3};
-        int addConst = identifierConstant(&addTok);
-        emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, addConst);
-        emitByte(1);
-        emitByte(OP_POP);
-    }
-
-    lexer = innerLex;
-    parser.previous = innerPrev;
-    parser.current = innerCurr;
-
-    FREE_ARRAY(char, exprStr, exprLen + 1);
-
-    if (filterJump != -1) {
-        int skipAppend = emitJump(OP_JUMP);
-        patchJump(filterJump);
-        emitByte(OP_POP);
-        patchJump(skipAppend);
-    }
-
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitConstant(INT_VAL(1));
-    emitByte(OP_ADD);
-    emitBytes(OP_SET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_POP);
-
-    emitLoop(loopStart);
-
-    patchJump(exitJump);
-    emitByte(OP_POP);
-
-    emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
-    endScope();
+    /* Direct collection bytecode; independent of shadowable builtin names. */
+    generatorExpressionCollection(TOKEN_RBRACE, hasColon);
 }
 
 
@@ -695,6 +261,9 @@ bool generatorExpressionAhead(void) {
 }
 
 static void compileGeneratorSpan(const char* start, int length) {
+    while (length > 0 && (*start == 32 || *start == 9 || *start == 10 || *start == 13)) {
+        ++start; --length;
+    }
     if (length <= 0 || length > 65536) {
         error("Expected expression in generator.");
         return;
@@ -715,160 +284,306 @@ static void compileGeneratorSpan(const char* start, int length) {
     FREE_ARRAY(char, buffer, length + 1);
 }
 
-void generatorExpression(void) {
-    const char* elemStart = parser.current.start;
+
+/* At most 6 clauses and 8 guards per clause: bound compiler stack storage
+ * and avoid untrusted input causing unbounded nesting or parser allocations. */
+#define RUDY_GEN_MAX_CLAUSES 6
+#define RUDY_GEN_MAX_FILTERS 8
+typedef struct {
+    Token targets[16];
+    int targetCount;
+    int starIndex;
+    const char* sourceStart;
+    int sourceLength;
+    const char* filters[RUDY_GEN_MAX_FILTERS];
+    int filterLengths[RUDY_GEN_MAX_FILTERS];
+    int filterCount;
+    bool outerSource;
+} RudyGenClause;
+
+static int scanGeneratorFragment(const char** start, TokenType terminator,
+                                 bool stopAtIf) {
+    *start = parser.current.start;
     int depth = 0;
+    const char* end = *start;
     while (!check(TOKEN_EOF)) {
-        if (check(TOKEN_FOR) && depth == 0) break;
-        if (check(TOKEN_LPAREN) || check(TOKEN_LBRACKET) ||
-            check(TOKEN_LBRACE)) depth++;
-        else if (check(TOKEN_RPAREN) || check(TOKEN_RBRACKET) ||
-                 check(TOKEN_RBRACE)) {
+        TokenType t = parser.current.type;
+        if (depth == 0 && (t == TOKEN_FOR || t == terminator ||
+                           (stopAtIf && t == TOKEN_IF))) break;
+        if (t == TOKEN_LPAREN || t == TOKEN_LBRACKET || t == TOKEN_LBRACE) {
+            ++depth;
+        } else if (t == TOKEN_RPAREN || t == TOKEN_RBRACKET || t == TOKEN_RBRACE) {
             if (depth == 0) break;
-            depth--;
+            --depth;
         }
+        end = parser.current.start + parser.current.length;
         advance();
     }
-    int elemLength = (int)(parser.previous.start + parser.previous.length - elemStart);
-    if (elemLength < 0) elemLength = 0;
-    consume(TOKEN_FOR, "Expected 'for' in generator expression.");
+    if (end < *start) return 0;
+    return (int)(end - *start);
+}
 
-    Token targets[16];
-    int targetCount = 0;
-    int starIndex = -1;
-    bool parens = match(TOKEN_LPAREN);
-    bool brackets = !parens && match(TOKEN_LBRACKET);
-    do {
-        bool star = match(TOKEN_STAR);
-        consume(TOKEN_IDENTIFIER, "Expected generator loop variable.");
-        if (targetCount == 16) {
-            error("Too many generator loop variables.");
+/* collectionKind: 0 = lazy generator, 1 = list, 2 = set, 3 = dict. */
+static void generatorExpressionImpl(TokenType terminator, int collectionKind) {
+    bool dictElements = (collectionKind == 3);
+    const char* elemStart = NULL;
+    int elemLen = scanGeneratorFragment(&elemStart, terminator, false);
+    if (!check(TOKEN_FOR)) errorAtCurrent("Expected 'for' in comprehension.");
+
+    RudyGenClause clauses[RUDY_GEN_MAX_CLAUSES] = {0};
+    int clauseCount = 0;
+    bool outerPrepared = false;
+
+    while (match(TOKEN_FOR)) {
+        if (clauseCount >= RUDY_GEN_MAX_CLAUSES) {
+            errorAtCurrent("Too many chained 'for' clauses.");
             return;
         }
-        if (star) {
-            if (starIndex != -1) error("Multiple starred generator variables.");
-            starIndex = targetCount;
-        }
-        targets[targetCount++] = parser.previous;
-        if ((parens && check(TOKEN_RPAREN)) ||
-            (brackets && check(TOKEN_RBRACKET))) break;
-    } while (match(TOKEN_COMMA));
-    if (parens) consume(TOKEN_RPAREN, "Expected ')' after generator variables.");
-    if (brackets) consume(TOKEN_RBRACKET, "Expected ']' after generator variables.");
-    consume(TOKEN_IN, "Expected 'in' in generator expression.");
-
-    /* Evaluate iterable eagerly in enclosing scope (not in generator body).
-     * The iterator is the single argument to the generated closure. */
-    parsePrecedence(PREC_OR);
-    emitByte(OP_ITER);
-
-    const char* filterStart = NULL;
-    int filterLength = 0;
-    if (match(TOKEN_IF)) {
-        filterStart = parser.current.start;
-        int filterDepth = 0;
-        while (!check(TOKEN_EOF)) {
-            if (check(TOKEN_LPAREN) || check(TOKEN_LBRACKET) ||
-                check(TOKEN_LBRACE)) filterDepth++;
-            else if (check(TOKEN_RPAREN) || check(TOKEN_RBRACKET) ||
-                     check(TOKEN_RBRACE)) {
-                if (filterDepth == 0) break;
-                filterDepth--;
+        RudyGenClause* clause = &clauses[clauseCount];
+        clause->starIndex = -1;
+        bool parens = match(TOKEN_LPAREN);
+        bool brackets = !parens && match(TOKEN_LBRACKET);
+        do {
+            bool star = match(TOKEN_STAR);
+            if (!check(TOKEN_IDENTIFIER)) {
+                errorAtCurrent("Expected generator loop variable.");
+                return;
             }
             advance();
+            if (clause->targetCount >= 16) {
+                error("Too many generator loop variables.");
+                return;
+            }
+            if (star) {
+                if (clause->starIndex != -1) error("Multiple starred generator variables.");
+                clause->starIndex = clause->targetCount;
+            }
+            clause->targets[clause->targetCount++] = parser.previous;
+            if ((parens && check(TOKEN_RPAREN)) ||
+                (brackets && check(TOKEN_RBRACKET))) break;
+        } while (match(TOKEN_COMMA));
+        if (parens) consume(TOKEN_RPAREN, "Expected ')' after generator variables.");
+        if (brackets) consume(TOKEN_RBRACKET, "Expected ']' after generator variables.");
+        consume(TOKEN_IN, "Expected 'in' in generator expression.");
+
+        if (clauseCount == 0) {
+            /* Python-like eager outer iterable evaluation at creation time. */
+            parsePrecedence(PREC_OR);
+            emitByte(OP_ITER);
+            outerPrepared = true;
+            clause->outerSource = true;
+        } else {
+            clause->sourceLength = scanGeneratorFragment(&clause->sourceStart,
+                                                         terminator, true);
+            if (clause->sourceLength <= 0) {
+                errorAtCurrent("Expected iterable after 'in'.");
+                return;
+            }
         }
-        filterLength = (int)(parser.previous.start + parser.previous.length - filterStart);
-        if (filterLength < 0) filterLength = 0;
+
+        while (match(TOKEN_IF)) {
+            if (clause->filterCount == RUDY_GEN_MAX_FILTERS) {
+                errorAtCurrent("Too many chained comprehension filters.");
+                return;
+            }
+            int i = clause->filterCount++;
+            clause->filterLengths[i] = scanGeneratorFragment(&clause->filters[i],
+                                                              terminator, true);
+            if (clause->filterLengths[i] <= 0) {
+                errorAtCurrent("Expected predicate after 'if'.");
+                return;
+            }
+        }
+        ++clauseCount;
     }
-    consume(TOKEN_RPAREN, "Expected ')' after generator expression.");
+    if (!outerPrepared || clauseCount == 0) {
+        errorAtCurrent("Expected generator comprehension clause.");
+        return;
+    }
+    if (elemLen <= 0) errorAtCurrent("Expected generator element expression.");
+    if (!check(terminator)) {
+        errorAtCurrent("Unexpected token after generator comprehension.");
+        return;
+    }
+    advance(); /* consume ')' or ']' */
 
     Compiler gen;
     initCompiler(&gen, TYPE_FUNCTION);
     gen.function->name = copyString("<genexpr>", 9);
-    gen.function->isGenerator = true;
+    gen.function->isGenerator = (collectionKind == 0);
     gen.function->arity = 1;
     beginScope();
 
-    /* Slot 0: generator closure, slot 1: source collection argument. */
     Token hidden = {.start = "", .length = 0};
+    /* slot 0 is implicit closure; slot 1 is outer iterable argument. */
     addLocal(hidden);
     markInitialized();
-    int seqSlot = current->localCount - 1;
+    int outerSeqSlot = current->localCount - 1;
 
-    emitConstant(INT_VAL(0));
-    addLocal(hidden);
-    markInitialized();
-    int idxSlot = current->localCount - 1;
-
-    int varSlots[16];
-    for (int t=0; t<targetCount; ++t) {
-        emitByte(OP_NONE);
-        addLocal(targets[t]);
+    int collectionSlot = -1;
+    if (collectionKind) {
+        emitBytes(collectionKind == 1 ? OP_BUILD_LIST :
+                  collectionKind == 2 ? OP_BUILD_SET : OP_BUILD_DICT, 0);
+        addLocal(hidden);
         markInitialized();
-        varSlots[t] = current->localCount - 1;
+        collectionSlot = current->localCount - 1;
     }
 
-    /* Cache len() once; seq can be a list, tuple, string or other indexable. */
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    Token lenToken = {.start = "len", .length = 3};
-    int lenConst = identifierConstant(&lenToken);
-    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, lenConst);
-    emitByte(0);
-    addLocal(hidden);
-    markInitialized();
-    int lenSlot = current->localCount - 1;
+    typedef struct {
+        int loopStart;
+        int exitJump;
+        int idxSlot;
+        int filterJumps[RUDY_GEN_MAX_FILTERS];
+        int filterCount;
+    } RudyGenLoop;
+    RudyGenLoop loops[RUDY_GEN_MAX_CLAUSES] = {0};
 
-    int loopStart = currentChunk()->count;
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)lenSlot);
-    emitByte(OP_LESS);
-    int exitJump = emitJump(OP_JUMP_IF_FALSE);
-    emitByte(OP_POP);
-
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_GET_INDEX);
-    if (targetCount > 1 || starIndex != -1) {
-        if (starIndex != -1) {
-            emitBytes(OP_UNPACK_EX, (uint8_t)starIndex);
-            emitByte((uint8_t)(targetCount - 1 - starIndex));
-        } else {
-            emitBytes(OP_UNPACK, (uint8_t)targetCount);
+    for (int c = 0; c < clauseCount; ++c) {
+        RudyGenClause* clause = &clauses[c];
+        RudyGenLoop* loop = &loops[c];
+        beginScope();
+        int seqSlot = outerSeqSlot;
+        if (!clause->outerSource) {
+            compileGeneratorSpan(clause->sourceStart, clause->sourceLength);
+            emitByte(OP_ITER);
+            addLocal(hidden); markInitialized();
+            seqSlot = current->localCount - 1;
         }
-        for (int t=0; t<targetCount; ++t) {
-            emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[t]);
+
+        emitConstant(INT_VAL(0));
+        addLocal(hidden); markInitialized();
+        loop->idxSlot = current->localCount - 1;
+
+        int slots[16];
+        for (int t=0; t<clause->targetCount; ++t) {
+            emitByte(OP_NONE);
+            addLocal(clause->targets[t]); markInitialized();
+            slots[t] = current->localCount - 1;
+        }
+
+        emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+        Token lenToken = {.start = "len", .length = 3};
+        int lenConst = identifierConstant(&lenToken);
+        emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, lenConst);
+        emitByte(0);
+        addLocal(hidden); markInitialized();
+        int lenSlot = current->localCount - 1;
+
+        loop->loopStart = currentChunk()->count;
+        emitBytes(OP_GET_LOCAL, (uint8_t)loop->idxSlot);
+        emitBytes(OP_GET_LOCAL, (uint8_t)lenSlot);
+        emitByte(OP_LESS);
+        loop->exitJump = emitJump(OP_JUMP_IF_FALSE);
+        emitByte(OP_POP);
+
+        emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+        emitBytes(OP_GET_LOCAL, (uint8_t)loop->idxSlot);
+        emitByte(OP_GET_INDEX);
+        if (clause->targetCount > 1 || clause->starIndex != -1) {
+            if (clause->starIndex != -1) {
+                emitBytes(OP_UNPACK_EX, (uint8_t)clause->starIndex);
+                emitByte((uint8_t)(clause->targetCount - 1 - clause->starIndex));
+            } else {
+                emitBytes(OP_UNPACK, (uint8_t)clause->targetCount);
+            }
+            for (int t=0; t<clause->targetCount; ++t) {
+                emitBytes(OP_SET_LOCAL, (uint8_t)slots[t]);
+                emitByte(OP_POP);
+            }
+        } else {
+            emitBytes(OP_SET_LOCAL, (uint8_t)slots[0]);
             emitByte(OP_POP);
         }
+
+        for (int i=0; i<clause->filterCount; ++i) {
+            compileGeneratorSpan(clause->filters[i], clause->filterLengths[i]);
+            loop->filterJumps[loop->filterCount++] = emitJump(OP_JUMP_IF_FALSE);
+            emitByte(OP_POP);
+        }
+    }
+
+    if (collectionKind) {
+        emitBytes(OP_GET_LOCAL, (uint8_t)collectionSlot);
+    }
+    if (dictElements) {
+        /* Find the first top-level ':' in a dict comprehension element.
+         * Use the token scanner (not strchr) to avoid string-literal colons. */
+        Lexer savedLexer = lexer;
+        Token savedCurrent = parser.current, savedPrev = parser.previous;
+        char* probe = ALLOCATE(char, elemLen + 1);
+        memcpy(probe, elemStart, elemLen);
+        probe[elemLen] = '\0';
+        initLexer(probe);
+        parser.current = scanToken();
+        int nesting = 0;
+        const char* colon = NULL;
+        while (!check(TOKEN_EOF)) {
+            TokenType ty = parser.current.type;
+            if (ty == TOKEN_COLON && nesting == 0) {
+                colon = parser.current.start;
+                break;
+            }
+            if (ty == TOKEN_LPAREN || ty == TOKEN_LBRACKET ||
+                ty == TOKEN_LBRACE) ++nesting;
+            else if (ty == TOKEN_RPAREN || ty == TOKEN_RBRACKET ||
+                     ty == TOKEN_RBRACE) --nesting;
+            advance();
+        }
+        int keyLen = colon ? (int)(colon - probe) : 0;
+        int valLen = colon ? elemLen - keyLen - 1 : 0;
+        lexer = savedLexer;
+        parser.current = savedCurrent;
+        parser.previous = savedPrev;
+        FREE_ARRAY(char, probe, elemLen + 1);
+        if (!colon || keyLen <= 0 || valLen <= 0) {
+            errorAtCurrent("Expected 'key: value' in dict comprehension.");
+        } else {
+            compileGeneratorSpan(elemStart, keyLen);
+            compileGeneratorSpan(elemStart + keyLen + 1, valLen);
+            emitByte(OP_SET_INDEX_POP);
+        }
     } else {
-        emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[0]);
-        emitByte(OP_POP);
+        compileGeneratorSpan(elemStart, elemLen);
+        if (collectionKind == 1 || collectionKind == 2) {
+            Token method = collectionKind == 1
+                ? (Token){.start = "append", .length = 6}
+                : (Token){.start = "add", .length = 3};
+            int index = identifierConstant(&method);
+            emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, index);
+            emitByte(1);
+            emitByte(OP_POP);
+        } else {
+            emitByte(OP_YIELD);
+        }
     }
 
-    int skipYield = -1;
-    if (filterStart) {
-        compileGeneratorSpan(filterStart, filterLength);
-        skipYield = emitJump(OP_JUMP_IF_FALSE);
+    /* Unwind inner loops first. A failed filter jumps to this clause's
+     * increment, never into the next (inner) loop. */
+    for (int c=clauseCount-1; c>=0; --c) {
+        RudyGenLoop* loop = &loops[c];
+        if (loop->filterCount) {
+            int skip = emitJump(OP_JUMP);
+            for (int i=0; i<loop->filterCount; ++i) {
+                patchJump(loop->filterJumps[i]);
+            }
+            emitByte(OP_POP);
+            patchJump(skip);
+        }
+        emitBytes(OP_GET_LOCAL, (uint8_t)loop->idxSlot);
+        emitConstant(INT_VAL(1));
+        emitByte(OP_ADD);
+        emitBytes(OP_SET_LOCAL, (uint8_t)loop->idxSlot);
         emitByte(OP_POP);
+        emitLoop(loop->loopStart);
+        patchJump(loop->exitJump);
+        emitByte(OP_POP);
+        endScope();
     }
 
-    compileGeneratorSpan(elemStart, elemLength);
-    emitByte(OP_YIELD);
-
-    if (skipYield != -1) {
-        int jumpAfterFilter = emitJump(OP_JUMP);
-        patchJump(skipYield);
-        emitByte(OP_POP);
-        patchJump(jumpAfterFilter);
+    if (collectionKind) {
+        emitBytes(OP_GET_LOCAL, (uint8_t)collectionSlot);
+        emitByte(OP_RETURN);
     }
-
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitConstant(INT_VAL(1));
-    emitByte(OP_ADD);
-    emitBytes(OP_SET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_POP);
-    emitLoop(loopStart);
-    patchJump(exitJump);
-    emitByte(OP_POP);
 
     ObjFunction* fn = endCompiler();
     push(OBJ_VAL(fn));
@@ -879,8 +594,18 @@ void generatorExpression(void) {
         emitByte(gen.upvalues[i].index);
     }
     pop();
-
-    /* Stack before closure: [iterable]; reorder as [closure, iterable]. */
     emitByte(OP_SWAP);
     emitBytes(OP_CALL, 1);
+}
+
+void generatorExpressionDelimited(TokenType terminator) {
+    generatorExpressionImpl(terminator, terminator == TOKEN_RBRACKET ? 1 : 0);
+}
+
+void generatorExpressionCollection(TokenType terminator, bool dictElements) {
+    generatorExpressionImpl(terminator, dictElements ? 3 : 2);
+}
+
+void generatorExpression(void) {
+    generatorExpressionImpl(TOKEN_RPAREN, 0);
 }

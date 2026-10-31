@@ -1,0 +1,48 @@
+# Modern nested generator/list expressions (Rudy).
+pairs = list((x, y) for x in [1, 2] for y in [3, 4])
+assert pairs == [(1, 3), (1, 4), (2, 3), (2, 4)]
+
+nested_list = [(x, y) for x in [1, 2] for y in [3, 4]]
+assert nested_list == pairs
+
+nested_filter = [(x, y) for x in [1, 2, 3] if x > 1 for y in [1, 2, 3] if y != x]
+assert nested_filter == [(2, 1), (2, 3), (3, 1), (3, 2)]
+
+assert list((x, y) for x in [1, 2] for y in range(x)) == [(1, 0), (2, 0), (2, 1)]
+assert [(x, y) for x in [1, 2] for y in range(x)] == [(1, 0), (2, 0), (2, 1)]
+
+assert list(x for x in range(8) if x > 2 if x % 2 == 0) == [4, 6]
+assert [x for x in range(8) if x > 2 if x % 2 == 0] == [4, 6]
+
+assert any(x * y == 6 for x in [1, 2, 3] for y in [1, 2, 3])
+assert all(x + y > 0 for x in [1, 2] for y in [1, 2])
+assert sum(x * y for x in [1, 2] for y in [3, 4]) == 21
+
+source = [[1, 2], [3]]
+assert [z for row in source for z in row] == [1, 2, 3]
+
+trace = []
+def capture(x, y):
+    trace.append([x, y])
+    return x + y
+g = (capture(x, y) for x in [1, 2] for y in [3, 4])
+assert trace == []
+assert next(g) == 4
+assert trace == [[1, 3]]
+assert next(g) == 5
+assert trace == [[1, 3], [1, 4]]
+
+# Empty intermediary iterable must not leak stale loop values.
+assert list((x, y) for x in [1, 2] for y in []) == []
+assert [x for x in [] for y in [1, 2]] == []
+assert [x for x in [1, 2] for y in []] == []
+
+# Parenthesized/composable calls, nested generator expressions still work.
+assert list((i*i for i in range(3))) == [0, 1, 4]
+assert any(any(v > 2 for v in group) for group in [[1,2],[3,4]])
+
+assert 42 if True else 7 == 42
+assert (None ?? 8) == 8
+assert (4 ?? 8) == 4
+
+print("MODERN_EXPRESSIONS_TEST_PASS")

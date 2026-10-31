@@ -252,7 +252,16 @@ void testGenerators(void) {
         "assert seen == [1,1,2]\n"
         "def make_gen(mult):\n"
         "    return (mult*x for x in [1,2])\n"
-        "assert list(make_gen(5)) == [5, 10]\n";
+        "assert list(make_gen(5)) == [5, 10]\n"
+        "assert [(x,y) for x in [1,2] for y in [3,4]] == [(1,3),(1,4),(2,3),(2,4)]\n"
+        "assert list((x,y) for x in [1,2] for y in range(x)) == [(1,0),(2,0),(2,1)]\n"
+        "assert [x for x in range(8) if x > 2 if x % 2 == 0] == [4,6]\n"
+        "assert sum(x*y for x in [1,2] for y in [3,4]) == 21\n"
+        "assert {x+y for x in [1,2] for y in [3,4]} == {4,5,6}\n"
+        "assert {x: x*2 for x in [1,2]}[2] == 4\n"
+        "assert {x*10+y: x+y for x in [1,2] for y in [3,4]}[24] == 6\n"
+        "assert len({(x,y): x+y for x in [1,2] for y in [3,4]}) == 4\n"
+        "assert [(x,y) for x in [1,2] if x > 1 for y in [1,2] if y != x] == [(2,1)]\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

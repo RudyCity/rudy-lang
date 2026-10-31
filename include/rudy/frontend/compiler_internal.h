@@ -1,4 +1,4 @@
-#ifndef RUDY_COMPILER_INTERNAL_H
+﻿#ifndef RUDY_COMPILER_INTERNAL_H
 #define RUDY_COMPILER_INTERNAL_H
 
 #include "rudy/frontend/compiler.h"
@@ -172,6 +172,8 @@ void call(bool canAssign);
 void listLiteral(bool canAssign);
 bool generatorExpressionAhead(void);
 void generatorExpression(void);
+void generatorExpressionDelimited(TokenType terminator);
+void generatorExpressionCollection(TokenType terminator, bool dictElements);
 void subscript(bool canAssign);
 void dictOrSetLiteral(bool canAssign);
 void dot(bool canAssign);

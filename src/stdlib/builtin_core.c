@@ -788,14 +788,30 @@ static Value builtinDict(int argCount, Value* args) {
             for (int i = 0; i < src->capacity; i++) {
                 if (src->entries[i].isOccupied && !src->entries[i].isTombstone) dictSet(dict, src->entries[i].key, src->entries[i].value);
             }
-        } else if (IS_LIST(v)) {
-            ObjList* src = AS_LIST(v);
-            for (int i = 0; i < src->items.count; i++) {
-                if (IS_LIST(src->items.values[i])) {
-                    ObjList* pair = AS_LIST(src->items.values[i]);
+        } else if (IS_LIST(v) || IS_GENERATOR(v)) {
+            if (IS_GENERATOR(v)) gcProtectTemp(v);
+            ObjList* src = IS_LIST(v) ? AS_LIST(v) : NULL;
+            int index = 0;
+            for (;;) {
+                Value item;
+                if (src) {
+                    if (index >= src->items.count) break;
+                    item = src->items.values[index++];
+                } else {
+                    if (AS_GENERATOR(v)->isCompleted) break;
+                    Value nextArgs[2] = {v, NONE_VAL};
+                    item = builtinNext(2, nextArgs);
+                    if (AS_GENERATOR(v)->isCompleted) break;
+                }
+                if (IS_LIST(item)) {
+                    ObjList* pair = AS_LIST(item);
+                    if (pair->items.count >= 2) dictSet(dict, pair->items.values[0], pair->items.values[1]);
+                } else if (IS_TUPLE(item)) {
+                    ObjTuple* pair = AS_TUPLE(item);
                     if (pair->items.count >= 2) dictSet(dict, pair->items.values[0], pair->items.values[1]);
                 }
             }
+            if (IS_GENERATOR(v)) gcPopTemps(1);
         }
     }
     pop();
@@ -852,6 +868,16 @@ static Value builtinSet(int argCount, Value* args) {
         } else if (IS_TUPLE(args[0])) {
             ObjTuple* tuple = AS_TUPLE(args[0]);
             for (int i = 0; i < tuple->items.count; i++) setSet(set, tuple->items.values[i]);
+        } else if (IS_GENERATOR(args[0])) {
+            Value genVal = args[0];
+            ObjGenerator* gen = AS_GENERATOR(genVal);
+            gcProtectTemp(genVal);
+            while (!gen->isCompleted) {
+                Value nextArgs[2] = {genVal, NONE_VAL};
+                Value item = builtinNext(2, nextArgs);
+                if (!gen->isCompleted) setSet(set, item);
+            }
+            gcPopTemps(1);
         } else if (IS_SET(args[0])) {
             ObjSet* src = AS_SET(args[0]);
             for (int i = 0; i < src->capacity; i++) {
