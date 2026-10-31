@@ -176,6 +176,28 @@ static bool read_gguf_u64_value(FILE* file, uint32_t value_type, uint64_t* out_v
     return false;
 }
 
+static bool read_gguf_f32_value(FILE* file, uint32_t value_type, float* out_val) {
+    if (value_type == 6) { // f32
+        return fread(out_val, sizeof(float), 1, file) == 1;
+    } else if (value_type == 11) { // f64
+        double d = 0.0;
+        if (fread(&d, sizeof(double), 1, file) != 1) return false;
+        *out_val = (float)d;
+        return true;
+    } else if (value_type == 4) { // u32
+        uint32_t u = 0;
+        if (fread(&u, sizeof(uint32_t), 1, file) != 1) return false;
+        *out_val = (float)u;
+        return true;
+    } else if (value_type == 5) { // i32
+        int32_t i = 0;
+        if (fread(&i, sizeof(int32_t), 1, file) != 1) return false;
+        *out_val = (float)i;
+        return true;
+    }
+    return false;
+}
+
 bool rudy_native_tensor_registry_load(const char* path, RudyNativeTensorRegistry* out_registry) {
     if (!path || !path[0] || !out_registry) return false;
     memset(out_registry, 0, sizeof(*out_registry));
@@ -216,7 +238,10 @@ bool rudy_native_tensor_registry_load(const char* path, RudyNativeTensorRegistry
     }
 
     uint32_t alignment = 32;
+    int64_t metadata_start_offset = RUDY_FTELL64(file);
 
+    // Pass 1: Pre-scan metadata strictly for general.architecture and general.alignment
+    // This guarantees architecture is known before parsing <arch>.* keys regardless of key order.
     for (uint64_t i = 0; i < metadata_count; ++i) {
         char key[RUDY_NATIVE_TENSOR_NAME_MAX];
         uint32_t value_type = 0;
@@ -244,14 +269,43 @@ bool rudy_native_tensor_registry_load(const char* path, RudyNativeTensorRegistry
             continue;
         }
 
-        // Generic <arch>.* metadata keys (handle architectures with dots, e.g. bitnet-b1.58)
+        if (!skip_type(file, value_type, file_size, 0)) {
+            fclose(file);
+            return false;
+        }
+    }
+
+    // Rewind to metadata start for Pass 2
+    if (RUDY_FSEEK64(file, metadata_start_offset, SEEK_SET) != 0) {
+        fclose(file);
+        return false;
+    }
+
+    // Pass 2: Parse canonical architecture-specific metadata with strict namespace matching
+    size_t arch_len = strlen(out_registry->architecture);
+
+    for (uint64_t i = 0; i < metadata_count; ++i) {
+        char key[RUDY_NATIVE_TENSOR_NAME_MAX];
+        uint32_t value_type = 0;
+        if (!read_text(file, key, sizeof(key), file_size) ||
+            !read_u32(file, &value_type)) {
+            fclose(file);
+            return false;
+        }
+
+        if (strcmp(key, "general.alignment") == 0 || strcmp(key, "general.architecture") == 0) {
+            if (!skip_type(file, value_type, file_size, 0)) {
+                fclose(file);
+                return false;
+            }
+            continue;
+        }
+
+        // Generic <arch>.* metadata keys: strictly match architecture prefix and dot
+        // DO NOT fall back to arbitrary dots from unrelated namespaces (P1-N4)
         const char* subkey = NULL;
-        size_t arch_len = strlen(out_registry->architecture);
         if (arch_len > 0 && strncmp(key, out_registry->architecture, arch_len) == 0 && key[arch_len] == '.') {
             subkey = key + arch_len + 1;
-        } else {
-            const char* dot = strchr(key, '.');
-            if (dot) subkey = dot + 1;
         }
 
         if (subkey) {
@@ -267,6 +321,13 @@ bool rudy_native_tensor_registry_load(const char* path, RudyNativeTensorRegistry
                 if (read_gguf_u64_value(file, value_type, &out_registry->head_count)) continue;
             } else if (strcmp(subkey, "attention.head_count_kv") == 0 || strcmp(subkey, "head_count_kv") == 0) {
                 if (read_gguf_u64_value(file, value_type, &out_registry->head_count_kv)) continue;
+            } else if (strcmp(subkey, "rope.dimension_count") == 0) {
+                if (read_gguf_u64_value(file, value_type, &out_registry->rope_dimension_count)) continue;
+            } else if (strcmp(subkey, "rope.freq_base") == 0) {
+                if (read_gguf_f32_value(file, value_type, &out_registry->rope_freq_base)) continue;
+            } else if (strcmp(subkey, "attention.layer_norm_rms_epsilon") == 0 ||
+                       strcmp(subkey, "layer_norm_rms_epsilon") == 0) {
+                if (read_gguf_f32_value(file, value_type, &out_registry->layer_norm_rms_epsilon)) continue;
             }
         }
 

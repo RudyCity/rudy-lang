@@ -22,15 +22,84 @@ bool rudy_bitnet_scratchpad_init(RudyBitNetScratchpad* scratch) {
     return true;
 }
 
+/* Process-wide aggregate KV memory tracking & admission control (P1-N6) */
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+static SRWLOCK g_kv_quota_lock = SRWLOCK_INIT;
+static void kv_quota_lock_acquire(void) {
+    AcquireSRWLockExclusive(&g_kv_quota_lock);
+}
+static void kv_quota_lock_release(void) {
+    ReleaseSRWLockExclusive(&g_kv_quota_lock);
+}
+#else
+#include <pthread.h>
+static pthread_mutex_t g_kv_quota_lock = PTHREAD_MUTEX_INITIALIZER;
+static void kv_quota_lock_acquire(void) {
+    pthread_mutex_lock(&g_kv_quota_lock);
+}
+static void kv_quota_lock_release(void) {
+    pthread_mutex_unlock(&g_kv_quota_lock);
+}
+#endif
+
+static uint64_t g_process_kv_allocated_bytes = 0;
+static uint64_t g_process_kv_max_quota_bytes = 0;
+static uint64_t g_process_kv_active_caches = 0;
+
+uint64_t rudy_bitnet_get_process_kv_allocated_bytes(void) {
+    kv_quota_lock_acquire();
+    uint64_t val = g_process_kv_allocated_bytes;
+    kv_quota_lock_release();
+    return val;
+}
+
+void rudy_bitnet_set_process_kv_quota_bytes(uint64_t quota_bytes) {
+    kv_quota_lock_acquire();
+    g_process_kv_max_quota_bytes = quota_bytes;
+    kv_quota_lock_release();
+}
+
+uint64_t rudy_bitnet_get_process_kv_quota_bytes(void) {
+    kv_quota_lock_acquire();
+    uint64_t val = g_process_kv_max_quota_bytes;
+    kv_quota_lock_release();
+    return val;
+}
+
+uint64_t rudy_bitnet_get_process_kv_active_cache_count(void) {
+    kv_quota_lock_acquire();
+    uint64_t val = g_process_kv_active_caches;
+    kv_quota_lock_release();
+    return val;
+}
+
+bool rudy_bitnet_reset_process_kv_accounting(void) {
+    kv_quota_lock_acquire();
+    // Safety guard: prevent reset while live caches exist (avoids counter desync/corruption)
+    if (g_process_kv_active_caches > 0 || g_process_kv_allocated_bytes > 0) {
+        kv_quota_lock_release();
+        return false;
+    }
+    g_process_kv_allocated_bytes = 0;
+    g_process_kv_max_quota_bytes = 0;
+    g_process_kv_active_caches = 0;
+    kv_quota_lock_release();
+    return true;
+}
+
+void rudy_bitnet_kv_cache_zero(RudyBitNetKVCache* kv) {
+    if (!kv) return;
+    memset(kv, 0, sizeof(*kv));
+}
+
 bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes) {
     if (!kv || max_seq_len == 0 || max_seq_len > RUDY_BITNET_CONTEXT_LENGTH) {
         return false;
     }
-    // Reinitialization safety: cleanly free previous resources if already allocated
-    if (kv->is_allocated) {
-        rudy_bitnet_kv_cache_free(kv);
-    }
-    memset(kv, 0, sizeof(*kv));
 
     uint64_t budget = max_budget_bytes > 0 ? max_budget_bytes : RUDY_BITNET_KV_MAX_BUDGET_BYTES;
     uint64_t required_bytes = max_seq_len * RUDY_BITNET_KV_BYTES_PER_TOKEN;
@@ -38,13 +107,55 @@ bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_le
         return false; // Exceeds caller or session memory budget cap
     }
 
+    // Atomic process-wide aggregate admission control check & reservation (P1-N6)
+    kv_quota_lock_acquire();
+    // 1. Integer overflow defense
+    if (required_bytes > UINT64_MAX - g_process_kv_allocated_bytes) {
+        kv_quota_lock_release();
+        return false;
+    }
+    // 2. Aggregate process quota check
+    if (g_process_kv_max_quota_bytes > 0 &&
+        g_process_kv_allocated_bytes + required_bytes > g_process_kv_max_quota_bytes) {
+        kv_quota_lock_release();
+        return false; // Exceeds process-wide aggregate KV memory quota
+    }
+    // 3. Active caches count overflow check
+    if (g_process_kv_active_caches == UINT64_MAX) {
+        kv_quota_lock_release();
+        return false;
+    }
+    // Atomically reserve quota before allocating heap memory
+    g_process_kv_allocated_bytes += required_bytes;
+    g_process_kv_active_caches += 1;
+    kv_quota_lock_release();
+
+    // Never read indeterminate memory on caller struct to choose free (P0-N1).
+    // Caller contract: kv must be fresh or zero-initialized. For reinitialization of an
+    // already allocated cache, callers must use rudy_bitnet_kv_cache_reinit_budget.
+    memset(kv, 0, sizeof(*kv));
+
     uint64_t kv_dim = (uint64_t)RUDY_BITNET_KV_HEAD_COUNT * RUDY_BITNET_HEAD_DIM; // 640
     uint64_t total_elements = (uint64_t)RUDY_BITNET_LAYER_COUNT * max_seq_len * kv_dim;
 
     kv->k_data = (float*)calloc(total_elements, sizeof(float));
     kv->v_data = (float*)calloc(total_elements, sizeof(float));
     if (!kv->k_data || !kv->v_data) {
-        rudy_bitnet_kv_cache_free(kv);
+        // Rollback quota reservation on heap allocation failure
+        kv_quota_lock_acquire();
+        if (g_process_kv_allocated_bytes >= required_bytes) {
+            g_process_kv_allocated_bytes -= required_bytes;
+        } else {
+            g_process_kv_allocated_bytes = 0;
+        }
+        if (g_process_kv_active_caches > 0) {
+            g_process_kv_active_caches -= 1;
+        }
+        kv_quota_lock_release();
+
+        if (kv->k_data) { free(kv->k_data); kv->k_data = NULL; }
+        if (kv->v_data) { free(kv->v_data); kv->v_data = NULL; }
+        memset(kv, 0, sizeof(*kv));
         return false;
     }
 
@@ -58,6 +169,36 @@ bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_le
 
 bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
     return rudy_bitnet_kv_cache_init_budget(kv, max_seq_len, RUDY_BITNET_KV_MAX_BUDGET_BYTES);
+}
+
+bool rudy_bitnet_kv_cache_reinit_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes) {
+    if (!kv) return false;
+    rudy_bitnet_kv_cache_free(kv);
+    return rudy_bitnet_kv_cache_init_budget(kv, max_seq_len, max_budget_bytes);
+}
+
+bool rudy_bitnet_kv_cache_reinit(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
+    return rudy_bitnet_kv_cache_reinit_budget(kv, max_seq_len, RUDY_BITNET_KV_MAX_BUDGET_BYTES);
+}
+
+RudyBitNetKVCache* rudy_bitnet_kv_cache_create_budget(uint64_t max_seq_len, uint64_t max_budget_bytes) {
+    RudyBitNetKVCache* kv = (RudyBitNetKVCache*)calloc(1, sizeof(RudyBitNetKVCache));
+    if (!kv) return NULL;
+    if (!rudy_bitnet_kv_cache_init_budget(kv, max_seq_len, max_budget_bytes)) {
+        free(kv);
+        return NULL;
+    }
+    return kv;
+}
+
+RudyBitNetKVCache* rudy_bitnet_kv_cache_create(uint64_t max_seq_len) {
+    return rudy_bitnet_kv_cache_create_budget(max_seq_len, RUDY_BITNET_KV_MAX_BUDGET_BYTES);
+}
+
+void rudy_bitnet_kv_cache_destroy(RudyBitNetKVCache* kv) {
+    if (!kv) return;
+    rudy_bitnet_kv_cache_free(kv);
+    free(kv);
 }
 
 bool rudy_bitnet_kv_cache_reset(RudyBitNetKVCache* kv) {
@@ -108,6 +249,19 @@ static void kv_cache_rollback_token(RudyBitNetKVCache* kv, uint64_t pos) {
 
 void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv) {
     if (!kv) return;
+    if (kv->is_allocated || kv->allocated_bytes > 0) {
+        uint64_t allocated = kv->allocated_bytes;
+        kv_quota_lock_acquire();
+        if (g_process_kv_allocated_bytes >= allocated) {
+            g_process_kv_allocated_bytes -= allocated;
+        } else {
+            g_process_kv_allocated_bytes = 0;
+        }
+        if (g_process_kv_active_caches > 0) {
+            g_process_kv_active_caches -= 1;
+        }
+        kv_quota_lock_release();
+    }
     if (kv->k_data) {
         free(kv->k_data);
         kv->k_data = NULL;
@@ -123,12 +277,32 @@ void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv) {
     kv->is_allocated = false;
 }
 
+void rudy_bitnet_model_init(RudyBitNetModel* model) {
+    if (!model) return;
+    memset(model, 0, sizeof(*model));
+}
+
+RudyBitNetModel* rudy_bitnet_model_create(void) {
+    RudyBitNetModel* m = (RudyBitNetModel*)calloc(1, sizeof(RudyBitNetModel));
+    return m;
+}
+
+void rudy_bitnet_model_destroy(RudyBitNetModel* model) {
+    if (!model) return;
+    rudy_bitnet_model_free(model);
+    free(model);
+}
+
+bool rudy_bitnet_model_reload(const char* path, RudyBitNetModel* model) {
+    if (!path || !path[0] || !model) return false;
+    rudy_bitnet_model_free(model);
+    return rudy_bitnet_model_load(path, model);
+}
+
 bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
     if (!path || !path[0] || !model) return false;
-    // Reinitialization safety: cleanly unbind if model was already bound
-    if (model->is_fully_bound || model->base.is_tensor_bound) {
-        rudy_bitnet_model_free(model);
-    }
+    // Never read uninitialized struct fields to decide whether to free (P0-N1 blocker).
+    // First-initialization zeroing: callers must use rudy_bitnet_model_reload if reusing loaded model.
     memset(model, 0, sizeof(*model));
 
     // 1. Bind base model (token_embd, tied output LM head, output_norm)
@@ -138,12 +312,20 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
 
     const RudyNativeTensorRegistry* reg = &model->base.registry;
 
-    // Strict schema invariants: GGUF architecture metadata
+    // Strict schema invariants: GGUF architecture metadata (P1-N4)
     if (strcmp(reg->architecture, "bitnet-b1.58") != 0) {
         rudy_bitnet_model_free(model);
         return false;
     }
     if (reg->block_count != RUDY_BITNET_LAYER_COUNT) {
+        rudy_bitnet_model_free(model);
+        return false;
+    }
+    if (reg->context_length != RUDY_BITNET_CONTEXT_LENGTH) {
+        rudy_bitnet_model_free(model);
+        return false;
+    }
+    if (reg->embedding_length != RUDY_BITNET_EMBEDDING_DIM) {
         rudy_bitnet_model_free(model);
         return false;
     }
@@ -158,6 +340,18 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
     }
     if (reg->head_count != RUDY_BITNET_HEAD_COUNT ||
         reg->head_count_kv != RUDY_BITNET_KV_HEAD_COUNT) {
+        rudy_bitnet_model_free(model);
+        return false;
+    }
+    if (reg->rope_dimension_count > 0 && reg->rope_dimension_count != RUDY_BITNET_HEAD_DIM) {
+        rudy_bitnet_model_free(model);
+        return false;
+    }
+    if (reg->rope_freq_base > 0.0f && fabsf(reg->rope_freq_base - RUDY_BITNET_ROPE_FREQ_BASE) > 1.0f) {
+        rudy_bitnet_model_free(model);
+        return false;
+    }
+    if (reg->layer_norm_rms_epsilon > 0.0f && fabsf(reg->layer_norm_rms_epsilon - RUDY_BITNET_RMS_EPS) > 1e-6f) {
         rudy_bitnet_model_free(model);
         return false;
     }
@@ -522,27 +716,6 @@ bool rudy_bitnet_bitlinear_checked(const RudyNativeTensorView* weight_view,
     return true;
 }
 
-bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
-                           float weight_scale,
-                           const float* input,
-                           float* output,
-                           uint64_t m_rows,
-                           uint64_t k_cols,
-                           RudyBitLinearMode mode,
-                           int8_t* q_act_scratch) {
-    return rudy_bitnet_bitlinear_checked(weight_view,
-                                         weight_scale,
-                                         input,
-                                         (size_t)k_cols,
-                                         output,
-                                         (size_t)m_rows,
-                                         m_rows,
-                                         k_cols,
-                                         mode,
-                                         q_act_scratch,
-                                         q_act_scratch ? (size_t)k_cols : 0);
-}
-
 bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
                                uint32_t layer_idx,
                                const float* x_in,
@@ -562,7 +735,7 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
     const RudyBitNetLayerWeights* layer = &model->layers[layer_idx];
     if (!layer->is_valid) return false;
 
-    // KV Cache sequence & corruption guards
+    // KV Cache sequence & corruption guards (P1-N3)
     if (kv) {
         if (!kv->is_allocated || !kv->k_data || !kv->v_data || kv->max_seq_len == 0) {
             return false;
@@ -570,8 +743,9 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
         if (pos >= kv->max_seq_len) {
             return false;
         }
-        // Sequential entry invariant: pos must not skip ahead of current_len
-        if (pos > kv->current_len) {
+        // Strict sequential entry invariant: pos must match current_len exactly
+        // Rejects both skipped positions (pos > current_len) and stale overwrites (pos < current_len)
+        if (pos != kv->current_len) {
             return false;
         }
     } else {

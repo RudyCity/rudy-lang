@@ -16,6 +16,59 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+typedef HANDLE NativeTestThread;
+#else
+#include <pthread.h>
+typedef pthread_t NativeTestThread;
+#endif
+
+typedef struct {
+    uint64_t thread_id;
+    int iterations;
+    int success_count;
+    int rejected_count;
+} KVThreadWorkerCtx;
+
+#ifdef _WIN32
+static DWORD WINAPI kv_concurrency_worker(LPVOID arg)
+#else
+static void* kv_concurrency_worker(void* arg)
+#endif
+{
+    KVThreadWorkerCtx* ctx = (KVThreadWorkerCtx*)arg;
+    for (int i = 0; i < ctx->iterations; ++i) {
+        RudyBitNetKVCache kv = {0};
+        // Each session requests 256 tokens (~39.3 MB)
+        if (rudy_bitnet_kv_cache_init(&kv, 256)) {
+            ctx->success_count++;
+            assert(kv.is_allocated);
+            assert(kv.max_seq_len == 256);
+            assert(kv.current_len == 0);
+            assert(rudy_bitnet_kv_cache_reset(&kv));
+            rudy_bitnet_kv_cache_free(&kv);
+            assert(!kv.is_allocated);
+        } else {
+            ctx->rejected_count++;
+#ifdef _WIN32
+            Sleep(1);
+#else
+            struct timespec ts = {0, 1000000};
+            nanosleep(&ts, NULL);
+#endif
+        }
+    }
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
 /* Produce IEEE 754 infinity without MSVC's C4756 constant-arithmetic warning. */
 static float nativeTestInfinity(void) {
     uint32_t bits = 0x7f800000u;
@@ -1198,6 +1251,160 @@ static void nativeFindTopKLogits(const float* logits, uint64_t vocab_size, int k
     }
 }
 
+static void write_synthetic_gguf_metadata(const char* path,
+                                          const char* arch,
+                                          uint32_t block_count,
+                                          uint32_t context_length,
+                                          uint32_t embedding_length,
+                                          uint32_t ffn_dim,
+                                          uint32_t head_count,
+                                          uint32_t head_count_kv,
+                                          float rope_freq,
+                                          float rms_eps,
+                                          bool inject_other_namespace) {
+    FILE* f = fopen(path, "wb");
+    assert(f != NULL);
+
+    uint32_t magic = 0x46554747; // "GGUF"
+    uint32_t version = 3;
+    uint64_t tensor_count = 0;
+    uint64_t metadata_count = 11 + (inject_other_namespace ? 2 : 0);
+
+    fwrite(&magic, 4, 1, f);
+    fwrite(&version, 4, 1, f);
+    fwrite(&tensor_count, 8, 1, f);
+    fwrite(&metadata_count, 8, 1, f);
+
+    #define WRITE_STR_KV(k, v) do { \
+        uint64_t klen = (uint64_t)strlen(k); \
+        fwrite(&klen, 8, 1, f); \
+        fwrite(k, 1, (size_t)klen, f); \
+        uint32_t vt = 8; /* string */ \
+        fwrite(&vt, 4, 1, f); \
+        uint64_t vlen = (uint64_t)strlen(v); \
+        fwrite(&vlen, 8, 1, f); \
+        fwrite(v, 1, (size_t)vlen, f); \
+    } while(0)
+
+    #define WRITE_U32_KV(k, v) do { \
+        uint64_t klen = (uint64_t)strlen(k); \
+        fwrite(&klen, 8, 1, f); \
+        fwrite(k, 1, (size_t)klen, f); \
+        uint32_t vt = 4; /* uint32 */ \
+        fwrite(&vt, 4, 1, f); \
+        uint32_t val = (uint32_t)(v); \
+        fwrite(&val, 4, 1, f); \
+    } while(0)
+
+    #define WRITE_F32_KV(k, v) do { \
+        uint64_t klen = (uint64_t)strlen(k); \
+        fwrite(&klen, 8, 1, f); \
+        fwrite(k, 1, (size_t)klen, f); \
+        uint32_t vt = 6; /* float32 */ \
+        fwrite(&vt, 4, 1, f); \
+        float val = (float)(v); \
+        fwrite(&val, 4, 1, f); \
+    } while(0)
+
+    WRITE_STR_KV("general.architecture", arch);
+    WRITE_U32_KV("general.alignment", 32);
+
+    if (inject_other_namespace) {
+        WRITE_U32_KV("other_arch.context_length", 9999);
+        WRITE_U32_KV("tokenizer.ggml.context_length", 8888);
+    }
+
+    char key_buf[128];
+    snprintf(key_buf, sizeof(key_buf), "%s.block_count", arch);
+    WRITE_U32_KV(key_buf, block_count);
+
+    snprintf(key_buf, sizeof(key_buf), "%s.context_length", arch);
+    WRITE_U32_KV(key_buf, context_length);
+
+    snprintf(key_buf, sizeof(key_buf), "%s.embedding_length", arch);
+    WRITE_U32_KV(key_buf, embedding_length);
+
+    snprintf(key_buf, sizeof(key_buf), "%s.feed_forward_length", arch);
+    WRITE_U32_KV(key_buf, ffn_dim);
+
+    snprintf(key_buf, sizeof(key_buf), "%s.attention.head_count", arch);
+    WRITE_U32_KV(key_buf, head_count);
+
+    snprintf(key_buf, sizeof(key_buf), "%s.attention.head_count_kv", arch);
+    WRITE_U32_KV(key_buf, head_count_kv);
+
+    snprintf(key_buf, sizeof(key_buf), "%s.rope.dimension_count", arch);
+    WRITE_U32_KV(key_buf, 128);
+
+    snprintf(key_buf, sizeof(key_buf), "%s.rope.freq_base", arch);
+    WRITE_F32_KV(key_buf, rope_freq);
+
+    snprintf(key_buf, sizeof(key_buf), "%s.attention.layer_norm_rms_epsilon", arch);
+    WRITE_F32_KV(key_buf, rms_eps);
+
+    #undef WRITE_STR_KV
+    #undef WRITE_U32_KV
+    #undef WRITE_F32_KV
+
+    fclose(f);
+}
+
+static void testGGUFMetadataStrictnessAndMalformedFixtures(void) {
+    const char* synth_path = "models/tmp_synthetic_test.gguf";
+
+    // 1. Namespace isolation verification (P1-N4):
+    // Write bitnet architecture with injected other_arch.context_length=9999 and tokenizer.ggml.context_length=8888.
+    // Ensure parser strictly matches <arch>.context_length (4096) and is NOT contaminated.
+    write_synthetic_gguf_metadata(synth_path, "bitnet-b1.58", 30, 4096, 2560, 6912, 20, 5, 500000.0f, 1e-5f, true);
+    RudyNativeTensorRegistry reg = {0};
+    assert(rudy_native_tensor_registry_load(synth_path, &reg) && "Registry load must succeed");
+    assert(strcmp(reg.architecture, "bitnet-b1.58") == 0);
+    assert(reg.context_length == 4096 && "Context length must be 4096, immune to other namespace keys (P1-N4)");
+    assert(reg.embedding_length == 2560);
+    assert(reg.block_count == 30);
+    assert(reg.feed_forward_length == 6912);
+    assert(reg.head_count == 20);
+    assert(reg.head_count_kv == 5);
+    assert(reg.rope_dimension_count == 128);
+    assert(fabsf(reg.rope_freq_base - 500000.0f) < 1.0f);
+    assert(fabsf(reg.layer_norm_rms_epsilon - 1e-5f) < 1e-6f);
+    rudy_native_tensor_registry_free(&reg);
+    remove(synth_path);
+
+    // 2. Reject wrong architecture ("llama" instead of "bitnet-b1.58")
+    write_synthetic_gguf_metadata(synth_path, "llama", 30, 4096, 2560, 6912, 20, 5, 500000.0f, 1e-5f, false);
+    RudyBitNetModel bad_m = {0};
+    assert(!rudy_bitnet_model_load(synth_path, &bad_m) && "Model load must reject wrong architecture 'llama'");
+    remove(synth_path);
+
+    // 3. Reject wrong context_length (2048 instead of 4096)
+    write_synthetic_gguf_metadata(synth_path, "bitnet-b1.58", 30, 2048, 2560, 6912, 20, 5, 500000.0f, 1e-5f, false);
+    assert(!rudy_bitnet_model_load(synth_path, &bad_m) && "Model load must reject context_length 2048 != 4096");
+    remove(synth_path);
+
+    // 4. Reject wrong embedding_length (1024 instead of 2560)
+    write_synthetic_gguf_metadata(synth_path, "bitnet-b1.58", 30, 4096, 1024, 6912, 20, 5, 500000.0f, 1e-5f, false);
+    assert(!rudy_bitnet_model_load(synth_path, &bad_m) && "Model load must reject embedding_length 1024 != 2560");
+    remove(synth_path);
+
+    // 5. Reject wrong block_count (16 instead of 30)
+    write_synthetic_gguf_metadata(synth_path, "bitnet-b1.58", 16, 4096, 2560, 6912, 20, 5, 500000.0f, 1e-5f, false);
+    assert(!rudy_bitnet_model_load(synth_path, &bad_m) && "Model load must reject block_count 16 != 30");
+    remove(synth_path);
+
+    // 6. Reject wrong RoPE freq base (10000.0 instead of 500000.0)
+    write_synthetic_gguf_metadata(synth_path, "bitnet-b1.58", 30, 4096, 2560, 6912, 20, 5, 10000.0f, 1e-5f, false);
+    assert(!rudy_bitnet_model_load(synth_path, &bad_m) && "Model load must reject rope_freq_base 10000.0 != 500000.0");
+    remove(synth_path);
+
+    // 7. Reject wrong RMS epsilon (1e-3 instead of 1e-5)
+    write_synthetic_gguf_metadata(synth_path, "bitnet-b1.58", 30, 4096, 2560, 6912, 20, 5, 500000.0f, 1e-3f, false);
+    assert(!rudy_bitnet_model_load(synth_path, &bad_m) && "Model load must reject layer_norm_rms_epsilon 1e-3 != 1e-5");
+    remove(synth_path);
+
+    printf("  [PASS] GGUF Metadata Namespace Isolation & Strict Architecture Malformed Fixtures (P1-N4)\n");
+}
+
 static void testBitNetModelLoadAndValidation(void) {
     const char* model_path = "models/ggml-model-i2_s.gguf";
     FILE* f = fopen(model_path, "rb");
@@ -1207,7 +1414,7 @@ static void testBitNetModelLoadAndValidation(void) {
     }
     fclose(f);
 
-    RudyBitNetModel model;
+    RudyBitNetModel model = {0};
     assert(rudy_bitnet_model_load(model_path, &model) && "BitNet model load must succeed");
     assert(model.is_fully_bound && "Model must be marked fully bound");
     assert(model.base.capability_status == RUDY_NATIVE_CAP_FORWARD_READY && "Capability status must advance to FORWARD_READY");
@@ -1239,7 +1446,7 @@ static void testBitNetModelLoadAndValidation(void) {
     assert(model.layers[29].is_valid && "Layer 29 must be valid");
     assert(model.layers[29].scale_down > 0.0f);
 
-    // Phase R4 Remediation: P1-03 Canonical GGUF Metadata & Schema Validation
+    // Phase R4 Remediation: P1-03 / P1-N4 Canonical GGUF Metadata & Schema Validation
     assert(strcmp(model.base.registry.architecture, "bitnet-b1.58") == 0 && "Metadata architecture must be bitnet-b1.58");
     assert(model.base.registry.block_count == 30 && "Block count must be 30");
     assert(model.base.registry.context_length == 4096 && "Context length must be 4096");
@@ -1247,13 +1454,35 @@ static void testBitNetModelLoadAndValidation(void) {
     assert(model.base.registry.feed_forward_length == 6912 && "FFN length must be 6912");
     assert(model.base.registry.head_count == 20 && "Head count must be 20");
     assert(model.base.registry.head_count_kv == 5 && "Head count KV must be 5");
+    assert(model.base.registry.rope_dimension_count == 128 && "RoPE dim count must be 128");
+    assert(fabsf(model.base.registry.rope_freq_base - 500000.0f) < 1.0f && "RoPE freq base must be 500000.0");
+    assert(fabsf(model.base.registry.layer_norm_rms_epsilon - 1e-5f) < 1e-6f && "RMS epsilon must be 1e-5");
 
-    // Re-initialization safety: loading again into already loaded struct must succeed cleanly
-    assert(rudy_bitnet_model_load(model_path, &model) && "Re-initializing loaded model must succeed cleanly");
-    assert(model.is_fully_bound && "Model must remain fully bound after re-init");
+    // Re-initialization safety: explicit reload API (P0-N1)
+    assert(rudy_bitnet_model_reload(model_path, &model) && "Reloading loaded model via explicit reload must succeed cleanly");
+    assert(model.is_fully_bound && "Model must remain fully bound after reload");
+
+    // Dynamic model handle test (P0-N1)
+    RudyBitNetModel* dyn_model = rudy_bitnet_model_create();
+    assert(dyn_model != NULL);
+    assert(rudy_bitnet_model_load(model_path, dyn_model));
+    assert(dyn_model->is_fully_bound);
+    rudy_bitnet_model_destroy(dyn_model);
+
+    // Adversarial uninitialized stack struct safety test (P0-N1):
+    // Fill memory buffer with 0xAA poison pattern before calling load. Must NOT read indeterminate memory or crash!
+    uint8_t poisoned_model_buf[sizeof(RudyBitNetModel) + 64];
+    memset(poisoned_model_buf, 0xAA, sizeof(poisoned_model_buf));
+    RudyBitNetModel* poisoned_model = (RudyBitNetModel*)(poisoned_model_buf + 16);
+    assert(rudy_bitnet_model_load(model_path, poisoned_model) && "Load on poisoned uninitialized memory must succeed without crash or invalid free");
+    assert(poisoned_model->is_fully_bound);
+    rudy_bitnet_model_free(poisoned_model);
+
+    // Repeated free safety (idempotent no-op)
+    rudy_bitnet_model_free(poisoned_model);
 
     // Fail-closed guards
-    RudyBitNetModel bad_model;
+    RudyBitNetModel bad_model = {0};
     assert(!rudy_bitnet_model_load(NULL, &bad_model) && "NULL path must fail closed");
     assert(!rudy_bitnet_model_load("", &bad_model) && "Empty path must fail closed");
     assert(!rudy_bitnet_model_load(model_path, NULL) && "NULL model pointer must fail closed");
@@ -1264,7 +1493,7 @@ static void testBitNetModelLoadAndValidation(void) {
     FILE* f_qwen = fopen(qwen_path, "rb");
     if (f_qwen) {
         fclose(f_qwen);
-        RudyBitNetModel qwen_model;
+        RudyBitNetModel qwen_model = {0};
         assert(!rudy_bitnet_model_load(qwen_path, &qwen_model) && "BitNet loader must reject non-bitnet GGUF");
     }
 
@@ -1276,10 +1505,10 @@ static void testBitNetModelLoadAndValidation(void) {
 }
 
 static void testBitNetScratchpadAndKVCache(void) {
-    RudyBitNetScratchpad scratch;
+    RudyBitNetScratchpad scratch = {0};
     assert(rudy_bitnet_scratchpad_init(&scratch) && "Scratchpad init must succeed");
 
-    RudyBitNetKVCache kv;
+    RudyBitNetKVCache kv = {0};
     assert(rudy_bitnet_kv_cache_init(&kv, 256) && "KV cache init must succeed");
     assert(kv.is_allocated && "KV cache must be marked allocated");
     assert(kv.max_seq_len == 256 && "Max seq len must match");
@@ -1290,7 +1519,7 @@ static void testBitNetScratchpadAndKVCache(void) {
     assert(kv.current_len == 0);
 
     // Fail-closed tests on KV cache init
-    RudyBitNetKVCache bad_kv;
+    RudyBitNetKVCache bad_kv = {0};
     assert(!rudy_bitnet_kv_cache_init(NULL, 256) && "NULL kv must fail closed");
     assert(!rudy_bitnet_kv_cache_init(&bad_kv, 0) && "Zero seq len must fail closed");
     assert(!rudy_bitnet_kv_cache_init(&bad_kv, 5000) && "Seq len > context_len must fail closed");
@@ -1299,9 +1528,27 @@ static void testBitNetScratchpadAndKVCache(void) {
     assert(!kv.is_allocated && "Free must clear allocation flag");
     assert(kv.k_data == NULL && kv.v_data == NULL);
 
+    // Adversarial uninitialized stack struct safety test (P0-N1):
+    // Fill memory buffer with 0xCC poison pattern before calling init. Must NOT read indeterminate memory or crash!
+    uint8_t poisoned_kv_buf[sizeof(RudyBitNetKVCache) + 64];
+    memset(poisoned_kv_buf, 0xCC, sizeof(poisoned_kv_buf));
+    RudyBitNetKVCache* poisoned_kv = (RudyBitNetKVCache*)(poisoned_kv_buf + 16);
+    assert(rudy_bitnet_kv_cache_init(poisoned_kv, 32) && "Init on poisoned uninitialized memory must succeed without crash or invalid free");
+    assert(poisoned_kv->is_allocated);
+    assert(poisoned_kv->current_len == 0);
+    rudy_bitnet_kv_cache_free(poisoned_kv);
+
+    // Repeated free safety (idempotent no-op)
+    rudy_bitnet_kv_cache_free(poisoned_kv);
+
+    // Dynamic KV cache handle test (P0-N1)
+    RudyBitNetKVCache* dyn_kv = rudy_bitnet_kv_cache_create(64);
+    assert(dyn_kv != NULL && dyn_kv->is_allocated);
+    assert(dyn_kv->max_seq_len == 64);
+    rudy_bitnet_kv_cache_destroy(dyn_kv);
+
     // Phase R4 Remediation: P1-04 KV Memory Budget Enforcement & Re-init Safety
-    RudyBitNetKVCache budget_kv;
-    memset(&budget_kv, 0, sizeof(budget_kv));
+    RudyBitNetKVCache budget_kv = {0};
 
     // 256 tokens requirement: 256 * 30 * 2 * 640 * 4 = 39,321,600 bytes (~37.5 MiB)
     uint64_t req_256 = (uint64_t)256 * RUDY_BITNET_KV_BYTES_PER_TOKEN;
@@ -1314,21 +1561,152 @@ static void testBitNetScratchpadAndKVCache(void) {
     assert(budget_kv.allocated_bytes == req_256);
     assert(budget_kv.max_budget_bytes == 40000000);
 
-    // Re-initialization safety: init again without manual free must cleanly free previous buffer
-    assert(rudy_bitnet_kv_cache_init(&budget_kv, 64) && "Re-init without explicit free must succeed cleanly");
+    // Re-initialization safety: reinit API safely frees previous buffer before reallocating (P0-N1)
+    assert(rudy_bitnet_kv_cache_reinit(&budget_kv, 64) && "Re-init with explicit reinit must succeed cleanly");
     assert(budget_kv.is_allocated);
     assert(budget_kv.max_seq_len == 64);
     assert(budget_kv.allocated_bytes == (uint64_t)64 * RUDY_BITNET_KV_BYTES_PER_TOKEN);
     rudy_bitnet_kv_cache_free(&budget_kv);
 
     // Full 4096 context memory allocation (~600 MiB)
-    RudyBitNetKVCache full_kv;
+    RudyBitNetKVCache full_kv = {0};
     assert(rudy_bitnet_kv_cache_init(&full_kv, 4096) && "Full 4096 context KV cache must succeed");
     assert(full_kv.allocated_bytes == (uint64_t)4096 * RUDY_BITNET_KV_BYTES_PER_TOKEN);
     assert(full_kv.allocated_bytes == RUDY_BITNET_KV_MAX_BUDGET_BYTES);
     rudy_bitnet_kv_cache_free(&full_kv);
 
+    // Phase R4 Remediation: P1-N6 Process-Wide Aggregate KV Quota & Admission Control
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+
+    // Set process-wide quota to 50 MiB
+    uint64_t quota_50m = 50 * 1024 * 1024;
+    rudy_bitnet_set_process_kv_quota_bytes(quota_50m);
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == quota_50m);
+
+    // Session 1: 256 tokens requires ~39.3 MB (<= 50 MB) -> MUST SUCCEED
+    RudyBitNetKVCache sess1 = {0};
+    assert(rudy_bitnet_kv_cache_init(&sess1, 256) && "Session 1 within aggregate quota must succeed");
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == req_256);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+
+    // Session 2: 256 tokens requires another ~39.3 MB (39.3 + 39.3 = 78.6 MB > 50 MB) -> MUST FAIL CLOSED
+    RudyBitNetKVCache sess2 = {0};
+    assert(!rudy_bitnet_kv_cache_init(&sess2, 256) && "Session 2 exceeding aggregate quota must fail closed");
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == req_256);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+
+    // Reset attempt while sess1 is active MUST FAIL (prevent reset while live caches exist)
+    assert(!rudy_bitnet_reset_process_kv_accounting() && "Reset while live cache is active must fail");
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == req_256);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+
+    // Free Session 1: frees ~39.3 MB back to the process pool
+    rudy_bitnet_kv_cache_free(&sess1);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+
+    // Session 2 re-attempt: now fits within 50 MB quota -> MUST SUCCEED
+    assert(rudy_bitnet_kv_cache_init(&sess2, 256) && "Session 2 re-attempt after release must succeed");
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == req_256);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    rudy_bitnet_kv_cache_free(&sess2);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+
+    assert(rudy_bitnet_reset_process_kv_accounting());
+
     printf("  [PASS] BitNet Zero-Malloc Scratchpad & Bounded KV Cache Lifecycle\n");
+}
+
+static void testBitNetKVCacheConcurrency(void) {
+    // 1. Verify reset is prevented while live caches exist (P1-N6)
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+
+    RudyBitNetKVCache live_kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&live_kv, 64));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() > 0);
+
+    // MUST FAIL: reset while live caches exist is rejected
+    assert(!rudy_bitnet_reset_process_kv_accounting() && "Reset must fail while live caches exist");
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+
+    // Free the live cache, now reset must succeed
+    rudy_bitnet_kv_cache_free(&live_kv);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_reset_process_kv_accounting());
+
+    // 2. Multithreaded Contention Test under Strict Aggregate Quota
+    // Quota = 100 MiB.
+    // Each cache of 256 tokens requires 256 * 153,600 = 39,321,600 bytes (~37.5 MiB).
+    // With 100 MiB quota, at most 2 threads can hold a cache simultaneously (2 * 37.5 = 75 MiB <= 100 MiB; 3 * 37.5 = 112.5 MiB > 100 MiB).
+    uint64_t quota_100mb = 100 * 1024 * 1024;
+    rudy_bitnet_set_process_kv_quota_bytes(quota_100mb);
+
+    enum { NUM_THREADS = 4, ITERS_PER_THREAD = 80 };
+    NativeTestThread threads[NUM_THREADS];
+    KVThreadWorkerCtx contexts[NUM_THREADS];
+
+    for (int t = 0; t < NUM_THREADS; ++t) {
+        contexts[t].thread_id = (uint64_t)t;
+        contexts[t].iterations = ITERS_PER_THREAD;
+        contexts[t].success_count = 0;
+        contexts[t].rejected_count = 0;
+#ifdef _WIN32
+        threads[t] = CreateThread(NULL, 0, kv_concurrency_worker, &contexts[t], 0, NULL);
+        assert(threads[t] != NULL);
+#else
+        assert(pthread_create(&threads[t], NULL, kv_concurrency_worker, &contexts[t]) == 0);
+#endif
+    }
+
+    int total_success = 0;
+    int total_rejected = 0;
+    for (int t = 0; t < NUM_THREADS; ++t) {
+#ifdef _WIN32
+        assert(WaitForSingleObject(threads[t], INFINITE) == WAIT_OBJECT_0);
+        CloseHandle(threads[t]);
+#else
+        assert(pthread_join(threads[t], NULL) == 0);
+#endif
+        assert(contexts[t].success_count + contexts[t].rejected_count == ITERS_PER_THREAD);
+        total_success += contexts[t].success_count;
+        total_rejected += contexts[t].rejected_count;
+    }
+    assert(total_success > 0 && "Concurrent workers must achieve admissions under quota");
+    assert(total_rejected > 0 && "Concurrent workers must experience admissions rejected under quota");
+
+    // After all threads exit, all memory must be freed and active cache count must be 0
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_reset_process_kv_accounting());
+
+    // 3. First-init vs Reinit Lifecycle Test (Memory Leak Prevention)
+    RudyBitNetKVCache reinit_kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&reinit_kv, 64));
+    uint64_t bytes_64 = 64 * RUDY_BITNET_KV_BYTES_PER_TOKEN;
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == bytes_64);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+
+    // Reinitialize to 128 tokens using dedicated reinit API
+    assert(rudy_bitnet_kv_cache_reinit(&reinit_kv, 128));
+    uint64_t bytes_128 = 128 * RUDY_BITNET_KV_BYTES_PER_TOKEN;
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == bytes_128);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    assert(reinit_kv.max_seq_len == 128);
+    assert(reinit_kv.current_len == 0);
+
+    rudy_bitnet_kv_cache_free(&reinit_kv);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_reset_process_kv_accounting());
+
+    printf("  [PASS] BitNet Thread-Safe Aggregate KV Quota & Multithread Concurrency (Reservation, Rollback & Reinit)\n");
 }
 
 static void testBitNetKVCacheSequenceIntegrity(void) {
@@ -1340,19 +1718,18 @@ static void testBitNetKVCacheSequenceIntegrity(void) {
     }
     fclose(f);
 
-    RudyBitNetModel model;
+    RudyBitNetModel model = {0};
     assert(rudy_bitnet_model_load(model_path, &model));
 
-    RudyBitNetScratchpad scratch;
+    RudyBitNetScratchpad scratch = {0};
     rudy_bitnet_scratchpad_init(&scratch);
 
     // 1. Unallocated / missing KV cache rejection
-    RudyBitNetKVCache unalloc_kv;
-    memset(&unalloc_kv, 0, sizeof(unalloc_kv));
+    RudyBitNetKVCache unalloc_kv = {0};
     assert(!rudy_bitnet_forward_token(&model, 1, 0, &unalloc_kv, &scratch, NULL, RUDY_BITLINEAR_F32));
 
     // 2. Strict sequential pos == current_len (Reject skipped position pos > current_len)
-    RudyBitNetKVCache kv;
+    RudyBitNetKVCache kv = {0};
     assert(rudy_bitnet_kv_cache_init(&kv, 8));
     assert(kv.current_len == 0);
     // Try feeding token at pos = 1 when cache is at pos = 0
@@ -1429,7 +1806,7 @@ static void testBitNetBitLinearParity(void) {
     }
     fclose(f);
 
-    RudyBitNetModel model;
+    RudyBitNetModel model = {0};
     assert(rudy_bitnet_model_load(model_path, &model));
 
     float hidden[2560];
@@ -1438,8 +1815,8 @@ static void testBitNetBitLinearParity(void) {
     // Test BitLinear on Layer 0 attn_k (640 rows, 2560 cols)
     float out_f32[640] = { 0.0f };
     float out_ref[640] = { 0.0f };
-    assert(rudy_bitnet_bitlinear(&model.layers[0].attn_k, model.layers[0].scale_k,
-                                 hidden, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
+    assert(rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                 hidden, 2560, out_f32, 640, 640, 2560, RUDY_BITLINEAR_F32, NULL, 0));
     assert(rudy_native_scalar_matvec_i2_s_scale(model.layers[0].attn_k.data_ptr,
                                                 hidden, NULL, out_ref, 640, 2560, model.layers[0].scale_k));
 
@@ -1448,11 +1825,11 @@ static void testBitNetBitLinearParity(void) {
     }
 
     // Test BitLinear with scale-aware I8_S quantization
-    RudyBitNetScratchpad scratch;
+    RudyBitNetScratchpad scratch = {0};
     rudy_bitnet_scratchpad_init(&scratch);
     float out_i8s[640] = { 0.0f };
-    assert(rudy_bitnet_bitlinear(&model.layers[0].attn_k, model.layers[0].scale_k,
-                                 hidden, out_i8s, 640, 2560, RUDY_BITLINEAR_I8_S, scratch.q_act_2560));
+    assert(rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                 hidden, 2560, out_i8s, 640, 640, 2560, RUDY_BITLINEAR_I8_S, scratch.q_act_2560, 2560));
 
     // Difference between I8_S and F32 should have high cosine similarity (> 0.999)
     float cs = nativeCosineSimilarity(out_f32, out_i8s, 640);
@@ -1534,12 +1911,12 @@ static void testBitNetBitLinearParity(void) {
                                           hidden, 2560, out_checked, 640, 640, 2560,
                                           RUDY_BITLINEAR_I8_S, scratch.q_act_2560, 2559));
 
-    // Legacy wrapper fail-closed guards
-    assert(!rudy_bitnet_bitlinear(NULL, 1.0f, hidden, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
-    assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, -1.0f, hidden, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
-    assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, 1.0f, NULL, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
-    assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, 1.0f, hidden, NULL, 640, 2560, RUDY_BITLINEAR_F32, NULL));
-    assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, 1.0f, hidden, out_f32, 0, 2560, RUDY_BITLINEAR_F32, NULL));
+    // Checked interface fail-closed guards (legacy unsized API retired)
+    assert(!rudy_bitnet_bitlinear_checked(NULL, 1.0f, hidden, 2560, out_f32, 640, 640, 2560, RUDY_BITLINEAR_F32, NULL, 0));
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, -1.0f, hidden, 2560, out_f32, 640, 640, 2560, RUDY_BITLINEAR_F32, NULL, 0));
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, 1.0f, NULL, 0, out_f32, 640, 640, 2560, RUDY_BITLINEAR_F32, NULL, 0));
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, 1.0f, hidden, 2560, NULL, 0, 640, 2560, RUDY_BITLINEAR_F32, NULL, 0));
+    assert(!rudy_bitnet_bitlinear_checked(&model.layers[0].attn_k, 1.0f, hidden, 2560, out_f32, 640, 0, 2560, RUDY_BITLINEAR_F32, NULL, 0));
 
     rudy_bitnet_model_free(&model);
     printf("  [PASS] BitNet BitLinear Kernel Parity (F32 Reference & Scale-Aware I8_S Quantization, CS=%.6f)\n", cs);
@@ -1554,19 +1931,18 @@ static void testBitNetLayer0ForwardParity(void) {
     }
     fclose(f);
 
-    RudyBitNetModel model;
+    RudyBitNetModel model = {0};
     assert(rudy_bitnet_model_load(model_path, &model));
 
     float emb1[2560];
     assert(rudy_native_lookup_embedding(&model.base, 1, emb1, 2560));
 
-    RudyBitNetScratchpad scratch;
+    RudyBitNetScratchpad scratch = {0};
     rudy_bitnet_scratchpad_init(&scratch);
 
     // 1. Layer 0 forward in F32 mode (Acceptance Test R4.1)
     float l0_out_f32[2560] = { 0.0f };
-    RudyBitNetLayerDiagnostics diag_f32;
-    memset(&diag_f32, 0, sizeof(diag_f32));
+    RudyBitNetLayerDiagnostics diag_f32 = {0};
     assert(rudy_bitnet_forward_layer(&model, 0, emb1, l0_out_f32, 0, NULL, &scratch, RUDY_BITLINEAR_F32, &diag_f32));
 
     // Verify all diagnostic Euclidean norms are finite and positive
@@ -1595,8 +1971,7 @@ static void testBitNetLayer0ForwardParity(void) {
 
     // 2. Layer 0 forward in I8_S quantization mode
     float l0_out_i8s[2560] = { 0.0f };
-    RudyBitNetLayerDiagnostics diag_i8s;
-    memset(&diag_i8s, 0, sizeof(diag_i8s));
+    RudyBitNetLayerDiagnostics diag_i8s = {0};
     assert(rudy_bitnet_forward_layer(&model, 0, emb1, l0_out_i8s, 0, NULL, &scratch, RUDY_BITLINEAR_I8_S, &diag_i8s));
 
     // 3. Cosine similarity between F32 reference and I8_S quantization (Contract Section 8.2 requires CS > 0.999000)
@@ -1608,6 +1983,27 @@ static void testBitNetLayer0ForwardParity(void) {
     assert(!rudy_bitnet_forward_layer(NULL, 0, emb1, l0_out_f32, 0, NULL, &scratch, RUDY_BITLINEAR_F32, NULL) && "NULL model must fail");
     assert(!rudy_bitnet_forward_layer(&model, 0, NULL, l0_out_f32, 0, NULL, &scratch, RUDY_BITLINEAR_F32, NULL) && "NULL input must fail");
     assert(!rudy_bitnet_forward_layer(&model, 0, emb1, NULL, 0, NULL, &scratch, RUDY_BITLINEAR_F32, NULL) && "NULL output must fail");
+
+    // Direct single-layer KV sequence checks (P1-N3):
+    // Stale overwrite (pos < current_len) and skipped position (pos > current_len) must be rejected fail-closed
+    RudyBitNetKVCache layer_kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&layer_kv, 16));
+    assert(layer_kv.current_len == 0);
+
+    // Skipped position (pos = 1 when current_len == 0) must fail
+    assert(!rudy_bitnet_forward_layer(&model, 0, emb1, l0_out_f32, 1, &layer_kv, &scratch, RUDY_BITLINEAR_F32, NULL));
+
+    // Valid position (pos = 0 when current_len == 0) must succeed
+    assert(rudy_bitnet_forward_layer(&model, 0, emb1, l0_out_f32, 0, &layer_kv, &scratch, RUDY_BITLINEAR_F32, NULL));
+    layer_kv.current_len = 1; // Advance committed position
+
+    // Stale overwrite (pos = 0 when current_len == 1) must fail (P1-N3 protection)
+    assert(!rudy_bitnet_forward_layer(&model, 0, emb1, l0_out_f32, 0, &layer_kv, &scratch, RUDY_BITLINEAR_F32, NULL));
+
+    // Out-of-bounds position (pos >= max_seq_len) must fail
+    assert(!rudy_bitnet_forward_layer(&model, 0, emb1, l0_out_f32, 16, &layer_kv, &scratch, RUDY_BITLINEAR_F32, NULL));
+
+    rudy_bitnet_kv_cache_free(&layer_kv);
 
     rudy_bitnet_model_free(&model);
     printf("  [PASS] BitNet Single Layer 0 Forward Parity (Acceptance Test R4.1, CS=%.6f, Norm=%.2f)\n",
@@ -1623,13 +2019,13 @@ static void testBitNetFullModel30LayerForward(void) {
     }
     fclose(f);
 
-    RudyBitNetModel model;
+    RudyBitNetModel model = {0};
     assert(rudy_bitnet_model_load(model_path, &model));
 
-    RudyBitNetKVCache kv;
+    RudyBitNetKVCache kv = {0};
     assert(rudy_bitnet_kv_cache_init(&kv, 64));
 
-    RudyBitNetScratchpad scratch;
+    RudyBitNetScratchpad scratch = {0};
     rudy_bitnet_scratchpad_init(&scratch);
 
     // 1. Single-token 30-layer forward pass on Token 1 at pos = 0
@@ -1817,6 +2213,7 @@ void testNativeInferenceSuite(void) {
     // Phase R4 Tests (First-Party Native C11 BitNet b1.58 Forward Pass Certification)
     testBitNetModelLoadAndValidation();
     testBitNetScratchpadAndKVCache();
+    testBitNetKVCacheConcurrency();
     testBitNetKVCacheSequenceIntegrity();
     testBitNetBitLinearParity();
     testBitNetLayer0ForwardParity();

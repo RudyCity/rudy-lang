@@ -70,6 +70,9 @@ typedef struct RudyNativeTensorRegistry {
     uint64_t feed_forward_length;
     uint64_t head_count;
     uint64_t head_count_kv;
+    uint64_t rope_dimension_count;
+    float rope_freq_base;
+    float layer_norm_rms_epsilon;
 } RudyNativeTensorRegistry;
 
 /* Checked tensor view referencing a mapped file region */

@@ -126,22 +126,39 @@ typedef struct RudyBitNetLayerDiagnostics {
     float l_out_norm;         // Euclidean norm of final layer output
 } RudyBitNetLayerDiagnostics;
 
-/* Model lifecycle */
+/* Model lifecycle: explicit initialization, first-load, reload, and dynamic allocation (P0-N1) */
+void rudy_bitnet_model_init(RudyBitNetModel* model);
 bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model);
+bool rudy_bitnet_model_reload(const char* path, RudyBitNetModel* model);
 void rudy_bitnet_model_free(RudyBitNetModel* model);
+RudyBitNetModel* rudy_bitnet_model_create(void);
+void rudy_bitnet_model_destroy(RudyBitNetModel* model);
 
-/* KV Cache lifecycle with bounded memory budget cap */
+/* KV Cache lifecycle: first-init, reinit, reset, truncate, and dynamic allocation (P0-N1) */
+void rudy_bitnet_kv_cache_zero(RudyBitNetKVCache* kv);
 bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes);
 bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len);
+bool rudy_bitnet_kv_cache_reinit_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes);
+bool rudy_bitnet_kv_cache_reinit(RudyBitNetKVCache* kv, uint64_t max_seq_len);
 void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv);
 void rudy_bitnet_kv_cache_clear(RudyBitNetKVCache* kv);
 bool rudy_bitnet_kv_cache_reset(RudyBitNetKVCache* kv);
 bool rudy_bitnet_kv_cache_truncate(RudyBitNetKVCache* kv, uint64_t new_len);
+RudyBitNetKVCache* rudy_bitnet_kv_cache_create(uint64_t max_seq_len);
+RudyBitNetKVCache* rudy_bitnet_kv_cache_create_budget(uint64_t max_seq_len, uint64_t max_budget_bytes);
+void rudy_bitnet_kv_cache_destroy(RudyBitNetKVCache* kv);
+
+/* Process-wide aggregate KV memory admission and quota accounting (P1-N6) */
+uint64_t rudy_bitnet_get_process_kv_allocated_bytes(void);
+void rudy_bitnet_set_process_kv_quota_bytes(uint64_t quota_bytes);
+uint64_t rudy_bitnet_get_process_kv_quota_bytes(void);
+uint64_t rudy_bitnet_get_process_kv_active_cache_count(void);
+bool rudy_bitnet_reset_process_kv_accounting(void);
 
 /* Scratchpad initialization */
 bool rudy_bitnet_scratchpad_init(RudyBitNetScratchpad* scratch);
 
-/* Checked BitLinear matrix-vector multiplication with explicit capacities & fail-closed validation */
+/* Checked BitLinear matrix-vector multiplication with explicit capacities & fail-closed validation (P1-N2) */
 bool rudy_bitnet_bitlinear_checked(const RudyNativeTensorView* weight_view,
                                    float weight_scale,
                                    const float* input,
@@ -153,16 +170,6 @@ bool rudy_bitnet_bitlinear_checked(const RudyNativeTensorView* weight_view,
                                    RudyBitLinearMode mode,
                                    int8_t* q_act_scratch,
                                    size_t q_act_capacity);
-
-/* BitLinear matrix-vector multiplication legacy wrapper (delegates to checked interface) */
-bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
-                           float weight_scale,
-                           const float* input,
-                           float* output,
-                           uint64_t m_rows,
-                           uint64_t k_cols,
-                           RudyBitLinearMode mode,
-                           int8_t* q_act_scratch);
 
 /* Single transformer layer forward pass */
 bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
