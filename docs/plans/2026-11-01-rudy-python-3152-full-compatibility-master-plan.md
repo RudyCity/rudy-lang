@@ -1,0 +1,316 @@
+# Rudy Lang — CPython 3.15.2 Full Compatibility Master Plan
+
+**Date:** 2026-11-01 (Asia/Jakarta)
+**Repository:** G:\project\rudy-lang
+**Branch:** master; source audit HEAD 7ecf770
+**Status:** MASTER PLAN — NOT IMPLEMENTED / GLOBAL NO-GO FOR “100% PYTHON COMPATIBLE”
+**Oracle:** CPython 3.15.2; Python 3.14.x as migration reference
+**Workspace:** In place only, no new worktree, preserve other changes, scoped commit, no push without permission.
+
+## 0. Objective and honest scope
+
+Build Rudy Lang into a native interpreter capable of running ordinary Python 3.15.2 programs with CPython-equivalent syntax and observable behavior, while retaining Rudy-specific syntax and its AI runtime.
+
+“Python compatible” has independent dimensions:
+
+| Category | Contract | Certification |
+|---|---|---|
+| PY-SYNTAX | Valid/invalid CPython grammar matches | Versioned grammar corpus, positive and negative tests |
+| PY-SEMANTICS | Same values, side effects, scopes, exceptions | CPython differential oracle, native Rudy backend only |
+| PY-BUILTINS | Python types, dunder methods, functions | Each public API and edge case tested |
+| PY-STDLIB | Python standard modules and OS behavior | Versioned module/function inventory and tests |
+| PY-PACKAGING | venv, wheel/sdist, metadata, module imports | Pinned clean-room package integration |
+| PY-ABI-BRIDGE | C-extension wheels via actual CPython backend | Explicitly bridged, not native |
+| PY-NATIVE-ABI | CPython C extensions inside Rudy VM, no CPython interpreter | Entirely separate future ABI program |
+| PY-PLATFORM | Windows/Linux/macOS and CPU matrix | Actual per-platform test evidence |
+
+Never count a bridged test as native PASS. Never treat a Python-looking module name, 224 Rudy suites, or a fallback simulator as proof of overall compatibility. Each release must identify Python version, backend, OS, supported modules, and exclusions.
+
+### Runtime selection contract
+
+- **Proposed: rudy --python program.py** — strict Python 3.15.2 dialect on Rudy VM; source semantics are the native target.
+- **Existing: rudy script.rdy** — Rudy language dialect. Preserve its extra operators (??, ??=, ?., |>, arrow sugar), AI features and existing user code.
+- **Proposed: rudy --python-backend=cpython program.py** — explicitly embed/use genuine matching CPython when dependencies require its interpreter or C ABI. Must report backend and never claim native Rudy execution.
+
+Python strict mode must reject Rudy-only syntax; a failed native Python test MUST NOT silently fall back to CPython or a simple evaluator.
+
+## 1. Authoritative reference and version control
+
+Canonical sources:
+- https://docs.python.org/3.15/reference/grammar.html — PEG grammar
+- https://docs.python.org/3.15/reference/ — full language semantics
+- https://docs.python.org/3.15/reference/datamodel.html — Python object model
+- https://docs.python.org/3.15/reference/import.html — imports
+- https://docs.python.org/3.15/library/functions.html — builtins
+- https://docs.python.org/3.15/library/index.html — standard library
+- https://docs.python.org/3.15/whatsnew/3.15.html — version delta
+- https://docs.python.org/3.15/c-api/ — CPython C API
+- https://docs.python.org/3.15/extending/ — embed and extension model
+- https://docs.python.org/3.15/library/test.html — official regression runner
+- https://packaging.python.org/en/latest/specifications/ — packaging
+- https://peps.python.org/pep-0790/ — Python 3.15 release schedule
+
+Pin the CPython 3.15.2 binary and canonical source by SHA-256. Record sys.version, Python build flags, platform, architecture, release metadata, test fixture license and hash.
+
+Explicit Python 3.15 deltas: PEP 798 comprehension unpacking, PEP 810 lazy imports, PEP 814 frozendict, PEP 661 sentinel, PEP 686 UTF-8 default, and Python 3.15 free-threaded stable ABI (abi3t). Verify all release changes, not just these highlights. Include Python 3.14 t-string/template string and typing changes as prerequisites.
+
+CPython and bundled standard library redistribution require PSF and component-specific license review. Any imported third-party dependency must have a documented commercially compatible license, attribution and SBOM entry.
+
+## 2. Grounded repository audit
+
+These are observed code structures, NOT parity certificates.
+
+| Area | Existing source | Gap / mandatory audit |
+|---|---|---|
+| Lexer and tokens | src/frontend/lexer.c, include/rudy/frontend/token.h | Unicode names, encoding, exact 3.15 tokens, literals and strict dialect |
+| Compiler/parser | src/frontend/compiler_*.c, compiler_rules.c, compiler_collections.c | Handwritten Pratt parsing vs full PEG, soft keywords, error positions, precedence |
+| VM | src/runtime/vm*.c, src/runtime/vm_ops_*.c | Python calls, frame/exception machinery, GC, coroutine semantics |
+| Value types | include/rudy/core/value.h | VAL_INT is currently int64_t; Python int is arbitrary precision |
+| Objects | include/rudy/core/object.h | Descriptors, MRO, identity/hashing, weakref, frozenset/frozendict |
+| Iteration | src/runtime/vm_ops_collections.c, src/stdlib/builtin_core.c | OP_ITER can materialize generator source; zip/enumerate currently eager lists |
+| Builtins | src/stdlib/builtin_*.c | Full signatures, Python numeric/string/collection protocols not proven |
+| Imports | src/frontend/compiler_stmt_import.c, src/runtime/vm_ops_import.c | importlib loaders, namespace packages, caching, circular imports |
+| Polyglot bridge | src/polyglot/python_bridge.c and python_bridge_call.c | CPython dynamic symbols, refcounts, GIL, fallback simulator must not count as parity |
+| Packages | src/tooling/pkg_manager.c, src/tooling/cli.c | Calling pip by shell is not wheel/venv/import compatibility |
+| Existing tests | tests/test_runner.c, test_suite_real_python_syntax.c, modern .rdy tests | Native Rudy regression is not CPython conformance; no general differential ledger |
+| Existing docs | README.md, docs/grammar.ebnf, docs/modern-expressions.md | Truthful per-version and per-API coverage matrix needed |
+
+At planning time, existing branch HEAD is 7ecf770; preserve unrelated src/stdlib/builtin_stdlib_io.c edits and older untracked R4/R5 documents. A pre-existing detached worktree exists but MUST NOT be cloned or replaced.
+
+## 3. Engineering invariants
+
+1. Native Python conformance measured with CPython bridge disabled, including no fallback simulator.
+2. Correctness first; JIT ON and OFF must agree, and GC stress must not alter program results.
+3. New arbitrary precision int representation must preserve safe small-int optimization, hash/equality and FFI contracts.
+4. Generators and iterators must be lazy and resource-bounded where CPython specifies laziness.
+5. Real exceptions must propagate: never turn exhausted generators or failed native functions into silent successes.
+6. Python mode and Rudy mode separated; do not break existing .rdy programs.
+7. All native/bridge reports include backend, Python version, OS, test counts and skip reasons.
+8. No uncontrolled network, arbitrary package execution or untrusted wheel downloads in CI.
+9. One writer per source file, independent reviewer, bounded parallelism, no new worktree.
+10. Scoped commits only; no reset, clean, stash, broad git add, or push without approval.
+
+## 4. M0 — Pinned CPython oracle and complete gap inventory (P0)
+
+**Deliverables:**
+- docs/python-compat/python-3152-compatibility-matrix.yaml
+- docs/python-compat/semantic-delta-audit.md
+- tools/python_compat/differential_runner.py
+- tools/python_compat/compare_results.py
+- tests/python_compat/fixtures/
+- docs/audits/<date>-python-compat-baseline.md
+
+Each fixture must execute in isolated CPython 3.15.2 and Rudy NATIVE subprocesses. Compare structured values/types, stdout/stderr where applicable, exception type/context, side-effect order, import/module behavior, return/exit class, timeouts, memory outcomes. Normalize only explicitly approved platform nondeterminism.
+
+Categories: PASS, FAIL, UNSUPPORTED, SKIPPED, TIMEOUT, BRIDGED_PASS. All counts separate; bridge disabled for native scores. Pin test hashes and record expected outputs.
+
+**G0 GO:** oracle reproducible, grammar/API inventory complete, top P0 defects independently reviewed, no fabricated score.
+
+## 5. M1 — Strict Python 3.15.2 grammar and diagnostics (P0)
+
+- Implement versioned lexer/parser frontend based on actual 3.15 grammar, with validated lowering to Rudy IR. Do not approximate Python grammar solely with isolated token lookahead.
+- Unicode NFKC identifiers, soft keywords, encodings, source spans, indentation, line continuation, source strings/bytes/f/t strings, literals and error diagnostics.
+- Full expression grammar: operators, precedence, calls, assignment expressions, annotations, starred targets, comprehensions (including 3.15 unpacking), generators, lambdas, slicing.
+- Full statements: def/class/decorators, sync/async functions, try/except/except*, with/async with, match/case, type parameters, imports, control flow, exceptions.
+- Strict .py must reject Rudy-only ??, ??=, ?., |> and non-Python arrow expressions without opt-in.
+- Use grammar-guided fuzz, negative syntax corpus, parser crash/timeout tests and precise SyntaxError spans.
+
+**G1 GO:** every canonical grammar production mapped to accepted/rejected cases, no unexplained mandatory syntax differential; fuzz/sanitizer evidence.
+
+## 6. M2 — Python BigInt, numeric model, Unicode (P0)
+
+- Introduce tagged small int plus arbitrary precision BigInt heap path; audit all int64_t, arithmetic, bitwise, shift, hash, indexing, serialization and FFI pathways.
+- Correct Python floor division and modulo for negatives, pow, bool-int relation, int/float equality, NaN/Inf behavior, int parse/format and rounding.
+- float/complex, decimal/fractions modules, __format__, format mini-language, stable hashing and dict key behavior.
+- Unicode codepoint and grapheme-vs-codepoint contract, UTF-8 defaults, normalize/casefold, bytes/bytearray/memoryview, encoding errors and slicing.
+- Bound resource consumption without silent overflow or undefined behavior.
+
+**G2 GO:** >64-bit integer golden fixtures, math and Unicode differential corpus, GC/overflow/sanitizer tests PASS. No arbitrary size limitation misrepresented as normal Python.
+
+## 7. M3 — Python object model, descriptors, built-in containers (P0)
+
+- type/object model, metaclass preparation, C3 MRO, super, slots, __new__/__init__, descriptors/property, __getattribute__/__getattr__, __set_name__, __class__ and __dict__.
+- Full rich comparison, hashing/equality/identity invariants; list/tuple/set/dict methods, insertion ordering, view objects, iteration mutation, frozenset.
+- Python 3.15 frozendict and sentinel; weakrefs, finalizers, cyclic GC, correct temporary rooting and object lifetime across calls.
+- Separate Python built-in behavior from Rudy extensions.
+
+**G3 GO:** full object and collection differential suite, memory/GC stress and independent lifetime/security audit PASS.
+
+## 8. M4 — Scopes, function calls, exceptions, introspection (P0)
+
+- Positional-only and keyword-only params, defaults, starargs/kwargs, exact binding errors, decorators and closure cell/free variables.
+- global/nonlocal, nested class scope, comprehension scope, UnboundLocalError vs NameError and late-binding behavior.
+- Exception hierarchy, raise-from, cause/context, notes, ExceptionGroup and except*, with/context manager cleanup, traceback frames.
+- eval/exec/compile, globals/locals/vars, inspect and reflection, code/function metadata and associated Python caveats.
+
+**G4 GO:** differential binder, exceptions, nested scope and introspection conformance with no unresolved P0/P1 semantics.
+
+## 9. M5 — Full lazy sync and async iteration (P0)
+
+- Canonical iter/next, __iter__/__next__, StopIteration, generator send/throw/close, yield from, PEP 479.
+- Replace eager OP_ITER realization for generator sources in strict mode; preserve exact iterator consumption and side effects.
+- Lazy zip, enumerate, map, filter, reversed and itertools; sync loops/comprehensions use same protocol.
+- Async __aiter__/__anext__, async generators, StopAsyncIteration, cleanup/cancellation.
+- Strong GC/rooting and no fake default on unhandled generator error.
+
+**G5 GO:** infinite sources demonstrate bounded memory; nested generators, early termination, lifecycle, exceptions and side effects match CPython. zip/enumerate are true iterators in strict mode.
+
+## 10. M6 — Imports, modules, execution modes and sys.path (P0)
+
+- Module caching, __spec__, __package__, __path__, __file__, __cached__, sys.modules and importlib finders/loaders.
+- Relative imports, namespace packages, packages/__init__.py, circular imports, zip imports, loader hooks and cache invalidation.
+- CLI file.py, -m, -c, stdin, sys.argv, sys.path, sys.prefix, startup flags, site, PYTHONPATH, venv activation and __main__.
+- No implicit CPython backend when unsupported import encountered.
+
+**G6 GO:** package fixture matrix and CLI differential PASS on declared platforms.
+
+## 11. M7 — Native standard library module coverage (P1)
+
+Track every public module/class/function as native-complete, native-partial, bridge-only, platform-unavailable or unsupported. A successful import is NOT proof of parity.
+
+Parallel clusters:
+- Foundation: builtins, sys, types, abc, collections, collections.abc, contextlib, copy, weakref, enum, dataclasses, typing.
+- Functional: itertools, functools, operator, heapq, bisect, graphlib, statistics.
+- Numeric/text: math, cmath, decimal, fractions, random, re, string, difflib, textwrap, json, csv, struct, base64, codecs, unicodedata.
+- Filesystem/OS: io, pathlib, os, os.path, tempfile, shutil, glob, fnmatch, stat, mmap, signal, subprocess.
+- Diagnostic: warnings, traceback, logging, inspect, ast, tokenize, dis, pdb, unittest, doctest, pprint.
+- Network/crypto: socket, ssl, selectors, urllib, http, email, hashlib, hmac, secrets, ipaddress, uuid, sqlite3.
+- Concurrency: asyncio, contextvars, threading, queue, concurrent.futures, multiprocessing, concurrent.interpreters.
+- Packaging: importlib, importlib.metadata, pkgutil, runpy, site, venv, zipfile, tarfile.
+
+**G7 GO:** all mandatory APIs individually inventoried/tested, per-OS applicability recorded, skips linked to issues.
+
+## 12. M8 — Asyncio, concurrency, tasks and context (P1)
+
+Implement coroutine object lifecycle, await/async with/async for, task groups, cancellation propagation, timeouts, contextvars, event loop policy, threading primitives, multiprocessing/process isolation and thread-safe GC/exception behavior. Rudy actors are not substitutes for Python APIs unless semantically tested.
+
+**G8 GO:** CPython asyncio/cancellation, thread/process and context differential; race and lifetime tests PASS.
+
+## 13. M9 — Python 3.15 and 3.14 feature delta (P1)
+
+Version-by-version PEP mapping including template strings, comprehension unpacking, lazy imports, frozendict, sentinel, UTF-8 defaults, type features and deprecations. Mark source-visible features separately from CPython implementation-only changes and free-threaded ABI behavior.
+
+**G9 GO:** every applicable 3.15 version change implemented/tested or explicitly excluded with honest scope.
+
+## 14. M10 — Packaging, venv, wheels and pure-Python ecosystem (P1)
+
+- pyproject.toml and build backend specifications, PEP 517/518, wheel/sdist metadata and dependencies, dist-info, entrypoints.
+- venv, pip execution semantics, versioned module search, editable installs, offline reproducible packaging.
+- Clean-room pinned pure-Python package compatibility with transitive dependency inspection; examples: packaging, attrs, click, six and selected pytest-related modules (classification verified before testing).
+- Record hashes, licenses, sandbox execution and exact backend.
+
+**G10 GO:** pinned packages install/import/run natively with actual integration tests and no hidden CPython.
+
+## 15. M11 — CPython bridge, native wheels and C ABI boundary (P1/P2)
+
+Audit dynamic CPython symbols, version checks, refcounts/borrowed refs, PyObject ownership, GIL, thread state, exception translation, buffer protocol, interpreter shutdown/restart, ABI3 and 3.15 ABI3t wheels. Remove the fallback evaluator from strict conformance paths and fail closed.
+
+Implement explicit CPython backend for version-matched wheels. Native C extension binary-ABI emulation inside Rudy is a **separate major initiative** requiring its own object layout, refcount and ABI certifications; a working bridge does not prove native C ABI compatibility.
+
+**G11 GO:** real CPython-backed extension wheels on supported OS, ownership and sanitizer checks, backend visibility.
+
+## 16. M12 — Differential conformance, fuzz, security and CI (P0 continuous)
+
+- Canonical CPython 3.15.2 oracle fixtures and approved portions of Lib/test.
+- Negative grammar and fuzz tests, deep recursion, malformed bytes, import cycles, exceptions, stress GC, OOM injection and sanitizers.
+- JIT OFF/ON, Debug/Release and Windows x64/Linux x64/macOS ARM64/x64 as available.
+- Isolate expensive native GGUF/BitNet suites from quick Python language gates; complete them separately for release.
+- Performance comparison measured independently after correctness with pinned hardware.
+
+**G12 GO:** zero unresolved P0/P1 mandatory semantic discrepancies, actual complete end-of-run summary, no silent skip; independent reviewer signs evidence.
+
+## 17. M13 — Developer experience and tooling (P2)
+
+Python-mode doctor, interpreter diagnostics, source maps, LSP/IDE, formatter, typing, debugger, packaging UX, compatibility scanner and migration warnings for Rudy-specific syntax.
+
+**G13 GO:** sample .py projects and documented environments can be set up and debugged without undocumented workarounds.
+
+## 18. M14 — Independent full release audit (P0)
+
+- Repeat all applicable gates against final committed revision.
+- Audit safety, licensing, supply chain, GC, ABI bridge and OS matrix.
+- Publish source/stdlib/package coverage with limitations, evidence and independent sign-off.
+- Maintain Python 3.15 patch updates and versioned future Python compatibility.
+
+**G14 GO:** only then claim native source compatibility for the specifically tested Python 3.15.2 profile and OSs. Unqualified “100% drop-in CPython” or “all C wheels native” remains NO-GO without separate proof.
+
+## 19. Dependency graph
+
+~~~text
+M0 Oracle + inventory
+ |-- M1 Grammar ----+
+ |-- M2 BigInt -----+--> M4 Calls/scopes/exceptions --> M5 Iterators
+ |-- M3 Object model+                              |--> M6 Imports
+ |                                                |--> M7 Stdlib
+ |                                                |--> M8 Async
+ M1 --> M9 Python 3.15 deltas
+ M6 + M7 --> M10 Pure-Python packaging --> M11 CPython bridge
+ M1..M11 --> M12 CI/conformance --> M13 tooling --> M14 independent release
+~~~
+
+Critical path: M0 first, then parallel M1/M2/M3 with strict file ownership, then M4/M5/M6. Stdlib/async/version delta can fan out only after the corresponding core semantics are stable.
+
+## 20. First actionable batch (M0, no production runtime edits)
+
+1. Pin CPython 3.15.2 on Windows and Linux; record binary hash, version, flags, license.
+2. Build comprehensive token/grammar/opcode/type/builtin/stdlib/API inventory.
+3. Implement oracle runner comparing native Rudy and CPython; disable bridge for native scoring.
+4. Seed baseline repros: 2**100, modulo/floor negative, bool/int hash keys, generator send/throw/close, infinite-source zip, package import and namespace import, async exception behavior, pure Python syntax vs Rudy extension syntax.
+5. Rank failures P0/P1/P2, attach each to Python spec/PEP and source files, generate a machine-readable coverage heatmap.
+6. Write independent baseline audit; commit only newly created framework and docs, no R5 or unrelated files.
+7. Open design RFCs for BigInt, strict Python dialect, unified lazy iterator protocol and Python exception propagation.
+
+**Next batch:** M1 strict syntax + M2 bigint foundation + M3 object protocols. Do not assign dozens of agents simultaneously before the oracle exists.
+
+## 21. Work tickets, success metrics and exact evidence
+
+Each ticket MUST contain: ID, PEP/spec target, reproducible mismatch, native/bridge backend, source ownership, dependencies, expected code/tests, edge/exception/GC cases, OS applicability, risk, pass/fail proof and reviewer signoff.
+
+Track at least:
+- grammar productions tested vs canonical grammar and negative tests;
+- native semantic PASS / actually executed oracle cases;
+- builtins complete / Python 3.15.2 API inventory;
+- stdlib module/function tested complete vs target inventory;
+- pure Python packages that install/import/run fully natively;
+- wheel/extension test results with exact CPython bridge/ABI/OS;
+- security and memory stress / failures / untested cases;
+- full Rudy regression ending at final summary, not “223/224 reached.”
+
+Suggested future target: full mandatory language syntax and semantics with **zero unexplained P0/P1 mismatches**, all advertised complete stdlib APIs individually tested, independent full regression and security review. These are **acceptance conditions, not current results**.
+
+## 22. Risks, safeguards and repository hygiene
+
+| Risk | Required mitigation |
+|---|---|
+| int64_t cannot represent Python huge ints | Tagged small-int + arbitrary precision BigInt, GC/hash/FFI migration |
+| Pratt grammar differs from CPython PEG | Versioned strict-mode grammar differential and AST tests |
+| OP_ITER eager materialization | True iterator machinery and infinite-stream bounded-memory tests |
+| CPython fallback simulator hides gaps | Fail closed in strict/bridge mode, separate BRIDGED_PASS |
+| Stdlib platform-specific APIs | Per-OS applicability and per-public-function inventory |
+| Native binary extensions assume CPython ABI | Actual CPython backend first; native ABI separate certification |
+| Untrusted packages and licensing | Offline checksummed fixtures, SBOM/NOTICE and isolated execution |
+| Concurrent R5/AI work and dirty files | One writer per file, preserve changes, in-place no new worktree |
+| Long/full inference suite | Separate CI tier, no fake PASS before final summary |
+| Performance regression on Rudy-native AI runtime | Strict dialect isolation and JIT ON/OFF correctness |
+
+At plan creation, preexisting tracked change **src/stdlib/builtin_stdlib_io.c**, untracked R4/R5 audits/plans and detached **.kilo/worktrees/spangle-hoverfly** must remain untouched. Never use git clean, reset, stash, force push, new worktree, or broad add. Only scoped commits on master; no push without explicit request.
+
+## 23. Final release checklist
+
+- [ ] M0 pinned oracle, inventory and independent gap audit
+- [ ] M1 strict Python 3.15.2 lexer/parser/diagnostics
+- [ ] M2 arbitrary precision, Unicode and numeric semantics
+- [ ] M3 full data/object/descriptor/container model
+- [ ] M4 calls, scopes, exceptions and introspection
+- [ ] M5 truly lazy sync/async generator iteration
+- [ ] M6 importlib/packages/CLI/venv paths
+- [ ] M7 mandatory native stdlib API profile
+- [ ] M8 asyncio, cancellation and OS concurrency
+- [ ] M9 full Python 3.15 release delta
+- [ ] M10 pure Python packaging and package integration
+- [ ] M11 explicitly bridged C extensions; native ABI not misrepresented
+- [ ] M12 differential, sanitizer, fuzz, OS and final regression PASS
+- [ ] M13 tooling and truthful docs
+- [ ] M14 independent audit and qualified GO
+
+**Decision: NO-GO until all applicable target gates have real proof. Start with M0, then prioritize BigInt, object semantics, grammar and lazy iteration before additional surface syntax.**
