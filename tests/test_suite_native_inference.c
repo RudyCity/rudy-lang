@@ -27,6 +27,76 @@ typedef HANDLE NativeTestThread;
 typedef pthread_t NativeTestThread;
 #endif
 
+/* Reusable test barrier for deterministic multithreaded contention (P1-R2 / P1-R5) */
+typedef struct {
+#ifdef _WIN32
+    CRITICAL_SECTION cs;
+    CONDITION_VARIABLE cv;
+#else
+    pthread_mutex_t mutex;
+    pthread_cond_t cond;
+#endif
+    int count;
+    int total_threads;
+    int phase;
+} TestBarrier;
+
+static void test_barrier_init(TestBarrier* b, int total_threads) {
+    b->count = 0;
+    b->total_threads = total_threads;
+    b->phase = 0;
+#ifdef _WIN32
+    InitializeCriticalSection(&b->cs);
+    InitializeConditionVariable(&b->cv);
+#else
+    pthread_mutex_init(&b->mutex, NULL);
+    pthread_cond_init(&b->cond, NULL);
+#endif
+}
+
+static void test_barrier_wait(TestBarrier* b) {
+#ifdef _WIN32
+    EnterCriticalSection(&b->cs);
+    int p = b->phase;
+    b->count++;
+    if (b->count >= b->total_threads) {
+        b->count = 0;
+        b->phase++;
+        WakeAllConditionVariable(&b->cv);
+    } else {
+        while (b->phase == p) {
+            SleepConditionVariableCS(&b->cv, &b->cs, INFINITE);
+        }
+    }
+    LeaveCriticalSection(&b->cs);
+#else
+    pthread_mutex_lock(&b->mutex);
+    int p = b->phase;
+    b->count++;
+    if (b->count >= b->total_threads) {
+        b->count = 0;
+        b->phase++;
+        pthread_cond_broadcast(&b->cond);
+    } else {
+        while (b->phase == p) {
+            pthread_cond_wait(&b->cond, &b->mutex);
+        }
+    }
+    pthread_mutex_unlock(&b->mutex);
+#endif
+}
+
+static void test_barrier_destroy(TestBarrier* b) {
+#ifdef _WIN32
+    DeleteCriticalSection(&b->cs);
+#else
+    pthread_mutex_destroy(&b->mutex);
+    pthread_cond_destroy(&b->cond);
+#endif
+}
+
+static TestBarrier g_kv_test_barrier;
+
 typedef struct {
     uint64_t thread_id;
     int iterations;
@@ -42,25 +112,74 @@ static void* kv_concurrency_worker(void* arg)
 {
     KVThreadWorkerCtx* ctx = (KVThreadWorkerCtx*)arg;
     for (int i = 0; i < ctx->iterations; ++i) {
+        // Barrier 1: Synchronize all threads at start of round
+        test_barrier_wait(&g_kv_test_barrier);
+
         RudyBitNetKVCache kv = {0};
         // Each session requests 256 tokens (~39.3 MB)
-        if (rudy_bitnet_kv_cache_init(&kv, 256)) {
+        bool admitted = rudy_bitnet_kv_cache_init(&kv, 256);
+        if (admitted) {
             ctx->success_count++;
             assert(kv.is_allocated);
             assert(kv.max_seq_len == 256);
             assert(kv.current_len == 0);
+            assert(rudy_bitnet_kv_cache_is_live(&kv));
             assert(rudy_bitnet_kv_cache_reset(&kv));
-            rudy_bitnet_kv_cache_free(&kv);
-            assert(!kv.is_allocated);
         } else {
             ctx->rejected_count++;
-#ifdef _WIN32
-            Sleep(1);
-#else
-            struct timespec ts = {0, 1000000};
-            nanosleep(&ts, NULL);
-#endif
         }
+
+        // Barrier 2: Wait until all threads have attempted admission before freeing.
+        // Under 100 MiB quota, exactly 2 threads hold ~75 MiB and remaining threads are rejected (P1-R2)
+        test_barrier_wait(&g_kv_test_barrier);
+
+        if (admitted) {
+            rudy_bitnet_kv_cache_free(&kv);
+            assert(!rudy_bitnet_kv_cache_is_live(&kv));
+            assert(!kv.is_allocated);
+        }
+
+        // Barrier 3: Synchronize post-free cleanup before starting next round
+        test_barrier_wait(&g_kv_test_barrier);
+    }
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+typedef struct {
+    RudyBitNetKVCache* shared_kv;
+    volatile int start_signal;
+    volatile int stop_signal;
+    int conflict_rejected_resets;
+} SameCacheContentionCtx;
+
+#ifdef _WIN32
+static DWORD WINAPI same_cache_contention_worker(LPVOID arg)
+#else
+static void* same_cache_contention_worker(void* arg)
+#endif
+{
+    SameCacheContentionCtx* ctx = (SameCacheContentionCtx*)arg;
+    while (!ctx->start_signal) {
+#ifdef _WIN32
+        Sleep(0);
+#else
+        sched_yield();
+#endif
+    }
+    while (!ctx->stop_signal) {
+        // Attempt to reset the cache while another thread contends for it
+        if (!rudy_bitnet_kv_cache_reset(ctx->shared_kv)) {
+            ctx->conflict_rejected_resets++;
+        }
+#ifdef _WIN32
+        Sleep(0);
+#else
+        sched_yield();
+#endif
     }
 #ifdef _WIN32
     return 0;
@@ -1591,6 +1710,10 @@ static void testBitNetScratchpadAndKVCache(void) {
     assert(rudy_bitnet_get_process_kv_allocated_bytes() == req_256);
     assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
 
+    // Attempting to lower quota below currently allocated bytes must FAIL CLOSED (P1-R3)
+    assert(!rudy_bitnet_set_process_kv_quota_bytes(20 * 1024 * 1024) && "Lowering quota below active allocation must fail");
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == quota_50m && "Quota must remain unchanged on rejection");
+
     // Session 2: 256 tokens requires another ~39.3 MB (39.3 + 39.3 = 78.6 MB > 50 MB) -> MUST FAIL CLOSED
     RudyBitNetKVCache sess2 = {0};
     assert(!rudy_bitnet_kv_cache_init(&sess2, 256) && "Session 2 exceeding aggregate quota must fail closed");
@@ -1616,6 +1739,9 @@ static void testBitNetScratchpadAndKVCache(void) {
     assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
 
     assert(rudy_bitnet_reset_process_kv_accounting());
+    // Explicitly restore default bounded process quota (P1-R3)
+    assert(rudy_bitnet_set_process_kv_quota_bytes(0));
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == RUDY_BITNET_KV_DEFAULT_PROCESS_QUOTA_BYTES);
 
     printf("  [PASS] BitNet Zero-Malloc Scratchpad & Bounded KV Cache Lifecycle\n");
 }
@@ -1641,14 +1767,16 @@ static void testBitNetKVCacheConcurrency(void) {
     assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
     assert(rudy_bitnet_reset_process_kv_accounting());
 
-    // 2. Multithreaded Contention Test under Strict Aggregate Quota
+    // 2. Multithreaded Contention Test under Strict Aggregate Quota with Barrier Coordination (P1-R2 / P1-R5)
     // Quota = 100 MiB.
     // Each cache of 256 tokens requires 256 * 153,600 = 39,321,600 bytes (~37.5 MiB).
     // With 100 MiB quota, at most 2 threads can hold a cache simultaneously (2 * 37.5 = 75 MiB <= 100 MiB; 3 * 37.5 = 112.5 MiB > 100 MiB).
     uint64_t quota_100mb = 100 * 1024 * 1024;
-    rudy_bitnet_set_process_kv_quota_bytes(quota_100mb);
+    assert(rudy_bitnet_set_process_kv_quota_bytes(quota_100mb));
 
     enum { NUM_THREADS = 4, ITERS_PER_THREAD = 80 };
+    test_barrier_init(&g_kv_test_barrier, NUM_THREADS);
+
     NativeTestThread threads[NUM_THREADS];
     KVThreadWorkerCtx contexts[NUM_THREADS];
 
@@ -1678,6 +1806,8 @@ static void testBitNetKVCacheConcurrency(void) {
         total_success += contexts[t].success_count;
         total_rejected += contexts[t].rejected_count;
     }
+    test_barrier_destroy(&g_kv_test_barrier);
+
     assert(total_success > 0 && "Concurrent workers must achieve admissions under quota");
     assert(total_rejected > 0 && "Concurrent workers must experience admissions rejected under quota");
 
@@ -1706,7 +1836,188 @@ static void testBitNetKVCacheConcurrency(void) {
     assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
     assert(rudy_bitnet_reset_process_kv_accounting());
 
+    // 4. Same-Cache Concurrency Protection & Conflict Defense (P1-R2)
+    RudyBitNetKVCache shared_kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&shared_kv, 64));
+    assert(rudy_bitnet_kv_cache_is_live(&shared_kv));
+
+    SameCacheContentionCtx s_ctx = {0};
+    s_ctx.shared_kv = &shared_kv;
+    s_ctx.start_signal = 0;
+    s_ctx.stop_signal = 0;
+
+    NativeTestThread s_thread;
+#ifdef _WIN32
+    s_thread = CreateThread(NULL, 0, same_cache_contention_worker, &s_ctx, 0, NULL);
+    assert(s_thread != NULL);
+#else
+    assert(pthread_create(&s_thread, NULL, same_cache_contention_worker, &s_ctx) == 0);
+#endif
+
+    // Main thread contends for reset alongside worker thread on the same cache
+    s_ctx.start_signal = 1;
+    int main_resets_attempted = 0;
+    int main_resets_succeeded = 0;
+    for (int step = 0; step < 200; ++step) {
+        main_resets_attempted++;
+        if (rudy_bitnet_kv_cache_reset(&shared_kv)) {
+            main_resets_succeeded++;
+        }
+#ifdef _WIN32
+        Sleep(0);
+#else
+        sched_yield();
+#endif
+    }
+    s_ctx.stop_signal = 1;
+#ifdef _WIN32
+    assert(WaitForSingleObject(s_thread, INFINITE) == WAIT_OBJECT_0);
+    CloseHandle(s_thread);
+#else
+    assert(pthread_join(s_thread, NULL) == 0);
+#endif
+
+    // Verify both threads executed safely with mutual exclusion, no corruption
+    assert(main_resets_succeeded > 0);
+    // At least one thread experienced conflict rejection during race
+    assert(s_ctx.conflict_rejected_resets > 0 || main_resets_succeeded < main_resets_attempted);
+
+    // Cache must remain completely uncorrupted and live
+    assert(rudy_bitnet_kv_cache_is_live(&shared_kv));
+    assert(shared_kv.is_allocated);
+    assert(shared_kv.max_seq_len == 64);
+    rudy_bitnet_kv_cache_free(&shared_kv);
+    assert(!rudy_bitnet_kv_cache_is_live(&shared_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+
+    // 5. Explicitly restore process quota policy (P1-R3)
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    assert(rudy_bitnet_set_process_kv_quota_bytes(0));
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == RUDY_BITNET_KV_DEFAULT_PROCESS_QUOTA_BYTES);
+
     printf("  [PASS] BitNet Thread-Safe Aggregate KV Quota & Multithread Concurrency (Reservation, Rollback & Reinit)\n");
+}
+
+static void testBitNetLifecycleOwnershipAndHardening(void) {
+    // 1. Clean starting state & default quota
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == RUDY_BITNET_KV_DEFAULT_PROCESS_QUOTA_BYTES);
+
+    // 2. Repeated first-init on live cache: must safely reinit and conserve quota (P0-R1)
+    RudyBitNetKVCache live_kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&live_kv, 64));
+    assert(rudy_bitnet_kv_cache_is_live(&live_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    uint64_t bytes_64 = 64 * RUDY_BITNET_KV_BYTES_PER_TOKEN;
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == bytes_64);
+
+    // Repeated first-init invocation without explicit free
+    assert(rudy_bitnet_kv_cache_init(&live_kv, 128) && "Repeated first-init on live cache must succeed safely");
+    assert(rudy_bitnet_kv_cache_is_live(&live_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1 && "Active cache count must be conserved at 1");
+    uint64_t bytes_128 = 128 * RUDY_BITNET_KV_BYTES_PER_TOKEN;
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == bytes_128 && "Quota must be conserved, no leaked allocation");
+    assert(live_kv.max_seq_len == 128);
+
+    // Repeated first-init with budget cap
+    assert(rudy_bitnet_kv_cache_init_budget(&live_kv, 32, bytes_128) && "Repeated init_budget must succeed");
+    assert(rudy_bitnet_kv_cache_is_live(&live_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    uint64_t bytes_32 = 32 * RUDY_BITNET_KV_BYTES_PER_TOKEN;
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == bytes_32);
+
+    // 3. Zero-on-live test: rudy_bitnet_kv_cache_zero on live cache frees resources cleanly (P0-R1)
+    rudy_bitnet_kv_cache_zero(&live_kv);
+    assert(!rudy_bitnet_kv_cache_is_live(&live_kv) && "Zero on live cache must unregister cache");
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0 && "Active cache count must drop to 0");
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0 && "Allocated quota must return to 0");
+    assert(live_kv.k_data == NULL && live_kv.v_data == NULL && !live_kv.is_allocated);
+
+    // 4. Garbage / poisoned stack memory defense (P0-R1)
+    RudyBitNetKVCache poison_kv;
+    memset(&poison_kv, 0xCC, sizeof(poison_kv));
+    // Freeing uninitialized poison memory must be a safe no-op (must NOT free garbage pointer)
+    rudy_bitnet_kv_cache_free(&poison_kv);
+    assert(!rudy_bitnet_kv_cache_is_live(&poison_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+
+    // Initializing poisoned memory must succeed and register cleanly
+    assert(rudy_bitnet_kv_cache_init(&poison_kv, 64));
+    assert(rudy_bitnet_kv_cache_is_live(&poison_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == bytes_64);
+
+    rudy_bitnet_kv_cache_free(&poison_kv);
+    assert(!rudy_bitnet_kv_cache_is_live(&poison_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+
+    // 5. Dynamic heap create and destroy
+    RudyBitNetKVCache* heap_kv = rudy_bitnet_kv_cache_create(64);
+    assert(heap_kv != NULL);
+    assert(rudy_bitnet_kv_cache_is_live(heap_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    rudy_bitnet_kv_cache_destroy(heap_kv);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+
+    // 6. Quota lowering rejection & restore policy (P1-R3)
+    uint64_t quota_50m = 50 * 1024 * 1024;
+    assert(rudy_bitnet_set_process_kv_quota_bytes(quota_50m));
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == quota_50m);
+
+    RudyBitNetKVCache quota_kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&quota_kv, 256)); // ~39.3 MB allocated
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == (uint64_t)256 * RUDY_BITNET_KV_BYTES_PER_TOKEN);
+
+    // Attempting to lower quota below currently allocated 39.3 MB must FAIL CLOSED
+    assert(!rudy_bitnet_set_process_kv_quota_bytes(20 * 1024 * 1024) && "Lowering quota below allocated must fail");
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == quota_50m && "Quota must remain unchanged on rejection");
+
+    // Free cache, then lowering succeeds
+    rudy_bitnet_kv_cache_free(&quota_kv);
+    assert(rudy_bitnet_set_process_kv_quota_bytes(20 * 1024 * 1024) && "Lowering quota when unallocated must succeed");
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == 20 * 1024 * 1024);
+
+    // Explicitly restore default quota
+    assert(rudy_bitnet_set_process_kv_quota_bytes(0));
+    assert(rudy_bitnet_get_process_kv_quota_bytes() == RUDY_BITNET_KV_DEFAULT_PROCESS_QUOTA_BYTES);
+
+    // 7. Model lifecycle hardening: repeated load, model_init on live model, safe free (P0-R1)
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* mf = fopen(model_path, "rb");
+    if (mf) {
+        fclose(mf);
+        RudyBitNetModel m = {0};
+        assert(rudy_bitnet_model_load(model_path, &m));
+        assert(rudy_bitnet_model_is_live(&m));
+        assert(m.is_fully_bound);
+
+        // Repeated first-load on live model without free: must cleanly rebind without leaking mmap handle
+        assert(rudy_bitnet_model_load(model_path, &m) && "Repeated load on live model must succeed safely");
+        assert(rudy_bitnet_model_is_live(&m));
+
+        // model_init on live model: safely unbinds and zeroes
+        rudy_bitnet_model_init(&m);
+        assert(!rudy_bitnet_model_is_live(&m));
+        assert(!m.is_fully_bound);
+
+        // Idempotent model_free on dead model: safe no-op
+        rudy_bitnet_model_free(&m);
+
+        // Heap model create and destroy
+        RudyBitNetModel* heap_m = rudy_bitnet_model_create();
+        assert(heap_m != NULL);
+        assert(rudy_bitnet_model_load(model_path, heap_m));
+        assert(rudy_bitnet_model_is_live(heap_m));
+        rudy_bitnet_model_destroy(heap_m);
+    }
+
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    printf("  [PASS] BitNet Lifecycle Ownership, Poison Memory Defense & Measurable Quota Conservation (P0-R1 / P1-R3)\n");
 }
 
 static void testBitNetKVCacheSequenceIntegrity(void) {
@@ -2214,6 +2525,7 @@ void testNativeInferenceSuite(void) {
     testBitNetModelLoadAndValidation();
     testBitNetScratchpadAndKVCache();
     testBitNetKVCacheConcurrency();
+    testBitNetLifecycleOwnershipAndHardening();
     testBitNetKVCacheSequenceIntegrity();
     testBitNetBitLinearParity();
     testBitNetLayer0ForwardParity();
