@@ -2991,6 +2991,8 @@ static void testBitNetFullModel30LayerForward(void) {
            top10[0].logit);
 }
 
+void testBitNetNativeGeneration(void);
+
 void testNativeInferenceSuite(void) {
     printf("Running Native Inference Runtime & Real Tensor Binding Suite (Phase R0 + R1 + R2 + R3 + R4)...\n");
 
@@ -3030,6 +3032,7 @@ void testNativeInferenceSuite(void) {
     testBitNetBitLinearParity();
     testBitNetLayer0ForwardParity();
     testBitNetFullModel30LayerForward();
+    testBitNetNativeGeneration();
 
     printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2 + R3 + R4)!\n");
 }

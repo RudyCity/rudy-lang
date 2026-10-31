@@ -260,6 +260,7 @@ set(RUDY_CORE_SOURCES
     src/ai/native/tokenizer.c
     src/ai/native/cpu/scalar.c
     src/ai/native/bitnet.c
+    src/ai/native/generation.c
     src/ai/rudy_llama_prefetch_planner.c
     src/ai/rudy_llama_layer_cache.c
     src/ai/rudy_llama_layer_scheduler.c
@@ -443,6 +444,7 @@ add_executable(rudy_test
     tests/test_suite_pkg_registry.c # Task 49: registry honesty + roundtrip
     tests/test_suite_vm_registry_lifecycle.c # Task 51: cross-VM static registry lifetime
     tests/test_suite_native_inference.c
+    tests/test_native_bitnet_generation.c
     tests/test_version_sync.c)
 
 if(WIN32)

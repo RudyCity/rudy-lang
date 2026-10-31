@@ -1,0 +1,184 @@
+#include "rudy/ai/native/generation.h"
+#include "rudy/ai/native/tokenizer.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    char text[128];
+    size_t len;
+    int call_count;
+} StreamTestCollector;
+
+static void test_stream_cb(const char* piece, size_t piece_len, int32_t token_id, void* userdata) {
+    StreamTestCollector* c = (StreamTestCollector*)userdata;
+    (void)token_id;
+    if (!c || !piece || piece_len == 0) return;
+    if (c->len + piece_len < sizeof(c->text)) {
+        memcpy(c->text + c->len, piece, piece_len);
+        c->len += piece_len;
+        c->text[c->len] = '\0';
+    }
+    c->call_count++;
+}
+
+/* R5: first-party native greedy decode, tested with real BitNet GGUF weights. */
+void testBitNetNativeGeneration(void) {
+    int32_t chosen = -1;
+    uint32_t nan_bits = 0x7fc00000u;
+    uint32_t inf_bits = 0x7f800000u;
+    float qnan = 0.0f, pos_inf = 0.0f;
+    memcpy(&qnan, &nan_bits, sizeof(qnan));
+    memcpy(&pos_inf, &inf_bits, sizeof(pos_inf));
+    float scores[] = {2.0f, 3.0f, 3.0f, qnan, -pos_inf, pos_inf};
+    assert(rudy_bitnet_greedy_sample(scores, 6, &chosen) && chosen == 1);
+    float all_bad[] = {qnan, -pos_inf, pos_inf};
+    assert(!rudy_bitnet_greedy_sample(all_bad, 3, &chosen));
+    assert(!rudy_bitnet_greedy_sample(NULL, 0, &chosen));
+    assert(!rudy_bitnet_greedy_sample(scores, 6, NULL));
+
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] Real BitNet R5 GGUF fixture missing\n");
+        return;
+    }
+    fclose(f);
+
+    RudyBitNetModel model = {0};
+    assert(rudy_bitnet_model_load(model_path, &model));
+    RudyNativeTokenizer tok = {0};
+    assert(rudy_native_tokenizer_load_gguf(model_path, &tok));
+
+    const char* prompt = "User: Who wrote Hamlet?<|eot_id|>Assistant: ";
+    int32_t ids[64] = {0};
+    size_t n_prompt = 0;
+    assert(rudy_native_tokenizer_encode(&tok, prompt, -1, ids, 64,
+                                        &n_prompt, true, true));
+    assert(n_prompt == 12);
+    RudyBitNetKVCache kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
+
+    RudyBitNetScratchpad* scratch = calloc(1, sizeof(*scratch));
+    float* logits = malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
+    assert(scratch && logits);
+    int32_t generated[8] = {0};
+    RudyBitNetGenerateResult result = {0};
+    RudyBitNetGenerateOptions opts = {5, -1, -1, RUDY_BITLINEAR_F32, NULL, NULL, NULL};
+
+    /* Fail-closed guards never alter the cache. */
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch,
+                                        logits, RUDY_BITNET_VOCAB_SIZE - 1,
+                                        generated, 8, &opts, &result));
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch,
+                                        logits, RUDY_BITNET_VOCAB_SIZE,
+                                        generated, 2, &opts, &result));
+    assert(kv.current_len == 0);
+    int32_t invalid_ids[64] = {0};
+    memcpy(invalid_ids, ids, n_prompt * sizeof(int32_t));
+    invalid_ids[n_prompt - 1] = RUDY_BITNET_VOCAB_SIZE;
+    assert(!rudy_bitnet_generate_greedy(&model, invalid_ids, n_prompt, &kv,
+                                        scratch, logits, RUDY_BITNET_VOCAB_SIZE,
+                                        generated, 8, &opts, &result));
+    assert(kv.current_len == 0);
+
+    /* Real reference: token 1 (quote), then 41041 ('Ham'), then 1169 ('let').
+     * Capacity 12+3 guarantees context-finish with 5 requested tokens. */
+    assert(rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch,
+                                        logits, RUDY_BITNET_VOCAB_SIZE,
+                                        generated, 3, &opts, &result));
+    assert(result.finish_reason == RUDY_BITNET_FINISH_CONTEXT);
+    assert(result.generated_count == 3);
+    assert(result.cache_length == n_prompt + 3);
+    assert(kv.current_len == n_prompt + 3);
+    assert(generated[0] == 1 && generated[1] == 41041 && generated[2] == 1169);
+    printf("  [PASS] R5 actual GGUF greedy 3-token parity (1, 41041, 1169)\n");
+
+    /* Cache cannot be reused silently without an explicit reset. */
+    assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch,
+                                        logits, RUDY_BITNET_VOCAB_SIZE,
+                                        generated, 3, &opts, &result));
+    assert(kv.current_len == n_prompt + 3);
+    assert(rudy_bitnet_kv_cache_reset(&kv));
+
+    /* Known first greedy token is 1; treat it as configured EOS. */
+    opts.max_new_tokens = 2;
+    opts.eos_token_id = 1;
+    assert(rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch,
+                                        logits, RUDY_BITNET_VOCAB_SIZE,
+                                        generated, 2, &opts, &result));
+    assert(result.finish_reason == RUDY_BITNET_FINISH_EOS);
+    assert(result.generated_count == 1 && generated[0] == 1);
+    assert(result.cache_length == n_prompt + 1);
+    assert(kv.current_len == n_prompt + 1);
+    printf("  [PASS] R5 explicit EOS and reset/reuse\n");
+
+    /* Multi-turn continuation: append a real token after the prior session
+     * without clearing historical KV; only one slot remains in this cache. */
+    opts.eos_token_id = -1;
+    opts.max_new_tokens = 1;
+    int32_t follow_up[] = {1};
+    assert(rudy_bitnet_generate_greedy_append(&model, follow_up, 1, &kv,
+                 scratch, logits, RUDY_BITNET_VOCAB_SIZE,
+                 generated, 1, &opts, &result));
+    assert(result.generated_count == 1);
+    assert(result.finish_reason == RUDY_BITNET_FINISH_MAX_TOKENS);
+    assert(result.cache_length == n_prompt + 3);
+    assert(kv.current_len == n_prompt + 3);
+    printf("  [PASS] R5 append-to-existing-KV multi-turn continuation\n");
+
+    rudy_bitnet_kv_cache_free(&kv);
+
+    /* Test streaming callback UTF-8 emission with rudy_bitnet_generate_greedy */
+    assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
+    StreamTestCollector collector = {0};
+    opts.max_new_tokens = 3;
+    opts.eos_token_id = -1;
+    opts.tokenizer = &tok;
+    opts.on_token = test_stream_cb;
+    opts.userdata = &collector;
+    assert(rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch,
+                                       logits, RUDY_BITNET_VOCAB_SIZE,
+                                       generated, 3, &opts, &result));
+    assert(result.generated_count == 3);
+    assert(collector.call_count >= 1);
+    assert(strstr(collector.text, "Ham") != NULL);
+    printf("  [PASS] R5 streaming detokenizer callback emitted: '%s'\n", collector.text);
+    rudy_bitnet_kv_cache_free(&kv);
+
+    /* Test high-level bounded text generation rudy_bitnet_generate_text */
+    char out_text[128] = {0};
+    RudyBitNetGenerateResult text_res = {0};
+    assert(rudy_bitnet_generate_text(&model, &tok, prompt, 3, out_text, sizeof(out_text), NULL, NULL, &text_res));
+    assert(text_res.generated_count == 3);
+    assert(strstr(out_text, "Ham") != NULL);
+    printf("  [PASS] R5 bounded text generation output: '%s'\n", out_text);
+
+    /* Memory admission quota rejection test */
+    uint64_t orig_quota = rudy_bitnet_get_process_kv_quota_bytes();
+    assert(rudy_bitnet_set_process_kv_quota_bytes(100)); // Impossibly small quota
+    char fail_text[64] = {0};
+    RudyBitNetGenerateResult fail_res = {0};
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, fail_text, sizeof(fail_text), NULL, NULL, &fail_res));
+    assert(fail_res.generated_count == 0);
+    assert(rudy_bitnet_set_process_kv_quota_bytes(orig_quota));
+    printf("  [PASS] R5 process KV memory admission & quota enforcement\n");
+
+    /* Defensive fail-closed checks on rudy_bitnet_generate_text */
+    assert(!rudy_bitnet_generate_text(NULL, &tok, prompt, 3, out_text, sizeof(out_text), NULL, NULL, &text_res));
+    assert(!rudy_bitnet_generate_text(&model, NULL, prompt, 3, out_text, sizeof(out_text), NULL, NULL, &text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, NULL, 3, out_text, sizeof(out_text), NULL, NULL, &text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 0, out_text, sizeof(out_text), NULL, NULL, &text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, NULL, sizeof(out_text), NULL, NULL, &text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, out_text, 0, NULL, NULL, &text_res));
+    assert(!rudy_bitnet_generate_text(&model, &tok, prompt, 3, out_text, sizeof(out_text), NULL, NULL, NULL));
+    printf("  [PASS] R5 defensive fail-closed validation on invalid arguments\n");
+
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    rudy_native_tokenizer_free(&tok);
+    rudy_bitnet_model_free(&model);
+    free(logits);
+    free(scratch);
+}
