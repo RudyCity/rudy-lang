@@ -127,29 +127,38 @@ typedef struct RudyBitNetLayerDiagnostics {
     float l_out_norm;         // Euclidean norm of final layer output
 } RudyBitNetLayerDiagnostics;
 
-/* Model lifecycle: explicit initialization, first-load, reload, dynamic allocation & ownership (P0-R1) */
+/* Model lifecycle: explicit initialization, first-load, reload, dynamic allocation & ownership (P0-R1 / R4.2) */
 void rudy_bitnet_model_init(RudyBitNetModel* model);
 bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model);
 bool rudy_bitnet_model_reload(const char* path, RudyBitNetModel* model);
 void rudy_bitnet_model_free(RudyBitNetModel* model);
+bool rudy_bitnet_model_free_checked(RudyBitNetModel* model);
 RudyBitNetModel* rudy_bitnet_model_create(void);
 void rudy_bitnet_model_destroy(RudyBitNetModel* model);
+bool rudy_bitnet_model_destroy_checked(RudyBitNetModel* model);
 bool rudy_bitnet_model_is_live(const RudyBitNetModel* model);
+bool rudy_bitnet_model_borrow(const RudyBitNetModel* model);
+void rudy_bitnet_model_unborrow(const RudyBitNetModel* model);
 
-/* KV Cache lifecycle: first-init, reinit, reset, truncate, dynamic allocation & ownership (P0-R1) */
+/* KV Cache lifecycle: first-init, reinit, reset, truncate, dynamic allocation & ownership (P0-R1 / R4.2) */
 void rudy_bitnet_kv_cache_zero(RudyBitNetKVCache* kv);
+bool rudy_bitnet_kv_cache_zero_checked(RudyBitNetKVCache* kv);
 bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes);
 bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len);
 bool rudy_bitnet_kv_cache_reinit_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes);
 bool rudy_bitnet_kv_cache_reinit(RudyBitNetKVCache* kv, uint64_t max_seq_len);
 void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv);
+bool rudy_bitnet_kv_cache_free_checked(RudyBitNetKVCache* kv);
 void rudy_bitnet_kv_cache_clear(RudyBitNetKVCache* kv);
 bool rudy_bitnet_kv_cache_reset(RudyBitNetKVCache* kv);
 bool rudy_bitnet_kv_cache_truncate(RudyBitNetKVCache* kv, uint64_t new_len);
 RudyBitNetKVCache* rudy_bitnet_kv_cache_create(uint64_t max_seq_len);
 RudyBitNetKVCache* rudy_bitnet_kv_cache_create_budget(uint64_t max_seq_len, uint64_t max_budget_bytes);
 void rudy_bitnet_kv_cache_destroy(RudyBitNetKVCache* kv);
+bool rudy_bitnet_kv_cache_destroy_checked(RudyBitNetKVCache* kv);
 bool rudy_bitnet_kv_cache_is_live(const RudyBitNetKVCache* kv);
+bool rudy_bitnet_kv_cache_acquire(RudyBitNetKVCache* kv);
+void rudy_bitnet_kv_cache_release(RudyBitNetKVCache* kv);
 
 /* Process-wide aggregate KV memory admission and quota accounting (P1-N6 / P1-R3) */
 uint64_t rudy_bitnet_get_process_kv_allocated_bytes(void);

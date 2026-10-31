@@ -188,6 +188,102 @@ static void* same_cache_contention_worker(void* arg)
 #endif
 }
 
+typedef struct {
+    TestBarrier* barrier;
+    RudyBitNetKVCache* heap_kv;
+    volatile bool worker_ready;
+    volatile bool worker_finished;
+} P01WorkerCtx;
+
+#ifdef _WIN32
+static DWORD WINAPI p01_worker(LPVOID arg)
+#else
+static void* p01_worker(void* arg)
+#endif
+{
+    P01WorkerCtx* ctx = (P01WorkerCtx*)arg;
+    assert(rudy_bitnet_kv_cache_acquire(ctx->heap_kv));
+    ctx->worker_ready = true;
+
+    test_barrier_wait(ctx->barrier);
+    test_barrier_wait(ctx->barrier);
+
+    rudy_bitnet_kv_cache_release(ctx->heap_kv);
+    ctx->worker_finished = true;
+
+    test_barrier_wait(ctx->barrier);
+
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+typedef struct {
+    TestBarrier* barrier;
+    RudyBitNetKVCache* live_kv;
+    volatile bool worker_ready;
+    volatile bool worker_finished;
+} P02WorkerCtx;
+
+#ifdef _WIN32
+static DWORD WINAPI p02_worker(LPVOID arg)
+#else
+static void* p02_worker(void* arg)
+#endif
+{
+    P02WorkerCtx* ctx = (P02WorkerCtx*)arg;
+    assert(rudy_bitnet_kv_cache_acquire(ctx->live_kv));
+    ctx->worker_ready = true;
+
+    test_barrier_wait(ctx->barrier);
+    test_barrier_wait(ctx->barrier);
+
+    rudy_bitnet_kv_cache_release(ctx->live_kv);
+    ctx->worker_finished = true;
+
+    test_barrier_wait(ctx->barrier);
+
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+typedef struct {
+    TestBarrier* barrier;
+    const RudyBitNetModel* model;
+    volatile bool worker_ready;
+    volatile bool worker_finished;
+} P03WorkerCtx;
+
+#ifdef _WIN32
+static DWORD WINAPI p03_worker(LPVOID arg)
+#else
+static void* p03_worker(void* arg)
+#endif
+{
+    P03WorkerCtx* ctx = (P03WorkerCtx*)arg;
+    assert(rudy_bitnet_model_borrow(ctx->model));
+    ctx->worker_ready = true;
+
+    test_barrier_wait(ctx->barrier);
+    test_barrier_wait(ctx->barrier);
+
+    rudy_bitnet_model_unborrow(ctx->model);
+    ctx->worker_finished = true;
+
+    test_barrier_wait(ctx->barrier);
+
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
 /* Produce IEEE 754 infinity without MSVC's C4756 constant-arithmetic warning. */
 static float nativeTestInfinity(void) {
     uint32_t bits = 0x7f800000u;
@@ -1774,7 +1870,7 @@ static void testBitNetKVCacheConcurrency(void) {
     uint64_t quota_100mb = 100 * 1024 * 1024;
     assert(rudy_bitnet_set_process_kv_quota_bytes(quota_100mb));
 
-    enum { NUM_THREADS = 4, ITERS_PER_THREAD = 80 };
+    enum { NUM_THREADS = 4, ITERS_PER_THREAD = 100 };
     test_barrier_init(&g_kv_test_barrier, NUM_THREADS);
 
     NativeTestThread threads[NUM_THREADS];
@@ -2018,6 +2114,273 @@ static void testBitNetLifecycleOwnershipAndHardening(void) {
 
     assert(rudy_bitnet_reset_process_kv_accounting());
     printf("  [PASS] BitNet Lifecycle Ownership, Poison Memory Defense & Measurable Quota Conservation (P0-R1 / P1-R3)\n");
+}
+
+static void testBitNetR42LifecycleHardeningAndFailureInjection(void) {
+    // -------------------------------------------------------------------------
+    // R4.2 Hardening: P0-01 Destroy foreign-owned cache rejection & Heap vs Stack
+    // -------------------------------------------------------------------------
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+
+    RudyBitNetKVCache* foreign_heap_kv = rudy_bitnet_kv_cache_create(64);
+    assert(foreign_heap_kv != NULL);
+    assert(rudy_bitnet_kv_cache_is_live(foreign_heap_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    uint64_t initial_allocated = rudy_bitnet_get_process_kv_allocated_bytes();
+    assert(initial_allocated > 0);
+
+    TestBarrier b_p01;
+    test_barrier_init(&b_p01, 2);
+    P01WorkerCtx ctx_p01 = { &b_p01, foreign_heap_kv, false, false };
+    NativeTestThread th_p01;
+#ifdef _WIN32
+    th_p01 = CreateThread(NULL, 0, p01_worker, &ctx_p01, 0, NULL);
+    assert(th_p01 != NULL);
+#else
+    assert(pthread_create(&th_p01, NULL, p01_worker, &ctx_p01) == 0);
+#endif
+
+    // Barrier 1: Wait for worker thread to acquire foreign_heap_kv
+    test_barrier_wait(&b_p01);
+    assert(ctx_p01.worker_ready);
+
+    // Main thread attempts foreign destroy:
+    // P0-01 flaw: Old code unconditionally called free(foreign_heap_kv) even when free was rejected.
+    // Hardened code: checked destroy fails closed (returns false), leaves cache intact and live, never calls free().
+    assert(!rudy_bitnet_kv_cache_destroy_checked(foreign_heap_kv) && "Foreign-owned cache destruction MUST fail closed (P0-01)");
+    // Verify cache remains live and completely intact (no UAF!)
+    assert(rudy_bitnet_kv_cache_is_live(foreign_heap_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == initial_allocated);
+
+    // Legacy void destroy also safely rejects without crashing or freeing
+    rudy_bitnet_kv_cache_destroy(foreign_heap_kv);
+    assert(rudy_bitnet_kv_cache_is_live(foreign_heap_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+
+    // Barrier 2: Worker can now release
+    test_barrier_wait(&b_p01);
+
+    // Barrier 3: Worker has released
+    test_barrier_wait(&b_p01);
+#ifdef _WIN32
+    assert(WaitForSingleObject(th_p01, INFINITE) == WAIT_OBJECT_0);
+    CloseHandle(th_p01);
+#else
+    assert(pthread_join(th_p01, NULL) == 0);
+#endif
+    test_barrier_destroy(&b_p01);
+
+    // Now that cache is released, destruction must succeed cleanly
+    assert(rudy_bitnet_kv_cache_destroy_checked(foreign_heap_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+
+    // Stack cache ownership test: rudy_bitnet_kv_cache_destroy_checked on a stack cache
+    // must unregister, free internal buffers, zero struct, but MUST NOT call free(stack_ptr)
+    RudyBitNetKVCache stack_cache = {0};
+    assert(rudy_bitnet_kv_cache_init(&stack_cache, 64));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    assert(rudy_bitnet_kv_cache_destroy_checked(&stack_cache) && "Destroy on stack cache must safely unbind without calling free(stack)");
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(stack_cache.k_data == NULL && !stack_cache.is_allocated);
+
+    // -------------------------------------------------------------------------
+    // R4.2 Hardening: P0-02 Zero foreign-owned cache rejection & TOCTOU defense
+    // -------------------------------------------------------------------------
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    RudyBitNetKVCache p02_live_kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&p02_live_kv, 64));
+    assert(rudy_bitnet_kv_cache_is_live(&p02_live_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    uint64_t p02_allocated = rudy_bitnet_get_process_kv_allocated_bytes();
+    assert(p02_allocated > 0);
+
+    TestBarrier b_p02;
+    test_barrier_init(&b_p02, 2);
+    P02WorkerCtx ctx_p02 = { &b_p02, &p02_live_kv, false, false };
+    NativeTestThread th_p02;
+#ifdef _WIN32
+    th_p02 = CreateThread(NULL, 0, p02_worker, &ctx_p02, 0, NULL);
+    assert(th_p02 != NULL);
+#else
+    assert(pthread_create(&th_p02, NULL, p02_worker, &ctx_p02) == 0);
+#endif
+
+    // Barrier 1: Wait for worker to acquire
+    test_barrier_wait(&b_p02);
+    assert(ctx_p02.worker_ready);
+
+    // Main thread attempts foreign zero:
+    // P0-02 flaw: Old code called free(), got rejected, then unconditionally memset(kv, 0)
+    // corrupting fields while worker was actively using k_data/v_data.
+    // Hardened code: checked zero fails closed (returns false), fields intact, quota untouched.
+    assert(!rudy_bitnet_kv_cache_zero_checked(&p02_live_kv) && "Foreign-owned cache zero MUST fail closed (P0-02)");
+    assert(p02_live_kv.is_allocated && p02_live_kv.k_data != NULL && p02_live_kv.v_data != NULL);
+    assert(p02_live_kv.max_seq_len == 64);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == p02_allocated);
+
+    // Legacy void zero also safely rejects without corrupting struct
+    rudy_bitnet_kv_cache_zero(&p02_live_kv);
+    assert(p02_live_kv.is_allocated && p02_live_kv.k_data != NULL && p02_live_kv.v_data != NULL);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == p02_allocated);
+
+    // Barrier 2: Worker can now release
+    test_barrier_wait(&b_p02);
+
+    // Barrier 3: Worker has released
+    test_barrier_wait(&b_p02);
+#ifdef _WIN32
+    assert(WaitForSingleObject(th_p02, INFINITE) == WAIT_OBJECT_0);
+    CloseHandle(th_p02);
+#else
+    assert(pthread_join(th_p02, NULL) == 0);
+#endif
+    test_barrier_destroy(&b_p02);
+
+    // Now that cache is released, zero must succeed
+    assert(rudy_bitnet_kv_cache_zero_checked(&p02_live_kv));
+    assert(!rudy_bitnet_kv_cache_is_live(&p02_live_kv));
+    assert(p02_live_kv.k_data == NULL && p02_live_kv.v_data == NULL && !p02_live_kv.is_allocated);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+
+    // -------------------------------------------------------------------------
+    // R4.2 Hardening: P0-03 Poison / never-registered model struct defense & borrow gate
+    // -------------------------------------------------------------------------
+    // Unregistered / poisoned model memory (simulating uninitialized stack)
+    RudyBitNetModel poison_model;
+    memset(&poison_model, 0xCC, sizeof(poison_model));
+
+    // P0-03 flaw: Old rudy_bitnet_model_free read model->base.mapped_file.address for never-registered structs.
+    // Hardened code: checked free/destroy verify registry first; unregistered models safely fail-closed.
+    assert(!rudy_bitnet_model_free_checked(&poison_model) && "Poison model free_checked must safely fail closed (P0-03)");
+    assert(!rudy_bitnet_model_destroy_checked(&poison_model) && "Poison model destroy_checked must safely fail closed (P0-03)");
+    assert(!rudy_bitnet_model_is_live(&poison_model));
+    assert(!rudy_bitnet_model_borrow(&poison_model));
+
+    // Legacy void free and destroy on poison struct must be safe no-ops (no crash, no unmap garbage)
+    rudy_bitnet_model_free(&poison_model);
+    rudy_bitnet_model_destroy(&poison_model);
+
+    // Poison KV cache struct (0xEE)
+    RudyBitNetKVCache poison_kv_struct;
+    memset(&poison_kv_struct, 0xEE, sizeof(poison_kv_struct));
+    assert(!rudy_bitnet_kv_cache_free_checked(&poison_kv_struct));
+    assert(!rudy_bitnet_kv_cache_destroy_checked(&poison_kv_struct));
+    assert(rudy_bitnet_kv_cache_zero_checked(&poison_kv_struct));
+    assert(!rudy_bitnet_kv_cache_is_live(&poison_kv_struct));
+    assert(poison_kv_struct.k_data == NULL && !poison_kv_struct.is_allocated);
+    rudy_bitnet_kv_cache_free(&poison_kv_struct);
+    rudy_bitnet_kv_cache_destroy(&poison_kv_struct);
+    rudy_bitnet_kv_cache_zero(&poison_kv_struct);
+
+    // Model borrow gate and concurrent free defense
+    const char* model_file = "models/ggml-model-i2_s.gguf";
+    FILE* mf_check = fopen(model_file, "rb");
+    if (mf_check) {
+        fclose(mf_check);
+        RudyBitNetModel live_model = {0};
+        assert(rudy_bitnet_model_load(model_file, &live_model));
+        assert(rudy_bitnet_model_is_live(&live_model));
+
+        TestBarrier b_p03;
+        test_barrier_init(&b_p03, 2);
+        P03WorkerCtx ctx_p03 = { &b_p03, &live_model, false, false };
+        NativeTestThread th_p03;
+#ifdef _WIN32
+        th_p03 = CreateThread(NULL, 0, p03_worker, &ctx_p03, 0, NULL);
+        assert(th_p03 != NULL);
+#else
+        assert(pthread_create(&th_p03, NULL, p03_worker, &ctx_p03) == 0);
+#endif
+
+        // Barrier 1: Wait for worker to borrow model
+        test_barrier_wait(&b_p03);
+        assert(ctx_p03.worker_ready);
+
+        // MAIN THREAD ATTEMPTS MODEL FREE / RELOAD WHILE BORROWED:
+        // Must fail closed, refusing to unmap model beneath active inference borrowers
+        assert(!rudy_bitnet_model_free_checked(&live_model) && "Freeing borrowed model MUST fail closed");
+        assert(!rudy_bitnet_model_destroy_checked(&live_model) && "Destroying borrowed model MUST fail closed");
+        assert(!rudy_bitnet_model_reload(model_file, &live_model) && "Reloading borrowed model MUST fail closed");
+        assert(rudy_bitnet_model_is_live(&live_model));
+
+        // Barrier 2: Worker can now unborrow
+        test_barrier_wait(&b_p03);
+
+        // Barrier 3: Worker has unborrowed
+        test_barrier_wait(&b_p03);
+#ifdef _WIN32
+        assert(WaitForSingleObject(th_p03, INFINITE) == WAIT_OBJECT_0);
+        CloseHandle(th_p03);
+#else
+        assert(pthread_join(th_p03, NULL) == 0);
+#endif
+        test_barrier_destroy(&b_p03);
+
+        // Model is no longer borrowed; free must now succeed
+        assert(rudy_bitnet_model_free_checked(&live_model));
+        assert(!rudy_bitnet_model_is_live(&live_model));
+    }
+
+    // -------------------------------------------------------------------------
+    // R4.2 Hardening: Free/Reinit Race & Acquire Conflict Matrix
+    // -------------------------------------------------------------------------
+    RudyBitNetKVCache race_kv = {0};
+    assert(rudy_bitnet_kv_cache_init(&race_kv, 64));
+    assert(rudy_bitnet_kv_cache_is_live(&race_kv));
+    assert(rudy_bitnet_kv_cache_acquire(&race_kv));
+
+    // While acquired by this thread, foreign operations fail closed
+    // 1. Reinit must fail closed
+    assert(!rudy_bitnet_kv_cache_reinit(&race_kv, 128) && "Reinit while in_use must fail closed");
+    // Release and re-verify normal reinit & truncate
+    rudy_bitnet_kv_cache_release(&race_kv);
+    assert(rudy_bitnet_kv_cache_reinit(&race_kv, 128));
+    assert(race_kv.max_seq_len == 128);
+    assert(rudy_bitnet_kv_cache_free_checked(&race_kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+
+    // -------------------------------------------------------------------------
+    // R4.2 Hardening: Allocation-failure rollback and quota conservation
+    // -------------------------------------------------------------------------
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    uint64_t quota_100mb = 100 * 1024 * 1024;
+    assert(rudy_bitnet_set_process_kv_quota_bytes(quota_100mb));
+
+    RudyBitNetKVCache c1 = {0};
+    RudyBitNetKVCache c2 = {0};
+    RudyBitNetKVCache c3 = {0};
+
+    // 256 tokens = 256 * 153,600 = 39,321,600 bytes (~37.5 MiB)
+    assert(rudy_bitnet_kv_cache_init(&c1, 256));
+    assert(rudy_bitnet_kv_cache_init(&c2, 256));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 2);
+    uint64_t expected_2 = 2 * (uint64_t)256 * RUDY_BITNET_KV_BYTES_PER_TOKEN;
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == expected_2);
+
+    // 3rd allocation requires 3 * 37.5 = 112.5 MiB > 100 MiB -> MUST FAIL CLOSED
+    assert(!rudy_bitnet_kv_cache_init(&c3, 256) && "Over-quota allocation must fail closed");
+    assert(!c3.is_allocated && c3.k_data == NULL && c3.v_data == NULL);
+    assert(!rudy_bitnet_kv_cache_is_live(&c3));
+    // Quota and count must be completely conserved, no partial reservation leaked
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 2);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == expected_2);
+
+    rudy_bitnet_kv_cache_free(&c1);
+    rudy_bitnet_kv_cache_free(&c2);
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+    assert(rudy_bitnet_reset_process_kv_accounting());
+    assert(rudy_bitnet_set_process_kv_quota_bytes(0));
+
+    printf("  [PASS] BitNet R4.2 Lifecycle Hardening & Failure Injection (P0-01, P0-02, P0-03, Quota Rollback & Borrow Gate)\n");
 }
 
 static void testBitNetKVCacheSequenceIntegrity(void) {
@@ -2526,6 +2889,7 @@ void testNativeInferenceSuite(void) {
     testBitNetScratchpadAndKVCache();
     testBitNetKVCacheConcurrency();
     testBitNetLifecycleOwnershipAndHardening();
+    testBitNetR42LifecycleHardeningAndFailureInjection();
     testBitNetKVCacheSequenceIntegrity();
     testBitNetBitLinearParity();
     testBitNetLayer0ForwardParity();

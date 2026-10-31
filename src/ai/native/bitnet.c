@@ -55,14 +55,23 @@ static uint64_t get_current_thread_id(void) {
 #endif
 
 /* ========================================================================= */
-/* KV Cache Live Object Registry & Per-Cache Operation Guard (P0-R1 / P1-R2)  */
+/* KV Cache Live Object Registry & Per-Cache Operation Guard (P0-R1 / R4.2)  */
 /* ========================================================================= */
+typedef enum RudyKVLifeState {
+    RUDY_KV_STATE_UNREGISTERED = 0,
+    RUDY_KV_STATE_ACTIVE = 1,
+    RUDY_KV_STATE_CLOSING = 2
+} RudyKVLifeState;
+
 typedef struct RudyBitNetKVCacheRecord {
     RudyBitNetKVCache* kv;
     uint64_t allocated_bytes;
     uint64_t owner_thread_id;
     uint32_t reentrancy_depth;
+    uint32_t state;
     bool in_use;
+    bool is_heap_allocated;
+    uint64_t generation;
 } RudyBitNetKVCacheRecord;
 
 #define RUDY_BITNET_INITIAL_KV_REGISTRY_CAPACITY 512
@@ -71,14 +80,28 @@ static RudyBitNetKVCacheRecord g_kv_static_records[RUDY_BITNET_INITIAL_KV_REGIST
 static RudyBitNetKVCacheRecord* g_kv_records = g_kv_static_records;
 static size_t g_kv_registry_capacity = RUDY_BITNET_INITIAL_KV_REGISTRY_CAPACITY;
 static size_t g_kv_registry_count = 0;
+static uint64_t g_kv_generation_seq = 1;
 
-static bool kv_registry_insert_locked(RudyBitNetKVCache* kv, uint64_t allocated_bytes) {
+static RudyBitNetKVCacheRecord* kv_registry_find_locked(const RudyBitNetKVCache* kv) {
+    if (!kv) return NULL;
+    for (size_t i = 0; i < g_kv_registry_count; ++i) {
+        if (g_kv_records[i].kv == kv) {
+            return &g_kv_records[i];
+        }
+    }
+    return NULL;
+}
+
+static bool kv_registry_insert_locked(RudyBitNetKVCache* kv, uint64_t allocated_bytes, bool is_heap_allocated) {
     for (size_t i = 0; i < g_kv_registry_count; ++i) {
         if (g_kv_records[i].kv == kv) {
             g_kv_records[i].allocated_bytes = allocated_bytes;
             g_kv_records[i].owner_thread_id = 0;
             g_kv_records[i].reentrancy_depth = 0;
+            g_kv_records[i].state = RUDY_KV_STATE_ACTIVE;
             g_kv_records[i].in_use = false;
+            g_kv_records[i].is_heap_allocated = is_heap_allocated;
+            g_kv_records[i].generation = ++g_kv_generation_seq;
             return true;
         }
     }
@@ -100,19 +123,12 @@ static bool kv_registry_insert_locked(RudyBitNetKVCache* kv, uint64_t allocated_
     g_kv_records[g_kv_registry_count].allocated_bytes = allocated_bytes;
     g_kv_records[g_kv_registry_count].owner_thread_id = 0;
     g_kv_records[g_kv_registry_count].reentrancy_depth = 0;
+    g_kv_records[g_kv_registry_count].state = RUDY_KV_STATE_ACTIVE;
     g_kv_records[g_kv_registry_count].in_use = false;
+    g_kv_records[g_kv_registry_count].is_heap_allocated = is_heap_allocated;
+    g_kv_records[g_kv_registry_count].generation = ++g_kv_generation_seq;
     g_kv_registry_count++;
     return true;
-}
-
-static RudyBitNetKVCacheRecord* kv_registry_find_locked(const RudyBitNetKVCache* kv) {
-    if (!kv) return NULL;
-    for (size_t i = 0; i < g_kv_registry_count; ++i) {
-        if (g_kv_records[i].kv == kv) {
-            return &g_kv_records[i];
-        }
-    }
-    return NULL;
 }
 
 static bool kv_registry_remove_locked(const RudyBitNetKVCache* kv, uint64_t* out_allocated) {
@@ -133,7 +149,8 @@ static bool kv_registry_remove_locked(const RudyBitNetKVCache* kv, uint64_t* out
 bool rudy_bitnet_kv_cache_is_live(const RudyBitNetKVCache* kv) {
     if (!kv) return false;
     kv_quota_lock_acquire();
-    bool live = (kv_registry_find_locked(kv) != NULL);
+    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
+    bool live = (rec != NULL && rec->state == RUDY_KV_STATE_ACTIVE);
     kv_quota_lock_release();
     return live;
 }
@@ -142,7 +159,7 @@ static bool kv_cache_begin_op(RudyBitNetKVCache* kv, bool allow_reentrant) {
     if (!kv) return true;
     kv_quota_lock_acquire();
     RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
-    if (!rec) {
+    if (!rec || rec->state != RUDY_KV_STATE_ACTIVE) {
         kv_quota_lock_release();
         return false;
     }
@@ -183,50 +200,79 @@ static void kv_cache_end_op(RudyBitNetKVCache* kv) {
 }
 
 /* ========================================================================= */
-/* Model Live Object Registry (P0-R1)                                       */
+/* Model Live Object Registry & Borrow Gate (P0-R1 / R4.2)                  */
 /* ========================================================================= */
-#define RUDY_BITNET_INITIAL_MODEL_REGISTRY_CAPACITY 32
+typedef enum RudyModelLifeState {
+    RUDY_MODEL_STATE_UNREGISTERED = 0,
+    RUDY_MODEL_STATE_CREATED = 1,
+    RUDY_MODEL_STATE_ACTIVE = 2,
+    RUDY_MODEL_STATE_CLOSING = 3
+} RudyModelLifeState;
 
-static RudyBitNetModel* g_model_static_records[RUDY_BITNET_INITIAL_MODEL_REGISTRY_CAPACITY];
-static RudyBitNetModel** g_model_records = g_model_static_records;
+typedef struct RudyBitNetModelRecord {
+    RudyBitNetModel* model;
+    uint32_t active_borrowers;
+    uint32_t state;
+    bool is_heap_allocated;
+    uint64_t generation;
+} RudyBitNetModelRecord;
+
+#define RUDY_BITNET_INITIAL_MODEL_REGISTRY_CAPACITY 64
+
+static RudyBitNetModelRecord g_model_static_records[RUDY_BITNET_INITIAL_MODEL_REGISTRY_CAPACITY];
+static RudyBitNetModelRecord* g_model_records = g_model_static_records;
 static size_t g_model_registry_capacity = RUDY_BITNET_INITIAL_MODEL_REGISTRY_CAPACITY;
 static size_t g_model_registry_count = 0;
+static uint64_t g_model_generation_seq = 1;
 
-static bool model_registry_insert_locked(RudyBitNetModel* model) {
+static RudyBitNetModelRecord* model_registry_find_locked(const RudyBitNetModel* model) {
+    if (!model) return NULL;
     for (size_t i = 0; i < g_model_registry_count; ++i) {
-        if (g_model_records[i] == model) return true;
+        if (g_model_records[i].model == model) {
+            return &g_model_records[i];
+        }
+    }
+    return NULL;
+}
+
+static bool model_registry_insert_locked(RudyBitNetModel* model, bool is_heap_allocated, RudyModelLifeState state) {
+    for (size_t i = 0; i < g_model_registry_count; ++i) {
+        if (g_model_records[i].model == model) {
+            g_model_records[i].active_borrowers = 0;
+            g_model_records[i].state = (uint32_t)state;
+            g_model_records[i].is_heap_allocated = is_heap_allocated;
+            g_model_records[i].generation = ++g_model_generation_seq;
+            return true;
+        }
     }
     if (g_model_registry_count >= g_model_registry_capacity) {
         size_t new_cap = g_model_registry_capacity * 2;
-        RudyBitNetModel** new_arr = NULL;
+        RudyBitNetModelRecord* new_arr = NULL;
         if (g_model_records == g_model_static_records) {
-            new_arr = (RudyBitNetModel**)malloc(new_cap * sizeof(RudyBitNetModel*));
+            new_arr = (RudyBitNetModelRecord*)malloc(new_cap * sizeof(RudyBitNetModelRecord));
             if (!new_arr) return false;
-            memcpy(new_arr, g_model_static_records, g_model_registry_count * sizeof(RudyBitNetModel*));
+            memcpy(new_arr, g_model_static_records, g_model_registry_count * sizeof(RudyBitNetModelRecord));
         } else {
-            new_arr = (RudyBitNetModel**)realloc(g_model_records, new_cap * sizeof(RudyBitNetModel*));
+            new_arr = (RudyBitNetModelRecord*)realloc(g_model_records, new_cap * sizeof(RudyBitNetModelRecord));
             if (!new_arr) return false;
         }
         g_model_records = new_arr;
         g_model_registry_capacity = new_cap;
     }
-    g_model_records[g_model_registry_count++] = model;
+    g_model_records[g_model_registry_count].model = model;
+    g_model_records[g_model_registry_count].active_borrowers = 0;
+    g_model_records[g_model_registry_count].state = (uint32_t)state;
+    g_model_records[g_model_registry_count].is_heap_allocated = is_heap_allocated;
+    g_model_records[g_model_registry_count].generation = ++g_model_generation_seq;
+    g_model_registry_count++;
     return true;
-}
-
-static bool model_registry_contains_locked(const RudyBitNetModel* model) {
-    if (!model) return false;
-    for (size_t i = 0; i < g_model_registry_count; ++i) {
-        if (g_model_records[i] == model) return true;
-    }
-    return false;
 }
 
 static bool model_registry_remove_locked(const RudyBitNetModel* model) {
     for (size_t i = 0; i < g_model_registry_count; ++i) {
-        if (g_model_records[i] == model) {
+        if (g_model_records[i].model == model) {
             g_model_records[i] = g_model_records[g_model_registry_count - 1];
-            g_model_records[g_model_registry_count - 1] = NULL;
+            memset(&g_model_records[g_model_registry_count - 1], 0, sizeof(RudyBitNetModelRecord));
             g_model_registry_count--;
             return true;
         }
@@ -237,9 +283,49 @@ static bool model_registry_remove_locked(const RudyBitNetModel* model) {
 bool rudy_bitnet_model_is_live(const RudyBitNetModel* model) {
     if (!model) return false;
     kv_quota_lock_acquire();
-    bool live = model_registry_contains_locked(model);
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
+    bool live = (rec != NULL && rec->state == RUDY_MODEL_STATE_ACTIVE);
     kv_quota_lock_release();
     return live;
+}
+
+static bool model_begin_borrow(const RudyBitNetModel* model) {
+    if (!model) return false;
+    kv_quota_lock_acquire();
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
+    if (!rec || rec->state != RUDY_MODEL_STATE_ACTIVE) {
+        kv_quota_lock_release();
+        return false;
+    }
+    rec->active_borrowers++;
+    kv_quota_lock_release();
+    return true;
+}
+
+static void model_end_borrow(const RudyBitNetModel* model) {
+    if (!model) return;
+    kv_quota_lock_acquire();
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
+    if (rec && rec->active_borrowers > 0) {
+        rec->active_borrowers--;
+    }
+    kv_quota_lock_release();
+}
+
+bool rudy_bitnet_model_borrow(const RudyBitNetModel* model) {
+    return model_begin_borrow(model);
+}
+
+void rudy_bitnet_model_unborrow(const RudyBitNetModel* model) {
+    model_end_borrow(model);
+}
+
+bool rudy_bitnet_kv_cache_acquire(RudyBitNetKVCache* kv) {
+    return kv_cache_begin_op(kv, true);
+}
+
+void rudy_bitnet_kv_cache_release(RudyBitNetKVCache* kv) {
+    kv_cache_end_op(kv);
 }
 
 static uint64_t g_process_kv_allocated_bytes = 0;
@@ -294,19 +380,48 @@ bool rudy_bitnet_reset_process_kv_accounting(void) {
     return true;
 }
 
-void rudy_bitnet_kv_cache_zero(RudyBitNetKVCache* kv) {
-    if (!kv) return;
+bool rudy_bitnet_kv_cache_zero_checked(RudyBitNetKVCache* kv) {
+    if (!kv) return false;
     kv_quota_lock_acquire();
-    bool is_live = (kv_registry_find_locked(kv) != NULL);
-    kv_quota_lock_release();
-    if (is_live) {
-        // Safe release before zeroing on live cache: avoids leaking pointers and quota reservation (P0-R1)
-        rudy_bitnet_kv_cache_free(kv);
+    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
+    if (rec) {
+        if (rec->in_use) {
+            // Cache is actively being used by another thread; refuse concurrent zero to prevent corruption & TOCTOU (P0-02)
+            kv_quota_lock_release();
+            return false;
+        }
+        rec->state = RUDY_KV_STATE_CLOSING;
+        uint64_t allocated = rec->allocated_bytes;
+        kv_registry_remove_locked(kv, NULL);
+        if (g_process_kv_allocated_bytes >= allocated) {
+            g_process_kv_allocated_bytes -= allocated;
+        } else {
+            g_process_kv_allocated_bytes = 0;
+        }
+        if (g_process_kv_active_caches > 0) {
+            g_process_kv_active_caches -= 1;
+        }
+        kv_quota_lock_release();
+
+        float* k = kv->k_data;
+        float* v = kv->v_data;
+        if (k) free(k);
+        if (v) free(v);
+        memset(kv, 0, sizeof(*kv));
+        return true;
     }
+    kv_quota_lock_release();
+
+    // Not registered: safe zeroing of uninitialized or raw stack memory
     memset(kv, 0, sizeof(*kv));
+    return true;
 }
 
-bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes) {
+void rudy_bitnet_kv_cache_zero(RudyBitNetKVCache* kv) {
+    rudy_bitnet_kv_cache_zero_checked(kv);
+}
+
+static bool kv_cache_init_internal(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes, bool is_heap) {
     if (!kv || max_seq_len == 0 || max_seq_len > RUDY_BITNET_CONTEXT_LENGTH) {
         return false;
     }
@@ -317,45 +432,64 @@ bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_le
         return false; // Exceeds caller or session memory budget cap
     }
 
-    // Check if kv is already a live allocated cache in the registry
+    // Atomic process-wide aggregate admission control check & reservation (P1-N6 / P1-R3)
+    float* old_k = NULL;
+    float* old_v = NULL;
     kv_quota_lock_acquire();
     RudyBitNetKVCacheRecord* existing = kv_registry_find_locked(kv);
     if (existing) {
-        if (existing->in_use && existing->owner_thread_id != get_current_thread_id()) {
-            // Cannot clobber or re-init a cache actively in use by another thread
+        if (existing->in_use) {
+            // Cannot clobber or re-init a cache actively in use (P0-02 / P1-R2)
             kv_quota_lock_release();
             return false;
         }
-        kv_quota_lock_release();
-        // Caller invoked first-init on an already live allocated cache.
-        // Safely free prior allocation first to conserve quota and prevent leaks (P0-R1).
-        rudy_bitnet_kv_cache_free(kv);
-    } else {
-        kv_quota_lock_release();
+        // Safely detach prior allocation atomically under lock to conserve quota and eliminate TOCTOU
+        uint64_t prior_allocated = existing->allocated_bytes;
+        if (g_process_kv_allocated_bytes >= prior_allocated) {
+            g_process_kv_allocated_bytes -= prior_allocated;
+        } else {
+            g_process_kv_allocated_bytes = 0;
+        }
+        if (g_process_kv_active_caches > 0) {
+            g_process_kv_active_caches -= 1;
+        }
+        kv_registry_remove_locked(kv, NULL);
+        old_k = kv->k_data;
+        old_v = kv->v_data;
+        kv->k_data = NULL;
+        kv->v_data = NULL;
+        kv->is_allocated = false;
     }
 
-    // Atomic process-wide aggregate admission control check & reservation (P1-N6 / P1-R3)
-    kv_quota_lock_acquire();
     // 1. Integer overflow defense
     if (required_bytes > UINT64_MAX - g_process_kv_allocated_bytes) {
         kv_quota_lock_release();
+        if (old_k) free(old_k);
+        if (old_v) free(old_v);
         return false;
     }
     // 2. Aggregate process quota check (safe default bounded quota)
     if (g_process_kv_max_quota_bytes > 0 &&
         g_process_kv_allocated_bytes + required_bytes > g_process_kv_max_quota_bytes) {
         kv_quota_lock_release();
+        if (old_k) free(old_k);
+        if (old_v) free(old_v);
         return false; // Exceeds process-wide aggregate KV memory quota
     }
     // 3. Active caches count overflow check
     if (g_process_kv_active_caches == UINT64_MAX) {
         kv_quota_lock_release();
+        if (old_k) free(old_k);
+        if (old_v) free(old_v);
         return false;
     }
     // Atomically reserve quota before allocating heap memory
     g_process_kv_allocated_bytes += required_bytes;
     g_process_kv_active_caches += 1;
     kv_quota_lock_release();
+
+    if (old_k) free(old_k);
+    if (old_v) free(old_v);
 
     uint64_t kv_dim = (uint64_t)RUDY_BITNET_KV_HEAD_COUNT * RUDY_BITNET_HEAD_DIM; // 640
     uint64_t total_elements = (uint64_t)RUDY_BITNET_LAYER_COUNT * max_seq_len * kv_dim;
@@ -383,7 +517,7 @@ bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_le
 
     // Register into live cache registry
     kv_quota_lock_acquire();
-    if (!kv_registry_insert_locked(kv, required_bytes)) {
+    if (!kv_registry_insert_locked(kv, required_bytes, is_heap)) {
         if (g_process_kv_allocated_bytes >= required_bytes) {
             g_process_kv_allocated_bytes -= required_bytes;
         } else {
@@ -411,14 +545,30 @@ bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_le
     return true;
 }
 
+bool rudy_bitnet_kv_cache_init_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes) {
+    return kv_cache_init_internal(kv, max_seq_len, max_budget_bytes, false);
+}
+
 bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
-    return rudy_bitnet_kv_cache_init_budget(kv, max_seq_len, RUDY_BITNET_KV_MAX_BUDGET_BYTES);
+    return kv_cache_init_internal(kv, max_seq_len, RUDY_BITNET_KV_MAX_BUDGET_BYTES, false);
 }
 
 bool rudy_bitnet_kv_cache_reinit_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes) {
     if (!kv) return false;
-    rudy_bitnet_kv_cache_free(kv);
-    return rudy_bitnet_kv_cache_init_budget(kv, max_seq_len, max_budget_bytes);
+    kv_quota_lock_acquire();
+    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
+    if (rec && rec->in_use) {
+        // Cache is actively in use; cannot reinit (P1-R2)
+        kv_quota_lock_release();
+        return false;
+    }
+    bool is_heap = rec ? rec->is_heap_allocated : false;
+    kv_quota_lock_release();
+
+    if (!rudy_bitnet_kv_cache_free_checked(kv)) {
+        if (rec) return false;
+    }
+    return kv_cache_init_internal(kv, max_seq_len, max_budget_bytes, is_heap);
 }
 
 bool rudy_bitnet_kv_cache_reinit(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
@@ -428,7 +578,7 @@ bool rudy_bitnet_kv_cache_reinit(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
 RudyBitNetKVCache* rudy_bitnet_kv_cache_create_budget(uint64_t max_seq_len, uint64_t max_budget_bytes) {
     RudyBitNetKVCache* kv = (RudyBitNetKVCache*)calloc(1, sizeof(RudyBitNetKVCache));
     if (!kv) return NULL;
-    if (!rudy_bitnet_kv_cache_init_budget(kv, max_seq_len, max_budget_bytes)) {
+    if (!kv_cache_init_internal(kv, max_seq_len, max_budget_bytes, true)) {
         free(kv);
         return NULL;
     }
@@ -439,10 +589,50 @@ RudyBitNetKVCache* rudy_bitnet_kv_cache_create(uint64_t max_seq_len) {
     return rudy_bitnet_kv_cache_create_budget(max_seq_len, RUDY_BITNET_KV_MAX_BUDGET_BYTES);
 }
 
+bool rudy_bitnet_kv_cache_destroy_checked(RudyBitNetKVCache* kv) {
+    if (!kv) return false;
+    kv_quota_lock_acquire();
+    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
+    if (!rec) {
+        // Not registered: safe no-op, never call free(kv) on arbitrary or uninitialized pointers
+        kv_quota_lock_release();
+        return false;
+    }
+    if (rec->in_use) {
+        // Cache is actively being used by another thread; refuse concurrent destroy to prevent use-after-free (P0-01)
+        kv_quota_lock_release();
+        return false;
+    }
+    bool is_heap = rec->is_heap_allocated;
+    rec->state = RUDY_KV_STATE_CLOSING;
+    uint64_t allocated = rec->allocated_bytes;
+    kv_registry_remove_locked(kv, NULL);
+    if (g_process_kv_allocated_bytes >= allocated) {
+        g_process_kv_allocated_bytes -= allocated;
+    } else {
+        g_process_kv_allocated_bytes = 0;
+    }
+    if (g_process_kv_active_caches > 0) {
+        g_process_kv_active_caches -= 1;
+    }
+    kv_quota_lock_release();
+
+    float* k = kv->k_data;
+    float* v = kv->v_data;
+    if (k) free(k);
+    if (v) free(v);
+
+    if (is_heap) {
+        free(kv);
+    } else {
+        // Stack or static storage: never free stack memory (P0-01)
+        memset(kv, 0, sizeof(*kv));
+    }
+    return true;
+}
+
 void rudy_bitnet_kv_cache_destroy(RudyBitNetKVCache* kv) {
-    if (!kv) return;
-    rudy_bitnet_kv_cache_free(kv);
-    free(kv);
+    rudy_bitnet_kv_cache_destroy_checked(kv);
 }
 
 bool rudy_bitnet_kv_cache_reset(RudyBitNetKVCache* kv) {
@@ -505,8 +695,8 @@ static void kv_cache_rollback_token(RudyBitNetKVCache* kv, uint64_t pos) {
     }
 }
 
-void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv) {
-    if (!kv) return;
+bool rudy_bitnet_kv_cache_free_checked(RudyBitNetKVCache* kv) {
+    if (!kv) return false;
 
     uint64_t allocated = 0;
     kv_quota_lock_acquire();
@@ -515,15 +705,16 @@ void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv) {
         // Not a registered live cache!
         // Idempotent safe no-op: never dereference uninitialized or garbage k_data/v_data (P0-R1)
         kv_quota_lock_release();
-        return;
+        return false;
     }
 
-    if (rec->in_use && rec->owner_thread_id != get_current_thread_id()) {
+    if (rec->in_use) {
         // Cache is actively being used by another thread; refuse concurrent free to prevent crash (P1-R2)
         kv_quota_lock_release();
-        return;
+        return false;
     }
 
+    rec->state = RUDY_KV_STATE_CLOSING;
     allocated = rec->allocated_bytes;
     kv_registry_remove_locked(kv, NULL);
 
@@ -537,59 +728,133 @@ void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv) {
     }
     kv_quota_lock_release();
 
-    if (kv->k_data) {
-        free(kv->k_data);
-        kv->k_data = NULL;
-    }
-    if (kv->v_data) {
-        free(kv->v_data);
-        kv->v_data = NULL;
-    }
+    float* k = kv->k_data;
+    float* v = kv->v_data;
+    kv->k_data = NULL;
+    kv->v_data = NULL;
     kv->max_seq_len = 0;
     kv->current_len = 0;
     kv->allocated_bytes = 0;
     kv->max_budget_bytes = 0;
     kv->is_allocated = false;
+
+    if (k) free(k);
+    if (v) free(v);
+    return true;
+}
+
+void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv) {
+    rudy_bitnet_kv_cache_free_checked(kv);
 }
 
 void rudy_bitnet_model_init(RudyBitNetModel* model) {
     if (!model) return;
     kv_quota_lock_acquire();
-    bool is_live = model_registry_contains_locked(model);
-    kv_quota_lock_release();
-    if (is_live) {
-        // Cleanly unbind and free already bound model before resetting struct (P0-R1)
-        rudy_bitnet_model_free(model);
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
+    if (rec) {
+        if (rec->active_borrowers > 0) {
+            // Cannot re-init / wipe model actively in use by inference threads (fail closed)
+            kv_quota_lock_release();
+            return;
+        }
+        bool was_active = (rec->state == RUDY_MODEL_STATE_ACTIVE);
+        rec->state = RUDY_MODEL_STATE_CLOSING;
+        model_registry_remove_locked(model);
+        kv_quota_lock_release();
+        if (was_active) {
+            rudy_native_model_unbind(&model->base);
+        }
+    } else {
+        kv_quota_lock_release();
     }
     memset(model, 0, sizeof(*model));
 }
 
 RudyBitNetModel* rudy_bitnet_model_create(void) {
     RudyBitNetModel* m = (RudyBitNetModel*)calloc(1, sizeof(RudyBitNetModel));
+    if (!m) return NULL;
+    kv_quota_lock_acquire();
+    model_registry_insert_locked(m, true, RUDY_MODEL_STATE_CREATED);
+    kv_quota_lock_release();
     return m;
 }
 
+bool rudy_bitnet_model_destroy_checked(RudyBitNetModel* model) {
+    if (!model) return false;
+    kv_quota_lock_acquire();
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
+    if (!rec) {
+        // Never registered: do NOT call free() on uninitialized or alien pointer (P0-03)
+        kv_quota_lock_release();
+        return false;
+    }
+    if (rec->active_borrowers > 0) {
+        // Model in use by inference thread! Refuse destroy (fail closed)
+        kv_quota_lock_release();
+        return false;
+    }
+    bool is_heap = rec->is_heap_allocated;
+    bool was_active = (rec->state == RUDY_MODEL_STATE_ACTIVE);
+    rec->state = RUDY_MODEL_STATE_CLOSING;
+    model_registry_remove_locked(model);
+    kv_quota_lock_release();
+
+    if (was_active) {
+        rudy_native_model_unbind(&model->base);
+    }
+    if (is_heap) {
+        free(model);
+    } else {
+        memset(model, 0, sizeof(*model));
+    }
+    return true;
+}
+
 void rudy_bitnet_model_destroy(RudyBitNetModel* model) {
-    if (!model) return;
-    rudy_bitnet_model_free(model);
-    free(model);
+    rudy_bitnet_model_destroy_checked(model);
 }
 
 bool rudy_bitnet_model_reload(const char* path, RudyBitNetModel* model) {
     if (!path || !path[0] || !model) return false;
-    rudy_bitnet_model_free(model);
+    kv_quota_lock_acquire();
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
+    if (rec && rec->active_borrowers > 0) {
+        // Borrowed model cannot be reloaded (fail closed)
+        kv_quota_lock_release();
+        return false;
+    }
+    kv_quota_lock_release();
     return rudy_bitnet_model_load(path, model);
+}
+
+static void model_load_cleanup_partial(RudyBitNetModel* model) {
+    if (!model) return;
+    rudy_native_model_unbind(&model->base);
+    memset(model, 0, sizeof(*model));
 }
 
 bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
     if (!path || !path[0] || !model) return false;
 
     kv_quota_lock_acquire();
-    bool is_live = model_registry_contains_locked(model);
-    kv_quota_lock_release();
-    if (is_live) {
-        // Model was already bound: cleanly unbind previous model before loading new one (P0-R1)
-        rudy_bitnet_model_free(model);
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
+    bool is_heap = false;
+    if (rec) {
+        if (rec->active_borrowers > 0) {
+            // Cannot reload while borrowed by inference threads (fail closed)
+            kv_quota_lock_release();
+            return false;
+        }
+        is_heap = rec->is_heap_allocated;
+        bool was_active = (rec->state == RUDY_MODEL_STATE_ACTIVE);
+        rec->state = RUDY_MODEL_STATE_CLOSING;
+        model_registry_remove_locked(model);
+        kv_quota_lock_release();
+        if (was_active) {
+            rudy_native_model_unbind(&model->base);
+        }
+    } else {
+        kv_quota_lock_release();
     }
     memset(model, 0, sizeof(*model));
 
@@ -602,46 +867,46 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
 
     // Strict schema invariants: GGUF architecture metadata (P1-N4)
     if (strcmp(reg->architecture, "bitnet-b1.58") != 0) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     if (reg->block_count != RUDY_BITNET_LAYER_COUNT) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     if (reg->context_length != RUDY_BITNET_CONTEXT_LENGTH) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     if (reg->embedding_length != RUDY_BITNET_EMBEDDING_DIM) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     if (model->base.embedding_dim != RUDY_BITNET_EMBEDDING_DIM ||
         model->base.vocab_size != RUDY_BITNET_VOCAB_SIZE) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     if (reg->feed_forward_length != RUDY_BITNET_FFN_DIM) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     if (reg->head_count != RUDY_BITNET_HEAD_COUNT ||
         reg->head_count_kv != RUDY_BITNET_KV_HEAD_COUNT) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     // Mandatory RoPE & RMS metadata policy (P1-R4)
     if (reg->rope_dimension_count != RUDY_BITNET_HEAD_DIM) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     if (reg->rope_freq_base <= 0.0f || fabsf(reg->rope_freq_base - RUDY_BITNET_ROPE_FREQ_BASE) > 1.0f) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
     if (reg->layer_norm_rms_epsilon <= 0.0f || fabsf(reg->layer_norm_rms_epsilon - RUDY_BITNET_RMS_EPS) > 1e-6f) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
 
@@ -653,13 +918,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
         model->base.token_embd_view.desc->dims[1] != RUDY_BITNET_VOCAB_SIZE ||
         model->base.token_embd_view.desc->quant_type != RUDY_NATIVE_QUANT_F16 ||
         model->base.token_embd_view.byte_length < (size_t)RUDY_BITNET_EMBEDDING_DIM * RUDY_BITNET_VOCAB_SIZE * sizeof(uint16_t)) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
 
     // Tied LM Head invariant: must be tied token_embd, standalone output.weight must NOT exist
     if (!model->base.has_tied_lm_head || rudy_native_registry_find(reg, "output.weight") != NULL) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
 
@@ -670,7 +935,7 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
         model->base.output_norm_view.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
         model->base.output_norm_view.desc->quant_type != RUDY_NATIVE_QUANT_F32 ||
         model->base.output_norm_view.byte_length < (size_t)RUDY_BITNET_EMBEDDING_DIM * sizeof(float)) {
-        rudy_bitnet_model_free(model);
+        model_load_cleanup_partial(model);
         return false;
     }
 
@@ -690,7 +955,7 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->attn_norm.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
             layer->attn_norm.desc->quant_type != RUDY_NATIVE_QUANT_F32 ||
             layer->attn_norm.byte_length < (size_t)RUDY_BITNET_EMBEDDING_DIM * sizeof(float)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -703,13 +968,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->attn_q.desc->dims[1] != RUDY_BITNET_EMBEDDING_DIM ||
             layer->attn_q.desc->quant_type != RUDY_NATIVE_QUANT_I2_S ||
             (uint64_t)layer->attn_q.byte_length < q_span) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
         if (!rudy_native_scalar_i2_s_get_scale_checked(
                 layer->attn_q.data_ptr, layer->attn_q.byte_length,
                 RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_q)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -722,13 +987,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->attn_k.desc->dims[1] != 640 ||
             layer->attn_k.desc->quant_type != RUDY_NATIVE_QUANT_I2_S ||
             (uint64_t)layer->attn_k.byte_length < k_span) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
         if (!rudy_native_scalar_i2_s_get_scale_checked(
                 layer->attn_k.data_ptr, layer->attn_k.byte_length,
                 640, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_k)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -740,13 +1005,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->attn_v.desc->dims[1] != 640 ||
             layer->attn_v.desc->quant_type != RUDY_NATIVE_QUANT_I2_S ||
             (uint64_t)layer->attn_v.byte_length < k_span) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
         if (!rudy_native_scalar_i2_s_get_scale_checked(
                 layer->attn_v.data_ptr, layer->attn_v.byte_length,
                 640, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_v)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -757,7 +1022,7 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->attn_sub_norm.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
             layer->attn_sub_norm.desc->quant_type != RUDY_NATIVE_QUANT_F32 ||
             layer->attn_sub_norm.byte_length < (size_t)RUDY_BITNET_EMBEDDING_DIM * sizeof(float)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -769,13 +1034,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->attn_output.desc->dims[1] != RUDY_BITNET_EMBEDDING_DIM ||
             layer->attn_output.desc->quant_type != RUDY_NATIVE_QUANT_I2_S ||
             (uint64_t)layer->attn_output.byte_length < q_span) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
         if (!rudy_native_scalar_i2_s_get_scale_checked(
                 layer->attn_output.data_ptr, layer->attn_output.byte_length,
                 RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_output)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -786,7 +1051,7 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->ffn_norm.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
             layer->ffn_norm.desc->quant_type != RUDY_NATIVE_QUANT_F32 ||
             layer->ffn_norm.byte_length < (size_t)RUDY_BITNET_EMBEDDING_DIM * sizeof(float)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -799,13 +1064,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->ffn_gate.desc->dims[1] != RUDY_BITNET_FFN_DIM ||
             layer->ffn_gate.desc->quant_type != RUDY_NATIVE_QUANT_I2_S ||
             (uint64_t)layer->ffn_gate.byte_length < gate_span) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
         if (!rudy_native_scalar_i2_s_get_scale_checked(
                 layer->ffn_gate.data_ptr, layer->ffn_gate.byte_length,
                 RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_gate)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -817,13 +1082,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->ffn_up.desc->dims[1] != RUDY_BITNET_FFN_DIM ||
             layer->ffn_up.desc->quant_type != RUDY_NATIVE_QUANT_I2_S ||
             (uint64_t)layer->ffn_up.byte_length < gate_span) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
         if (!rudy_native_scalar_i2_s_get_scale_checked(
                 layer->ffn_up.data_ptr, layer->ffn_up.byte_length,
                 RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_up)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -834,7 +1099,7 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->ffn_sub_norm.desc->dims[0] != RUDY_BITNET_FFN_DIM ||
             layer->ffn_sub_norm.desc->quant_type != RUDY_NATIVE_QUANT_F32 ||
             layer->ffn_sub_norm.byte_length < (size_t)RUDY_BITNET_FFN_DIM * sizeof(float)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -847,13 +1112,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
             layer->ffn_down.desc->dims[1] != RUDY_BITNET_EMBEDDING_DIM ||
             layer->ffn_down.desc->quant_type != RUDY_NATIVE_QUANT_I2_S ||
             (uint64_t)layer->ffn_down.byte_length < down_span) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
         if (!rudy_native_scalar_i2_s_get_scale_checked(
                 layer->ffn_down.data_ptr, layer->ffn_down.byte_length,
                 RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_FFN_DIM, &layer->scale_down)) {
-            rudy_bitnet_model_free(model);
+            model_load_cleanup_partial(model);
             return false;
         }
 
@@ -863,23 +1128,40 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
     model->is_fully_bound = true;
     model->base.capability_status = RUDY_NATIVE_CAP_FORWARD_READY;
 
-    // Register model in live models registry (P0-R1)
+    // Register model in live models registry (P0-R1 / R4.2)
     kv_quota_lock_acquire();
-    model_registry_insert_locked(model);
+    model_registry_insert_locked(model, is_heap, RUDY_MODEL_STATE_ACTIVE);
     kv_quota_lock_release();
 
     return true;
 }
 
-void rudy_bitnet_model_free(RudyBitNetModel* model) {
-    if (!model) return;
+bool rudy_bitnet_model_free_checked(RudyBitNetModel* model) {
+    if (!model) return false;
     kv_quota_lock_acquire();
-    bool is_live = model_registry_remove_locked(model);
-    kv_quota_lock_release();
-    if (is_live || model->base.mapped_file.address != NULL) {
-        rudy_native_model_unbind(&model->base);
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
+    if (!rec || rec->state != RUDY_MODEL_STATE_ACTIVE) {
+        // Never registered / not live: safe fail-closed no-op (P0-03)
+        // NEVER inspect model->base.mapped_file.address on uninitialized/poison memory!
+        kv_quota_lock_release();
+        return false;
     }
+    if (rec->active_borrowers > 0) {
+        // Model is actively in use by inference thread(s); refuse concurrent free
+        kv_quota_lock_release();
+        return false;
+    }
+    rec->state = RUDY_MODEL_STATE_CLOSING;
+    model_registry_remove_locked(model);
+    kv_quota_lock_release();
+
+    rudy_native_model_unbind(&model->base);
     memset(model, 0, sizeof(*model));
+    return true;
+}
+
+void rudy_bitnet_model_free(RudyBitNetModel* model) {
+    rudy_bitnet_model_free_checked(model);
 }
 
 bool rudy_bitnet_bitlinear_checked(const RudyNativeTensorView* weight_view,
@@ -1032,31 +1314,46 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
     if (mode != RUDY_BITLINEAR_F32 && mode != RUDY_BITLINEAR_I8_S) {
         return false;
     }
+
+    if (!model_begin_borrow(model)) {
+        return false;
+    }
+
     const RudyBitNetLayerWeights* layer = &model->layers[layer_idx];
-    if (!layer->is_valid) return false;
+    if (!layer->is_valid) {
+        model_end_borrow(model);
+        return false;
+    }
 
     // KV Cache sequence & per-cache reentrant operation guard (P1-N3 / P1-R2)
     if (kv) {
         if (!kv_cache_begin_op(kv, true)) {
+            model_end_borrow(model);
             return false;
         }
         if (!kv->is_allocated || !kv->k_data || !kv->v_data || kv->max_seq_len == 0) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false;
         }
         if (pos >= kv->max_seq_len) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false;
         }
         // Strict sequential entry invariant: pos must match current_len exactly
         // Rejects both skipped positions (pos > current_len) and stale overwrites (pos < current_len)
         if (pos != kv->current_len) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false;
         }
     } else {
         // kv == NULL fallback only valid for single-token pos 0
-        if (pos != 0) return false;
+        if (pos != 0) {
+            model_end_borrow(model);
+            return false;
+        }
     }
 
     bool success = false;
@@ -1235,6 +1532,7 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
     if (kv) {
         kv_cache_end_op(kv);
     }
+    model_end_borrow(model);
     return success;
 }
 
@@ -1249,30 +1547,40 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
     if (token_id >= RUDY_BITNET_VOCAB_SIZE) return false;
     if (mode != RUDY_BITLINEAR_F32 && mode != RUDY_BITLINEAR_I8_S) return false;
 
+    if (!model_begin_borrow(model)) {
+        return false;
+    }
+
     // Strict sequential position and KV integrity contract (P1-R2)
     if (kv) {
         if (!kv_cache_begin_op(kv, true)) {
+            model_end_borrow(model);
             return false;
         }
         if (!kv->is_allocated || !kv->k_data || !kv->v_data || kv->max_seq_len == 0) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false;
         }
         if (pos != kv->current_len) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false; // Strict sequential contract: reject skipped positions or accidental overwrites
         }
         if (pos >= kv->max_seq_len) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false; // Exceeds allocated context capacity
         }
     } else if (pos != 0) {
+        model_end_borrow(model);
         return false;
     }
 
     // 1. Lookup embedding for token_id
     if (!rudy_native_lookup_embedding(&model->base, token_id, scratch->hidden_in, RUDY_BITNET_EMBEDDING_DIM)) {
         if (kv) kv_cache_end_op(kv);
+        model_end_borrow(model);
         return false;
     }
 
@@ -1287,6 +1595,7 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
                 kv_cache_rollback_token(kv, pos);
                 kv_cache_end_op(kv);
             }
+            model_end_borrow(model);
             return false;
         }
         // Ping-pong buffers
@@ -1305,6 +1614,7 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
             kv_cache_rollback_token(kv, pos);
             kv_cache_end_op(kv);
         }
+        model_end_borrow(model);
         return false;
     }
 
@@ -1318,6 +1628,7 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
                 kv_cache_rollback_token(kv, pos);
                 kv_cache_end_op(kv);
             }
+            model_end_borrow(model);
             return false;
         }
     }
@@ -1327,7 +1638,7 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
         kv->current_len = pos + 1;
         kv_cache_end_op(kv);
     }
-
+    model_end_borrow(model);
     return true;
 }
 
@@ -1345,21 +1656,29 @@ bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
         return false;
     }
 
+    if (!model_begin_borrow(model)) {
+        return false;
+    }
+
     // Cache initial state guard: prefill must start with a clean cache at pos 0
     if (kv) {
         if (!kv_cache_begin_op(kv, true)) {
+            model_end_borrow(model);
             return false;
         }
         if (!kv->is_allocated || !kv->k_data || !kv->v_data || kv->max_seq_len == 0) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false;
         }
         if (kv->current_len != 0) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false; // Reject non-empty KV cache to prevent silent corruption/overwrite
         }
         if (n_tokens > kv->max_seq_len) {
             kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false;
         }
     }
@@ -1369,6 +1688,7 @@ bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
         int32_t tok = tokens[t];
         if (tok < 0 || (uint64_t)tok >= RUDY_BITNET_VOCAB_SIZE) {
             if (kv) kv_cache_end_op(kv);
+            model_end_borrow(model);
             return false;
         }
     }
@@ -1383,6 +1703,7 @@ bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
                 rudy_bitnet_kv_cache_reset(kv);
                 kv_cache_end_op(kv);
             }
+            model_end_borrow(model);
             return false;
         }
     }
@@ -1390,5 +1711,6 @@ bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
     if (kv) {
         kv_cache_end_op(kv);
     }
+    model_end_borrow(model);
     return true;
 }
