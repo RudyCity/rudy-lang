@@ -60,7 +60,9 @@ static uint64_t get_current_thread_id(void) {
 typedef enum RudyKVLifeState {
     RUDY_KV_STATE_UNREGISTERED = 0,
     RUDY_KV_STATE_ACTIVE = 1,
-    RUDY_KV_STATE_CLOSING = 2
+    RUDY_KV_STATE_CLOSING = 2,
+    RUDY_KV_STATE_INITIALIZING = 3,
+    RUDY_KV_STATE_EMPTY = 4
 } RudyKVLifeState;
 
 typedef struct RudyBitNetKVCacheRecord {
@@ -93,18 +95,7 @@ static RudyBitNetKVCacheRecord* kv_registry_find_locked(const RudyBitNetKVCache*
 }
 
 static bool kv_registry_insert_locked(RudyBitNetKVCache* kv, uint64_t allocated_bytes, bool is_heap_allocated) {
-    for (size_t i = 0; i < g_kv_registry_count; ++i) {
-        if (g_kv_records[i].kv == kv) {
-            g_kv_records[i].allocated_bytes = allocated_bytes;
-            g_kv_records[i].owner_thread_id = 0;
-            g_kv_records[i].reentrancy_depth = 0;
-            g_kv_records[i].state = RUDY_KV_STATE_ACTIVE;
-            g_kv_records[i].in_use = false;
-            g_kv_records[i].is_heap_allocated = is_heap_allocated;
-            g_kv_records[i].generation = ++g_kv_generation_seq;
-            return true;
-        }
-    }
+    if (kv_registry_find_locked(kv)) return false; // No re-publish of a live record.
     if (g_kv_registry_count >= g_kv_registry_capacity) {
         size_t new_cap = g_kv_registry_capacity * 2;
         RudyBitNetKVCacheRecord* new_arr = NULL;
@@ -206,7 +197,8 @@ typedef enum RudyModelLifeState {
     RUDY_MODEL_STATE_UNREGISTERED = 0,
     RUDY_MODEL_STATE_CREATED = 1,
     RUDY_MODEL_STATE_ACTIVE = 2,
-    RUDY_MODEL_STATE_CLOSING = 3
+    RUDY_MODEL_STATE_CLOSING = 3,
+    RUDY_MODEL_STATE_LOADING = 4
 } RudyModelLifeState;
 
 typedef struct RudyBitNetModelRecord {
@@ -236,15 +228,7 @@ static RudyBitNetModelRecord* model_registry_find_locked(const RudyBitNetModel* 
 }
 
 static bool model_registry_insert_locked(RudyBitNetModel* model, bool is_heap_allocated, RudyModelLifeState state) {
-    for (size_t i = 0; i < g_model_registry_count; ++i) {
-        if (g_model_records[i].model == model) {
-            g_model_records[i].active_borrowers = 0;
-            g_model_records[i].state = (uint32_t)state;
-            g_model_records[i].is_heap_allocated = is_heap_allocated;
-            g_model_records[i].generation = ++g_model_generation_seq;
-            return true;
-        }
-    }
+    if (model_registry_find_locked(model)) return false; // Existing generation must never be silently replaced.
     if (g_model_registry_count >= g_model_registry_capacity) {
         size_t new_cap = g_model_registry_capacity * 2;
         RudyBitNetModelRecord* new_arr = NULL;
@@ -380,40 +364,59 @@ bool rudy_bitnet_reset_process_kv_accounting(void) {
     return true;
 }
 
-bool rudy_bitnet_kv_cache_zero_checked(RudyBitNetKVCache* kv) {
+/* CLOSING remains visible while allocation buffers are reclaimed. */
+static void kv_cache_finish_close(RudyBitNetKVCache* kv, uint64_t generation) {
+    kv_quota_lock_acquire();
+    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
+    if (rec && rec->generation == generation && rec->state == RUDY_KV_STATE_CLOSING) {
+        if (rec->is_heap_allocated) {
+            rec->state = RUDY_KV_STATE_EMPTY; // Keep object provenance for destroy().
+        } else {
+            kv_registry_remove_locked(kv, NULL);
+        }
+    }
+    kv_quota_lock_release();
+}
+
+static bool kv_cache_close_buffers(RudyBitNetKVCache* kv) {
     if (!kv) return false;
     kv_quota_lock_acquire();
     RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
-    if (rec) {
-        if (rec->in_use) {
-            // Cache is actively being used by another thread; refuse concurrent zero to prevent corruption & TOCTOU (P0-02)
-            kv_quota_lock_release();
-            return false;
-        }
-        rec->state = RUDY_KV_STATE_CLOSING;
-        uint64_t allocated = rec->allocated_bytes;
-        kv_registry_remove_locked(kv, NULL);
-        if (g_process_kv_allocated_bytes >= allocated) {
-            g_process_kv_allocated_bytes -= allocated;
-        } else {
-            g_process_kv_allocated_bytes = 0;
-        }
-        if (g_process_kv_active_caches > 0) {
-            g_process_kv_active_caches -= 1;
-        }
+    if (!rec || rec->in_use || rec->state != RUDY_KV_STATE_ACTIVE) {
         kv_quota_lock_release();
-
-        float* k = kv->k_data;
-        float* v = kv->v_data;
-        if (k) free(k);
-        if (v) free(v);
-        memset(kv, 0, sizeof(*kv));
-        return true;
+        return false;
     }
-    kv_quota_lock_release();
-
-    // Not registered: safe zeroing of uninitialized or raw stack memory
+    rec->state = RUDY_KV_STATE_CLOSING;
+    uint64_t gen = rec->generation;
+    uint64_t bytes = rec->allocated_bytes;
+    float* old_k = kv->k_data;
+    float* old_v = kv->v_data;
+    rec->allocated_bytes = 0;
+    // Detach the object while serialized, before the CLOSING record is finalized.
     memset(kv, 0, sizeof(*kv));
+    g_process_kv_allocated_bytes -= bytes;
+    g_process_kv_active_caches--;
+    kv_quota_lock_release();
+    free(old_k);
+    free(old_v);
+    kv_cache_finish_close(kv, gen);
+    return true;
+}
+
+bool rudy_bitnet_kv_cache_zero_checked(RudyBitNetKVCache* kv) {
+    if (!kv) return false;
+    if (kv_cache_close_buffers(kv)) return true;
+    kv_quota_lock_acquire();
+    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
+    if (rec) {
+        // EMPTY heap objects retain their registry handle and can be destroyed.
+        bool ok = rec->state == RUDY_KV_STATE_EMPTY;
+        kv_quota_lock_release();
+        return ok;
+    }
+    // A brand-new caller-owned raw object must have exclusive first-use ownership.
+    memset(kv, 0, sizeof(*kv));
+    kv_quota_lock_release();
     return true;
 }
 
@@ -421,127 +424,90 @@ void rudy_bitnet_kv_cache_zero(RudyBitNetKVCache* kv) {
     rudy_bitnet_kv_cache_zero_checked(kv);
 }
 
-static bool kv_cache_init_internal(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes, bool is_heap) {
-    if (!kv || max_seq_len == 0 || max_seq_len > RUDY_BITNET_CONTEXT_LENGTH) {
-        return false;
-    }
-
-    uint64_t budget = max_budget_bytes > 0 ? max_budget_bytes : RUDY_BITNET_KV_MAX_BUDGET_BYTES;
-    uint64_t required_bytes = max_seq_len * RUDY_BITNET_KV_BYTES_PER_TOKEN;
-    if (required_bytes > budget) {
-        return false; // Exceeds caller or session memory budget cap
-    }
-
-    // Atomic process-wide aggregate admission control check & reservation (P1-N6 / P1-R3)
+static bool kv_cache_init_internal(RudyBitNetKVCache* kv, uint64_t max_seq_len,
+                                   uint64_t max_budget_bytes, bool is_heap) {
+    if (!kv || max_seq_len == 0 || max_seq_len > RUDY_BITNET_CONTEXT_LENGTH) return false;
+    uint64_t budget = max_budget_bytes ? max_budget_bytes : RUDY_BITNET_KV_MAX_BUDGET_BYTES;
+    uint64_t needed = max_seq_len * RUDY_BITNET_KV_BYTES_PER_TOKEN;
+    if (needed > budget) return false;
     float* old_k = NULL;
     float* old_v = NULL;
+    uint64_t generation = 0;
     kv_quota_lock_acquire();
-    RudyBitNetKVCacheRecord* existing = kv_registry_find_locked(kv);
-    if (existing) {
-        if (existing->in_use) {
-            // Cannot clobber or re-init a cache actively in use (P0-02 / P1-R2)
+    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
+    if (rec && (rec->in_use || (rec->state != RUDY_KV_STATE_ACTIVE &&
+                               rec->state != RUDY_KV_STATE_EMPTY))) {
+        kv_quota_lock_release();
+        return false;
+    }
+    uint64_t prior = (rec && rec->state == RUDY_KV_STATE_ACTIVE) ? rec->allocated_bytes : 0;
+    uint64_t remaining = g_process_kv_allocated_bytes - prior;
+    if (needed > UINT64_MAX - remaining ||
+        remaining + needed > g_process_kv_max_quota_bytes ||
+        (prior == 0 && g_process_kv_active_caches == UINT64_MAX)) {
+        kv_quota_lock_release();
+        return false;
+    }
+    if (!rec) {
+        if (!kv_registry_insert_locked(kv, 0, is_heap)) {
             kv_quota_lock_release();
             return false;
         }
-        // Safely detach prior allocation atomically under lock to conserve quota and eliminate TOCTOU
-        uint64_t prior_allocated = existing->allocated_bytes;
-        if (g_process_kv_allocated_bytes >= prior_allocated) {
-            g_process_kv_allocated_bytes -= prior_allocated;
-        } else {
-            g_process_kv_allocated_bytes = 0;
+        rec = kv_registry_find_locked(kv);
+    } else {
+        // Do not lose heap-ownership when public first-init is called on a heap object.
+        is_heap = is_heap || rec->is_heap_allocated;
+        if (prior) {
+            old_k = kv->k_data;
+            old_v = kv->v_data;
         }
-        if (g_process_kv_active_caches > 0) {
-            g_process_kv_active_caches -= 1;
-        }
-        kv_registry_remove_locked(kv, NULL);
-        old_k = kv->k_data;
-        old_v = kv->v_data;
-        kv->k_data = NULL;
-        kv->v_data = NULL;
-        kv->is_allocated = false;
     }
-
-    // 1. Integer overflow defense
-    if (required_bytes > UINT64_MAX - g_process_kv_allocated_bytes) {
-        kv_quota_lock_release();
-        if (old_k) free(old_k);
-        if (old_v) free(old_v);
-        return false;
-    }
-    // 2. Aggregate process quota check (safe default bounded quota)
-    if (g_process_kv_max_quota_bytes > 0 &&
-        g_process_kv_allocated_bytes + required_bytes > g_process_kv_max_quota_bytes) {
-        kv_quota_lock_release();
-        if (old_k) free(old_k);
-        if (old_v) free(old_v);
-        return false; // Exceeds process-wide aggregate KV memory quota
-    }
-    // 3. Active caches count overflow check
-    if (g_process_kv_active_caches == UINT64_MAX) {
-        kv_quota_lock_release();
-        if (old_k) free(old_k);
-        if (old_v) free(old_v);
-        return false;
-    }
-    // Atomically reserve quota before allocating heap memory
-    g_process_kv_allocated_bytes += required_bytes;
-    g_process_kv_active_caches += 1;
+    rec->is_heap_allocated = is_heap;
+    rec->state = RUDY_KV_STATE_INITIALIZING;
+    rec->allocated_bytes = needed;
+    generation = rec->generation;
+    g_process_kv_allocated_bytes = remaining + needed;
+    if (!prior) ++g_process_kv_active_caches;
+    // A partially allocated record is *not* observable as ACTIVE.
+    memset(kv, 0, sizeof(*kv));
     kv_quota_lock_release();
 
-    if (old_k) free(old_k);
-    if (old_v) free(old_v);
-
-    uint64_t kv_dim = (uint64_t)RUDY_BITNET_KV_HEAD_COUNT * RUDY_BITNET_HEAD_DIM; // 640
-    uint64_t total_elements = (uint64_t)RUDY_BITNET_LAYER_COUNT * max_seq_len * kv_dim;
-
-    float* k_data = (float*)calloc(total_elements, sizeof(float));
-    float* v_data = (float*)calloc(total_elements, sizeof(float));
-    if (!k_data || !v_data) {
-        // Rollback quota reservation on heap allocation failure
+    free(old_k);
+    free(old_v);
+    uint64_t elements = (uint64_t)RUDY_BITNET_LAYER_COUNT * max_seq_len *
+                        RUDY_BITNET_KV_HEAD_COUNT * RUDY_BITNET_HEAD_DIM;
+    float* k = (float*)calloc((size_t)elements, sizeof(float));
+    float* v = (float*)calloc((size_t)elements, sizeof(float));
+    if (!k || !v) {
+        free(k); free(v);
         kv_quota_lock_acquire();
-        if (g_process_kv_allocated_bytes >= required_bytes) {
-            g_process_kv_allocated_bytes -= required_bytes;
-        } else {
-            g_process_kv_allocated_bytes = 0;
-        }
-        if (g_process_kv_active_caches > 0) {
-            g_process_kv_active_caches -= 1;
+        rec = kv_registry_find_locked(kv);
+        if (rec && rec->generation == generation && rec->state == RUDY_KV_STATE_INITIALIZING) {
+            g_process_kv_allocated_bytes -= needed;
+            --g_process_kv_active_caches;
+            rec->allocated_bytes = 0;
+            if (rec->is_heap_allocated) rec->state = RUDY_KV_STATE_EMPTY;
+            else kv_registry_remove_locked(kv, NULL);
         }
         kv_quota_lock_release();
-
-        if (k_data) free(k_data);
-        if (v_data) free(v_data);
-        memset(kv, 0, sizeof(*kv));
         return false;
     }
-
-    // Register into live cache registry
     kv_quota_lock_acquire();
-    if (!kv_registry_insert_locked(kv, required_bytes, is_heap)) {
-        if (g_process_kv_allocated_bytes >= required_bytes) {
-            g_process_kv_allocated_bytes -= required_bytes;
-        } else {
-            g_process_kv_allocated_bytes = 0;
-        }
-        if (g_process_kv_active_caches > 0) {
-            g_process_kv_active_caches -= 1;
-        }
+    rec = kv_registry_find_locked(kv);
+    if (!rec || rec->generation != generation || rec->state != RUDY_KV_STATE_INITIALIZING) {
         kv_quota_lock_release();
-
-        free(k_data);
-        free(v_data);
-        memset(kv, 0, sizeof(*kv));
-        return false;
+        free(k); free(v);
+        return false; // Defensive invariant: no other lifecycle may revoke this reservation.
     }
-    kv_quota_lock_release();
-
-    kv->k_data = k_data;
-    kv->v_data = v_data;
+    kv->k_data = k;
+    kv->v_data = v;
     kv->max_seq_len = max_seq_len;
     kv->current_len = 0;
-    kv->allocated_bytes = required_bytes;
+    kv->allocated_bytes = needed;
     kv->max_budget_bytes = budget;
     kv->is_allocated = true;
+    rec->state = RUDY_KV_STATE_ACTIVE; // Publish only AFTER fields are complete.
+    kv_quota_lock_release();
     return true;
 }
 
@@ -554,21 +520,8 @@ bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
 }
 
 bool rudy_bitnet_kv_cache_reinit_budget(RudyBitNetKVCache* kv, uint64_t max_seq_len, uint64_t max_budget_bytes) {
-    if (!kv) return false;
-    kv_quota_lock_acquire();
-    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
-    if (rec && rec->in_use) {
-        // Cache is actively in use; cannot reinit (P1-R2)
-        kv_quota_lock_release();
-        return false;
-    }
-    bool is_heap = rec ? rec->is_heap_allocated : false;
-    kv_quota_lock_release();
-
-    if (!rudy_bitnet_kv_cache_free_checked(kv)) {
-        if (rec) return false;
-    }
-    return kv_cache_init_internal(kv, max_seq_len, max_budget_bytes, is_heap);
+    // Single lifecycle transaction in kv_cache_init_internal; no check/unlock/free gap.
+    return kv_cache_init_internal(kv, max_seq_len, max_budget_bytes, false);
 }
 
 bool rudy_bitnet_kv_cache_reinit(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
@@ -579,6 +532,10 @@ RudyBitNetKVCache* rudy_bitnet_kv_cache_create_budget(uint64_t max_seq_len, uint
     RudyBitNetKVCache* kv = (RudyBitNetKVCache*)calloc(1, sizeof(RudyBitNetKVCache));
     if (!kv) return NULL;
     if (!kv_cache_init_internal(kv, max_seq_len, max_budget_bytes, true)) {
+        kv_quota_lock_acquire();
+        RudyBitNetKVCacheRecord* failed = kv_registry_find_locked(kv);
+        if (failed && failed->state == RUDY_KV_STATE_EMPTY) kv_registry_remove_locked(kv, NULL);
+        kv_quota_lock_release();
         free(kv);
         return NULL;
     }
@@ -593,41 +550,32 @@ bool rudy_bitnet_kv_cache_destroy_checked(RudyBitNetKVCache* kv) {
     if (!kv) return false;
     kv_quota_lock_acquire();
     RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
-    if (!rec) {
-        // Not registered: safe no-op, never call free(kv) on arbitrary or uninitialized pointers
+    if (!rec || rec->in_use ||
+        (rec->state != RUDY_KV_STATE_ACTIVE && rec->state != RUDY_KV_STATE_EMPTY)) {
         kv_quota_lock_release();
         return false;
     }
-    if (rec->in_use) {
-        // Cache is actively being used by another thread; refuse concurrent destroy to prevent use-after-free (P0-01)
-        kv_quota_lock_release();
-        return false;
-    }
-    bool is_heap = rec->is_heap_allocated;
-    rec->state = RUDY_KV_STATE_CLOSING;
+    bool heap = rec->is_heap_allocated;
     uint64_t allocated = rec->allocated_bytes;
-    kv_registry_remove_locked(kv, NULL);
-    if (g_process_kv_allocated_bytes >= allocated) {
+    float* k = rec->state == RUDY_KV_STATE_ACTIVE ? kv->k_data : NULL;
+    float* v = rec->state == RUDY_KV_STATE_ACTIVE ? kv->v_data : NULL;
+    rec->state = RUDY_KV_STATE_CLOSING;
+    rec->allocated_bytes = 0;
+    if (allocated) {
         g_process_kv_allocated_bytes -= allocated;
-    } else {
-        g_process_kv_allocated_bytes = 0;
+        --g_process_kv_active_caches;
     }
-    if (g_process_kv_active_caches > 0) {
-        g_process_kv_active_caches -= 1;
+    memset(kv, 0, sizeof(*kv));
+    kv_quota_lock_release();
+    free(k); free(v);
+    kv_quota_lock_acquire();
+    // Serialize final removal and heap free; new operations see CLOSING until then.
+    rec = kv_registry_find_locked(kv);
+    if (rec && rec->state == RUDY_KV_STATE_CLOSING) {
+        kv_registry_remove_locked(kv, NULL);
+        if (heap) free(kv);
     }
     kv_quota_lock_release();
-
-    float* k = kv->k_data;
-    float* v = kv->v_data;
-    if (k) free(k);
-    if (v) free(v);
-
-    if (is_heap) {
-        free(kv);
-    } else {
-        // Stack or static storage: never free stack memory (P0-01)
-        memset(kv, 0, sizeof(*kv));
-    }
     return true;
 }
 
@@ -696,51 +644,7 @@ static void kv_cache_rollback_token(RudyBitNetKVCache* kv, uint64_t pos) {
 }
 
 bool rudy_bitnet_kv_cache_free_checked(RudyBitNetKVCache* kv) {
-    if (!kv) return false;
-
-    uint64_t allocated = 0;
-    kv_quota_lock_acquire();
-    RudyBitNetKVCacheRecord* rec = kv_registry_find_locked(kv);
-    if (!rec) {
-        // Not a registered live cache!
-        // Idempotent safe no-op: never dereference uninitialized or garbage k_data/v_data (P0-R1)
-        kv_quota_lock_release();
-        return false;
-    }
-
-    if (rec->in_use) {
-        // Cache is actively being used by another thread; refuse concurrent free to prevent crash (P1-R2)
-        kv_quota_lock_release();
-        return false;
-    }
-
-    rec->state = RUDY_KV_STATE_CLOSING;
-    allocated = rec->allocated_bytes;
-    kv_registry_remove_locked(kv, NULL);
-
-    if (g_process_kv_allocated_bytes >= allocated) {
-        g_process_kv_allocated_bytes -= allocated;
-    } else {
-        g_process_kv_allocated_bytes = 0;
-    }
-    if (g_process_kv_active_caches > 0) {
-        g_process_kv_active_caches -= 1;
-    }
-    kv_quota_lock_release();
-
-    float* k = kv->k_data;
-    float* v = kv->v_data;
-    kv->k_data = NULL;
-    kv->v_data = NULL;
-    kv->max_seq_len = 0;
-    kv->current_len = 0;
-    kv->allocated_bytes = 0;
-    kv->max_budget_bytes = 0;
-    kv->is_allocated = false;
-
-    if (k) free(k);
-    if (v) free(v);
-    return true;
+    return kv_cache_close_buffers(kv);
 }
 
 void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv) {
@@ -751,31 +655,36 @@ void rudy_bitnet_model_init(RudyBitNetModel* model) {
     if (!model) return;
     kv_quota_lock_acquire();
     RudyBitNetModelRecord* rec = model_registry_find_locked(model);
-    if (rec) {
-        if (rec->active_borrowers > 0) {
-            // Cannot re-init / wipe model actively in use by inference threads (fail closed)
-            kv_quota_lock_release();
-            return;
-        }
-        bool was_active = (rec->state == RUDY_MODEL_STATE_ACTIVE);
-        rec->state = RUDY_MODEL_STATE_CLOSING;
-        model_registry_remove_locked(model);
+    if (rec && (rec->active_borrowers || rec->state == RUDY_MODEL_STATE_LOADING ||
+                rec->state == RUDY_MODEL_STATE_CLOSING)) {
         kv_quota_lock_release();
-        if (was_active) {
-            rudy_native_model_unbind(&model->base);
-        }
-    } else {
-        kv_quota_lock_release();
+        return;
     }
+    bool active = rec && rec->state == RUDY_MODEL_STATE_ACTIVE;
+    bool heap = rec && rec->is_heap_allocated;
+    if (rec) rec->state = RUDY_MODEL_STATE_CLOSING;
+    else memset(model, 0, sizeof(*model)); // raw first-use, caller must own storage
+    kv_quota_lock_release();
+    if (active) rudy_native_model_unbind(&model->base);
+    if (!rec) return;
+    kv_quota_lock_acquire();
     memset(model, 0, sizeof(*model));
+    if (heap) {
+        rec = model_registry_find_locked(model);
+        if (rec) rec->state = RUDY_MODEL_STATE_CREATED;
+    } else {
+        model_registry_remove_locked(model);
+    }
+    kv_quota_lock_release();
 }
 
 RudyBitNetModel* rudy_bitnet_model_create(void) {
     RudyBitNetModel* m = (RudyBitNetModel*)calloc(1, sizeof(RudyBitNetModel));
     if (!m) return NULL;
     kv_quota_lock_acquire();
-    model_registry_insert_locked(m, true, RUDY_MODEL_STATE_CREATED);
+    bool ok = model_registry_insert_locked(m, true, RUDY_MODEL_STATE_CREATED);
     kv_quota_lock_release();
+    if (!ok) { free(m); return NULL; }
     return m;
 }
 
@@ -783,30 +692,21 @@ bool rudy_bitnet_model_destroy_checked(RudyBitNetModel* model) {
     if (!model) return false;
     kv_quota_lock_acquire();
     RudyBitNetModelRecord* rec = model_registry_find_locked(model);
-    if (!rec) {
-        // Never registered: do NOT call free() on uninitialized or alien pointer (P0-03)
+    if (!rec || rec->active_borrowers ||
+        (rec->state != RUDY_MODEL_STATE_ACTIVE && rec->state != RUDY_MODEL_STATE_CREATED)) {
         kv_quota_lock_release();
         return false;
     }
-    if (rec->active_borrowers > 0) {
-        // Model in use by inference thread! Refuse destroy (fail closed)
-        kv_quota_lock_release();
-        return false;
-    }
-    bool is_heap = rec->is_heap_allocated;
-    bool was_active = (rec->state == RUDY_MODEL_STATE_ACTIVE);
+    bool heap = rec->is_heap_allocated;
+    bool active = rec->state == RUDY_MODEL_STATE_ACTIVE;
     rec->state = RUDY_MODEL_STATE_CLOSING;
-    model_registry_remove_locked(model);
     kv_quota_lock_release();
-
-    if (was_active) {
-        rudy_native_model_unbind(&model->base);
-    }
-    if (is_heap) {
-        free(model);
-    } else {
-        memset(model, 0, sizeof(*model));
-    }
+    if (active) rudy_native_model_unbind(&model->base);
+    kv_quota_lock_acquire();
+    if (!heap) memset(model, 0, sizeof(*model));
+    model_registry_remove_locked(model);
+    if (heap) free(model); // Hold registry lock through final heap reclamation.
+    kv_quota_lock_release();
     return true;
 }
 
@@ -815,22 +715,20 @@ void rudy_bitnet_model_destroy(RudyBitNetModel* model) {
 }
 
 bool rudy_bitnet_model_reload(const char* path, RudyBitNetModel* model) {
-    if (!path || !path[0] || !model) return false;
-    kv_quota_lock_acquire();
-    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
-    if (rec && rec->active_borrowers > 0) {
-        // Borrowed model cannot be reloaded (fail closed)
-        kv_quota_lock_release();
-        return false;
-    }
-    kv_quota_lock_release();
     return rudy_bitnet_model_load(path, model);
 }
 
 static void model_load_cleanup_partial(RudyBitNetModel* model) {
     if (!model) return;
     rudy_native_model_unbind(&model->base);
+    kv_quota_lock_acquire();
+    RudyBitNetModelRecord* rec = model_registry_find_locked(model);
     memset(model, 0, sizeof(*model));
+    if (rec && rec->state == RUDY_MODEL_STATE_LOADING) {
+        if (rec->is_heap_allocated) rec->state = RUDY_MODEL_STATE_CREATED;
+        else model_registry_remove_locked(model);
+    }
+    kv_quota_lock_release();
 }
 
 bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
@@ -838,29 +736,26 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
 
     kv_quota_lock_acquire();
     RudyBitNetModelRecord* rec = model_registry_find_locked(model);
-    bool is_heap = false;
-    if (rec) {
-        if (rec->active_borrowers > 0) {
-            // Cannot reload while borrowed by inference threads (fail closed)
-            kv_quota_lock_release();
-            return false;
-        }
-        is_heap = rec->is_heap_allocated;
-        bool was_active = (rec->state == RUDY_MODEL_STATE_ACTIVE);
-        rec->state = RUDY_MODEL_STATE_CLOSING;
-        model_registry_remove_locked(model);
+    if (rec && (rec->active_borrowers || rec->state == RUDY_MODEL_STATE_CLOSING ||
+                rec->state == RUDY_MODEL_STATE_LOADING)) {
         kv_quota_lock_release();
-        if (was_active) {
-            rudy_native_model_unbind(&model->base);
-        }
-    } else {
-        kv_quota_lock_release();
+        return false;
     }
+    bool was_active = rec && rec->state == RUDY_MODEL_STATE_ACTIVE;
+    if (!rec && !model_registry_insert_locked(model, false, RUDY_MODEL_STATE_LOADING)) {
+        kv_quota_lock_release();
+        return false;
+    }
+    rec = model_registry_find_locked(model);
+    rec->state = RUDY_MODEL_STATE_LOADING;
+    kv_quota_lock_release();
+    if (was_active) rudy_native_model_unbind(&model->base);
     memset(model, 0, sizeof(*model));
 
     // 1. Bind base model (token_embd, tied output LM head, output_norm)
     if (!rudy_native_model_bind(path, &model->base)) {
-        return false; // Fail closed
+        model_load_cleanup_partial(model);
+        return false;
     }
 
     const RudyNativeTensorRegistry* reg = &model->base.registry;
@@ -1128,11 +1023,13 @@ bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
     model->is_fully_bound = true;
     model->base.capability_status = RUDY_NATIVE_CAP_FORWARD_READY;
 
-    // Register model in live models registry (P0-R1 / R4.2)
+    // Publish ACTIVE only after all mapped views and weights are complete.
     kv_quota_lock_acquire();
-    model_registry_insert_locked(model, is_heap, RUDY_MODEL_STATE_ACTIVE);
+    rec = model_registry_find_locked(model);
+    bool publish = rec && rec->state == RUDY_MODEL_STATE_LOADING;
+    if (publish) rec->state = RUDY_MODEL_STATE_ACTIVE;
     kv_quota_lock_release();
-
+    if (!publish) { model_load_cleanup_partial(model); return false; }
     return true;
 }
 
@@ -1140,23 +1037,22 @@ bool rudy_bitnet_model_free_checked(RudyBitNetModel* model) {
     if (!model) return false;
     kv_quota_lock_acquire();
     RudyBitNetModelRecord* rec = model_registry_find_locked(model);
-    if (!rec || rec->state != RUDY_MODEL_STATE_ACTIVE) {
-        // Never registered / not live: safe fail-closed no-op (P0-03)
-        // NEVER inspect model->base.mapped_file.address on uninitialized/poison memory!
+    if (!rec || rec->state != RUDY_MODEL_STATE_ACTIVE || rec->active_borrowers) {
         kv_quota_lock_release();
         return false;
     }
-    if (rec->active_borrowers > 0) {
-        // Model is actively in use by inference thread(s); refuse concurrent free
-        kv_quota_lock_release();
-        return false;
-    }
+    bool heap = rec->is_heap_allocated;
     rec->state = RUDY_MODEL_STATE_CLOSING;
-    model_registry_remove_locked(model);
     kv_quota_lock_release();
-
     rudy_native_model_unbind(&model->base);
+    kv_quota_lock_acquire();
     memset(model, 0, sizeof(*model));
+    rec = model_registry_find_locked(model);
+    if (rec && rec->state == RUDY_MODEL_STATE_CLOSING) {
+        if (heap) rec->state = RUDY_MODEL_STATE_CREATED;
+        else model_registry_remove_locked(model);
+    }
+    kv_quota_lock_release();
     return true;
 }
 
@@ -1307,7 +1203,7 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
                                RudyBitNetScratchpad* scratch,
                                RudyBitLinearMode mode,
                                RudyBitNetLayerDiagnostics* diag) {
-    if (!model || !model->is_fully_bound || layer_idx >= RUDY_BITNET_LAYER_COUNT ||
+    if (!model || layer_idx >= RUDY_BITNET_LAYER_COUNT ||
         !x_in || !x_out || !scratch) {
         return false;
     }
@@ -1316,6 +1212,11 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
     }
 
     if (!model_begin_borrow(model)) {
+        return false;
+    }
+
+    if (!model->is_fully_bound) {
+        model_end_borrow(model);
         return false;
     }
 
@@ -1543,11 +1444,16 @@ bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
                                RudyBitNetScratchpad* scratch,
                                float* out_logits,
                                RudyBitLinearMode mode) {
-    if (!model || !model->is_fully_bound || !scratch) return false;
+    if (!model || !scratch) return false;
     if (token_id >= RUDY_BITNET_VOCAB_SIZE) return false;
     if (mode != RUDY_BITLINEAR_F32 && mode != RUDY_BITLINEAR_I8_S) return false;
 
     if (!model_begin_borrow(model)) {
+        return false;
+    }
+
+    if (!model->is_fully_bound) {
+        model_end_borrow(model);
         return false;
     }
 
@@ -1649,7 +1555,7 @@ bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
                                  RudyBitNetScratchpad* scratch,
                                  float* out_logits,
                                  RudyBitLinearMode mode) {
-    if (!model || !model->is_fully_bound || !tokens || n_tokens == 0 || !scratch) {
+    if (!model || !tokens || n_tokens == 0 || !scratch) {
         return false;
     }
     if (mode != RUDY_BITLINEAR_F32 && mode != RUDY_BITLINEAR_I8_S) {
@@ -1657,6 +1563,11 @@ bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
     }
 
     if (!model_begin_borrow(model)) {
+        return false;
+    }
+
+    if (!model->is_fully_bound) {
+        model_end_borrow(model);
         return false;
     }
 

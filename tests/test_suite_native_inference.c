@@ -2383,6 +2383,141 @@ static void testBitNetR42LifecycleHardeningAndFailureInjection(void) {
     printf("  [PASS] BitNet R4.2 Lifecycle Hardening & Failure Injection (P0-01, P0-02, P0-03, Quota Rollback & Borrow Gate)\n");
 }
 
+
+typedef struct R43DualInitCtx {
+    TestBarrier barrier;
+    RudyBitNetKVCache* kv;
+    int rounds;
+    int successful;
+} R43DualInitCtx;
+
+#ifdef _WIN32
+static DWORD WINAPI r43_dual_init_worker(LPVOID ptr)
+#else
+static void* r43_dual_init_worker(void* ptr)
+#endif
+{
+    R43DualInitCtx* ctx = (R43DualInitCtx*)ptr;
+    for (int i = 0; i < ctx->rounds; ++i) {
+        test_barrier_wait(&ctx->barrier);
+        if (rudy_bitnet_kv_cache_init(ctx->kv, 64)) ++ctx->successful;
+        test_barrier_wait(&ctx->barrier);
+        test_barrier_wait(&ctx->barrier);
+    }
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+static void testBitNetR43OwnershipStateMachine(void) {
+    // Heap ownership record must outlive any buffer release, until destroy.
+    RudyBitNetKVCache* kv = rudy_bitnet_kv_cache_create(64);
+    assert(kv && rudy_bitnet_kv_cache_is_live(kv));
+    assert(rudy_bitnet_kv_cache_free_checked(kv));
+    assert(!rudy_bitnet_kv_cache_is_live(kv));
+    assert(rudy_bitnet_kv_cache_destroy_checked(kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+
+    kv = rudy_bitnet_kv_cache_create(64);
+    assert(kv && rudy_bitnet_kv_cache_zero_checked(kv));
+    assert(rudy_bitnet_kv_cache_destroy_checked(kv));
+    assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+    assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+
+    RudyBitNetModel* model = rudy_bitnet_model_create();
+    assert(model);
+    assert(!rudy_bitnet_model_load("model-does-not-exist.gguf", model));
+    assert(rudy_bitnet_model_destroy_checked(model));
+    model = rudy_bitnet_model_create();
+    assert(model);
+    rudy_bitnet_model_init(model);
+    assert(rudy_bitnet_model_destroy_checked(model));
+
+    // Heap model remains destroyable after successfully unmapping a loaded model.
+    const char* real_model = "models/ggml-model-i2_s.gguf";
+    FILE* mf = fopen(real_model, "rb");
+    if (mf) {
+        fclose(mf);
+        RudyBitNetModel* bound = rudy_bitnet_model_create();
+        assert(bound && rudy_bitnet_model_load(real_model, bound));
+        assert(rudy_bitnet_model_free_checked(bound));
+        assert(rudy_bitnet_model_destroy_checked(bound));
+    }
+
+    // Force model registry to expand beyond its initial static 64 records.
+    // This checks that heap provenance survives registry reallocations.
+    enum { NUM_MODELS = 70 };
+    RudyBitNetModel* many[NUM_MODELS] = {0};
+    for (int i = 0; i < NUM_MODELS; ++i) {
+        many[i] = rudy_bitnet_model_create();
+        assert(many[i]);
+    }
+    for (int i = NUM_MODELS - 1; i >= 0; --i) {
+        assert(rudy_bitnet_model_destroy_checked(many[i]));
+    }
+
+    // A model pointer is safe to test for registry ownership without
+    // inspecting any of its poisoned/indeterminate fields.
+    RudyBitNetModel* poison = (RudyBitNetModel*)malloc(sizeof(RudyBitNetModel));
+    assert(poison);
+    memset(poison, 0xCC, sizeof(*poison));
+    RudyBitNetScratchpad scratch = {0};
+    float in[1] = {0}, out[1] = {0};
+    assert(!rudy_bitnet_forward_layer(poison, 0, in, out, 0, NULL,
+                                     &scratch, RUDY_BITLINEAR_F32, NULL));
+    assert(!rudy_bitnet_forward_token(poison, 0, 0, NULL, &scratch, out,
+                                     RUDY_BITLINEAR_F32));
+    int32_t token = 0;
+    assert(!rudy_bitnet_forward_prefill(poison, &token, 1, NULL, &scratch,
+                                       out, RUDY_BITLINEAR_F32));
+    free(poison);
+
+    // Two threads initiate the same caller-owned cache concurrently.
+    // Exactly one logical cache must survive after each round. Registry
+    // INITIALIZING rejects overlap until publication; no stale K/V pointers.
+    RudyBitNetKVCache shared = {0};
+    R43DualInitCtx ctx = {0};
+    ctx.kv = &shared;
+    ctx.rounds = 12;
+    test_barrier_init(&ctx.barrier, 2);
+    NativeTestThread th;
+#ifdef _WIN32
+    th = CreateThread(NULL, 0, r43_dual_init_worker, &ctx, 0, NULL);
+    assert(th != NULL);
+#else
+    assert(pthread_create(&th, NULL, r43_dual_init_worker, &ctx) == 0);
+#endif
+    int main_success = 0;
+    for (int i = 0; i < ctx.rounds; ++i) {
+        test_barrier_wait(&ctx.barrier);
+        if (rudy_bitnet_kv_cache_init(&shared, 64)) ++main_success;
+        test_barrier_wait(&ctx.barrier);
+        assert(rudy_bitnet_kv_cache_is_live(&shared));
+        assert(shared.is_allocated && shared.k_data && shared.v_data);
+        assert(rudy_bitnet_get_process_kv_active_cache_count() == 1);
+        assert(rudy_bitnet_get_process_kv_allocated_bytes() ==
+               64 * RUDY_BITNET_KV_BYTES_PER_TOKEN);
+        assert(rudy_bitnet_kv_cache_zero_checked(&shared));
+        assert(rudy_bitnet_get_process_kv_active_cache_count() == 0);
+        assert(rudy_bitnet_get_process_kv_allocated_bytes() == 0);
+        test_barrier_wait(&ctx.barrier);
+    }
+#ifdef _WIN32
+    assert(WaitForSingleObject(th, INFINITE) == WAIT_OBJECT_0);
+    CloseHandle(th);
+#else
+    assert(pthread_join(th, NULL) == 0);
+#endif
+    test_barrier_destroy(&ctx.barrier);
+    assert(ctx.successful + main_success >= ctx.rounds);
+    assert(rudy_bitnet_reset_process_kv_accounting());
+
+    printf("  [PASS] BitNet R4.3 Durable Ownership, Model Registry Expansion, Poison Guard & Dual-Init State Machine\n");
+}
+
 static void testBitNetKVCacheSequenceIntegrity(void) {
     const char* model_path = "models/ggml-model-i2_s.gguf";
     FILE* f = fopen(model_path, "rb");
@@ -2890,6 +3025,7 @@ void testNativeInferenceSuite(void) {
     testBitNetKVCacheConcurrency();
     testBitNetLifecycleOwnershipAndHardening();
     testBitNetR42LifecycleHardeningAndFailureInjection();
+    testBitNetR43OwnershipStateMachine();
     testBitNetKVCacheSequenceIntegrity();
     testBitNetBitLinearParity();
     testBitNetLayer0ForwardParity();
