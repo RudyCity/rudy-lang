@@ -1,0 +1,177 @@
+#ifndef RUDY_AI_NATIVE_BITNET_H
+#define RUDY_AI_NATIVE_BITNET_H
+
+#include "rudy/ai/native/model.h"
+#include "rudy/ai/native/tensor.h"
+#include "rudy/ai/native/cpu/scalar.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RUDY_BITNET_LAYER_COUNT 30
+#define RUDY_BITNET_EMBEDDING_DIM 2560
+#define RUDY_BITNET_FFN_DIM 6912
+#define RUDY_BITNET_HEAD_COUNT 20
+#define RUDY_BITNET_KV_HEAD_COUNT 5
+#define RUDY_BITNET_HEAD_DIM 128
+#define RUDY_BITNET_CONTEXT_LENGTH 4096
+#define RUDY_BITNET_VOCAB_SIZE 128256
+#define RUDY_BITNET_RMS_EPS 1e-5f
+#define RUDY_BITNET_ROPE_FREQ_BASE 500000.0f
+
+/* BitLinear execution mode */
+typedef enum RudyBitLinearMode {
+    RUDY_BITLINEAR_F32 = 0,    /* Exact scalar F32 dot product (oracle parity) */
+    RUDY_BITLINEAR_I8_S = 1    /* BitNet 8-bit activation quantization with scale */
+} RudyBitLinearMode;
+
+/* Immutable layer weights and pre-extracted scales for one BitNet transformer block */
+typedef struct RudyBitNetLayerWeights {
+    uint32_t layer_idx;
+
+    // 11 tensor views per layer
+    RudyNativeTensorView attn_norm;      // F32, [2560]
+    RudyNativeTensorView attn_q;         // I2_S, [2560, 2560]
+    RudyNativeTensorView attn_k;         // I2_S, [2560, 640]
+    RudyNativeTensorView attn_v;         // I2_S, [2560, 640]
+    RudyNativeTensorView attn_sub_norm;  // F32, [2560]
+    RudyNativeTensorView attn_output;    // I2_S, [2560, 2560]
+    RudyNativeTensorView ffn_norm;       // F32, [2560]
+    RudyNativeTensorView ffn_gate;       // I2_S, [2560, 6912]
+    RudyNativeTensorView ffn_up;         // I2_S, [2560, 6912]
+    RudyNativeTensorView ffn_sub_norm;   // F32, [6912]
+    RudyNativeTensorView ffn_down;       // I2_S, [6912, 2560]
+
+    // 7 pre-extracted validated scales
+    float scale_q;
+    float scale_k;
+    float scale_v;
+    float scale_output;
+    float scale_gate;
+    float scale_up;
+    float scale_down;
+
+    bool is_valid;
+} RudyBitNetLayerWeights;
+
+/* Full 30-layer BitNet 2B4T model */
+typedef struct RudyBitNetModel {
+    RudyNativeModelBinding base;
+    RudyBitNetLayerWeights layers[RUDY_BITNET_LAYER_COUNT];
+    bool is_fully_bound;
+} RudyBitNetModel;
+
+/* KV cache buffer for 30 layers up to max_seq_len */
+typedef struct RudyBitNetKVCache {
+    float* k_data;        /* 30 * max_seq_len * 640 */
+    float* v_data;        /* 30 * max_seq_len * 640 */
+    uint64_t max_seq_len;
+    uint64_t current_len;
+    bool is_allocated;
+} RudyBitNetKVCache;
+
+/* Zero-malloc scratchpad for transformer execution */
+typedef struct RudyBitNetScratchpad {
+    float hidden_in[RUDY_BITNET_EMBEDDING_DIM];
+    float norm_attn[RUDY_BITNET_EMBEDDING_DIM];
+    float q[RUDY_BITNET_EMBEDDING_DIM];
+    float k[RUDY_BITNET_KV_HEAD_COUNT * RUDY_BITNET_HEAD_DIM];
+    float v[RUDY_BITNET_KV_HEAD_COUNT * RUDY_BITNET_HEAD_DIM];
+    float attn_ctx[RUDY_BITNET_EMBEDDING_DIM];
+    float sub_norm_attn[RUDY_BITNET_EMBEDDING_DIM];
+    float attn_out[RUDY_BITNET_EMBEDDING_DIM];
+    float ffn_inp[RUDY_BITNET_EMBEDDING_DIM];
+    float norm_ffn[RUDY_BITNET_EMBEDDING_DIM];
+    float gate[RUDY_BITNET_FFN_DIM];
+    float up[RUDY_BITNET_FFN_DIM];
+    float ffn_act[RUDY_BITNET_FFN_DIM];
+    float sub_norm_ffn[RUDY_BITNET_FFN_DIM];
+    float ffn_out[RUDY_BITNET_EMBEDDING_DIM];
+    float l_out[RUDY_BITNET_EMBEDDING_DIM];
+    float final_norm[RUDY_BITNET_EMBEDDING_DIM];
+    float ping_pong[RUDY_BITNET_EMBEDDING_DIM];
+    float attn_scores[RUDY_BITNET_CONTEXT_LENGTH];
+    int8_t q_act_2560[RUDY_BITNET_EMBEDDING_DIM];
+    int8_t q_act_6912[RUDY_BITNET_FFN_DIM];
+} RudyBitNetScratchpad;
+
+/* Intermediate outputs captured during a layer forward pass (for audit & testing) */
+typedef struct RudyBitNetLayerDiagnostics {
+    float norm_attn_norm;     // Euclidean norm of post-attention RMSNorm
+    float q_norm;             // Euclidean norm of Q projection
+    float k_norm;             // Euclidean norm of K projection
+    float v_norm;             // Euclidean norm of V projection
+    float attn_ctx_norm;      // Euclidean norm of attention context
+    float sub_norm_attn_norm; // Euclidean norm of attention subnorm
+    float attn_out_norm;      // Euclidean norm of attention output projection
+    float ffn_inp_norm;       // Euclidean norm of post-attention residual
+    float norm_ffn_norm;      // Euclidean norm of post-FFN RMSNorm
+    float gate_norm;          // Euclidean norm of gate projection
+    float up_norm;            // Euclidean norm of up projection
+    float ffn_act_norm;       // Euclidean norm of ReLU² gating
+    float sub_norm_ffn_norm;  // Euclidean norm of FFN subnorm
+    float ffn_out_norm;       // Euclidean norm of FFN down projection
+    float l_out_norm;         // Euclidean norm of final layer output
+} RudyBitNetLayerDiagnostics;
+
+/* Model lifecycle */
+bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model);
+void rudy_bitnet_model_free(RudyBitNetModel* model);
+
+/* KV Cache lifecycle */
+bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len);
+void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv);
+void rudy_bitnet_kv_cache_clear(RudyBitNetKVCache* kv);
+
+/* Scratchpad initialization */
+bool rudy_bitnet_scratchpad_init(RudyBitNetScratchpad* scratch);
+
+/* BitLinear matrix-vector multiplication with checked spans */
+bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
+                           float weight_scale,
+                           const float* input,
+                           float* output,
+                           uint64_t m_rows,
+                           uint64_t k_cols,
+                           RudyBitLinearMode mode,
+                           int8_t* q_act_scratch);
+
+/* Single transformer layer forward pass */
+bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
+                               uint32_t layer_idx,
+                               const float* x_in,
+                               float* x_out,
+                               uint64_t pos,
+                               RudyBitNetKVCache* kv,
+                               RudyBitNetScratchpad* scratch,
+                               RudyBitLinearMode mode,
+                               RudyBitNetLayerDiagnostics* diag);
+
+/* Single token full model forward pass (all 30 layers) */
+bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
+                               uint64_t token_id,
+                               uint64_t pos,
+                               RudyBitNetKVCache* kv,
+                               RudyBitNetScratchpad* scratch,
+                               float* out_logits,
+                               RudyBitLinearMode mode);
+
+/* Full prompt prefill (processes prompt tokens sequentially through all 30 layers) */
+bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
+                                 const int32_t* tokens,
+                                 uint64_t n_tokens,
+                                 RudyBitNetKVCache* kv,
+                                 RudyBitNetScratchpad* scratch,
+                                 float* out_logits,
+                                 RudyBitLinearMode mode);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* RUDY_AI_NATIVE_BITNET_H */

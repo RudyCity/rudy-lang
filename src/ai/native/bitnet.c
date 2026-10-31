@@ -1,0 +1,613 @@
+#include "rudy/ai/native/bitnet.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Helper to compute Euclidean norm of float array */
+static float vector_norm(const float* vec, uint64_t n) {
+    if (!vec || n == 0) return 0.0f;
+    double sum = 0.0;
+    for (uint64_t i = 0; i < n; ++i) {
+        double v = (double)vec[i];
+        sum += v * v;
+    }
+    return (float)sqrt(sum);
+}
+
+bool rudy_bitnet_scratchpad_init(RudyBitNetScratchpad* scratch) {
+    if (!scratch) return false;
+    memset(scratch, 0, sizeof(*scratch));
+    return true;
+}
+
+bool rudy_bitnet_kv_cache_init(RudyBitNetKVCache* kv, uint64_t max_seq_len) {
+    if (!kv || max_seq_len == 0 || max_seq_len > RUDY_BITNET_CONTEXT_LENGTH) {
+        return false;
+    }
+    memset(kv, 0, sizeof(*kv));
+
+    uint64_t kv_dim = (uint64_t)RUDY_BITNET_KV_HEAD_COUNT * RUDY_BITNET_HEAD_DIM; // 640
+    uint64_t total_elements = (uint64_t)RUDY_BITNET_LAYER_COUNT * max_seq_len * kv_dim;
+
+    kv->k_data = (float*)calloc(total_elements, sizeof(float));
+    kv->v_data = (float*)calloc(total_elements, sizeof(float));
+    if (!kv->k_data || !kv->v_data) {
+        rudy_bitnet_kv_cache_free(kv);
+        return false;
+    }
+
+    kv->max_seq_len = max_seq_len;
+    kv->current_len = 0;
+    kv->is_allocated = true;
+    return true;
+}
+
+void rudy_bitnet_kv_cache_clear(RudyBitNetKVCache* kv) {
+    if (kv && kv->is_allocated) {
+        kv->current_len = 0;
+    }
+}
+
+void rudy_bitnet_kv_cache_free(RudyBitNetKVCache* kv) {
+    if (!kv) return;
+    if (kv->k_data) {
+        free(kv->k_data);
+        kv->k_data = NULL;
+    }
+    if (kv->v_data) {
+        free(kv->v_data);
+        kv->v_data = NULL;
+    }
+    kv->max_seq_len = 0;
+    kv->current_len = 0;
+    kv->is_allocated = false;
+}
+
+bool rudy_bitnet_model_load(const char* path, RudyBitNetModel* model) {
+    if (!path || !path[0] || !model) return false;
+    memset(model, 0, sizeof(*model));
+
+    // 1. Bind base model (token_embd, tied output LM head, output_norm)
+    if (!rudy_native_model_bind(path, &model->base)) {
+        return false; // Fail closed
+    }
+
+    // Strict schema invariants
+    if (model->base.embedding_dim != RUDY_BITNET_EMBEDDING_DIM ||
+        model->base.vocab_size != RUDY_BITNET_VOCAB_SIZE) {
+        rudy_bitnet_model_free(model);
+        return false;
+    }
+
+    if (!model->base.output_norm_view.is_valid ||
+        !model->base.output_norm_view.data_ptr ||
+        model->base.output_norm_view.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+        model->base.output_norm_view.desc->quant_type != RUDY_NATIVE_QUANT_F32) {
+        rudy_bitnet_model_free(model);
+        return false;
+    }
+
+    const void* mmap_base = model->base.mapped_file.address;
+    size_t mmap_size = (size_t)model->base.mapped_file.size;
+    const RudyNativeTensorRegistry* reg = &model->base.registry;
+
+    // 2. Bind all 30 transformer layers (11 tensors per layer)
+    for (uint32_t l = 0; l < RUDY_BITNET_LAYER_COUNT; ++l) {
+        RudyBitNetLayerWeights* layer = &model->layers[l];
+        layer->layer_idx = l;
+        char name[128];
+
+        // 1. attn_norm
+        snprintf(name, sizeof(name), "blk.%u.attn_norm.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->attn_norm) ||
+            layer->attn_norm.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->attn_norm.desc->quant_type != RUDY_NATIVE_QUANT_F32) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 2. attn_q
+        snprintf(name, sizeof(name), "blk.%u.attn_q.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->attn_q) ||
+            layer->attn_q.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->attn_q.desc->dims[1] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->attn_q.desc->quant_type != RUDY_NATIVE_QUANT_I2_S) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+        if (!rudy_native_scalar_i2_s_get_scale_checked(
+                layer->attn_q.data_ptr, layer->attn_q.byte_length,
+                RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_q)) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 3. attn_k
+        snprintf(name, sizeof(name), "blk.%u.attn_k.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->attn_k) ||
+            layer->attn_k.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->attn_k.desc->dims[1] != 640 ||
+            layer->attn_k.desc->quant_type != RUDY_NATIVE_QUANT_I2_S) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+        if (!rudy_native_scalar_i2_s_get_scale_checked(
+                layer->attn_k.data_ptr, layer->attn_k.byte_length,
+                640, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_k)) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 4. attn_v
+        snprintf(name, sizeof(name), "blk.%u.attn_v.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->attn_v) ||
+            layer->attn_v.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->attn_v.desc->dims[1] != 640 ||
+            layer->attn_v.desc->quant_type != RUDY_NATIVE_QUANT_I2_S) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+        if (!rudy_native_scalar_i2_s_get_scale_checked(
+                layer->attn_v.data_ptr, layer->attn_v.byte_length,
+                640, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_v)) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 5. attn_sub_norm
+        snprintf(name, sizeof(name), "blk.%u.attn_sub_norm.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->attn_sub_norm) ||
+            layer->attn_sub_norm.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->attn_sub_norm.desc->quant_type != RUDY_NATIVE_QUANT_F32) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 6. attn_output
+        snprintf(name, sizeof(name), "blk.%u.attn_output.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->attn_output) ||
+            layer->attn_output.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->attn_output.desc->dims[1] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->attn_output.desc->quant_type != RUDY_NATIVE_QUANT_I2_S) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+        if (!rudy_native_scalar_i2_s_get_scale_checked(
+                layer->attn_output.data_ptr, layer->attn_output.byte_length,
+                RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_output)) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 7. ffn_norm
+        snprintf(name, sizeof(name), "blk.%u.ffn_norm.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->ffn_norm) ||
+            layer->ffn_norm.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->ffn_norm.desc->quant_type != RUDY_NATIVE_QUANT_F32) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 8. ffn_gate
+        snprintf(name, sizeof(name), "blk.%u.ffn_gate.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->ffn_gate) ||
+            layer->ffn_gate.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->ffn_gate.desc->dims[1] != RUDY_BITNET_FFN_DIM ||
+            layer->ffn_gate.desc->quant_type != RUDY_NATIVE_QUANT_I2_S) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+        if (!rudy_native_scalar_i2_s_get_scale_checked(
+                layer->ffn_gate.data_ptr, layer->ffn_gate.byte_length,
+                RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_gate)) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 9. ffn_up
+        snprintf(name, sizeof(name), "blk.%u.ffn_up.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->ffn_up) ||
+            layer->ffn_up.desc->dims[0] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->ffn_up.desc->dims[1] != RUDY_BITNET_FFN_DIM ||
+            layer->ffn_up.desc->quant_type != RUDY_NATIVE_QUANT_I2_S) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+        if (!rudy_native_scalar_i2_s_get_scale_checked(
+                layer->ffn_up.data_ptr, layer->ffn_up.byte_length,
+                RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM, &layer->scale_up)) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 10. ffn_sub_norm
+        snprintf(name, sizeof(name), "blk.%u.ffn_sub_norm.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->ffn_sub_norm) ||
+            layer->ffn_sub_norm.desc->dims[0] != RUDY_BITNET_FFN_DIM ||
+            layer->ffn_sub_norm.desc->quant_type != RUDY_NATIVE_QUANT_F32) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        // 11. ffn_down
+        snprintf(name, sizeof(name), "blk.%u.ffn_down.weight", l);
+        if (!rudy_native_tensor_view_create(reg, mmap_base, mmap_size, name, &layer->ffn_down) ||
+            layer->ffn_down.desc->dims[0] != RUDY_BITNET_FFN_DIM ||
+            layer->ffn_down.desc->dims[1] != RUDY_BITNET_EMBEDDING_DIM ||
+            layer->ffn_down.desc->quant_type != RUDY_NATIVE_QUANT_I2_S) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+        if (!rudy_native_scalar_i2_s_get_scale_checked(
+                layer->ffn_down.data_ptr, layer->ffn_down.byte_length,
+                RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_FFN_DIM, &layer->scale_down)) {
+            rudy_bitnet_model_free(model);
+            return false;
+        }
+
+        layer->is_valid = true;
+    }
+
+    model->is_fully_bound = true;
+    model->base.capability_status = RUDY_NATIVE_CAP_FORWARD_READY;
+    return true;
+}
+
+void rudy_bitnet_model_free(RudyBitNetModel* model) {
+    if (!model) return;
+    rudy_native_model_unbind(&model->base);
+    memset(model, 0, sizeof(*model));
+}
+
+bool rudy_bitnet_bitlinear(const RudyNativeTensorView* weight_view,
+                           float weight_scale,
+                           const float* input,
+                           float* output,
+                           uint64_t m_rows,
+                           uint64_t k_cols,
+                           RudyBitLinearMode mode,
+                           int8_t* q_act_scratch) {
+    if (!weight_view || !weight_view->is_valid || !weight_view->data_ptr ||
+        !input || !output || m_rows == 0 || k_cols == 0) {
+        return false;
+    }
+    if (!isfinite(weight_scale) || weight_scale <= 0.0f) {
+        return false;
+    }
+
+    if (mode == RUDY_BITLINEAR_F32) {
+        // Exact scalar float dot product
+        return rudy_native_scalar_matvec_i2_s_scale(
+            weight_view->data_ptr, input, NULL, output, m_rows, k_cols, weight_scale);
+    }
+
+    // mode == RUDY_BITLINEAR_I8_S: scale-aware 8-bit activation quantization
+    int8_t* q_act = q_act_scratch;
+    bool allocated = false;
+    if (!q_act) {
+        q_act = (int8_t*)malloc(k_cols * sizeof(int8_t));
+        if (!q_act) return false;
+        allocated = true;
+    }
+
+    float act_scale = 0.0f;
+    int32_t act_sum = 0;
+    if (!rudy_native_scalar_quantize_row_i8_s(input, q_act, k_cols, &act_scale, &act_sum)) {
+        if (allocated) free(q_act);
+        return false;
+    }
+
+    if (act_scale <= 0.0f) {
+        for (uint64_t r = 0; r < m_rows; ++r) {
+            output[r] = 0.0f;
+        }
+        if (allocated) free(q_act);
+        return true;
+    }
+
+    const uint8_t* base = (const uint8_t*)weight_view->data_ptr;
+    uint64_t blocks_per_row = (k_cols + 127) / 128;
+    uint64_t row_bytes = blocks_per_row * 32;
+    float inv_act_scale = 1.0f / act_scale;
+
+    static const int8_t k_map2bit_i8[4] = { -1, 0, 1, 0 };
+
+    for (uint64_t r = 0; r < m_rows; ++r) {
+        const uint8_t* p = base + r * row_bytes;
+        int64_t int_dot = 0;
+        uint64_t done = 0;
+
+        while (done < k_cols) {
+            uint64_t rem = k_cols - done;
+            uint64_t cols0 = rem > 32 ? 32 : rem;
+            uint64_t cols1 = rem > 64 ? 32 : (rem > 32 ? rem - 32 : 0);
+            uint64_t cols2 = rem > 96 ? 32 : (rem > 64 ? rem - 64 : 0);
+            uint64_t cols3 = rem > 128 ? 32 : (rem > 96 ? rem - 96 : 0);
+
+            for (uint64_t gp = 0; gp < 32; ++gp) {
+                uint8_t byte = p[(done / 4) + gp];
+                int v0 = (int)k_map2bit_i8[(byte >> 6) & 0x03];
+                int v1 = (int)k_map2bit_i8[(byte >> 4) & 0x03];
+                int v2 = (int)k_map2bit_i8[(byte >> 2) & 0x03];
+                int v3 = (int)k_map2bit_i8[(byte >> 0) & 0x03];
+
+                if (gp < cols0) int_dot += (int64_t)v0 * (int64_t)q_act[done + 0 * 32 + gp];
+                if (gp < cols1) int_dot += (int64_t)v1 * (int64_t)q_act[done + 1 * 32 + gp];
+                if (gp < cols2) int_dot += (int64_t)v2 * (int64_t)q_act[done + 2 * 32 + gp];
+                if (gp < cols3) int_dot += (int64_t)v3 * (int64_t)q_act[done + 3 * 32 + gp];
+            }
+            done += 128;
+        }
+
+        output[r] = (float)int_dot * inv_act_scale * weight_scale;
+    }
+
+    if (allocated) free(q_act);
+    return true;
+}
+
+bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
+                               uint32_t layer_idx,
+                               const float* x_in,
+                               float* x_out,
+                               uint64_t pos,
+                               RudyBitNetKVCache* kv,
+                               RudyBitNetScratchpad* scratch,
+                               RudyBitLinearMode mode,
+                               RudyBitNetLayerDiagnostics* diag) {
+    if (!model || !model->is_fully_bound || layer_idx >= RUDY_BITNET_LAYER_COUNT ||
+        !x_in || !x_out || !scratch) {
+        return false;
+    }
+    const RudyBitNetLayerWeights* layer = &model->layers[layer_idx];
+    if (!layer->is_valid) return false;
+
+    // 1. Attention Pre-Norm
+    if (!rudy_native_scalar_rmsnorm(x_in,
+                                    (const float*)layer->attn_norm.data_ptr,
+                                    scratch->norm_attn,
+                                    RUDY_BITNET_EMBEDDING_DIM,
+                                    RUDY_BITNET_RMS_EPS)) {
+        return false;
+    }
+
+    // 2. Q, K, V Projections via BitLinear
+    if (!rudy_bitnet_bitlinear(&layer->attn_q, layer->scale_q, scratch->norm_attn,
+                               scratch->q, RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM,
+                               mode, scratch->q_act_2560)) {
+        return false;
+    }
+    if (!rudy_bitnet_bitlinear(&layer->attn_k, layer->scale_k, scratch->norm_attn,
+                               scratch->k, 640, RUDY_BITNET_EMBEDDING_DIM,
+                               mode, scratch->q_act_2560)) {
+        return false;
+    }
+    if (!rudy_bitnet_bitlinear(&layer->attn_v, layer->scale_v, scratch->norm_attn,
+                               scratch->v, 640, RUDY_BITNET_EMBEDDING_DIM,
+                               mode, scratch->q_act_2560)) {
+        return false;
+    }
+
+    // 3. NeoX RoPE on Q and K
+    if (!rudy_native_scalar_rope(scratch->q, scratch->k, pos,
+                                 RUDY_BITNET_HEAD_COUNT,
+                                 RUDY_BITNET_KV_HEAD_COUNT,
+                                 RUDY_BITNET_HEAD_DIM,
+                                 RUDY_BITNET_ROPE_FREQ_BASE)) {
+        return false;
+    }
+
+    // 4. KV Cache Update & GQA Scaled Dot-Product Attention
+    if (kv && kv->is_allocated) {
+        if (pos >= kv->max_seq_len) return false;
+
+        uint64_t kv_offset = ((uint64_t)layer_idx * kv->max_seq_len + pos) * 640;
+        memcpy(kv->k_data + kv_offset, scratch->k, 640 * sizeof(float));
+        memcpy(kv->v_data + kv_offset, scratch->v, 640 * sizeof(float));
+
+        const float* layer_k = kv->k_data + (uint64_t)layer_idx * kv->max_seq_len * 640;
+        const float* layer_v = kv->v_data + (uint64_t)layer_idx * kv->max_seq_len * 640;
+
+        if (!rudy_native_scalar_gqa_causal_attention(scratch->q,
+                                                     layer_k,
+                                                     layer_v,
+                                                     scratch->attn_ctx,
+                                                     RUDY_BITNET_HEAD_COUNT,
+                                                     RUDY_BITNET_KV_HEAD_COUNT,
+                                                     RUDY_BITNET_HEAD_DIM,
+                                                     kv->max_seq_len,
+                                                     pos)) {
+            return false;
+        }
+    } else {
+        // kv == NULL fallback for single-token single-layer testing at pos = 0
+        if (pos != 0) return false; // Multi-token requires allocated KV cache
+
+        // At pos 0, attention score softmax of single token is identically 1.0.
+        // Grouped Query Attention (4:1): replicate each of 5 KV heads 4 times into 20 Q heads.
+        for (uint64_t h_q = 0; h_q < RUDY_BITNET_HEAD_COUNT; ++h_q) {
+            uint64_t h_kv = h_q / (RUDY_BITNET_HEAD_COUNT / RUDY_BITNET_KV_HEAD_COUNT);
+            memcpy(scratch->attn_ctx + h_q * RUDY_BITNET_HEAD_DIM,
+                   scratch->v + h_kv * RUDY_BITNET_HEAD_DIM,
+                   RUDY_BITNET_HEAD_DIM * sizeof(float));
+        }
+    }
+
+    // 5. Attention Sub-Norm
+    if (!rudy_native_scalar_rmsnorm(scratch->attn_ctx,
+                                    (const float*)layer->attn_sub_norm.data_ptr,
+                                    scratch->sub_norm_attn,
+                                    RUDY_BITNET_EMBEDDING_DIM,
+                                    RUDY_BITNET_RMS_EPS)) {
+        return false;
+    }
+
+    // 6. Attention Output Projection
+    if (!rudy_bitnet_bitlinear(&layer->attn_output, layer->scale_output, scratch->sub_norm_attn,
+                               scratch->attn_out, RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_EMBEDDING_DIM,
+                               mode, scratch->q_act_2560)) {
+        return false;
+    }
+
+    // 7. Attention Residual Addition: ffn_inp = x_in + attn_out
+    if (!rudy_native_scalar_residual_add(x_in, scratch->attn_out,
+                                         scratch->ffn_inp,
+                                         RUDY_BITNET_EMBEDDING_DIM, 1.0f)) {
+        return false;
+    }
+
+    // 8. FFN Pre-Norm
+    if (!rudy_native_scalar_rmsnorm(scratch->ffn_inp,
+                                    (const float*)layer->ffn_norm.data_ptr,
+                                    scratch->norm_ffn,
+                                    RUDY_BITNET_EMBEDDING_DIM,
+                                    RUDY_BITNET_RMS_EPS)) {
+        return false;
+    }
+
+    // 9. FFN Gate & Up Projections
+    if (!rudy_bitnet_bitlinear(&layer->ffn_gate, layer->scale_gate, scratch->norm_ffn,
+                               scratch->gate, RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM,
+                               mode, scratch->q_act_2560)) {
+        return false;
+    }
+    if (!rudy_bitnet_bitlinear(&layer->ffn_up, layer->scale_up, scratch->norm_ffn,
+                               scratch->up, RUDY_BITNET_FFN_DIM, RUDY_BITNET_EMBEDDING_DIM,
+                               mode, scratch->q_act_2560)) {
+        return false;
+    }
+
+    // 10. ReLU² Gating: ffn_act = (max(0, gate))^2 * up
+    if (!rudy_native_scalar_ffn_relu2_gate(scratch->gate, scratch->up,
+                                           scratch->ffn_act,
+                                           RUDY_BITNET_FFN_DIM)) {
+        return false;
+    }
+
+    // 11. FFN Sub-Norm
+    if (!rudy_native_scalar_rmsnorm(scratch->ffn_act,
+                                    (const float*)layer->ffn_sub_norm.data_ptr,
+                                    scratch->sub_norm_ffn,
+                                    RUDY_BITNET_FFN_DIM,
+                                    RUDY_BITNET_RMS_EPS)) {
+        return false;
+    }
+
+    // 12. FFN Down Projection
+    if (!rudy_bitnet_bitlinear(&layer->ffn_down, layer->scale_down, scratch->sub_norm_ffn,
+                               scratch->ffn_out, RUDY_BITNET_EMBEDDING_DIM, RUDY_BITNET_FFN_DIM,
+                               mode, scratch->q_act_6912)) {
+        return false;
+    }
+
+    // 13. FFN Residual Addition: x_out = ffn_inp + ffn_out
+    if (!rudy_native_scalar_residual_add(scratch->ffn_inp, scratch->ffn_out,
+                                         x_out,
+                                         RUDY_BITNET_EMBEDDING_DIM, 1.0f)) {
+        return false;
+    }
+
+    // Optional Diagnostics
+    if (diag) {
+        diag->norm_attn_norm     = vector_norm(scratch->norm_attn, RUDY_BITNET_EMBEDDING_DIM);
+        diag->q_norm             = vector_norm(scratch->q, RUDY_BITNET_EMBEDDING_DIM);
+        diag->k_norm             = vector_norm(scratch->k, 640);
+        diag->v_norm             = vector_norm(scratch->v, 640);
+        diag->attn_ctx_norm      = vector_norm(scratch->attn_ctx, RUDY_BITNET_EMBEDDING_DIM);
+        diag->sub_norm_attn_norm = vector_norm(scratch->sub_norm_attn, RUDY_BITNET_EMBEDDING_DIM);
+        diag->attn_out_norm      = vector_norm(scratch->attn_out, RUDY_BITNET_EMBEDDING_DIM);
+        diag->ffn_inp_norm       = vector_norm(scratch->ffn_inp, RUDY_BITNET_EMBEDDING_DIM);
+        diag->norm_ffn_norm      = vector_norm(scratch->norm_ffn, RUDY_BITNET_EMBEDDING_DIM);
+        diag->gate_norm          = vector_norm(scratch->gate, RUDY_BITNET_FFN_DIM);
+        diag->up_norm            = vector_norm(scratch->up, RUDY_BITNET_FFN_DIM);
+        diag->ffn_act_norm       = vector_norm(scratch->ffn_act, RUDY_BITNET_FFN_DIM);
+        diag->sub_norm_ffn_norm  = vector_norm(scratch->sub_norm_ffn, RUDY_BITNET_FFN_DIM);
+        diag->ffn_out_norm       = vector_norm(scratch->ffn_out, RUDY_BITNET_EMBEDDING_DIM);
+        diag->l_out_norm         = vector_norm(x_out, RUDY_BITNET_EMBEDDING_DIM);
+    }
+
+    return true;
+}
+
+bool rudy_bitnet_forward_token(const RudyBitNetModel* model,
+                               uint64_t token_id,
+                               uint64_t pos,
+                               RudyBitNetKVCache* kv,
+                               RudyBitNetScratchpad* scratch,
+                               float* out_logits,
+                               RudyBitLinearMode mode) {
+    if (!model || !model->is_fully_bound || !scratch) return false;
+    if (token_id >= RUDY_BITNET_VOCAB_SIZE) return false;
+
+    // 1. Lookup embedding for token_id
+    if (!rudy_native_lookup_embedding(&model->base, token_id, scratch->hidden_in, RUDY_BITNET_EMBEDDING_DIM)) {
+        return false;
+    }
+
+    // 2. Sequentially pass through all 30 transformer layers
+    float* cur = scratch->hidden_in;
+    float* next = scratch->ping_pong;
+
+    for (uint32_t l = 0; l < RUDY_BITNET_LAYER_COUNT; ++l) {
+        if (!rudy_bitnet_forward_layer(model, l, cur, next, pos, kv, scratch, mode, NULL)) {
+            return false;
+        }
+        // Ping-pong buffers
+        float* tmp = cur;
+        cur = next;
+        next = tmp;
+    }
+
+    // 3. Final Model Output RMSNorm
+    if (!rudy_native_scalar_rmsnorm(cur,
+                                    (const float*)model->base.output_norm_view.data_ptr,
+                                    scratch->final_norm,
+                                    RUDY_BITNET_EMBEDDING_DIM,
+                                    RUDY_BITNET_RMS_EPS)) {
+        return false;
+    }
+
+    // 4. Tied LM Head Vocabulary Projection
+    if (out_logits) {
+        if (!rudy_native_scalar_tied_lm_head_logits(&model->base,
+                                                    scratch->final_norm,
+                                                    out_logits,
+                                                    RUDY_BITNET_VOCAB_SIZE)) {
+            return false;
+        }
+    }
+
+    // 5. Update KV cache sequence length
+    if (kv && kv->is_allocated && (pos + 1 > kv->current_len)) {
+        kv->current_len = pos + 1;
+    }
+
+    return true;
+}
+
+bool rudy_bitnet_forward_prefill(const RudyBitNetModel* model,
+                                 const int32_t* tokens,
+                                 uint64_t n_tokens,
+                                 RudyBitNetKVCache* kv,
+                                 RudyBitNetScratchpad* scratch,
+                                 float* out_logits,
+                                 RudyBitLinearMode mode) {
+    if (!model || !model->is_fully_bound || !tokens || n_tokens == 0 || !scratch) {
+        return false;
+    }
+    if (kv && n_tokens > kv->max_seq_len) return false;
+
+    for (uint64_t t = 0; t < n_tokens; ++t) {
+        int32_t tok = tokens[t];
+        if (tok < 0 || (uint64_t)tok >= RUDY_BITNET_VOCAB_SIZE) return false;
+
+        float* step_logits = (t == n_tokens - 1) ? out_logits : NULL;
+        if (!rudy_bitnet_forward_token(model, (uint64_t)tok, t, kv, scratch, step_logits, mode)) {
+            return false;
+        }
+    }
+
+    return true;
+}

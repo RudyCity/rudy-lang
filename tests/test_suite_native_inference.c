@@ -5,6 +5,7 @@
 #include "rudy/ai/native/tensor.h"
 #include "rudy/ai/native/tokenizer.h"
 #include "rudy/ai/native/cpu/scalar.h"
+#include "rudy/ai/native/bitnet.h"
 #include "oracle_fixtures.h"
 #include "rudy/runtime/vm.h"
 #include "test_suites.h"
@@ -1132,8 +1133,352 @@ static void testScalarTiedLMHeadLogitsRealGGUF(void) {
     printf("  [PASS] Scalar Tied LM Head Logits on Real GGUF Embeddings & Deterministic Argmax\n");
 }
 
+static float nativeCosineSimilarity(const float* a, const float* b, uint64_t n) {
+    if (!a || !b || n == 0) return 0.0f;
+    double dot = 0.0, na = 0.0, nb = 0.0;
+    for (uint64_t i = 0; i < n; ++i) {
+        double va = (double)a[i];
+        double vb = (double)b[i];
+        dot += va * vb;
+        na += va * va;
+        nb += vb * vb;
+    }
+    if (na <= 0.0 || nb <= 0.0) return 0.0f;
+    return (float)(dot / (sqrt(na) * sqrt(nb)));
+}
+
+typedef struct NativeTopToken {
+    int32_t token_id;
+    float logit;
+} NativeTopToken;
+
+static void nativeFindTopKLogits(const float* logits, uint64_t vocab_size, int k, NativeTopToken* out_top) {
+    for (int i = 0; i < k; ++i) {
+        out_top[i].token_id = -1;
+        out_top[i].logit = -1e9f;
+    }
+    for (uint64_t v = 0; v < vocab_size; ++v) {
+        float val = logits[v];
+        if (val > out_top[k - 1].logit) {
+            out_top[k - 1].logit = val;
+            out_top[k - 1].token_id = (int32_t)v;
+            for (int p = k - 1; p > 0 && out_top[p].logit > out_top[p - 1].logit; --p) {
+                NativeTopToken tmp = out_top[p];
+                out_top[p] = out_top[p - 1];
+                out_top[p - 1] = tmp;
+            }
+        }
+    }
+}
+
+static void testBitNetModelLoadAndValidation(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not present on disk, skipping BitNet model load test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyBitNetModel model;
+    assert(rudy_bitnet_model_load(model_path, &model) && "BitNet model load must succeed");
+    assert(model.is_fully_bound && "Model must be marked fully bound");
+    assert(model.base.capability_status == RUDY_NATIVE_CAP_FORWARD_READY && "Capability status must advance to FORWARD_READY");
+
+    // Validate Layer 0 tensors & scales
+    assert(model.layers[0].is_valid && "Layer 0 must be valid");
+    assert(model.layers[0].attn_norm.desc->dims[0] == 2560);
+    assert(model.layers[0].attn_q.desc->dims[0] == 2560 && model.layers[0].attn_q.desc->dims[1] == 2560);
+    assert(model.layers[0].attn_k.desc->dims[0] == 2560 && model.layers[0].attn_k.desc->dims[1] == 640);
+    assert(model.layers[0].attn_v.desc->dims[0] == 2560 && model.layers[0].attn_v.desc->dims[1] == 640);
+    assert(model.layers[0].attn_sub_norm.desc->dims[0] == 2560);
+    assert(model.layers[0].attn_output.desc->dims[0] == 2560 && model.layers[0].attn_output.desc->dims[1] == 2560);
+    assert(model.layers[0].ffn_norm.desc->dims[0] == 2560);
+    assert(model.layers[0].ffn_gate.desc->dims[0] == 2560 && model.layers[0].ffn_gate.desc->dims[1] == 6912);
+    assert(model.layers[0].ffn_up.desc->dims[0] == 2560 && model.layers[0].ffn_up.desc->dims[1] == 6912);
+    assert(model.layers[0].ffn_sub_norm.desc->dims[0] == 6912);
+    assert(model.layers[0].ffn_down.desc->dims[0] == 6912 && model.layers[0].ffn_down.desc->dims[1] == 2560);
+
+    // Validate pre-extracted scales
+    assert(fabsf(model.layers[0].scale_k - 1.794056f) < 0.05f && "Layer 0 K scale check");
+    assert(model.layers[0].scale_q > 0.0f && isfinite(model.layers[0].scale_q));
+    assert(model.layers[0].scale_v > 0.0f && isfinite(model.layers[0].scale_v));
+    assert(model.layers[0].scale_output > 0.0f && isfinite(model.layers[0].scale_output));
+    assert(model.layers[0].scale_gate > 0.0f && isfinite(model.layers[0].scale_gate));
+    assert(model.layers[0].scale_up > 0.0f && isfinite(model.layers[0].scale_up));
+    assert(model.layers[0].scale_down > 0.0f && isfinite(model.layers[0].scale_down));
+
+    // Validate Layer 29
+    assert(model.layers[29].is_valid && "Layer 29 must be valid");
+    assert(model.layers[29].scale_down > 0.0f);
+
+    // Fail-closed guards
+    RudyBitNetModel bad_model;
+    assert(!rudy_bitnet_model_load(NULL, &bad_model) && "NULL path must fail closed");
+    assert(!rudy_bitnet_model_load("", &bad_model) && "Empty path must fail closed");
+    assert(!rudy_bitnet_model_load(model_path, NULL) && "NULL model pointer must fail closed");
+    assert(!rudy_bitnet_model_load("non_existent_file.gguf", &bad_model) && "Missing file must fail closed");
+
+    rudy_bitnet_model_free(&model);
+    assert(!model.is_fully_bound && "Free must clear fully bound flag");
+    assert(model.base.capability_status == RUDY_NATIVE_CAP_METADATA_ONLY);
+
+    printf("  [PASS] BitNet b1.58 2B4T Model Load, Full 332-Tensor Schema Validation & Scales Checked\n");
+}
+
+static void testBitNetScratchpadAndKVCache(void) {
+    RudyBitNetScratchpad scratch;
+    assert(rudy_bitnet_scratchpad_init(&scratch) && "Scratchpad init must succeed");
+
+    RudyBitNetKVCache kv;
+    assert(rudy_bitnet_kv_cache_init(&kv, 256) && "KV cache init must succeed");
+    assert(kv.is_allocated && "KV cache must be marked allocated");
+    assert(kv.max_seq_len == 256 && "Max seq len must match");
+    assert(kv.current_len == 0 && "Initial length must be 0");
+    assert(kv.k_data != NULL && kv.v_data != NULL);
+
+    rudy_bitnet_kv_cache_clear(&kv);
+    assert(kv.current_len == 0);
+
+    // Fail-closed tests on KV cache init
+    RudyBitNetKVCache bad_kv;
+    assert(!rudy_bitnet_kv_cache_init(NULL, 256) && "NULL kv must fail closed");
+    assert(!rudy_bitnet_kv_cache_init(&bad_kv, 0) && "Zero seq len must fail closed");
+    assert(!rudy_bitnet_kv_cache_init(&bad_kv, 5000) && "Seq len > context_len must fail closed");
+
+    rudy_bitnet_kv_cache_free(&kv);
+    assert(!kv.is_allocated && "Free must clear allocation flag");
+    assert(kv.k_data == NULL && kv.v_data == NULL);
+
+    printf("  [PASS] BitNet Zero-Malloc Scratchpad & Bounded KV Cache Lifecycle\n");
+}
+
+static void testBitNetBitLinearParity(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not present on disk, skipping BitLinear test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyBitNetModel model;
+    assert(rudy_bitnet_model_load(model_path, &model));
+
+    float hidden[2560];
+    assert(rudy_native_lookup_embedding(&model.base, 1, hidden, 2560));
+
+    // Test BitLinear on Layer 0 attn_k (640 rows, 2560 cols)
+    float out_f32[640] = { 0.0f };
+    float out_ref[640] = { 0.0f };
+    assert(rudy_bitnet_bitlinear(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                 hidden, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
+    assert(rudy_native_scalar_matvec_i2_s_scale(model.layers[0].attn_k.data_ptr,
+                                                hidden, NULL, out_ref, 640, 2560, model.layers[0].scale_k));
+
+    for (int i = 0; i < 640; ++i) {
+        assert(fabsf(out_f32[i] - out_ref[i]) < 1e-5f && "F32 BitLinear must match scalar reference bit-for-bit");
+    }
+
+    // Test BitLinear with scale-aware I8_S quantization
+    RudyBitNetScratchpad scratch;
+    rudy_bitnet_scratchpad_init(&scratch);
+    float out_i8s[640] = { 0.0f };
+    assert(rudy_bitnet_bitlinear(&model.layers[0].attn_k, model.layers[0].scale_k,
+                                 hidden, out_i8s, 640, 2560, RUDY_BITLINEAR_I8_S, scratch.q_act_2560));
+
+    // Difference between I8_S and F32 should have high cosine similarity (> 0.999)
+    float cs = nativeCosineSimilarity(out_f32, out_i8s, 640);
+    assert(cs > 0.999f && "I8_S BitLinear must maintain > 0.999 cosine similarity with F32");
+
+    // Fail-closed guards
+    assert(!rudy_bitnet_bitlinear(NULL, 1.0f, hidden, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
+    assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, -1.0f, hidden, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
+    assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, 1.0f, NULL, out_f32, 640, 2560, RUDY_BITLINEAR_F32, NULL));
+    assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, 1.0f, hidden, NULL, 640, 2560, RUDY_BITLINEAR_F32, NULL));
+    assert(!rudy_bitnet_bitlinear(&model.layers[0].attn_k, 1.0f, hidden, out_f32, 0, 2560, RUDY_BITLINEAR_F32, NULL));
+
+    rudy_bitnet_model_free(&model);
+    printf("  [PASS] BitNet BitLinear Kernel Parity (F32 Reference & Scale-Aware I8_S Quantization, CS=%.6f)\n", cs);
+}
+
+static void testBitNetLayer0ForwardParity(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not present on disk, skipping Layer 0 test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyBitNetModel model;
+    assert(rudy_bitnet_model_load(model_path, &model));
+
+    float emb1[2560];
+    assert(rudy_native_lookup_embedding(&model.base, 1, emb1, 2560));
+
+    RudyBitNetScratchpad scratch;
+    rudy_bitnet_scratchpad_init(&scratch);
+
+    // 1. Layer 0 forward in F32 mode (Acceptance Test R4.1)
+    float l0_out_f32[2560] = { 0.0f };
+    RudyBitNetLayerDiagnostics diag_f32;
+    memset(&diag_f32, 0, sizeof(diag_f32));
+    assert(rudy_bitnet_forward_layer(&model, 0, emb1, l0_out_f32, 0, NULL, &scratch, RUDY_BITLINEAR_F32, &diag_f32));
+
+    // Verify all diagnostic Euclidean norms are finite and positive
+    printf("DEBUG diag_f32: norm_attn=%.4f, q=%.4f, k=%.4f, v=%.4f, attn_out=%.4f, l_out=%.4f\n",
+           diag_f32.norm_attn_norm, diag_f32.q_norm, diag_f32.k_norm, diag_f32.v_norm, diag_f32.attn_out_norm, diag_f32.l_out_norm);
+    assert(isfinite(diag_f32.norm_attn_norm) && diag_f32.norm_attn_norm > 0.1f);
+    assert(isfinite(diag_f32.q_norm) && diag_f32.q_norm > 1.0f);
+    assert(isfinite(diag_f32.k_norm) && diag_f32.k_norm > 1.0f);
+    assert(isfinite(diag_f32.v_norm) && diag_f32.v_norm > 1.0f);
+    assert(isfinite(diag_f32.attn_ctx_norm) && diag_f32.attn_ctx_norm > 1.0f);
+    assert(isfinite(diag_f32.sub_norm_attn_norm) && diag_f32.sub_norm_attn_norm > 0.1f);
+    assert(isfinite(diag_f32.attn_out_norm) && diag_f32.attn_out_norm > 1.0f);
+    assert(isfinite(diag_f32.ffn_inp_norm) && diag_f32.ffn_inp_norm > 1.0f);
+    assert(isfinite(diag_f32.norm_ffn_norm) && diag_f32.norm_ffn_norm > 0.1f);
+    assert(isfinite(diag_f32.gate_norm) && diag_f32.gate_norm > 1.0f);
+    assert(isfinite(diag_f32.up_norm) && diag_f32.up_norm > 1.0f);
+    assert(isfinite(diag_f32.ffn_act_norm) && diag_f32.ffn_act_norm > 1.0f);
+    assert(isfinite(diag_f32.sub_norm_ffn_norm) && diag_f32.sub_norm_ffn_norm > 0.1f);
+    assert(isfinite(diag_f32.ffn_out_norm) && diag_f32.ffn_out_norm > 1.0f);
+    assert(isfinite(diag_f32.l_out_norm) && diag_f32.l_out_norm > 1.0f);
+
+    // Verify output vector elements are finite
+    for (int i = 0; i < 2560; ++i) {
+        assert(isfinite(l0_out_f32[i]) && "Layer 0 output elements must all be finite");
+    }
+
+    // 2. Layer 0 forward in I8_S quantization mode
+    float l0_out_i8s[2560] = { 0.0f };
+    RudyBitNetLayerDiagnostics diag_i8s;
+    memset(&diag_i8s, 0, sizeof(diag_i8s));
+    assert(rudy_bitnet_forward_layer(&model, 0, emb1, l0_out_i8s, 0, NULL, &scratch, RUDY_BITLINEAR_I8_S, &diag_i8s));
+
+    // 3. Cosine similarity between F32 reference and I8_S quantization (Contract Section 8.2 requires CS > 0.999000)
+    float cs = nativeCosineSimilarity(l0_out_f32, l0_out_i8s, 2560);
+    assert(cs > 0.999000f && "Layer 0 output cosine similarity must exceed 0.999000");
+
+    // Fail-closed guards
+    assert(!rudy_bitnet_forward_layer(&model, 30, emb1, l0_out_f32, 0, NULL, &scratch, RUDY_BITLINEAR_F32, NULL) && "Layer 30 out of range");
+    assert(!rudy_bitnet_forward_layer(NULL, 0, emb1, l0_out_f32, 0, NULL, &scratch, RUDY_BITLINEAR_F32, NULL) && "NULL model must fail");
+    assert(!rudy_bitnet_forward_layer(&model, 0, NULL, l0_out_f32, 0, NULL, &scratch, RUDY_BITLINEAR_F32, NULL) && "NULL input must fail");
+    assert(!rudy_bitnet_forward_layer(&model, 0, emb1, NULL, 0, NULL, &scratch, RUDY_BITLINEAR_F32, NULL) && "NULL output must fail");
+
+    rudy_bitnet_model_free(&model);
+    printf("  [PASS] BitNet Single Layer 0 Forward Parity (Acceptance Test R4.1, CS=%.6f, Norm=%.2f)\n",
+           cs, diag_f32.l_out_norm);
+}
+
+static void testBitNetFullModel30LayerForward(void) {
+    const char* model_path = "models/ggml-model-i2_s.gguf";
+    FILE* f = fopen(model_path, "rb");
+    if (!f) {
+        printf("  [SKIP] %s not present on disk, skipping 30-layer forward test\n", model_path);
+        return;
+    }
+    fclose(f);
+
+    RudyBitNetModel model;
+    assert(rudy_bitnet_model_load(model_path, &model));
+
+    RudyBitNetKVCache kv;
+    assert(rudy_bitnet_kv_cache_init(&kv, 64));
+
+    RudyBitNetScratchpad scratch;
+    rudy_bitnet_scratchpad_init(&scratch);
+
+    // 1. Single-token 30-layer forward pass on Token 1 at pos = 0
+    float* logits = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
+    assert(logits != NULL);
+
+    assert(rudy_bitnet_forward_token(&model, 1, 0, &kv, &scratch, logits, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 1 && "KV cache length must be 1 after token 1");
+
+    // Verify logits are finite
+    for (int i = 0; i < 100; ++i) {
+        assert(isfinite(logits[i]) && "Logits must be finite");
+    }
+
+    // 2. Acceptance Test R4.2: Full Prompt Prefill (Prompt 2: "Who wrote Hamlet?")
+    // Encode exact prompt via native certified tokenizer: "User: Who wrote Hamlet?<|eot_id|>Assistant: "
+    RudyNativeTokenizer tok;
+    assert(rudy_native_tokenizer_load_gguf(model_path, &tok));
+
+    const char* hamlet_prompt = "User: Who wrote Hamlet?<|eot_id|>Assistant: ";
+    int32_t prompt_tokens[64];
+    size_t prompt_token_count = 0;
+    assert(rudy_native_tokenizer_encode(&tok, hamlet_prompt, -1, prompt_tokens, 64, &prompt_token_count, true, true));
+    rudy_native_tokenizer_free(&tok);
+
+    printf("PROMPT TOKEN COUNT = %zu:\n", prompt_token_count);
+    for (size_t t = 0; t < prompt_token_count; ++t) {
+        printf("  tok[%zu] = %d\n", t, prompt_tokens[t]);
+    }
+
+    rudy_bitnet_kv_cache_clear(&kv);
+    assert(rudy_bitnet_forward_prefill(&model, prompt_tokens, prompt_token_count, &kv, &scratch, logits, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == prompt_token_count && "KV cache length must match prompt token count after prefill");
+
+    // Extract Top-10 logits and verify exact ranking against official Cika oracle
+    NativeTopToken top10[10];
+    nativeFindTopKLogits(logits, RUDY_BITNET_VOCAB_SIZE, 10, top10);
+
+    // Expected Top-10 from official oracle:
+    // [1, 41041, 791, 10227, 46639, 66220, 45887, 2059, 30233, 7189]
+    static const int32_t expected_top10[10] = {
+        1, 41041, 791, 10227, 46639, 66220, 45887, 2059, 30233, 7189
+    };
+    static const float expected_logits[10] = {
+        20.246067f, 17.542223f, 15.446830f, 14.576273f, 14.058493f,
+        13.596224f, 13.545978f, 13.146680f, 12.861148f, 12.455448f
+    };
+
+    // Verify Top-1 token is 1 ('"')
+    printf("ACTUAL PREFILL TOP 10:\n");
+    for (int k = 0; k < 10; ++k) {
+        printf("  [%d] token_id=%d, logit=%.6f\n", k, top10[k].token_id, top10[k].logit);
+    }
+    assert(top10[0].token_id == 1 && "Top-1 candidate must be token ID 1 ('\"')");
+    // Verify Top-1 logit is within contract tolerance [20.15, 20.35] (ref: 20.246067)
+    assert(fabsf(top10[0].logit - 20.246067f) < 0.10f && "Top-1 logit must match reference within 0.10");
+
+    // Verify Top-10 exact ranking and logits match
+    for (int k = 0; k < 10; ++k) {
+        assert(top10[k].token_id == expected_top10[k] && "Top-10 token ID exact match");
+        float diff = fabsf(top10[k].logit - expected_logits[k]);
+        assert(diff < 0.25f && "Top-10 logit tolerance match");
+    }
+
+    // 3. Acceptance Test R4.3: Incremental Single-Token Decode at position 12
+    // Decode candidate token ID 1 at pos = 12
+    float* logits_decode = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
+    assert(logits_decode != NULL);
+
+    assert(rudy_bitnet_forward_token(&model, 1, 12, &kv, &scratch, logits_decode, RUDY_BITLINEAR_F32));
+    assert(kv.current_len == 13 && "KV cache length must increment to 13 without realloc");
+
+    NativeTopToken top_decode[5];
+    nativeFindTopKLogits(logits_decode, RUDY_BITNET_VOCAB_SIZE, 5, top_decode);
+    printf("ACTUAL DECODE TOP 5 (pos 12):\n");
+    for (int k = 0; k < 5; ++k) {
+        printf("  [%d] token_id=%d, logit=%.6f\n", k, top_decode[k].token_id, top_decode[k].logit);
+    }
+    // Verified next token after '"' is 'Ham' (token ID 41041)
+    assert(top_decode[0].token_id == 41041 && "Next token predicted after quote must be 'Ham' (41041)");
+
+    free(logits_decode);
+    free(logits);
+    rudy_bitnet_kv_cache_free(&kv);
+    rudy_bitnet_model_free(&model);
+
+    printf("  [PASS] BitNet 30-Layer Forward & Prompt Prefill Parity (Acceptance Tests R4.2 & R4.3, Top-1 Logit=%.4f, Top-10 Exact Match)\n",
+           top10[0].logit);
+}
+
 void testNativeInferenceSuite(void) {
-    printf("Running Native Inference Runtime & Real Tensor Binding Suite (Phase R0 + R1 + R2 + R3)...\n");
+    printf("Running Native Inference Runtime & Real Tensor Binding Suite (Phase R0 + R1 + R2 + R3 + R4)...\n");
 
     // Phase R1 Tests (Preserved)
     testImmutableRegistryAndBounds();
@@ -1160,5 +1505,12 @@ void testNativeInferenceSuite(void) {
     testScalarResidualAndReLU2Activation();
     testScalarTiedLMHeadLogitsRealGGUF();
 
-    printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2 + R3)!\n");
+    // Phase R4 Tests (First-Party Native C11 BitNet b1.58 Forward Pass Certification)
+    testBitNetModelLoadAndValidation();
+    testBitNetScratchpadAndKVCache();
+    testBitNetBitLinearParity();
+    testBitNetLayer0ForwardParity();
+    testBitNetFullModel30LayerForward();
+
+    printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2 + R3 + R4)!\n");
 }

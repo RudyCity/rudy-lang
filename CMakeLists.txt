@@ -259,6 +259,7 @@ set(RUDY_CORE_SOURCES
     src/ai/native/model.c
     src/ai/native/tokenizer.c
     src/ai/native/cpu/scalar.c
+    src/ai/native/bitnet.c
     src/ai/rudy_llama_prefetch_planner.c
     src/ai/rudy_llama_layer_cache.c
     src/ai/rudy_llama_layer_scheduler.c
