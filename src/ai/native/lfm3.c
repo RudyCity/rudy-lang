@@ -53,41 +53,134 @@ const char* rudy_lfm3_layer_type_name(RudyLFM3LayerType type) {
 
 void rudy_lfm3_descriptor_init(RudyLFM3ModelDescriptor* desc) {
     if (!desc) return;
+    if (desc->lifecycle_state == RUDY_LFM3_STATE_LOADED) {
+        rudy_lfm3_descriptor_free(desc);
+    }
     memset(desc, 0, sizeof(*desc));
+    desc->lifecycle_state = RUDY_LFM3_STATE_INITIALIZED;
 }
 
 void rudy_lfm3_descriptor_free(RudyLFM3ModelDescriptor* desc) {
     if (!desc) return;
-    rudy_native_model_unbind(&desc->base);
-    memset(desc, 0, sizeof(*desc));
-}
-
-/* Internal binary helpers for parsing GGUF metadata */
-static bool read_u32(FILE* f, uint32_t* val) {
-    return fread(val, sizeof(uint32_t), 1, f) == 1;
-}
-
-static bool read_u64(FILE* f, uint64_t* val) {
-    return fread(val, sizeof(uint64_t), 1, f) == 1;
-}
-
-static bool skip_bytes(FILE* f, uint64_t bytes, int64_t end) {
-    int64_t pos = RUDY_FTELL64(f);
-    if (pos < 0 || pos > end || bytes > (uint64_t)(end - pos) || bytes > (uint64_t)INT64_MAX) {
-        return false;
+    if (desc->lifecycle_state == RUDY_LFM3_STATE_LOADED || desc->base.mapped_file.open) {
+        rudy_native_model_unbind(&desc->base);
     }
-    return RUDY_FSEEK64(f, (int64_t)bytes, SEEK_CUR) == 0;
+    memset(desc, 0, sizeof(*desc));
+    desc->lifecycle_state = RUDY_LFM3_STATE_FREED;
 }
 
-static bool read_text_str(FILE* f, char* out, size_t cap, int64_t end) {
+bool rudy_lfm3_descriptor_reload(const char* path, RudyLFM3ModelDescriptor* desc) {
+    if (!path || !path[0] || !desc) return false;
+    return rudy_lfm3_descriptor_load(path, desc);
+}
+
+/* Bounded memory buffer cursor for zero-TOCTOU GGUF parsing directly from mmap */
+typedef struct RudyBufferReader {
+    const uint8_t* data;
+    size_t size;
+    size_t pos;
+} RudyBufferReader;
+
+static inline bool buf_read(RudyBufferReader* r, void* dst, size_t len) {
+    if (!r || !dst || r->pos + len > r->size || r->pos + len < r->pos) return false;
+    memcpy(dst, r->data + r->pos, len);
+    r->pos += len;
+    return true;
+}
+
+static inline bool buf_skip(RudyBufferReader* r, size_t len) {
+    if (!r || r->pos + len > r->size || r->pos + len < r->pos) return false;
+    r->pos += len;
+    return true;
+}
+
+static inline bool buf_read_u32(RudyBufferReader* r, uint32_t* val) {
+    return buf_read(r, val, sizeof(uint32_t));
+}
+
+static inline bool buf_read_u64(RudyBufferReader* r, uint64_t* val) {
+    return buf_read(r, val, sizeof(uint64_t));
+}
+
+static inline bool buf_read_text_str(RudyBufferReader* r, char* out, size_t cap) {
     uint64_t len = 0;
-    if (!read_u64(f, &len) || !out || cap == 0) return false;
-    int64_t pos = RUDY_FTELL64(f);
-    if (pos < 0 || pos > end || len > (uint64_t)(end - pos)) return false;
-    size_t take = len < cap - 1 ? (size_t)len : cap - 1;
-    if (take && fread(out, 1, take, f) != take) return false;
+    if (!buf_read_u64(r, &len) || !out || cap == 0) return false;
+    if (len > (uint64_t)(r->size - r->pos)) return false;
+    size_t take = len < (uint64_t)(cap - 1) ? (size_t)len : cap - 1;
+    if (take && !buf_read(r, out, take)) return false;
     out[take] = '\0';
-    return skip_bytes(f, len - take, end);
+    return buf_skip(r, (size_t)(len - take));
+}
+
+/* Checked integer parser with negative check and 32-bit overflow guards */
+static bool buf_read_checked_u32(RudyBufferReader* r, uint32_t vtype, uint32_t* out_val) {
+    if (!r || !out_val) return false;
+    if (vtype == 4) { /* UINT32 */
+        return buf_read_u32(r, out_val);
+    } else if (vtype == 5) { /* INT32 */
+        int32_t s = 0;
+        if (!buf_read(r, &s, sizeof(int32_t))) return false;
+        if (s < 0) return false;
+        *out_val = (uint32_t)s;
+        return true;
+    } else if (vtype == 10) { /* UINT64 */
+        uint64_t val = 0;
+        if (!buf_read_u64(r, &val)) return false;
+        if (val > (uint64_t)UINT32_MAX) return false;
+        *out_val = (uint32_t)val;
+        return true;
+    } else if (vtype == 11) { /* INT64 */
+        int64_t s = 0;
+        if (!buf_read(r, &s, sizeof(int64_t))) return false;
+        if (s < 0 || s > (int64_t)UINT32_MAX) return false;
+        *out_val = (uint32_t)s;
+        return true;
+    }
+    return false;
+}
+
+static bool buf_read_checked_u64(RudyBufferReader* r, uint32_t vtype, uint64_t* out_val) {
+    if (!r || !out_val) return false;
+    if (vtype == 4) { /* UINT32 */
+        uint32_t u = 0;
+        if (!buf_read_u32(r, &u)) return false;
+        *out_val = (uint64_t)u;
+        return true;
+    } else if (vtype == 5) { /* INT32 */
+        int32_t s = 0;
+        if (!buf_read(r, &s, sizeof(int32_t))) return false;
+        if (s < 0) return false;
+        *out_val = (uint64_t)s;
+        return true;
+    } else if (vtype == 10) { /* UINT64 */
+        return buf_read_u64(r, out_val);
+    } else if (vtype == 11) { /* INT64 */
+        int64_t s = 0;
+        if (!buf_read(r, &s, sizeof(int64_t))) return false;
+        if (s < 0) return false;
+        *out_val = (uint64_t)s;
+        return true;
+    }
+    return false;
+}
+
+/* Checked float parser with isfinite and positive bounds verification (P0-B1) */
+static bool buf_read_checked_f32(RudyBufferReader* r, uint32_t vtype, float* out_val) {
+    if (!r || !out_val) return false;
+    if (vtype == 6) { /* FLOAT32 */
+        float f = 0.0f;
+        if (!buf_read(r, &f, sizeof(float))) return false;
+        if (!isfinite(f) || f <= 0.0f) return false;
+        *out_val = f;
+        return true;
+    } else if (vtype == 12) { /* FLOAT64 */
+        double d = 0.0;
+        if (!buf_read(r, &d, sizeof(double))) return false;
+        if (!isfinite(d) || d <= 0.0 || d > 3.402823466e+38) return false;
+        *out_val = (float)d;
+        return true;
+    }
+    return false;
 }
 
 static unsigned scalar_size(uint32_t type) {
@@ -112,288 +205,242 @@ static unsigned scalar_size(uint32_t type) {
     }
 }
 
-static bool skip_gguf_value(FILE* f, uint32_t type, int64_t end, int depth) {
+static bool buf_skip_gguf_value(RudyBufferReader* r, uint32_t type, int depth) {
     if (depth > 8) return false;
     unsigned sz = scalar_size(type);
-    if (sz) return skip_bytes(f, sz, end);
+    if (sz) return buf_skip(r, sz);
 
     if (type == 8) { /* string */
         uint64_t len = 0;
-        return read_u64(f, &len) && skip_bytes(f, len, end);
+        return buf_read_u64(r, &len) && buf_skip(r, (size_t)len);
     }
     if (type == 9) { /* array */
         uint32_t elem_type = 0;
         uint64_t count = 0;
-        if (!read_u32(f, &elem_type) || !read_u64(f, &count) || count > UINT64_C(10000000)) {
+        if (!buf_read_u32(r, &elem_type) || !buf_read_u64(r, &count) || count > UINT64_C(10000000)) {
             return false;
         }
         unsigned each = scalar_size(elem_type);
         if (each) {
-            return count <= UINT64_MAX / each && skip_bytes(f, count * each, end);
+            if (count > (r->size - r->pos) / each) return false;
+            return buf_skip(r, (size_t)(count * each));
         }
         for (uint64_t i = 0; i < count; ++i) {
-            if (!skip_gguf_value(f, elem_type, end, depth + 1)) return false;
+            if (!buf_skip_gguf_value(r, elem_type, depth + 1)) return false;
         }
         return true;
     }
     return false;
 }
 
-static bool parse_gguf_metadata(const char* path, RudyLFM3ModelDescriptor* desc) {
-    FILE* f = fopen(path, "rb");
-    if (!f) return false;
+bool rudy_lfm3_parse_metadata_buffer(const void* buf, size_t size, RudyLFM3ModelDescriptor* desc) {
+    if (!buf || size < 32 || !desc) return false;
 
-    if (RUDY_FSEEK64(f, 0, SEEK_END) != 0) {
-        fclose(f);
-        return false;
-    }
-    int64_t end = RUDY_FTELL64(f);
-    if (end < 32) {
-        fclose(f);
-        return false;
-    }
-    if (RUDY_FSEEK64(f, 0, SEEK_SET) != 0) {
-        fclose(f);
-        return false;
-    }
+    RudyBufferReader r = { (const uint8_t*)buf, size, 0 };
 
     uint32_t magic = 0;
     uint32_t version = 0;
     uint64_t tensor_count = 0;
     uint64_t metadata_count = 0;
 
-    if (!read_u32(f, &magic) || magic != GGUF_MAGIC_LE ||
-        !read_u32(f, &version) || version < 2 || version > 3 ||
-        !read_u64(f, &tensor_count) || !read_u64(f, &metadata_count)) {
-        fclose(f);
+    if (!buf_read_u32(&r, &magic) || magic != GGUF_MAGIC_LE ||
+        !buf_read_u32(&r, &version) || version < 2 || version > 3 ||
+        !buf_read_u64(&r, &tensor_count) || !buf_read_u64(&r, &metadata_count)) {
         return false;
     }
 
     char key_buf[256];
+    bool name_seen = false;
+    bool block_count_seen = false;
+    bool context_len_seen = false;
+    bool embedding_len_seen = false;
+    bool ffn_len_seen = false;
+    bool head_count_seen = false;
     bool head_count_kv_seen = false;
+    bool key_length_seen = false;
+    bool value_length_seen = false;
+    bool rope_dim_seen = false;
+    bool sliding_window_seen = false;
     bool pattern_seen = false;
+    bool shortconv_l_cache_seen = false;
+    bool rope_freq_base_seen = false;
+    bool rope_freq_base_swa_seen = false;
+    bool rms_eps_seen = false;
+    bool tokenizer_model_seen = false;
+    bool tokenizer_pre_seen = false;
+    bool bos_seen = false;
+    bool eos_seen = false;
+    bool pad_seen = false;
+    bool add_bos_seen = false;
+    bool add_eos_seen = false;
 
     for (uint64_t i = 0; i < metadata_count; ++i) {
         uint32_t vtype = 0;
-        if (!read_text_str(f, key_buf, sizeof(key_buf), end) || !read_u32(f, &vtype)) {
-            fclose(f);
+        if (!buf_read_text_str(&r, key_buf, sizeof(key_buf)) || !buf_read_u32(&r, &vtype)) {
             return false;
         }
 
         if (strcmp(key_buf, "general.name") == 0 && vtype == 8) {
-            if (!read_text_str(f, desc->model_name, sizeof(desc->model_name), end)) {
-                fclose(f);
-                return false;
-            }
+            if (!buf_read_text_str(&r, desc->model_name, sizeof(desc->model_name))) return false;
+            name_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.block_count") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
-            uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
-            desc->block_count = (uint32_t)val;
+        } else if (strcmp(key_buf, "lfm3.block_count") == 0) {
+            if (!buf_read_checked_u32(&r, vtype, &desc->block_count)) return false;
+            block_count_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.context_length") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
-            uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
-            desc->context_length = val;
+        } else if (strcmp(key_buf, "lfm3.context_length") == 0) {
+            if (!buf_read_checked_u64(&r, vtype, &desc->context_length)) return false;
+            context_len_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.embedding_length") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
-            uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
-            desc->embedding_length = val;
+        } else if (strcmp(key_buf, "lfm3.embedding_length") == 0) {
+            if (!buf_read_checked_u64(&r, vtype, &desc->embedding_length)) return false;
+            embedding_len_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.feed_forward_length") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
-            uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
-            desc->feed_forward_length = val;
+        } else if (strcmp(key_buf, "lfm3.feed_forward_length") == 0) {
+            if (!buf_read_checked_u64(&r, vtype, &desc->feed_forward_length)) return false;
+            ffn_len_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.attention.head_count") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
-            uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
-            desc->head_count = (uint32_t)val;
+        } else if (strcmp(key_buf, "lfm3.attention.head_count") == 0) {
+            if (!buf_read_checked_u32(&r, vtype, &desc->head_count)) return false;
+            head_count_seen = true;
             continue;
         } else if (strcmp(key_buf, "lfm3.attention.head_count_kv") == 0 && vtype == 9) {
             uint32_t elem_type = 0;
             uint64_t count = 0;
-            if (!read_u32(f, &elem_type) || !read_u64(f, &count) || count != RUDY_LFM3_LAYER_COUNT) {
-                fclose(f);
+            if (!buf_read_u32(&r, &elem_type) || !buf_read_u64(&r, &count) || count != RUDY_LFM3_LAYER_COUNT) {
+                return false;
+            }
+            /* P1-B2: GGUF element type validation (must be INT32=5 or UINT32=4) */
+            if (elem_type != 4 && elem_type != 5) {
                 return false;
             }
             for (uint32_t l = 0; l < RUDY_LFM3_LAYER_COUNT; ++l) {
                 uint32_t hkv = 0;
-                if (!read_u32(f, &hkv)) { fclose(f); return false; }
+                if (elem_type == 4) {
+                    if (!buf_read_u32(&r, &hkv)) return false;
+                } else {
+                    int32_t s = 0;
+                    if (!buf_read(&r, &s, sizeof(int32_t)) || s < 0) return false;
+                    hkv = (uint32_t)s;
+                }
                 uint32_t expected = rudy_lfm3_is_attn_layer(l) ? 4 : 0;
                 if (hkv != expected) {
-                    fclose(f);
                     return false;
                 }
             }
             desc->head_count_kv_attn = 4;
             head_count_kv_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.attention.key_length") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
-            uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
-            desc->head_dim = (uint32_t)val;
-            desc->rope_dim = (uint32_t)val;
+        } else if (strcmp(key_buf, "lfm3.attention.key_length") == 0) {
+            /* P1-B4: parse explicit key_length separately from rope_dim */
+            if (!buf_read_checked_u32(&r, vtype, &desc->head_dim)) return false;
+            key_length_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.attention.sliding_window") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
-            uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
-            desc->sliding_window = (uint32_t)val;
+        } else if (strcmp(key_buf, "lfm3.attention.value_length") == 0) {
+            /* P1-B4: parse explicit value_length */
+            if (!buf_read_checked_u32(&r, vtype, &desc->value_length)) return false;
+            value_length_seen = true;
+            continue;
+        } else if (strcmp(key_buf, "lfm3.rope.dimension_count") == 0) {
+            /* P1-B4: parse explicit rope.dimension_count */
+            if (!buf_read_checked_u32(&r, vtype, &desc->rope_dim)) return false;
+            rope_dim_seen = true;
+            continue;
+        } else if (strcmp(key_buf, "lfm3.attention.sliding_window") == 0) {
+            if (!buf_read_checked_u32(&r, vtype, &desc->sliding_window)) return false;
+            sliding_window_seen = true;
             continue;
         } else if (strcmp(key_buf, "lfm3.attention.sliding_window_pattern") == 0 && vtype == 9) {
             uint32_t elem_type = 0;
             uint64_t count = 0;
-            if (!read_u32(f, &elem_type) || !read_u64(f, &count) || count != RUDY_LFM3_LAYER_COUNT) {
-                fclose(f);
+            if (!buf_read_u32(&r, &elem_type) || !buf_read_u64(&r, &count) || count != RUDY_LFM3_LAYER_COUNT) {
+                return false;
+            }
+            /* P1-B2: GGUF element type validation (must be BOOL=7 or UINT8=0) */
+            if (elem_type != 7 && elem_type != 0) {
                 return false;
             }
             for (uint32_t l = 0; l < RUDY_LFM3_LAYER_COUNT; ++l) {
                 uint8_t pat = 0;
-                if (fread(&pat, 1, 1, f) != 1) { fclose(f); return false; }
+                if (!buf_read(&r, &pat, 1)) return false;
                 uint8_t expected = rudy_lfm3_is_swa_layer(l) ? 1 : 0;
                 if (pat != expected) {
-                    fclose(f);
                     return false;
                 }
             }
             pattern_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.shortconv.l_cache") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
-            uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
-            desc->shortconv_l_cache = (uint32_t)val;
+        } else if (strcmp(key_buf, "lfm3.shortconv.l_cache") == 0) {
+            if (!buf_read_checked_u32(&r, vtype, &desc->shortconv_l_cache)) return false;
+            shortconv_l_cache_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.rope.freq_base") == 0 && (vtype == 6 || vtype == 12)) {
-            if (vtype == 6) {
-                if (fread(&desc->rope_freq_base, sizeof(float), 1, f) != 1) { fclose(f); return false; }
-            } else {
-                double d = 0.0;
-                if (fread(&d, sizeof(double), 1, f) != 1) { fclose(f); return false; }
-                desc->rope_freq_base = (float)d;
-            }
+        } else if (strcmp(key_buf, "lfm3.rope.freq_base") == 0) {
+            /* P0-B1: finite and positive bounds check */
+            if (!buf_read_checked_f32(&r, vtype, &desc->rope_freq_base)) return false;
+            rope_freq_base_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.rope.freq_base_swa") == 0 && (vtype == 6 || vtype == 12)) {
-            if (vtype == 6) {
-                if (fread(&desc->rope_freq_base_swa, sizeof(float), 1, f) != 1) { fclose(f); return false; }
-            } else {
-                double d = 0.0;
-                if (fread(&d, sizeof(double), 1, f) != 1) { fclose(f); return false; }
-                desc->rope_freq_base_swa = (float)d;
-            }
+        } else if (strcmp(key_buf, "lfm3.rope.freq_base_swa") == 0) {
+            /* P0-B1: finite and positive bounds check */
+            if (!buf_read_checked_f32(&r, vtype, &desc->rope_freq_base_swa)) return false;
+            rope_freq_base_swa_seen = true;
             continue;
-        } else if (strcmp(key_buf, "lfm3.attention.layer_norm_rms_epsilon") == 0 && (vtype == 6 || vtype == 12)) {
-            if (vtype == 6) {
-                if (fread(&desc->layer_norm_rms_epsilon, sizeof(float), 1, f) != 1) { fclose(f); return false; }
-            } else {
-                double d = 0.0;
-                if (fread(&d, sizeof(double), 1, f) != 1) { fclose(f); return false; }
-                desc->layer_norm_rms_epsilon = (float)d;
-            }
+        } else if (strcmp(key_buf, "lfm3.attention.layer_norm_rms_epsilon") == 0) {
+            /* P0-B1: finite and positive bounds check */
+            if (!buf_read_checked_f32(&r, vtype, &desc->layer_norm_rms_epsilon)) return false;
+            rms_eps_seen = true;
             continue;
         } else if (strcmp(key_buf, "tokenizer.ggml.model") == 0 && vtype == 8) {
-            if (!read_text_str(f, desc->tokenizer_model, sizeof(desc->tokenizer_model), end)) {
-                fclose(f);
-                return false;
-            }
+            if (!buf_read_text_str(&r, desc->tokenizer_model, sizeof(desc->tokenizer_model))) return false;
+            tokenizer_model_seen = true;
             continue;
         } else if (strcmp(key_buf, "tokenizer.ggml.pre") == 0 && vtype == 8) {
-            if (!read_text_str(f, desc->tokenizer_pre, sizeof(desc->tokenizer_pre), end)) {
-                fclose(f);
-                return false;
-            }
+            if (!buf_read_text_str(&r, desc->tokenizer_pre, sizeof(desc->tokenizer_pre))) return false;
+            tokenizer_pre_seen = true;
             continue;
-        } else if (strcmp(key_buf, "tokenizer.ggml.bos_token_id") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
+        } else if (strcmp(key_buf, "tokenizer.ggml.bos_token_id") == 0) {
             uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
+            if (!buf_read_checked_u64(&r, vtype, &val)) return false;
             desc->bos_token_id = (int64_t)val;
+            bos_seen = true;
             continue;
-        } else if (strcmp(key_buf, "tokenizer.ggml.eos_token_id") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
+        } else if (strcmp(key_buf, "tokenizer.ggml.eos_token_id") == 0) {
             uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
+            if (!buf_read_checked_u64(&r, vtype, &val)) return false;
             desc->eos_token_id = (int64_t)val;
+            eos_seen = true;
             continue;
-        } else if (strcmp(key_buf, "tokenizer.ggml.padding_token_id") == 0 && (vtype == 4 || vtype == 5 || vtype == 10 || vtype == 11)) {
+        } else if (strcmp(key_buf, "tokenizer.ggml.padding_token_id") == 0) {
             uint64_t val = 0;
-            if (vtype == 4 || vtype == 5) {
-                uint32_t u = 0; if (!read_u32(f, &u)) { fclose(f); return false; }
-                val = u;
-            } else {
-                if (!read_u64(f, &val)) { fclose(f); return false; }
-            }
+            if (!buf_read_checked_u64(&r, vtype, &val)) return false;
             desc->pad_token_id = (int64_t)val;
+            pad_seen = true;
             continue;
         } else if (strcmp(key_buf, "tokenizer.ggml.add_bos_token") == 0 && vtype == 7) {
             uint8_t b = 0;
-            if (fread(&b, 1, 1, f) != 1) { fclose(f); return false; }
+            if (!buf_read(&r, &b, 1)) return false;
             desc->add_bos_token = (b != 0);
+            add_bos_seen = true;
             continue;
         } else if (strcmp(key_buf, "tokenizer.ggml.add_eos_token") == 0 && vtype == 7) {
             uint8_t b = 0;
-            if (fread(&b, 1, 1, f) != 1) { fclose(f); return false; }
+            if (!buf_read(&r, &b, 1)) return false;
             desc->add_eos_token = (b != 0);
+            add_eos_seen = true;
             continue;
         }
 
         /* Skip unhandled / bulky metadata keys (e.g. tokenizer token arrays) safely */
-        if (!skip_gguf_value(f, vtype, end, 0)) {
-            fclose(f);
+        if (!buf_skip_gguf_value(&r, vtype, 0)) {
             return false;
         }
     }
 
-    fclose(f);
-    return head_count_kv_seen && pattern_seen;
+    return (name_seen && block_count_seen && context_len_seen && embedding_len_seen &&
+            ffn_len_seen && head_count_seen && head_count_kv_seen && key_length_seen &&
+            value_length_seen && rope_dim_seen && sliding_window_seen && pattern_seen &&
+            shortconv_l_cache_seen && rope_freq_base_seen && rope_freq_base_swa_seen &&
+            rms_eps_seen && tokenizer_model_seen && tokenizer_pre_seen &&
+            bos_seen && eos_seen && pad_seen && add_bos_seen && add_eos_seen);
 }
 
 static bool bind_tensor(const RudyNativeTensorRegistry* reg,
@@ -417,7 +464,8 @@ static bool bind_tensor(const RudyNativeTensorRegistry* reg,
             return false;
         }
     }
-    if (((1U << d->quant_type) & allowed_quant_mask) == 0) {
+    /* P2-B6 safe bit shift guard: quant_type must be < 32 before shifting 1U */
+    if (d->quant_type >= 32 || ((1U << d->quant_type) & allowed_quant_mask) == 0) {
         return false;
     }
     return true;
@@ -425,10 +473,20 @@ static bool bind_tensor(const RudyNativeTensorRegistry* reg,
 
 bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc) {
     if (!path || !path[0] || !desc) return false;
-    rudy_lfm3_descriptor_init(desc);
+
+    /* P1-B3 checked lifecycle reload: safely clean up existing model if active */
+    if (desc->lifecycle_state == RUDY_LFM3_STATE_LOADED) {
+        rudy_lfm3_descriptor_free(desc);
+    } else if (desc->lifecycle_state != RUDY_LFM3_STATE_INITIALIZED &&
+               desc->lifecycle_state != RUDY_LFM3_STATE_FREED) {
+        /* Uninitialized memory: initialize safely without dereferencing random pointers */
+        memset(desc, 0, sizeof(*desc));
+        desc->lifecycle_state = RUDY_LFM3_STATE_INITIALIZED;
+    }
 
     /* 1. Bind canonical model base (mmap, embedding view, LM head) */
     if (!rudy_native_model_bind(path, &desc->base)) {
+        rudy_lfm3_descriptor_free(desc);
         return false;
     }
 
@@ -444,8 +502,10 @@ bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc) 
         return false;
     }
 
-    /* 4. Parse canonical GGUF metadata for LFM3 */
-    if (!parse_gguf_metadata(path, desc)) {
+    /* 4. Parse canonical GGUF metadata directly from mapped buffer (P2-B6 zero-TOCTOU) */
+    if (!rudy_lfm3_parse_metadata_buffer(desc->base.mapped_file.address,
+                                        (size_t)desc->base.mapped_file.size,
+                                        desc)) {
         rudy_lfm3_descriptor_free(desc);
         return false;
     }
@@ -627,6 +687,7 @@ bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc) 
     }
 
     desc->is_fully_validated = true;
+    desc->lifecycle_state = RUDY_LFM3_STATE_LOADED;
     return true;
 
 fail:
@@ -643,12 +704,21 @@ bool rudy_lfm3_validate_metadata(const RudyLFM3ModelDescriptor* desc) {
     if (desc->head_count != RUDY_LFM3_HEAD_COUNT) return false;
     if (desc->head_count_kv_attn != RUDY_LFM3_HEAD_COUNT_KV) return false;
     if (desc->head_dim != RUDY_LFM3_HEAD_DIM) return false;
+    if (desc->value_length != RUDY_LFM3_VALUE_LEN) return false;
     if (desc->rope_dim != RUDY_LFM3_ROPE_DIM) return false;
+    if (desc->head_dim != desc->rope_dim) return false;
+    if (desc->head_dim != desc->value_length) return false;
     if (desc->sliding_window != RUDY_LFM3_SLIDING_WINDOW) return false;
     if (desc->shortconv_l_cache != RUDY_LFM3_SHORTCONV_L_CACHE) return false;
-    if (fabsf(desc->rope_freq_base - RUDY_LFM3_ROPE_FREQ_BASE) > 1.0f) return false;
-    if (fabsf(desc->rope_freq_base_swa - RUDY_LFM3_ROPE_FREQ_BASE_SWA) > 1.0f) return false;
-    if (fabsf(desc->layer_norm_rms_epsilon - RUDY_LFM3_RMS_EPS) > 1e-6f) return false;
+
+    /* P0-B1: finite and positive bounds check with inverted NaN trap defense */
+    if (!isfinite(desc->rope_freq_base) || desc->rope_freq_base <= 0.0f) return false;
+    if (!isfinite(desc->rope_freq_base_swa) || desc->rope_freq_base_swa <= 0.0f) return false;
+    if (!isfinite(desc->layer_norm_rms_epsilon) || desc->layer_norm_rms_epsilon <= 0.0f) return false;
+
+    if (!(fabsf(desc->rope_freq_base - RUDY_LFM3_ROPE_FREQ_BASE) <= 1.0f)) return false;
+    if (!(fabsf(desc->rope_freq_base_swa - RUDY_LFM3_ROPE_FREQ_BASE_SWA) <= 1.0f)) return false;
+    if (!(fabsf(desc->layer_norm_rms_epsilon - RUDY_LFM3_RMS_EPS) <= 1e-6f)) return false;
 
     if (strcmp(desc->tokenizer_model, RUDY_LFM3_TOKENIZER_MODEL) != 0) return false;
     if (strcmp(desc->tokenizer_pre, RUDY_LFM3_TOKENIZER_PRE) != 0) return false;

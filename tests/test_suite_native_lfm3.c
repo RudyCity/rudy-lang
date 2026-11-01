@@ -14,7 +14,24 @@
 #include <unistd.h>
 #endif
 
-static const char* REAL_LFM3_GGUF_PATH = "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
+static const char* get_real_lfm3_gguf_path(void) {
+    const char* env_path = getenv("RUDY_LFM3_GGUF_PATH");
+    if (!env_path || !env_path[0]) {
+        env_path = getenv("LFM3_GGUF_PATH");
+    }
+    if (env_path && env_path[0]) {
+        return env_path;
+    }
+    return "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
+}
+
+static bool is_real_lfm3_fixture_required(void) {
+    const char* req = getenv("LFM3_REAL_GGUF_REQUIRED");
+    if (!req || !req[0]) {
+        req = getenv("RUDY_LFM3_REQUIRED");
+    }
+    return req && (strcmp(req, "1") == 0 || strcmp(req, "true") == 0 || strcmp(req, "TRUE") == 0);
+}
 
 static void test_lfm3_topology_helpers(void) {
     printf("[RUN ] test_lfm3_topology_helpers\n");
@@ -130,20 +147,334 @@ static void test_lfm3_corrupted_gguf_rejection(void) {
     printf("[PASS] test_lfm3_corrupted_gguf_rejection (bad magic, truncated headers fail closed)\n");
 }
 
+/* Bounded in-memory mini GGUF metadata fixture builder for negative security tests */
+typedef struct MiniGGUFBuilder {
+    uint8_t buf[8192];
+    size_t size;
+    uint64_t kv_count;
+} MiniGGUFBuilder;
+
+static void mini_gguf_init(MiniGGUFBuilder* b) {
+    memset(b, 0, sizeof(*b));
+    uint32_t magic = 0x46554747; /* "GGUF" */
+    uint32_t version = 3;
+    uint64_t tensor_count = 0;
+    uint64_t kv_count = 0;
+    memcpy(b->buf + 0, &magic, 4);
+    memcpy(b->buf + 4, &version, 4);
+    memcpy(b->buf + 8, &tensor_count, 8);
+    memcpy(b->buf + 16, &kv_count, 8);
+    b->size = 24;
+}
+
+static void mini_gguf_add_kv(MiniGGUFBuilder* b, const char* key, uint32_t vtype, const void* val, size_t val_len) {
+    uint64_t klen = strlen(key);
+    memcpy(b->buf + b->size, &klen, 8); b->size += 8;
+    memcpy(b->buf + b->size, key, klen); b->size += klen;
+    memcpy(b->buf + b->size, &vtype, 4); b->size += 4;
+    memcpy(b->buf + b->size, val, val_len); b->size += val_len;
+    b->kv_count++;
+    memcpy(b->buf + 16, &b->kv_count, 8);
+}
+
+static void mini_gguf_add_array(MiniGGUFBuilder* b, const char* key, uint32_t elem_type, uint64_t count, const void* elems, size_t elem_size) {
+    uint64_t klen = strlen(key);
+    memcpy(b->buf + b->size, &klen, 8); b->size += 8;
+    memcpy(b->buf + b->size, key, klen); b->size += klen;
+    uint32_t vtype = 9; /* ARRAY */
+    memcpy(b->buf + b->size, &vtype, 4); b->size += 4;
+    memcpy(b->buf + b->size, &elem_type, 4); b->size += 4;
+    memcpy(b->buf + b->size, &count, 8); b->size += 8;
+    memcpy(b->buf + b->size, elems, count * elem_size); b->size += count * elem_size;
+    b->kv_count++;
+    memcpy(b->buf + 16, &b->kv_count, 8);
+}
+
+static void mini_gguf_add_str(MiniGGUFBuilder* b, const char* key, const char* str) {
+    uint64_t slen = strlen(str);
+    uint64_t klen = strlen(key);
+    memcpy(b->buf + b->size, &klen, 8); b->size += 8;
+    memcpy(b->buf + b->size, key, klen); b->size += klen;
+    uint32_t vtype = 8; /* STRING */
+    memcpy(b->buf + b->size, &vtype, 4); b->size += 4;
+    memcpy(b->buf + b->size, &slen, 8); b->size += 8;
+    memcpy(b->buf + b->size, str, slen); b->size += slen;
+    b->kv_count++;
+    memcpy(b->buf + 16, &b->kv_count, 8);
+}
+
+static void build_canonical_lfm3_metadata(MiniGGUFBuilder* b) {
+    mini_gguf_init(b);
+    mini_gguf_add_str(b, "general.name", "LFM3 1.7B");
+    uint32_t u24 = 24; mini_gguf_add_kv(b, "lfm3.block_count", 4, &u24, 4);
+    uint64_t uctx = 262144; mini_gguf_add_kv(b, "lfm3.context_length", 10, &uctx, 8);
+    uint64_t uemb = 2048; mini_gguf_add_kv(b, "lfm3.embedding_length", 10, &uemb, 8);
+    uint64_t uffn = 7680; mini_gguf_add_kv(b, "lfm3.feed_forward_length", 10, &uffn, 8);
+    uint32_t uh = 16; mini_gguf_add_kv(b, "lfm3.attention.head_count", 4, &uh, 4);
+
+    int32_t hkv[24];
+    for (int i = 0; i < 24; ++i) hkv[i] = (i > 0 && i % 2 == 0) ? 4 : 0;
+    mini_gguf_add_array(b, "lfm3.attention.head_count_kv", 5, 24, hkv, 4); /* INT32 = 5 */
+
+    uint32_t udim = 128;
+    mini_gguf_add_kv(b, "lfm3.attention.key_length", 4, &udim, 4);
+    mini_gguf_add_kv(b, "lfm3.attention.value_length", 4, &udim, 4);
+    mini_gguf_add_kv(b, "lfm3.rope.dimension_count", 4, &udim, 4);
+
+    uint32_t sw = 256; mini_gguf_add_kv(b, "lfm3.attention.sliding_window", 4, &sw, 4);
+
+    uint8_t swa_pat[24];
+    for (int i = 0; i < 24; ++i) swa_pat[i] = (i > 0 && i % 4 == 0) ? 1 : 0;
+    mini_gguf_add_array(b, "lfm3.attention.sliding_window_pattern", 7, 24, swa_pat, 1); /* BOOL = 7 */
+
+    uint32_t sc = 7; mini_gguf_add_kv(b, "lfm3.shortconv.l_cache", 4, &sc, 4);
+
+    float fbase = 1000000.0f; mini_gguf_add_kv(b, "lfm3.rope.freq_base", 6, &fbase, 4);
+    float fbase_swa = 10000.0f; mini_gguf_add_kv(b, "lfm3.rope.freq_base_swa", 6, &fbase_swa, 4);
+    float feps = 1e-5f; mini_gguf_add_kv(b, "lfm3.attention.layer_norm_rms_epsilon", 6, &feps, 4);
+
+    mini_gguf_add_str(b, "tokenizer.ggml.model", "gpt2");
+    mini_gguf_add_str(b, "tokenizer.ggml.pre", "lfm2");
+
+    uint32_t ubos = 124894; mini_gguf_add_kv(b, "tokenizer.ggml.bos_token_id", 4, &ubos, 4);
+    uint32_t ueos = 124900; mini_gguf_add_kv(b, "tokenizer.ggml.eos_token_id", 4, &ueos, 4);
+    uint32_t upad = 124893; mini_gguf_add_kv(b, "tokenizer.ggml.padding_token_id", 4, &upad, 4);
+
+    uint8_t f_bool = 0;
+    mini_gguf_add_kv(b, "tokenizer.ggml.add_bos_token", 7, &f_bool, 1);
+    mini_gguf_add_kv(b, "tokenizer.ggml.add_eos_token", 7, &f_bool, 1);
+}
+
+static void test_lfm3_metadata_security_validation(void) {
+    printf("[RUN ] test_lfm3_metadata_security_validation\n");
+
+    /* 1. Canonical in-memory buffer parses and validates cleanly */
+    MiniGGUFBuilder b;
+    build_canonical_lfm3_metadata(&b);
+
+    RudyLFM3ModelDescriptor desc;
+    rudy_lfm3_descriptor_init(&desc);
+    assert(rudy_lfm3_parse_metadata_buffer(b.buf, b.size, &desc));
+    assert(rudy_lfm3_validate_metadata(&desc));
+    assert(desc.head_dim == 128);
+    assert(desc.value_length == 128);
+    assert(desc.rope_dim == 128);
+
+    /* 2. P0-B1: Non-finite metadata NaN / Inf / negative rejection */
+    {
+        float nan_val = strtof("NAN", NULL);
+        float inf_val = strtof("INFINITY", NULL);
+
+        /* NaN in rope_freq_base */
+        RudyLFM3ModelDescriptor bad_desc = desc;
+        bad_desc.rope_freq_base = nan_val;
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* Infinity in rope_freq_base */
+        bad_desc = desc;
+        bad_desc.rope_freq_base = inf_val;
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* Negative rope_freq_base */
+        bad_desc = desc;
+        bad_desc.rope_freq_base = -1000000.0f;
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* NaN in rope_freq_base_swa */
+        bad_desc = desc;
+        bad_desc.rope_freq_base_swa = nan_val;
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* Zero rope_freq_base_swa */
+        bad_desc = desc;
+        bad_desc.rope_freq_base_swa = 0.0f;
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* NaN in layer_norm_rms_epsilon */
+        bad_desc = desc;
+        bad_desc.layer_norm_rms_epsilon = nan_val;
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* Negative layer_norm_rms_epsilon */
+        bad_desc = desc;
+        bad_desc.layer_norm_rms_epsilon = -1e-5f;
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* Bounded GGUF buffer containing NaN in rope_freq_base bytes */
+        MiniGGUFBuilder nan_b;
+        mini_gguf_init(&nan_b);
+        mini_gguf_add_str(&nan_b, "general.name", "LFM3 1.7B");
+        uint32_t u24 = 24; mini_gguf_add_kv(&nan_b, "lfm3.block_count", 4, &u24, 4);
+        mini_gguf_add_kv(&nan_b, "lfm3.rope.freq_base", 6, &nan_val, 4);
+        RudyLFM3ModelDescriptor nan_desc;
+        rudy_lfm3_descriptor_init(&nan_desc);
+        assert(!rudy_lfm3_parse_metadata_buffer(nan_b.buf, nan_b.size, &nan_desc));
+    }
+
+    /* 3. P1-B2: GGUF array element type validation */
+    {
+        /* Poisoned head_count_kv: declare FLOAT32 (6) instead of INT32/UINT32 */
+        MiniGGUFBuilder bad_arr_b;
+        mini_gguf_init(&bad_arr_b);
+        float bad_floats[24] = {0};
+        mini_gguf_add_array(&bad_arr_b, "lfm3.attention.head_count_kv", 6, 24, bad_floats, 4);
+        RudyLFM3ModelDescriptor arr_desc;
+        rudy_lfm3_descriptor_init(&arr_desc);
+        assert(!rudy_lfm3_parse_metadata_buffer(bad_arr_b.buf, bad_arr_b.size, &arr_desc));
+
+        /* Poisoned sliding_window_pattern: declare INT32 (5) instead of BOOL/UINT8 */
+        mini_gguf_init(&bad_arr_b);
+        int32_t bad_ints[24] = {0};
+        mini_gguf_add_array(&bad_arr_b, "lfm3.attention.sliding_window_pattern", 5, 24, bad_ints, 4);
+        rudy_lfm3_descriptor_init(&arr_desc);
+        assert(!rudy_lfm3_parse_metadata_buffer(bad_arr_b.buf, bad_arr_b.size, &arr_desc));
+    }
+
+    /* 4. P1-B4: Explicit rope.dimension_count and value_length metadata validation */
+    {
+        /* Mismatched value_length */
+        RudyLFM3ModelDescriptor bad_desc = desc;
+        bad_desc.value_length = 64; /* Expected: 128 */
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* Mismatched rope_dim */
+        bad_desc = desc;
+        bad_desc.rope_dim = 64; /* Expected: 128 */
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* Mismatched head_dim */
+        bad_desc = desc;
+        bad_desc.head_dim = 64; /* Expected: 128 */
+        assert(!rudy_lfm3_validate_metadata(&bad_desc));
+
+        /* Buffer omitting rope.dimension_count */
+        MiniGGUFBuilder omitted_b;
+        mini_gguf_init(&omitted_b);
+        mini_gguf_add_str(&omitted_b, "general.name", "LFM3 1.7B");
+        uint32_t udim = 128;
+        mini_gguf_add_kv(&omitted_b, "lfm3.attention.key_length", 4, &udim, 4);
+        mini_gguf_add_kv(&omitted_b, "lfm3.attention.value_length", 4, &udim, 4);
+        /* Note: rope.dimension_count omitted! */
+        RudyLFM3ModelDescriptor omit_desc;
+        rudy_lfm3_descriptor_init(&omit_desc);
+        assert(!rudy_lfm3_parse_metadata_buffer(omitted_b.buf, omitted_b.size, &omit_desc));
+
+        /* Integer cast guard: negative signed int in unsigned block_count */
+        MiniGGUFBuilder neg_b;
+        mini_gguf_init(&neg_b);
+        int32_t neg_val = -24;
+        mini_gguf_add_kv(&neg_b, "lfm3.block_count", 5, &neg_val, 4); /* INT32 with negative value */
+        RudyLFM3ModelDescriptor neg_desc;
+        rudy_lfm3_descriptor_init(&neg_desc);
+        assert(!rudy_lfm3_parse_metadata_buffer(neg_b.buf, neg_b.size, &neg_desc));
+
+        /* Integer cast guard: UINT64 overflowing 32-bit integer in head_count */
+        MiniGGUFBuilder overflow_b;
+        mini_gguf_init(&overflow_b);
+        uint64_t overflow_val = UINT64_C(0x100000000);
+        mini_gguf_add_kv(&overflow_b, "lfm3.attention.head_count", 10, &overflow_val, 8);
+        RudyLFM3ModelDescriptor ov_desc;
+        rudy_lfm3_descriptor_init(&ov_desc);
+        assert(!rudy_lfm3_parse_metadata_buffer(overflow_b.buf, overflow_b.size, &ov_desc));
+    }
+
+    printf("[PASS] test_lfm3_metadata_security_validation (P0-B1 NaN/Inf, P1-B2 array types, P1-B4 fields & cast guards)\n");
+}
+
+static void test_lfm3_lifecycle_and_reload(void) {
+    printf("[RUN ] test_lfm3_lifecycle_and_reload\n");
+
+    const char* path = get_real_lfm3_gguf_path();
+    if (access(path, 0) != 0) {
+        if (is_real_lfm3_fixture_required()) {
+            fprintf(stderr, "[FAIL] LFM3_REAL_GGUF_REQUIRED set but file missing at: %s\n", path);
+            assert(false && "Required LFM3 real model fixture missing");
+        } else {
+            printf("[SKIP] Real model absent; skipping lifecycle live reload tests (set LFM3_REAL_GGUF_REQUIRED=1)\n");
+            return;
+        }
+    }
+
+    RudyLFM3ModelDescriptor desc;
+
+    /* 1. Uninitialized safe init */
+    rudy_lfm3_descriptor_init(&desc);
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_INITIALIZED);
+    assert(!desc.is_fully_validated);
+    assert(!desc.base.mapped_file.open);
+
+    /* 2. Initial load of real model */
+    assert(rudy_lfm3_descriptor_load(path, &desc));
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    assert(desc.is_fully_validated);
+    assert(desc.base.mapped_file.open);
+
+    /* 3. P1-B3: Repeat load on live descriptor (safe reload without leaking previous mmap or registry) */
+    assert(rudy_lfm3_descriptor_load(path, &desc));
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    assert(desc.is_fully_validated);
+    assert(desc.base.mapped_file.open);
+
+    /* 4. P1-B3: Dedicated reload API */
+    assert(rudy_lfm3_descriptor_reload(path, &desc));
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    assert(desc.is_fully_validated);
+    assert(desc.base.mapped_file.open);
+
+    /* 5. Safe re-init on loaded descriptor (cleans up prior mmap & registry, sets INITIALIZED) */
+    rudy_lfm3_descriptor_init(&desc);
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_INITIALIZED);
+    assert(!desc.is_fully_validated);
+    assert(!desc.base.mapped_file.open);
+
+    /* 6. Reload from initialized state */
+    assert(rudy_lfm3_descriptor_load(path, &desc));
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
+
+    /* 7. Safe free on loaded descriptor */
+    rudy_lfm3_descriptor_free(&desc);
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_FREED);
+    assert(!desc.is_fully_validated);
+    assert(!desc.base.mapped_file.open);
+
+    /* 8. Double free safe no-op */
+    rudy_lfm3_descriptor_free(&desc);
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_FREED);
+
+    /* 9. Load non-existent file on loaded descriptor: fails closed, leaves freed state */
+    assert(rudy_lfm3_descriptor_load(path, &desc));
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    assert(!rudy_lfm3_descriptor_load("non_existent_file_xyz.gguf", &desc));
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_FREED);
+    assert(!desc.is_fully_validated);
+    assert(!desc.base.mapped_file.open);
+
+    printf("[PASS] test_lfm3_lifecycle_and_reload (P1-B3 safe reload, reinit, free, no mmap/registry leak)\n");
+}
+
 static void test_lfm3_real_model_admission(void) {
     printf("[RUN ] test_lfm3_real_model_admission\n");
 
-    if (access(REAL_LFM3_GGUF_PATH, 0) != 0) {
-        printf("[SKIP] Real LFM3 model file not found at: %s\n", REAL_LFM3_GGUF_PATH);
-        return;
+    const char* path = get_real_lfm3_gguf_path();
+    bool required = is_real_lfm3_fixture_required();
+
+    if (access(path, 0) != 0) {
+        if (required) {
+            fprintf(stderr, "[FAIL] LFM3_REAL_GGUF_REQUIRED is set but fixture missing at: %s\n", path);
+            assert(false && "Required LFM3 real model fixture missing");
+        } else {
+            printf("[SKIP] Real LFM3 model file not found at: %s (set LFM3_REAL_GGUF_REQUIRED=1 to enforce)\n", path);
+            return;
+        }
     }
 
     RudyLFM3ModelDescriptor desc;
     rudy_lfm3_descriptor_init(&desc);
 
-    printf("  Loading & validating real LFM3-1.7B-Q4_K_M descriptor from disk...\n");
-    bool load_ok = rudy_lfm3_descriptor_load(REAL_LFM3_GGUF_PATH, &desc);
+    printf("  Loading & validating real LFM3-1.7B-Q4_K_M descriptor from disk (%s)...\n", path);
+    bool load_ok = rudy_lfm3_descriptor_load(path, &desc);
     assert(load_ok);
+    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
     assert(desc.is_fully_validated);
     assert(desc.base.is_tensor_bound);
 
@@ -157,6 +488,7 @@ static void test_lfm3_real_model_admission(void) {
     assert(desc.head_count == RUDY_LFM3_HEAD_COUNT);
     assert(desc.head_count_kv_attn == RUDY_LFM3_HEAD_COUNT_KV);
     assert(desc.head_dim == RUDY_LFM3_HEAD_DIM);
+    assert(desc.value_length == RUDY_LFM3_VALUE_LEN);
     assert(desc.rope_dim == RUDY_LFM3_ROPE_DIM);
     assert(desc.sliding_window == RUDY_LFM3_SLIDING_WINDOW);
     assert(desc.shortconv_l_cache == RUDY_LFM3_SHORTCONV_L_CACHE);
@@ -264,6 +596,8 @@ void testNativeLFM3Suite(void) {
     test_lfm3_topology_helpers();
     test_lfm3_fail_closed_inputs();
     test_lfm3_corrupted_gguf_rejection();
+    test_lfm3_metadata_security_validation();
+    test_lfm3_lifecycle_and_reload();
     test_lfm3_real_model_admission();
     printf("=== Native LFM3-1.7B Architecture Descriptor Suite: ALL TESTS PASSED ===\n\n");
 }

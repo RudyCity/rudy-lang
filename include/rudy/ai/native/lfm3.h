@@ -27,6 +27,7 @@ extern "C" {
 #define RUDY_LFM3_HEAD_COUNT               16
 #define RUDY_LFM3_HEAD_COUNT_KV            4
 #define RUDY_LFM3_HEAD_DIM                 128
+#define RUDY_LFM3_VALUE_LEN                128
 #define RUDY_LFM3_ROPE_DIM                 128
 #define RUDY_LFM3_ROPE_FREQ_BASE           1000000.0f
 #define RUDY_LFM3_ROPE_FREQ_BASE_SWA       10000.0f
@@ -53,6 +54,14 @@ typedef enum RudyLFM3LayerType {
     RUDY_LFM3_LAYER_ATTN_GLOBAL = 2, /* Global attention block */
     RUDY_LFM3_LAYER_ATTN_SWA    = 3  /* Sliding-window attention block (w=256) */
 } RudyLFM3LayerType;
+
+/* Lifecycle state for safe descriptor reload without leaks or uninitialized derefs */
+typedef enum RudyLFM3LifecycleState {
+    RUDY_LFM3_STATE_UNINITIALIZED = 0,
+    RUDY_LFM3_STATE_INITIALIZED   = 0x4C464D31, /* 'LFM1' */
+    RUDY_LFM3_STATE_LOADED        = 0x4C464D32, /* 'LFM2' */
+    RUDY_LFM3_STATE_FREED         = 0x4C464D33  /* 'LFM3' */
+} RudyLFM3LifecycleState;
 
 /* Weights for one Short Convolution Block (10 tensors) */
 typedef struct RudyLFM3ConvLayerWeights {
@@ -118,8 +127,9 @@ typedef struct RudyLFM3ModelDescriptor {
     uint64_t feed_forward_length;              /* Expected: 7680 */
     uint32_t head_count;                       /* Expected: 16 */
     uint32_t head_count_kv_attn;               /* Expected: 4 */
-    uint32_t head_dim;                         /* Expected: 128 */
-    uint32_t rope_dim;                         /* Expected: 128 */
+    uint32_t head_dim;                         /* Expected: 128 (from lfm3.attention.key_length) */
+    uint32_t value_length;                     /* Expected: 128 (from lfm3.attention.value_length) */
+    uint32_t rope_dim;                         /* Expected: 128 (from lfm3.rope.dimension_count) */
     float rope_freq_base;                      /* Expected: 1000000.0f */
     float rope_freq_base_swa;                  /* Expected: 10000.0f */
     float layer_norm_rms_epsilon;              /* Expected: ~1e-5f */
@@ -148,6 +158,9 @@ typedef struct RudyLFM3ModelDescriptor {
     size_t q6_k_tensor_count;                  /* Expected: 18 */
     size_t f32_tensor_count;                   /* Expected: 133 */
 
+    /* Lifecycle tracking */
+    RudyLFM3LifecycleState lifecycle_state;
+
     /* Fail-closed verification flag: true ONLY if all 287 tensors and metadata strictly validate */
     bool is_fully_validated;
 } RudyLFM3ModelDescriptor;
@@ -162,6 +175,7 @@ const char* rudy_lfm3_layer_type_name(RudyLFM3LayerType type);
 /* Model Descriptor Lifecycle */
 void rudy_lfm3_descriptor_init(RudyLFM3ModelDescriptor* desc);
 bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc);
+bool rudy_lfm3_descriptor_reload(const char* path, RudyLFM3ModelDescriptor* desc);
 void rudy_lfm3_descriptor_free(RudyLFM3ModelDescriptor* desc);
 
 /* Explicit Architecture Validation (fail-closed) */
@@ -169,6 +183,9 @@ bool rudy_lfm3_descriptor_validate(const RudyLFM3ModelDescriptor* desc);
 bool rudy_lfm3_validate_metadata(const RudyLFM3ModelDescriptor* desc);
 bool rudy_lfm3_validate_inventory(const RudyLFM3ModelDescriptor* desc);
 bool rudy_lfm3_validate_layer_topology(const RudyLFM3ModelDescriptor* desc);
+
+/* In-memory metadata parser (bounded buffer / zero-TOCTOU) */
+bool rudy_lfm3_parse_metadata_buffer(const void* buf, size_t size, RudyLFM3ModelDescriptor* desc);
 
 /* Human-readable diagnostic dump */
 bool rudy_lfm3_descriptor_diagnostics(const RudyLFM3ModelDescriptor* desc, char* out_buf, size_t buf_size);
