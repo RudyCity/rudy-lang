@@ -1,0 +1,180 @@
+#ifndef RUDY_AI_NATIVE_LFM3_H
+#define RUDY_AI_NATIVE_LFM3_H
+
+#include "rudy/ai/native/model.h"
+#include "rudy/ai/native/tensor.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Canonical LFM3-1.7B Architecture Constants (Phase R8-B Contract) */
+#define RUDY_LFM3_ARCH_NAME                "lfm3"
+#define RUDY_LFM3_EXPECTED_NAME            "LFM3 1.7B"
+#define RUDY_LFM3_LAYER_COUNT              24
+#define RUDY_LFM3_TOTAL_TENSORS            287
+#define RUDY_LFM3_CONV_LAYER_COUNT         13
+#define RUDY_LFM3_ATTN_LAYER_COUNT         11
+#define RUDY_LFM3_SWA_LAYER_COUNT          5
+#define RUDY_LFM3_GLOBAL_ATTN_LAYER_COUNT  6
+
+#define RUDY_LFM3_EMBEDDING_DIM            2048
+#define RUDY_LFM3_FFN_DIM                  7680
+#define RUDY_LFM3_CONTEXT_LENGTH           262144
+#define RUDY_LFM3_HEAD_COUNT               16
+#define RUDY_LFM3_HEAD_COUNT_KV            4
+#define RUDY_LFM3_HEAD_DIM                 128
+#define RUDY_LFM3_ROPE_DIM                 128
+#define RUDY_LFM3_ROPE_FREQ_BASE           1000000.0f
+#define RUDY_LFM3_ROPE_FREQ_BASE_SWA       10000.0f
+#define RUDY_LFM3_RMS_EPS                  1e-5f
+#define RUDY_LFM3_SLIDING_WINDOW           256
+
+#define RUDY_LFM3_SHORTCONV_L_CACHE        7
+#define RUDY_LFM3_SHORTCONV_CHANNELS       2048
+#define RUDY_LFM3_SHORTCONV_IN_PROJ_DIM    6144
+#define RUDY_LFM3_SHORTCONV_OUT_PROJ_DIM   2048
+
+#define RUDY_LFM3_VOCAB_SIZE               128000
+#define RUDY_LFM3_BOS_TOKEN_ID             124894
+#define RUDY_LFM3_EOS_TOKEN_ID             124900
+#define RUDY_LFM3_PAD_TOKEN_ID             124893
+
+#define RUDY_LFM3_TOKENIZER_MODEL          "gpt2"
+#define RUDY_LFM3_TOKENIZER_PRE            "lfm2"
+
+/* Layer Block Classification */
+typedef enum RudyLFM3LayerType {
+    RUDY_LFM3_LAYER_UNKNOWN     = 0,
+    RUDY_LFM3_LAYER_CONV        = 1, /* Short convolution hybrid block */
+    RUDY_LFM3_LAYER_ATTN_GLOBAL = 2, /* Global attention block */
+    RUDY_LFM3_LAYER_ATTN_SWA    = 3  /* Sliding-window attention block (w=256) */
+} RudyLFM3LayerType;
+
+/* Weights for one Short Convolution Block (10 tensors) */
+typedef struct RudyLFM3ConvLayerWeights {
+    uint32_t layer_idx;
+    RudyNativeTensorView attn_norm;            /* blk.L.attn_norm.weight: F32, [2048] */
+    RudyNativeTensorView shortconv_in_proj;    /* blk.L.shortconv.in_proj.weight: Q4_K, [2048, 6144] */
+    RudyNativeTensorView shortconv_conv;       /* blk.L.shortconv.conv.weight: F32, [7, 2048] */
+    RudyNativeTensorView shortconv_out_proj;   /* blk.L.shortconv.out_proj.weight: Q4_K, [2048, 2048] */
+    RudyNativeTensorView post_attention_norm;  /* blk.L.post_attention_norm.weight: F32, [2048] */
+    RudyNativeTensorView ffn_norm;             /* blk.L.ffn_norm.weight: F32, [2048] */
+    RudyNativeTensorView ffn_gate;             /* blk.L.ffn_gate.weight: Q4_K, [2048, 7680] */
+    RudyNativeTensorView ffn_up;               /* blk.L.ffn_up.weight: Q4_K, [2048, 7680] */
+    RudyNativeTensorView ffn_down;             /* blk.L.ffn_down.weight: Q4_K or Q6_K, [7680, 2048] */
+    RudyNativeTensorView post_ffw_norm;        /* blk.L.post_ffw_norm.weight: F32, [2048] */
+    bool is_valid;
+} RudyLFM3ConvLayerWeights;
+
+/* Weights for one Attention Block (14 tensors, Global or SWA) */
+typedef struct RudyLFM3AttnLayerWeights {
+    uint32_t layer_idx;
+    RudyLFM3LayerType type;                    /* RUDY_LFM3_LAYER_ATTN_GLOBAL or RUDY_LFM3_LAYER_ATTN_SWA */
+    RudyNativeTensorView attn_norm;            /* blk.L.attn_norm.weight: F32, [2048] */
+    RudyNativeTensorView attn_q;               /* blk.L.attn_q.weight: Q4_K, [2048, 2048] */
+    RudyNativeTensorView attn_q_norm;          /* blk.L.attn_q_norm.weight: F32, [128] */
+    RudyNativeTensorView attn_k;               /* blk.L.attn_k.weight: Q4_K, [2048, 512] */
+    RudyNativeTensorView attn_k_norm;          /* blk.L.attn_k_norm.weight: F32, [128] */
+    RudyNativeTensorView attn_v;               /* blk.L.attn_v.weight: Q4_K or Q6_K, [2048, 512] */
+    RudyNativeTensorView attn_gate;            /* blk.L.attn_gate.weight: Q4_K, [2048, 16] */
+    RudyNativeTensorView attn_output;          /* blk.L.attn_output.weight: Q4_K, [2048, 2048] */
+    RudyNativeTensorView post_attention_norm;  /* blk.L.post_attention_norm.weight: F32, [2048] */
+    RudyNativeTensorView ffn_norm;             /* blk.L.ffn_norm.weight: F32, [2048] */
+    RudyNativeTensorView ffn_gate;             /* blk.L.ffn_gate.weight: Q4_K, [2048, 7680] */
+    RudyNativeTensorView ffn_up;               /* blk.L.ffn_up.weight: Q4_K, [2048, 7680] */
+    RudyNativeTensorView ffn_down;             /* blk.L.ffn_down.weight: Q4_K or Q6_K, [7680, 2048] */
+    RudyNativeTensorView post_ffw_norm;        /* blk.L.post_ffw_norm.weight: F32, [2048] */
+    bool is_valid;
+} RudyLFM3AttnLayerWeights;
+
+/* Generic Layer Descriptor */
+typedef struct RudyLFM3LayerDescriptor {
+    uint32_t layer_idx;
+    RudyLFM3LayerType type;
+    union {
+        RudyLFM3ConvLayerWeights conv;
+        RudyLFM3AttnLayerWeights attn;
+    };
+    bool is_valid;
+} RudyLFM3LayerDescriptor;
+
+/* Complete First-Party Native LFM3-1.7B Model Architecture Descriptor */
+typedef struct RudyLFM3ModelDescriptor {
+    /* Underlying mapped file & canonical model binding */
+    RudyNativeModelBinding base;
+
+    /* Extra non-layer tensors */
+    RudyNativeTensorView rope_freqs_view;      /* rope_freqs.weight: F32, [64] */
+
+    /* Model Metadata parsed directly from GGUF */
+    char model_name[128];                      /* e.g. "LFM3 1.7B" */
+    uint32_t block_count;                      /* Expected: 24 */
+    uint64_t context_length;                   /* Expected: 262144 */
+    uint64_t embedding_length;                 /* Expected: 2048 */
+    uint64_t feed_forward_length;              /* Expected: 7680 */
+    uint32_t head_count;                       /* Expected: 16 */
+    uint32_t head_count_kv_attn;               /* Expected: 4 */
+    uint32_t head_dim;                         /* Expected: 128 */
+    uint32_t rope_dim;                         /* Expected: 128 */
+    float rope_freq_base;                      /* Expected: 1000000.0f */
+    float rope_freq_base_swa;                  /* Expected: 10000.0f */
+    float layer_norm_rms_epsilon;              /* Expected: ~1e-5f */
+    uint32_t sliding_window;                   /* Expected: 256 */
+    uint32_t shortconv_l_cache;                /* Expected: 7 */
+
+    /* Tokenizer Contract parsed from GGUF */
+    char tokenizer_model[32];                  /* Expected: "gpt2" */
+    char tokenizer_pre[32];                    /* Expected: "lfm2" */
+    int64_t bos_token_id;                      /* Expected: 124894 */
+    int64_t eos_token_id;                      /* Expected: 124900 */
+    int64_t pad_token_id;                      /* Expected: 124893 */
+    bool add_bos_token;                        /* Expected: false */
+    bool add_eos_token;                        /* Expected: false */
+
+    /* Layer Blocks */
+    RudyLFM3LayerDescriptor layers[RUDY_LFM3_LAYER_COUNT];
+
+    /* Inventory and Quantization Counts */
+    size_t total_tensor_count;                 /* Expected: 287 */
+    size_t conv_layer_count;                   /* Expected: 13 */
+    size_t attn_layer_count;                   /* Expected: 11 */
+    size_t swa_layer_count;                    /* Expected: 5 */
+    size_t global_attn_layer_count;            /* Expected: 6 */
+    size_t q4_k_tensor_count;                  /* Expected: 136 */
+    size_t q6_k_tensor_count;                  /* Expected: 18 */
+    size_t f32_tensor_count;                   /* Expected: 133 */
+
+    /* Fail-closed verification flag: true ONLY if all 287 tensors and metadata strictly validate */
+    bool is_fully_validated;
+} RudyLFM3ModelDescriptor;
+
+/* Topology queries */
+RudyLFM3LayerType rudy_lfm3_expected_layer_type(uint32_t layer_idx);
+bool rudy_lfm3_is_conv_layer(uint32_t layer_idx);
+bool rudy_lfm3_is_attn_layer(uint32_t layer_idx);
+bool rudy_lfm3_is_swa_layer(uint32_t layer_idx);
+const char* rudy_lfm3_layer_type_name(RudyLFM3LayerType type);
+
+/* Model Descriptor Lifecycle */
+void rudy_lfm3_descriptor_init(RudyLFM3ModelDescriptor* desc);
+bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc);
+void rudy_lfm3_descriptor_free(RudyLFM3ModelDescriptor* desc);
+
+/* Explicit Architecture Validation (fail-closed) */
+bool rudy_lfm3_descriptor_validate(const RudyLFM3ModelDescriptor* desc);
+bool rudy_lfm3_validate_metadata(const RudyLFM3ModelDescriptor* desc);
+bool rudy_lfm3_validate_inventory(const RudyLFM3ModelDescriptor* desc);
+bool rudy_lfm3_validate_layer_topology(const RudyLFM3ModelDescriptor* desc);
+
+/* Human-readable diagnostic dump */
+bool rudy_lfm3_descriptor_diagnostics(const RudyLFM3ModelDescriptor* desc, char* out_buf, size_t buf_size);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* RUDY_AI_NATIVE_LFM3_H */

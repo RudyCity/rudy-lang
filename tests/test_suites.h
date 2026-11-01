@@ -226,6 +226,7 @@ void testModelCompressionSuite(void);
 void testPkgRegistrySuite(void); /* Task 49: registry honesty + roundtrip */
 void testVmRegistryLifecycleSuite(void); /* Task 51: cross-VM static registry lifetime */
 void testNativeInferenceSuite(void);
+void testNativeLFM3Suite(void);
 
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);
