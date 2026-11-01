@@ -92,19 +92,33 @@ At planning time, existing branch HEAD is 7ecf770; preserve unrelated src/stdlib
 
 ## 4. M0 — Pinned CPython oracle and complete gap inventory (P0)
 
-**Deliverables:**
-- docs/python-compat/python-3152-compatibility-matrix.yaml
-- docs/python-compat/semantic-delta-audit.md
-- tools/python_compat/differential_runner.py
-- tools/python_compat/compare_results.py
-- tests/python_compat/fixtures/
-- docs/audits/<date>-python-compat-baseline.md
+**Deliverables & M0 Batch Status:**
+- `docs/python-compat/python-3152-compatibility-matrix.json` (149 CPython 3.15.2 builtins with exact signatures, 296 stdlib modules, 71 builtin modules)
+- `docs/python-compat/python-3152-grammar-rule-inventory.json` (278 PEG rules, 686 production alternatives from official v3.15.2 python.gram, SHA256 `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`)
+- `docs/python-compat/semantic-gap-ledger.md` (16 P0 blockers, 20 P1 gaps, 4 P2 gaps triaged with exact stdout/stderr differentials)
+- `tools/python_compat/differential_runner.py` (hardened differential runner, comprehensive exception taxonomy, crash exit-code detection, duration telemetry, native-only backend enforcement)
+- `tools/python_compat/compat_matrix.py` (official oracle probe for callable signatures and stdlib exports with side-effect stdout suppression)
+- `tools/python_compat/grammar_inventory.py` (production-level PEG grammar parser and test linkage)
+- `tests/python_compat/cases.json` (97 verified differential test cases across grammar, numeric, builtins, scopes, exceptions, datamodel, iteration, unicode, 3.15 features, and strict dialect)
+- `tests/python_compat/test_framework.py` (8 unit tests for differential runner, classifier, version gate, and evaluation matrix)
+- `docs/audits/2026-11-01-rudy-python-3152-m0-baseline-audit.md` (audit report with oracle SHA256 `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`, Rudy SHA256 `8717da4a6c236bb2cdc23ce8fe6bc8169f63fd04c17661fee14f5b19dfeeee22`)
+- `docs/audits/python-compat-m0-baseline.json` (machine-readable baseline evidence)
 
-Each fixture must execute in isolated CPython 3.15.2 and Rudy NATIVE subprocesses. Compare structured values/types, stdout/stderr where applicable, exception type/context, side-effect order, import/module behavior, return/exit class, timeouts, memory outcomes. Normalize only explicitly approved platform nondeterminism.
+**M0 Differential Test Results:**
+- Total cases executed: 97
+- PASS: 57
+- FAIL: 40
+- UNSUPPORTED: 0
+- TIMEOUT: 0
+- SKIPPED: 0
+- Bridge status: Disabled (native Rudy CLI only)
 
-Categories: PASS, FAIL, UNSUPPORTED, SKIPPED, TIMEOUT, BRIDGED_PASS. All counts separate; bridge disabled for native scores. Pin test hashes and record expected outputs.
+**G0 Decision:** **G0 NO-GO / M0 PARTIAL**
+Oracle is reproducible and pinned; grammar production inventory is complete; builtin/stdlib signatures are inventoried; differential harness is hardened; 40 semantic discrepancies are triaged. Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to M1 full certification until G0 blockers (compiler crash on orphan yield, strict Python mode boundary) are remediated.
 
-**G0 GO:** oracle reproducible, grammar/API inventory complete, top P0 defects independently reviewed, no fabricated score.
+**Next Immediate Batch:** Smallest blocker resolution:
+1. Fix compiler crash on top-level `yield` (`grammar_negative_yield_outside_func`).
+2. Implement strict dialect flag (`--python`) to reject Rudy-specific operators in Python mode.
 
 ## 5. M1 — Strict Python 3.15.2 grammar and diagnostics (P0)
 

@@ -30,6 +30,46 @@
     "source": "print(True + 1)"
   },
   {
+    "id": "numeric_float_true_div",
+    "category": "numbers",
+    "source": "print(7 / 2)"
+  },
+  {
+    "id": "numeric_float_exact_div",
+    "category": "numbers",
+    "source": "print(8 / 2)"
+  },
+  {
+    "id": "numeric_hex_oct_bin",
+    "category": "numbers",
+    "source": "print(0xFF, 0o77, 0b1010)"
+  },
+  {
+    "id": "numeric_underscores",
+    "category": "numbers",
+    "source": "print(1_000_000 + 42)"
+  },
+  {
+    "id": "numeric_negative_zero_div",
+    "category": "numbers",
+    "source": "try:\n    1 / 0\nexcept ZeroDivisionError:\n    print('caught_zero_div')"
+  },
+  {
+    "id": "numeric_float_int_equality",
+    "category": "numbers",
+    "source": "print(1 == 1.0, 0 == 0.0)"
+  },
+  {
+    "id": "numeric_bool_subtraction",
+    "category": "numbers",
+    "source": "print(True - True, False - 1)"
+  },
+  {
+    "id": "numeric_pow_negative_exp",
+    "category": "numbers",
+    "source": "print(2 ** -2)"
+  },
+  {
     "id": "bool_dict_key_equivalence",
     "category": "objects",
     "source": "d = {True: 'T', 1: 'I'}\nprint(len(d))"
@@ -43,6 +83,91 @@
     "id": "nested_comprehension",
     "category": "grammar",
     "source": "print([(x,y) for x in [1,2] for y in [3,4]])"
+  },
+  {
+    "id": "grammar_dict_comprehension",
+    "category": "grammar",
+    "source": "print({k: k*2 for k in [1, 2, 3]})"
+  },
+  {
+    "id": "grammar_set_comprehension",
+    "category": "grammar",
+    "source": "print(sorted(list({x % 3 for x in range(6)})))"
+  },
+  {
+    "id": "grammar_walrus_expr",
+    "category": "grammar",
+    "source": "if (x := 10) > 5:\n    print(x)"
+  },
+  {
+    "id": "grammar_starred_unpack",
+    "category": "grammar",
+    "source": "a, *b, c = [1, 2, 3, 4, 5]\nprint(a, b, c)"
+  },
+  {
+    "id": "grammar_match_case",
+    "category": "grammar",
+    "source": "val = 42\nmatch val:\n    case 42:\n        print('matched')\n    case _:\n        print('other')"
+  },
+  {
+    "id": "grammar_fstring_eval",
+    "category": "grammar",
+    "source": "n = 21\nprint(f'answer: {n * 2}')"
+  },
+  {
+    "id": "grammar_lambda_multi_args",
+    "category": "grammar",
+    "source": "f = lambda a, b, c=1: a + b + c\nprint(f(2, 3))"
+  },
+  {
+    "id": "grammar_pos_only_param",
+    "category": "grammar",
+    "source": "def fn(a, /, b): return a + b\nprint(fn(1, b=2))"
+  },
+  {
+    "id": "grammar_kw_only_param",
+    "category": "grammar",
+    "source": "def fn(*, a): return a\nprint(fn(a=42))"
+  },
+  {
+    "id": "grammar_type_alias_stmt",
+    "category": "grammar",
+    "source": "type MyInt = int\nprint(MyInt.__name__)"
+  },
+  {
+    "id": "syntax_invalid",
+    "category": "grammar",
+    "source": "x = (1 + )"
+  },
+  {
+    "id": "grammar_negative_invalid_indent",
+    "category": "grammar",
+    "source": "def f():\nprint(1)"
+  },
+  {
+    "id": "grammar_negative_assign_to_literal",
+    "category": "grammar",
+    "source": "42 = x"
+  },
+  {
+    "id": "grammar_negative_break_outside_loop",
+    "category": "grammar",
+    "source": "break"
+  },
+  {
+    "id": "grammar_negative_continue_outside_loop",
+    "category": "grammar",
+    "source": "continue"
+  },
+  {
+    "id": "grammar_negative_return_outside_func",
+    "category": "grammar",
+    "source": "return 42"
+  },
+  {
+    "id": "grammar_negative_yield_outside_func",
+    "category": "grammar",
+    "source": "yield 1"
   },
   {
     "id": "generator_basic",
@@ -65,9 +190,94 @@
     "source": "print(type(zip([1,2], [3,4])).__name__)"
   },
   {
+    "id": "iterator_iter_next",
+    "category": "iteration",
+    "source": "it = iter([10, 20])\nprint(next(it), next(it))"
+  },
+  {
+    "id": "iterator_stop_iteration",
+    "category": "iteration",
+    "source": "it = iter([1])\nnext(it)\ntry:\n    next(it)\nexcept StopIteration:\n    print('exhausted')"
+  },
+  {
+    "id": "iterator_generator_yield",
+    "category": "iteration",
+    "source": "def gen():\n    yield 1\n    yield 2\nprint(list(gen()))"
+  },
+  {
+    "id": "iterator_generator_yield_from",
+    "category": "iteration",
+    "source": "def g1(): yield from [1, 2]\nprint(list(g1()))"
+  },
+  {
+    "id": "iterator_single_pass_consumption",
+    "category": "iteration",
+    "source": "it = (x for x in [1, 2])\nprint(list(it), list(it))"
+  },
+  {
+    "id": "iterator_map_filter",
+    "category": "iteration",
+    "source": "print(list(map(lambda x: x*2, filter(lambda x: x > 1, [1, 2, 3]))))"
+  },
+  {
     "id": "sum_start",
     "category": "builtins",
     "source": "print(sum([1,2], 10))"
+  },
+  {
+    "id": "builtin_len_types",
+    "category": "builtins",
+    "source": "print(len([1,2]), len((1,)), len({'a':1}), len('abc'))"
+  },
+  {
+    "id": "builtin_range_step",
+    "category": "builtins",
+    "source": "print(list(range(0, 10, 3)))"
+  },
+  {
+    "id": "builtin_range_negative_step",
+    "category": "builtins",
+    "source": "print(list(range(5, 0, -2)))"
+  },
+  {
+    "id": "builtin_abs_min_max",
+    "category": "builtins",
+    "source": "print(abs(-5), min(3, 1, 4), max(3, 1, 4))"
+  },
+  {
+    "id": "builtin_all_any",
+    "category": "builtins",
+    "source": "print(all([True, True, False]), any([False, 1, 0]))"
+  },
+  {
+    "id": "builtin_isinstance_subclass",
+    "category": "builtins",
+    "source": "print(isinstance(True, int), issubclass(bool, int))"
+  },
+  {
+    "id": "builtin_callable_check",
+    "category": "builtins",
+    "source": "print(callable(len), callable(42))"
+  },
+  {
+    "id": "builtin_sorted_key",
+    "category": "builtins",
+    "source": "print(sorted(['apple', 'fig', 'banana'], key=len))"
+  },
+  {
+    "id": "builtin_chr_ord",
+    "category": "builtins",
+    "source": "print(chr(65), ord('A'))"
+  },
+  {
+    "id": "builtin_divmod",
+    "category": "builtins",
+    "source": "print(divmod(17, 5))"
+  },
+  {
+    "id": "builtin_id_identity",
+    "category": "builtins",
+    "source": "x = [1]; y = x\nprint(x is y, x is not [1])"
   },
   {
     "id": "list_slicing",
@@ -80,9 +290,49 @@
     "source": "print({1:2}[1])"
   },
   {
+    "id": "collections_dict_get_default",
+    "category": "collections",
+    "source": "d = {'a': 1}\nprint(d.get('b', 42))"
+  },
+  {
+    "id": "collections_set_ops",
+    "category": "collections",
+    "source": "s1 = {1, 2}; s2 = {2, 3}\nprint(sorted(list(s1 | s2)), sorted(list(s1 & s2)))"
+  },
+  {
+    "id": "collections_negative_tuple_assign",
+    "category": "collections",
+    "source": "t = (1, 2)\nt[0] = 99"
+  },
+  {
     "id": "string_unicode_index",
     "category": "unicode",
     "source": "print('café'[3])"
+  },
+  {
+    "id": "unicode_string_len",
+    "category": "unicode",
+    "source": "print(len('🐍✨'))"
+  },
+  {
+    "id": "unicode_multi_byte_slice",
+    "category": "unicode",
+    "source": "print('café'[2:4])"
+  },
+  {
+    "id": "unicode_identifier_variable",
+    "category": "unicode",
+    "source": "résultat = 42\nprint(résultat)"
+  },
+  {
+    "id": "unicode_escape_sequence",
+    "category": "unicode",
+    "source": "print('\\u0041\\U0001F600')"
+  },
+  {
+    "id": "unicode_casefold",
+    "category": "unicode",
+    "source": "print('ß'.casefold())"
   },
   {
     "id": "closure",
@@ -90,14 +340,104 @@
     "source": "def make(n):\n    return lambda x: x+n\nprint(make(5)(3))"
   },
   {
+    "id": "scope_global_write",
+    "category": "scopes",
+    "source": "x = 10\ndef f():\n    global x\n    x = 20\nf()\nprint(x)"
+  },
+  {
+    "id": "scope_nonlocal_write",
+    "category": "scopes",
+    "source": "def outer():\n    x = 1\n    def inner():\n        nonlocal x\n        x = 2\n    inner()\n    return x\nprint(outer())"
+  },
+  {
+    "id": "scope_listcomp_no_leak",
+    "category": "scopes",
+    "source": "x = 'outside'\n_ = [x for x in [1, 2, 3]]\nprint(x)"
+  },
+  {
+    "id": "scope_negative_unbound_local",
+    "category": "scopes",
+    "source": "x = 10\ndef f():\n    print(x)\n    x = 20\ntry:\n    f()\nexcept UnboundLocalError:\n    print('unbound')"
+  },
+  {
+    "id": "scope_class_namespace_no_closure",
+    "category": "scopes",
+    "source": "x = 1\nclass A:\n    x = 2\n    def f(self):\n        return x\nprint(A().f())"
+  },
+  {
     "id": "exception_type",
     "category": "exceptions",
     "source": "try:\n    1/0\nexcept ZeroDivisionError:\n    print('caught')"
   },
   {
-    "id": "syntax_invalid",
-    "category": "grammar",
-    "source": "x = (1 + )"
+    "id": "exception_try_finally",
+    "category": "exceptions",
+    "source": "res = []\ntry:\n    res.append(1)\nfinally:\n    res.append(2)\nprint(res)"
+  },
+  {
+    "id": "exception_try_else",
+    "category": "exceptions",
+    "source": "res = []\ntry:\n    res.append(1)\nexcept Exception:\n    pass\nelse:\n    res.append(2)\nprint(res)"
+  },
+  {
+    "id": "exception_raise_custom",
+    "category": "exceptions",
+    "source": "class MyErr(Exception): pass\ntry:\n    raise MyErr('boom')\nexcept MyErr as e:\n    print(str(e))"
+  },
+  {
+    "id": "exception_raise_from",
+    "category": "exceptions",
+    "source": "try:\n    try:\n        1/0\n    except Exception as e:\n        raise ValueError('bad') from e\nexcept ValueError as v:\n    print(type(v.__cause__).__name__)"
+  },
+  {
+    "id": "exception_multiple_except",
+    "category": "exceptions",
+    "source": "try:\n    [][0]\nexcept (KeyError, IndexError):\n    print('caught_index')"
+  },
+  {
+    "id": "exception_negative_key_error",
+    "category": "exceptions",
+    "source": "try:\n    {}[1]\nexcept KeyError:\n    print('caught_key_error')"
+  },
+  {
+    "id": "exception_negative_attribute_error",
+    "category": "exceptions",
+    "source": "try:\n    (1).non_existent\nexcept AttributeError:\n    print('caught_attr_error')"
+  },
+  {
+    "id": "datamodel_dunder_len_getitem",
+    "category": "datamodel",
+    "source": "class Seq:\n    def __len__(self): return 3\n    def __getitem__(self, idx): return idx * 10\ns = Seq()\nprint(len(s), s[2])"
+  },
+  {
+    "id": "datamodel_dunder_str_repr",
+    "category": "datamodel",
+    "source": "class P:\n    def __str__(self): return 'str_p'\n    def __repr__(self): return 'repr_p'\np = P()\nprint(str(p), repr(p))"
+  },
+  {
+    "id": "datamodel_dunder_call",
+    "category": "datamodel",
+    "source": "class C:\n    def __call__(self, x): return x * 3\nprint(C()(7))"
+  },
+  {
+    "id": "datamodel_dunder_contains",
+    "category": "datamodel",
+    "source": "class Cont:\n    def __contains__(self, item): return item == 42\nprint(42 in Cont(), 0 in Cont())"
+  },
+  {
+    "id": "datamodel_hash_equality",
+    "category": "datamodel",
+    "source": "class K:\n    def __eq__(self, o): return True\n    def __hash__(self): return 42\nd = {K(): 'val'}\nprint(d.get(K()))"
+  },
+  {
+    "id": "datamodel_mro_inheritance",
+    "category": "datamodel",
+    "source": "class A: pass\nclass B(A): pass\nprint([c.__name__ for c in B.__mro__[:2]])"
+  },
+  {
+    "id": "datamodel_property_getter_setter",
+    "category": "datamodel",
+    "source": "class Box:\n    def __init__(self): self._v = 0\n    @property\n    def v(self): return self._v\n    @v.setter\n    def v(self, val): self._v = val\nb = Box()\nb.v = 42\nprint(b.v)"
   },
   {
     "id": "rudy_specific_nullish",
@@ -110,6 +450,26 @@
     "source": "print(3 |> int)"
   },
   {
+    "id": "rudy_specific_nullish_assign",
+    "category": "strict_dialect",
+    "source": "x = None\nx ??= 5\nprint(x)"
+  },
+  {
+    "id": "rudy_specific_optional_chaining",
+    "category": "strict_dialect",
+    "source": "x = None\nprint(x?.y)"
+  },
+  {
+    "id": "rudy_specific_arrow_func",
+    "category": "strict_dialect",
+    "source": "f = x => x * 2\nprint(f(5))"
+  },
+  {
+    "id": "python_315_comprehension_unpacking",
+    "category": "python_315",
+    "source": "print([*range(3), 99])"
+  },
+  {
     "id": "python_315_frozendict",
     "category": "python_315",
     "source": "print(type(frozendict()).__name__)",
@@ -119,6 +479,12 @@
     "id": "python_315_sentinel",
     "category": "python_315",
     "source": "print(type(sentinel('x')).__name__)",
+    "minimum_oracle_version": "3.15"
+  },
+  {
+    "id": "python_315_lazy_import_syntax",
+    "category": "python_315",
+    "source": "lazy import math\nprint(math.sqrt(16))",
     "minimum_oracle_version": "3.15"
   }
 ]

@@ -1,41 +1,52 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M0 PARTIAL / NO-GO, full conformance not yet certified.
+**Decision:** M0 PARTIAL / G0 NO-GO (Full conformance not yet certified; 40 active semantic gaps).
 
-- Oracle: 3.15.2 at C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe
-- Oracle SHA256: d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd
-- Rudy SHA256: 8717da4a6c236bb2cdc23ce8fe6bc8169f63fd04c17661fee14f5b19dfeeee22
-- Executed cases: 24; PASS 13; FAIL 11; SKIPPED 0; TIMEOUT 0
-- Observed lexical TOKEN declarations: 105
-- Observed VM opcode declarations: 153
-- Observed core builtin registrations: 53
-- CPython builtin names: 149
-- CPython PEG grammar rules found in v3.15.2: 278 (all UNVERIFIED)
-- CPython stdlib module names: 296
+- **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
+- **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
+- **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
+- **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
+- **Rudy Native Binary SHA256:** `8717da4a6c236bb2cdc23ce8fe6bc8169f63fd04c17661fee14f5b19dfeeee22`
+- **Differential Cases Executed:** 97
+  - **PASS:** 57
+  - **FAIL:** 40
+  - **UNSUPPORTED:** 0
+  - **TIMEOUT:** 0
+  - **SKIPPED:** 0
 
-The API inventory is name-only. Every entry is UNVERIFIED until individually compared with CPython. The fixture count is not an overall Python compatibility percentage.
+## Production & Inventory Scope
 
-## Direct observed deficits
+- **CPython PEG Grammar Productions:** 278 rules, 686 production alternatives (Source SHA256: `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`)
+- **CPython Builtin API Signatures:** 149 builtins inventoried with exact callable signatures, parameter specs, kinds, and docs
+- **CPython Standard Library Modules:** 296 modules mapped (`270` importable in isolated embed, `71` compiled builtins)
+- **Rudy Source Declarations:** 105 lexer tokens, 153 bytecode opcodes, 53 registered globals in `builtin_core.c`
 
-- Large integers, bool-int numeric and dict-key semantics diverge.
-- Unicode indexing, iterator return types and Python-only strict syntax diverge.
-- Python 3.15 frozendict/sentinel are missing in Rudy.
+Every inventory entry is UNVERIFIED until individually verified by differential test. Name presence in source is NOT semantic parity.
 
-## Evidence and execution
+## Root Causes of Observed Gaps
 
-- Differential runner: tools/python_compat/differential_runner.py
-- Official portable 3.15.2 oracle bootstrapping: tools/python_compat/bootstrap_oracle.py
-- Source inventory: tools/python_compat/inventory.py
-- Full JSON: docs/audits/python-compat-m0-baseline.json
-- Mismatch list: docs/python-compat/semantic-gap-ledger.md
+1. **Arbitrary Precision Arithmetic (P0):** Rudy's `VAL_INT` is 64-bit signed integer (`int64_t`). Calculations exceeding $2^{63}-1$ overflow or clamp.
+2. **Boolean / Number Subtyping (P0):** Python booleans are an exact subtype of integer (`True + 1 == 2`, `True == 1`, `hash(True) == hash(1)`). Rudy treats booleans as distinct types.
+3. **Unicode Codepoint Indexing (P0):** Rudy strings index by byte offset instead of UTF-8 codepoints. Multi-byte characters (emoji, accented characters) return corrupted or partial bytes.
+4. **Strict Dialect Boundaries (P0):** Rudy currently permits non-Python syntax (`??`, `|>`, `?.`, `??=`, `=>`) unconditionally. In strict Python mode, these must raise `SyntaxError`.
+5. **Compiler Crash on Orphan `yield` (P0):** Top-level `yield` outside function causes compiler assertion failure / segfault (exit code 139) instead of clean `SyntaxError`.
+6. **Eager Iterator Materialization (P1):** Builtins `zip()` and `enumerate()` eagerly materialize into lists rather than returning lazy iterator instances.
+7. **Missing Iterator Protocols (P1):** Builtin `iter()` and `next()` functions and `StopIteration` exception propagation are incomplete.
+8. **Missing Python 3.15 Features (P1):** `frozendict` (PEP 814), `sentinel` (PEP 661), and `lazy import` (PEP 810) are not yet implemented.
 
-## Open M0 gates
+## Evidence & Artifacts
 
-- [ ] Full CPython PEG production inventory and negative syntax tests
-- [ ] Full stdlib public API/member map, platform-specific signatures
-- [ ] Exception source spans and detailed semantic comparisons
-- [ ] Multi-platform/GC/JIT/security conformance matrix
-- [ ] Independent reviewer approval and final complete Rudy regression
+- **Differential Runner:** `tools/python_compat/differential_runner.py`
+- **Baseline JSON Evidence:** `docs/audits/python-compat-m0-baseline.json`
+- **Grammar Rule Inventory:** `docs/python-compat/python-3152-grammar-rule-inventory.json`
+- **Builtin & Stdlib Matrix:** `docs/python-compat/python-3152-compatibility-matrix.json`
+- **Semantic Gap Ledger:** `docs/python-compat/semantic-gap-ledger.md`
 
-No interpreter/runtime source was intentionally modified by M0. Native tests did not request the CPython bridge. Fixture subprocess isolation is not a security sandbox.
+## Next Batch Recommendation
+
+Since G0 certification is NO-GO (40 discrepancies remaining), M1 must NOT be certified prematurely. The smallest next blocker batch is:
+1. **Remediate compiler crash on orphan yield** (`grammar_negative_yield_outside_func`) to ensure compiler robustness.
+2. **Implement strict dialect flag** (`--python`) to reject Rudy-specific operators in Python mode.
+
+No C source files were altered in M0. All dirty files in the workspace were preserved.
