@@ -99,31 +99,34 @@ At planning time, existing branch HEAD is 7ecf770; preserve unrelated src/stdlib
 - `tools/python_compat/differential_runner.py` (hardened differential runner, comprehensive exception taxonomy, crash/assertion/signal detection, false-PASS defense on positive test cases, native-only backend verification, duration telemetry)
 - `tools/python_compat/compat_matrix.py` (official oracle probe for per-member callable signatures and stdlib exports with complete side-effect isolation and platform reporting)
 - `tools/python_compat/grammar_inventory.py` (production-level PEG grammar parser, rule-boundary validation, and explicit manifest coverage metrics)
-- `tests/python_compat/cases.json` (127 verified differential test cases across grammar, numeric, builtins, scopes, exceptions, datamodel, iteration, unicode, 3.15 features, and strict dialect with explicit mode and grammar rule linkage)
+- `tests/python_compat/cases.json` (131 verified differential test cases across grammar, numeric, builtins, scopes, exceptions, datamodel, iteration, unicode, 3.15 features, and strict dialect with explicit mode and grammar rule linkage)
 - `tests/python_compat/test_framework.py` (13 unit tests for differential runner, classifier, crash detection, false-PASS defense, output truncation, version gate, and evaluation matrix)
 - `docs/audits/2026-11-01-rudy-python-3152-m0-baseline-audit.md` (audit report with oracle SHA256 `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`)
-- `docs/audits/python-compat-m0-baseline.json` (machine-readable baseline evidence for all 127 cases)
+- `docs/audits/python-compat-m0-baseline.json` (machine-readable baseline evidence for all 131 cases: 100 PASS, 31 FAIL)
 
 **M0 Differential Test Results (Current Post-Remediation Checkpoint):**
-- Total cases executed: 127 (+7 grammar-rule mapped cases added in verified batch)
-- PASS: 87 (improved from 78 baseline)
-- FAIL: 40 (reduced from 42 baseline)
+- Total cases executed: 131 (+4 call-site argument order and unpacking cases added in verified batch)
+- PASS: 100 (improved from 87 in previous batch; improved from 78 baseline)
+- FAIL: 31 (reduced from 40 in previous batch; reduced from 42 baseline)
 - UNSUPPORTED: 0
 - TIMEOUT: 0
 - SKIPPED: 0
 - Bridge status: Disabled (native Rudy CLI only; bridge contamination actively guarded)
 
-**Remediated P0 Blockers in this Batch:**
-1. **Top-level `yield` native crash (SIGSEGV / exit code 139):** Fixed in `src/frontend/compiler_expr.c` by rejecting `yield` expressions when `current->type == TYPE_SCRIPT`, emitting `SyntaxError: 'yield' outside function` (exit code 65) classified under `DIAG_CAT_SYNTAX` in `src/core/diagnostic.c`. Verified with positive/negative differential test case `grammar_negative_yield_outside_func` (PASS) and C unit regression in `test_suite_diagnostic.c`. Valid generator functions remain unaffected.
-2. **Invalid parameter ordering (`def f(a=1, b): pass`):** Fixed in `src/frontend/compiler_decl.c` by enforcing Python parameter ordering invariants (non-default positional parameters cannot follow default parameters; parameters cannot follow `**kwargs`), while preserving valid keyword-only parameter definitions following bare `*` or `*args`. Emits `SyntaxError: parameter without a default follows parameter with a default` classified under `DIAG_CAT_SYNTAX`. Verified with differential test cases `grammar_negative_invalid_parameters` (PASS), `grammar_negative_invalid_kwds` (PASS), `grammar_param_with_default` (PASS), `grammar_slash_with_default` (PASS), `grammar_slash_no_default` (PASS), and C unit regressions.
+**Remediated G0 / P0 & P1 Blockers in Latest Batches:**
+1. **Strict Python dialect architecture (`--python` & `.py` context):** Enforced scoped strict Python dialect in `include/rudy/frontend/compiler.h`, `src/frontend/compiler.c`, `src/frontend/compiler_expr.c`, and CLI (`include/rudy/tooling/cli.h`, `src/tooling/cli.c`). Compile-time rejection of Rudy-only syntax extensions (`??`, `??=`, `?.`, `|>`, `=>`) with exact `SyntaxError` while preserving 100% compatibility for Rudy `.rdy` execution.
+2. **Call-site argument ordering (`f(a=1, 2)` & `f(**kw, 2)`):** Enforced in `src/frontend/compiler_core.c` (`argumentList`). Emits canonical compile-time `SyntaxError: positional argument follows keyword argument` or `positional argument follows keyword argument unpacking` while preserving valid keyword-only and starred unpacking calls (`f(1, b=3)`, `f(1, *[2, 3])`).
+3. **Compile-time loop and function boundary control statements:** Enforced in `src/frontend/compiler_stmt_control.c` and classified in `src/core/diagnostic.c`: `'break' outside loop`, `'continue' not properly in loop`, and `'return' outside function` now fail with compile-time `SyntaxError` (exit code 65) matching canonical CPython behavior rather than falling through to runtime exceptions.
+4. **Top-level `yield` native crash (SIGSEGV / exit code 139):** Fixed in `src/frontend/compiler_expr.c` by rejecting `yield` expressions when `current->type == TYPE_SCRIPT`, emitting `SyntaxError: 'yield' outside function` (exit code 65) classified under `DIAG_CAT_SYNTAX` in `src/core/diagnostic.c`. Verified with positive/negative differential test case `grammar_negative_yield_outside_func` (PASS) and C unit regression in `test_suite_diagnostic.c`. Valid generator functions remain unaffected.
+5. **Invalid parameter ordering (`def f(a=1, b): pass`):** Fixed in `src/frontend/compiler_decl.c` by enforcing Python parameter ordering invariants (non-default positional parameters cannot follow default parameters; parameters cannot follow `**kwargs`), while preserving valid keyword-only parameter definitions following bare `*` or `*args`. Emits `SyntaxError: parameter without a default follows parameter with a default` classified under `DIAG_CAT_SYNTAX`. Verified with differential test cases `grammar_negative_invalid_parameters` (PASS), `grammar_negative_invalid_kwds` (PASS), `grammar_param_with_default` (PASS), `grammar_slash_with_default` (PASS), `grammar_slash_no_default` (PASS), and C unit regressions.
 
 **G0 Decision:** **G0 NO-GO / M0 PARTIAL (In Progress)**
-Oracle is reproducible and pinned; grammar production inventory is complete; builtin/stdlib signatures are inventoried across 7,854 public members; differential harness is hardened with false-PASS defense; 40 semantic discrepancies remain triaged (15 P0, 21 P1, 4 P2). Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to broad M1 certification until remaining G0 blockers (e.g. strict `--python` dialect rejection of Rudy operators `??`, `??=`, `?.`, `|>`, `=>`, and call-site positional-after-keyword arguments) are remediated.
+Oracle is reproducible and pinned; grammar production inventory is complete; builtin/stdlib signatures are inventoried across 7,854 public members; differential harness is hardened with false-PASS defense; 31 semantic discrepancies remain triaged (10 P0, 17 P1, 4 P2). Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to broad M1 certification until remaining G0 blockers (arbitrary precision integers, boolean integer subtyping, Unicode codepoints, and lazy iterators) are remediated.
 
-**Next Immediate Batch:**
-1. Implement strict dialect flag (`--python`) to reject Rudy-specific operators in Python mode.
-2. Reject call-site invalid argument ordering `f(a=1, 2)` (`grammar_negative_invalid_arguments`) as `SyntaxError: positional argument follows keyword argument`.
-3. Remediate statement boundary syntax checks for loop control (`break` / `continue` / `return` outside function/loop as SyntaxError at compile-time rather than RuntimeError).
+**Next Immediate Batch (M2 Numeric Foundation):**
+1. BigInt arbitrary precision integer arithmetic heap fallback for large exponents/factorials.
+2. Python boolean integer subtyping (`True + 1 == 2`, `isinstance(True, int)`).
+3. Unicode codepoint indexing and slicing in native string objects.
 
 ## 5. M1 — Strict Python 3.15.2 grammar and diagnostics (P0)
 
@@ -341,12 +344,17 @@ At plan creation, preexisting tracked change **src/stdlib/builtin_stdlib_io.c**,
 
 - Pinned official CPython 3.15.2 embeddable Windows binary to TEMP without system installation. Archive SHA-256 verified against Python.org: `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`.
 - Implemented native Rudy vs exact CPython subprocess differential runner with false-PASS defense, crash/signal/assertion detection, output bounds, fail-closed version guard, explicit `mode` and `grammar_rules` linkage, SHA-256 artifact evidence, and honest PASS/FAIL/SKIPPED classification.
-- Expanded differential test suite from initial 24-case scratch and 97-case intermediate to **120 exact-oracle cases: 78 PASS, 42 FAIL, 0 UNSUPPORTED, 0 TIMEOUT, 0 SKIPPED**.
-- Discrepancy triage: **17 P0 blockers, 21 P1 major semantic gaps, 4 P2 diagnostic gaps**.
-- Production-level PEG grammar inventory: 278 rules, 686 production alternatives from official v3.15.2 `python.gram` (SHA-256 `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`). Explicit coverage metric: 63/278 rules (22.66%) covered; remaining 215 rules remain UNVERIFIED.
+- Expanded differential test suite across 131 exact-oracle cases: **100 PASS, 31 FAIL, 0 UNSUPPORTED, 0 TIMEOUT, 0 SKIPPED**.
+- Discrepancy triage: **10 P0 blockers, 17 P1 major semantic gaps, 4 P2 diagnostic gaps**.
+- Production-level PEG grammar inventory: 278 rules, 686 production alternatives from official v3.15.2 `python.gram` (SHA-256 `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`).
 - Standard library and builtins inventory: 149 builtins (53 inspectable, 91 non-introspectable with documented limitations); 296 stdlib modules (268 importable, 7,854 public members, 3,309 inspectable signatures, 925 non-introspectable, import side effects safely isolated).
 - Framework unit tests: 13 unit tests in `test_framework.py` passing cleanly (0.92s).
-- Remaining G0 blockers: compiler crash on orphan yield (exit code 139), strict Python mode flag rejection of Rudy-specific operators (`??`, `|>`, `?.`, `??=`, `=>`), invalid parameter ordering, arbitrary precision integers, booleans as integer subtypes, Unicode codepoints, lazy iterators (`zip`, `enumerate`, `iter`/`next`), and Python 3.15 features (`frozendict`, `sentinel`, `lazy import`).
-- Source compiler yield crash remains documented blocker and is NOT touched in this scoped M0 job to preserve concurrent LFM3 job integrity.
+- Successfully resolved in native compiler and runtime:
+  - Top-level `yield` crash resolved: `SyntaxError: 'yield' outside function` (exit code 65).
+  - Function definition parameter ordering resolved: non-default positional following default parameter or following `**kwargs` now yields `SyntaxError: parameter without a default follows parameter with a default`.
+  - Strict Python dialect architecture (`--python` and `.py` source file context) rejecting Rudy operators (`??`, `??=`, `?.`, `|>`, `=>`) at compile-time as `SyntaxError` while preserving Rudy `.rdy` execution.
+  - Call-site argument ordering diagnostics: positional argument following keyword argument or `**kwargs` unpacking yields canonical compile-time `SyntaxError: positional argument follows keyword argument`.
+  - Loop and function boundary control statements: `break`, `continue`, and `return` outside valid blocks now fail with compile-time `SyntaxError`.
+- Remaining G0 blockers: arbitrary precision integers (BigInt heap path), booleans as integer subtypes (`True + 1 == 2`), Unicode codepoint indexing and slicing, lazy iterators (`zip`, `enumerate`, `iter`/`next`), and Python 3.15 features (`frozendict`, `sentinel`, `lazy import`).
 
-Next batch after G0 review: strict Python syntax mode and BigInt/object model work with direct differential regression proof.
+Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), boolean integer subtyping, and Unicode codepoint indexing/slicing with direct differential regression proof.

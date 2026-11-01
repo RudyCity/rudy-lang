@@ -34,6 +34,7 @@ void initCliOptions(RudyCliOptions* opts) {
     if ((e = getRudyEnv("RUDYUNBUFFERED", "PYTHONUNBUFFERED")) && e[0]) opts->unbuffered = true;
     if ((e = getRudyEnv("RUDYDEVMODE", "PYTHONDEVMODE")) && e[0]) opts->xDev = true;
     if ((e = getRudyEnv("RUDYUTF8", "PYTHONUTF8")) && strcmp(e, "1") == 0) opts->xUtf8 = true;
+    if ((e = getRudyEnv("RUDY_PYTHON_MODE", "PYTHON_MODE")) && strcmp(e, "1") == 0) opts->pythonMode = true;
     if ((e = getRudyEnv("RUDYWARNINGS", "PYTHONWARNINGS")) && e[0]) {
         char* warnCopy = (char*)malloc(strlen(e) + 1);
         if (warnCopy != NULL) {
@@ -106,6 +107,11 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
             if (strcmp(arg, "--strict") == 0) {
                 opts->strict = true;
                 if (opts->warnOptionCount < MAX_CLI_WARN_OPTIONS) opts->warnOptions[opts->warnOptionCount++] = "error";
+                i++;
+                continue;
+            }
+            if (strcmp(arg, "--python") == 0) {
+                opts->pythonMode = true;
                 i++;
                 continue;
             }
@@ -602,6 +608,11 @@ int executeCli(const RudyCliOptions* opts) {
     /* Initialize sys module with CLI arguments and flags */
     setupSysModule(opts);
 
+    /* Enforce strict Python mode if requested via --python */
+    if (opts->pythonMode) {
+        compilerSetStrictPython(true);
+    }
+
     /* Run user startup init script (RUDY_INIT / ~/.rudy/init.rdy / rudy.config.rdy) */
     runDefaultInitScript(opts);
 
@@ -822,6 +833,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  --skills            : List all 14 AI agent skills (syntax, concurrency, perf, stdlib, tooling, etc.)\n"
            "  --skill <name>      : Read full documentation for an AI skill (e.g. --skill ai, --skill syntax)\n"
            "  --error-format <fmt>: Diagnostic format (rich, ai, json, plain; or --ai-errors)\n"
+           "  --python            : Run in strict Python 3.15.2 dialect mode (reject Rudy syntax extensions)\n"
            "  --check-hash-based-pycs <default|always|never> : Control bytecode cache validation\n"
            "  --                  : End of option list; all following arguments are passed as sys.argv\n"
            "  -                   : Read program from stdin (terminates option list)\n"

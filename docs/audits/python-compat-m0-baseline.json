@@ -1,6 +1,6 @@
 {
   "schema": "rudy-python-compat-m0-v2",
-  "created_utc": "2026-11-01T06:39:42.513429+00:00",
+  "created_utc": "2026-11-01T07:05:45.788731+00:00",
   "target_cpython": "3.15.2",
   "oracle": {
     "version": "3.15.2",
@@ -11,16 +11,16 @@
   },
   "oracle_sha256": "d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd",
   "rudy_executable": "G:\\project\\rudy-lang\\build\\Release\\rudy.exe",
-  "rudy_sha256": "7769530b7f27a94507f2a09a064f8ffac1137984ff83e340010364f12f46005e",
+  "rudy_sha256": "622d0b33211a8ceb5e761b323169eb51eb6f2ef52f50b74953f4a729f87afd5f",
   "machine": "Windows-11-10.0.26300-SP0",
   "backend": "rudy_native_cli_no_bridge",
   "strict_python_mode_available": false,
   "oracle_exact": true,
   "gate": "M0_BASELINE_ONLY_PENDING_COMPLETE_INVENTORY_AND_REVIEW",
-  "cases_total": 127,
+  "cases_total": 131,
   "counts": {
-    "PASS": 87,
-    "FAIL": 40,
+    "PASS": 100,
+    "FAIL": 31,
     "UNSUPPORTED": 0,
     "SKIPPED": 0,
     "TIMEOUT": 0,
@@ -56,7 +56,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.89
+        "duration_ms": 28.37
       },
       "rudy_native": {
         "exit_code": 0,
@@ -64,7 +64,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.21
+        "duration_ms": 14.94
       }
     },
     {
@@ -96,7 +96,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.46
+        "duration_ms": 26.96
       },
       "rudy_native": {
         "exit_code": 0,
@@ -104,7 +104,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.19
+        "duration_ms": 18.33
       }
     },
     {
@@ -136,7 +136,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.04
+        "duration_ms": 27.55
       },
       "rudy_native": {
         "exit_code": 0,
@@ -144,7 +144,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 42.18
+        "duration_ms": 16.6
       }
     },
     {
@@ -176,7 +176,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.67
+        "duration_ms": 26.9
       },
       "rudy_native": {
         "exit_code": 0,
@@ -184,7 +184,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.98
+        "duration_ms": 15.97
       }
     },
     {
@@ -216,7 +216,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.8
+        "duration_ms": 27.82
       },
       "rudy_native": {
         "exit_code": 0,
@@ -224,7 +224,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.56
+        "duration_ms": 15.66
       }
     },
     {
@@ -256,7 +256,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.81
+        "duration_ms": 26.25
       },
       "rudy_native": {
         "exit_code": 0,
@@ -264,7 +264,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.09
+        "duration_ms": 15.9
       }
     },
     {
@@ -296,7 +296,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.95
+        "duration_ms": 24.97
       },
       "rudy_native": {
         "exit_code": 0,
@@ -304,7 +304,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.91
+        "duration_ms": 16.08
       }
     },
     {
@@ -336,7 +336,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.82
+        "duration_ms": 26.75
       },
       "rudy_native": {
         "exit_code": 0,
@@ -344,7 +344,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 44.39
+        "duration_ms": 15.66
       }
     },
     {
@@ -376,7 +376,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.68
+        "duration_ms": 26.87
       },
       "rudy_native": {
         "exit_code": 0,
@@ -384,7 +384,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.4
+        "duration_ms": 14.73
       }
     },
     {
@@ -416,7 +416,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.83
+        "duration_ms": 27.07
       },
       "rudy_native": {
         "exit_code": 0,
@@ -424,7 +424,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.65
+        "duration_ms": 14.78
       }
     },
     {
@@ -456,7 +456,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.73
+        "duration_ms": 26.38
       },
       "rudy_native": {
         "exit_code": 0,
@@ -464,7 +464,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.56
+        "duration_ms": 16.32
       }
     },
     {
@@ -496,7 +496,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.7
+        "duration_ms": 53.49
       },
       "rudy_native": {
         "exit_code": 0,
@@ -504,7 +504,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 13.84
+        "duration_ms": 17.2
       }
     },
     {
@@ -536,7 +536,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.45
+        "duration_ms": 26.91
       },
       "rudy_native": {
         "exit_code": 70,
@@ -544,7 +544,7 @@
         "stderr": "\nUnhandled Exception[E0201]: TypeError: Operands must be numbers or tensors for -.\n  --> <script>:1 (in script)\n   |\n   1 | print(True - True, False - 1)\n   |\n   = Note: Operation not supported between incompatible data types.\n   = AI-Remediation: Convert operands explicitly using 'str()', 'int()', 'float()', or 'list()'.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 43.52
+        "duration_ms": 15.54
       }
     },
     {
@@ -576,7 +576,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.97
+        "duration_ms": 27.38
       },
       "rudy_native": {
         "exit_code": 0,
@@ -584,7 +584,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.49
+        "duration_ms": 16.34
       }
     },
     {
@@ -615,7 +615,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.0
+        "duration_ms": 25.87
       },
       "rudy_native": {
         "exit_code": 0,
@@ -623,7 +623,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.54
+        "duration_ms": 14.66
       }
     },
     {
@@ -654,7 +654,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.66
+        "duration_ms": 26.74
       },
       "rudy_native": {
         "exit_code": 0,
@@ -662,7 +662,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.36
+        "duration_ms": 16.21
       }
     },
     {
@@ -693,7 +693,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.44
+        "duration_ms": 26.53
       },
       "rudy_native": {
         "exit_code": 0,
@@ -701,7 +701,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.33
+        "duration_ms": 15.71
       }
     },
     {
@@ -731,7 +731,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.48
+        "duration_ms": 27.5
       },
       "rudy_native": {
         "exit_code": 0,
@@ -739,7 +739,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 41.5
+        "duration_ms": 16.77
       }
     },
     {
@@ -769,7 +769,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.51
+        "duration_ms": 26.95
       },
       "rudy_native": {
         "exit_code": 0,
@@ -777,7 +777,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.07
+        "duration_ms": 16.09
       }
     },
     {
@@ -807,7 +807,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.91
+        "duration_ms": 27.4
       },
       "rudy_native": {
         "exit_code": 0,
@@ -815,7 +815,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.55
+        "duration_ms": 16.65
       }
     },
     {
@@ -846,7 +846,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.86
+        "duration_ms": 28.41
       },
       "rudy_native": {
         "exit_code": 0,
@@ -854,7 +854,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.9
+        "duration_ms": 16.35
       }
     },
     {
@@ -886,7 +886,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.24
+        "duration_ms": 26.95
       },
       "rudy_native": {
         "exit_code": 0,
@@ -894,7 +894,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.78
+        "duration_ms": 15.05
       }
     },
     {
@@ -925,7 +925,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.45
+        "duration_ms": 25.18
       },
       "rudy_native": {
         "exit_code": 0,
@@ -933,7 +933,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 41.77
+        "duration_ms": 15.44
       }
     },
     {
@@ -964,7 +964,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.48
+        "duration_ms": 28.39
       },
       "rudy_native": {
         "exit_code": 65,
@@ -972,7 +972,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected ':' after lambda parameters.\n  --> <script>:1:19\n   |\n   1 | f = lambda a, b, c=1: a + b + c\n   |                   ^\n   |\n   = Note: Block headers in Rudy ('if', 'for', 'while', 'def', 'class') must end with ':'.\n   = AI-Remediation: Append ':' to the end of the statement line before the indented body.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.62
+        "duration_ms": 17.97
       }
     },
     {
@@ -1003,7 +1003,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.12
+        "duration_ms": 27.91
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1011,7 +1011,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.35
+        "duration_ms": 16.03
       }
     },
     {
@@ -1042,7 +1042,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.96
+        "duration_ms": 27.49
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1050,7 +1050,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.07
+        "duration_ms": 16.1
       }
     },
     {
@@ -1080,7 +1080,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.73
+        "duration_ms": 29.67
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1088,7 +1088,7 @@
         "stderr": "\nUnhandled Exception[E0901]: RuntimeError: Object has no method or attribute '__name__'.\n  --> <script>:2 (in script)\n   |\n   2 | print(MyInt.__name__)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 2 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.4
+        "duration_ms": 18.76
       }
     },
     {
@@ -1119,7 +1119,7 @@
         "stderr": "  File \"<string>\", line 1\n    x = (1 + )\n             ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 63.45
+        "duration_ms": 77.83
       },
       "rudy_native": {
         "exit_code": 65,
@@ -1127,7 +1127,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:10\n   |\n   1 | x = (1 + )\n   |          ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 43.14
+        "duration_ms": 18.2
       }
     },
     {
@@ -1157,7 +1157,7 @@
         "stderr": "  File \"<string>\", line 2\n    print(1)\n    ^^^^^\nIndentationError: expected an indented block after function definition on line 1\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 66.99
+        "duration_ms": 69.13
       },
       "rudy_native": {
         "exit_code": 65,
@@ -1165,7 +1165,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected indented block after ':'.\n  --> <script>:2:1\n   |\n   2 | print(1)\n   | ^^^^^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n\nError[E0001]: SyntaxError: Expected unindent after block.\n  --> <script>:2:9\n   |\n   2 | print(1)\n   |         ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.59
+        "duration_ms": 22.28
       }
     },
     {
@@ -1195,7 +1195,7 @@
         "stderr": "  File \"<string>\", line 1\n    42 = x\n    ^^\nSyntaxError: cannot assign to literal here. Maybe you meant '==' instead of '='?\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 93.54
+        "duration_ms": 93.86
       },
       "rudy_native": {
         "exit_code": 65,
@@ -1203,7 +1203,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Invalid assignment target.\n  --> <script>:1:4\n   |\n   1 | 42 = x\n   |    ^\n   |\n   = Note: Assignment target must be a variable, attribute, or subscriptable container.\n   = AI-Remediation: If comparison was intended, use '==' instead of single '='.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.42
+        "duration_ms": 16.54
       }
     },
     {
@@ -1213,18 +1213,18 @@
       "grammar_rules": [
         "break_stmt"
       ],
-      "status": "FAIL",
-      "reason": "exception_mismatch_SyntaxError_vs_RuntimeError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "RuntimeError",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "'break' outside loop",
         "line": 1
       },
       "rudy_error_details": {
-        "kind": "RuntimeError",
-        "message": "Can't use 'break' outside of a loop.",
+        "kind": "SyntaxError",
+        "message": "'break' outside loop",
         "line": 0
       },
       "oracle": {
@@ -1233,15 +1233,15 @@
         "stderr": "  File \"<string>\", line 1\nSyntaxError: 'break' outside loop\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 68.4
+        "duration_ms": 65.48
       },
       "rudy_native": {
         "exit_code": 65,
         "stdout": "",
-        "stderr": "\nError[E0901]: RuntimeError: Can't use 'break' outside of a loop.\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n",
+        "stderr": "\nError[E0001]: SyntaxError: 'break' outside loop\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: Loop control keywords must be enclosed within an active 'for' or 'while' loop body.\n   = AI-Remediation: Move this statement inside a loop or guard it within loop control flow.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.4
+        "duration_ms": 16.95
       }
     },
     {
@@ -1251,18 +1251,18 @@
       "grammar_rules": [
         "continue_stmt"
       ],
-      "status": "FAIL",
-      "reason": "exception_mismatch_SyntaxError_vs_RuntimeError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "RuntimeError",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "'continue' not properly in loop",
         "line": 1
       },
       "rudy_error_details": {
-        "kind": "RuntimeError",
-        "message": "Can't use 'continue' outside of a loop.",
+        "kind": "SyntaxError",
+        "message": "'continue' not properly in loop",
         "line": 0
       },
       "oracle": {
@@ -1271,15 +1271,15 @@
         "stderr": "  File \"<string>\", line 1\nSyntaxError: 'continue' not properly in loop\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 64.15
+        "duration_ms": 63.86
       },
       "rudy_native": {
         "exit_code": 65,
         "stdout": "",
-        "stderr": "\nError[E0901]: RuntimeError: Can't use 'continue' outside of a loop.\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n",
+        "stderr": "\nError[E0001]: SyntaxError: 'continue' not properly in loop\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: Loop control keywords must be enclosed within an active 'for' or 'while' loop body.\n   = AI-Remediation: Move this statement inside a loop or guard it within loop control flow.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 43.48
+        "duration_ms": 17.5
       }
     },
     {
@@ -1289,18 +1289,18 @@
       "grammar_rules": [
         "return_stmt"
       ],
-      "status": "FAIL",
-      "reason": "exception_mismatch_SyntaxError_vs_RuntimeError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "RuntimeError",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "'return' outside function",
         "line": 1
       },
       "rudy_error_details": {
-        "kind": "RuntimeError",
-        "message": "Can't return from top-level code.",
+        "kind": "SyntaxError",
+        "message": "'return' outside function",
         "line": 0
       },
       "oracle": {
@@ -1309,15 +1309,15 @@
         "stderr": "  File \"<string>\", line 1\nSyntaxError: 'return' outside function\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 61.58
+        "duration_ms": 64.36
       },
       "rudy_native": {
         "exit_code": 65,
         "stdout": "",
-        "stderr": "\nError[E0901]: RuntimeError: Can't return from top-level code.\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n",
+        "stderr": "\nError[E0001]: SyntaxError: 'return' outside function\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: The 'return' statement can only be used inside a function definition.\n   = AI-Remediation: Enclose the return statement within a 'def' function or use 'sys.exit()' for script termination.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.49
+        "duration_ms": 15.66
       }
     },
     {
@@ -1347,7 +1347,7 @@
         "stderr": "  File \"<string>\", line 1\nSyntaxError: 'yield' outside function\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 63.01
+        "duration_ms": 61.55
       },
       "rudy_native": {
         "exit_code": 65,
@@ -1355,7 +1355,7 @@
         "stderr": "\nError[E0001]: SyntaxError: 'yield' outside function\n  --> <script>:1:1\n   |\n   1 | yield 1\n   | ^^^^^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.48
+        "duration_ms": 15.96
       }
     },
     {
@@ -1386,7 +1386,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 28.28
+        "duration_ms": 26.16
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1394,7 +1394,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.98
+        "duration_ms": 16.06
       }
     },
     {
@@ -1425,7 +1425,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.14
+        "duration_ms": 25.7
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1433,7 +1433,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.72
+        "duration_ms": 16.05
       }
     },
     {
@@ -1464,7 +1464,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.45
+        "duration_ms": 32.0
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1472,7 +1472,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.41
+        "duration_ms": 44.07
       }
     },
     {
@@ -1503,7 +1503,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.42
+        "duration_ms": 25.66
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1511,7 +1511,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.61
+        "duration_ms": 14.6
       }
     },
     {
@@ -1542,7 +1542,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.7
+        "duration_ms": 25.26
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1550,7 +1550,7 @@
         "stderr": "\nUnhandled Exception[E0301]: ArgumentError: next() requires a generator or iterator object.\n  --> <script>:2 (in script)\n   |\n   2 | print(next(it), next(it))\n   |\n   = Note: Function call arity does not match parameter requirements.\n   = AI-Remediation: Verify function signature and provide required arguments.\n\nCall Stack Trace (most recent call first):\n  [0] line 2 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 43.09
+        "duration_ms": 16.25
       }
     },
     {
@@ -1581,7 +1581,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.35
+        "duration_ms": 26.1
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1589,7 +1589,7 @@
         "stderr": "\nUnhandled Exception[E0301]: ArgumentError: next() requires a generator or iterator object.\n  --> <script>:2 (in script)\n   |\n   2 | next(it)\n   |\n   = Note: Function call arity does not match parameter requirements.\n   = AI-Remediation: Verify function signature and provide required arguments.\n\nCall Stack Trace (most recent call first):\n  [0] line 2 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.59
+        "duration_ms": 16.38
       }
     },
     {
@@ -1620,7 +1620,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.23
+        "duration_ms": 28.4
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1628,7 +1628,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.84
+        "duration_ms": 17.67
       }
     },
     {
@@ -1659,7 +1659,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.78
+        "duration_ms": 33.56
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1667,7 +1667,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.29
+        "duration_ms": 17.64
       }
     },
     {
@@ -1698,7 +1698,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.81
+        "duration_ms": 29.0
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1706,7 +1706,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.67
+        "duration_ms": 18.43
       }
     },
     {
@@ -1737,7 +1737,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.48
+        "duration_ms": 29.22
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1745,7 +1745,7 @@
         "stderr": "\nUnhandled Exception[E0001]: SyntaxError: Expected at most 1 arguments but got 2.\n  --> <script>:0 (in lambda)\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n\nCall Stack Trace (most recent call first):\n  [3] line 0 in lambda\n  [2] line 0 in lambda\n  [1] line 0 in lambda\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.85
+        "duration_ms": 16.97
       }
     },
     {
@@ -1776,7 +1776,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.48
+        "duration_ms": 26.12
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1784,7 +1784,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.18
+        "duration_ms": 17.19
       }
     },
     {
@@ -1815,7 +1815,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.62
+        "duration_ms": 27.33
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1823,7 +1823,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 42.59
+        "duration_ms": 23.69
       }
     },
     {
@@ -1854,7 +1854,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.56
+        "duration_ms": 28.27
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1862,7 +1862,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.93
+        "duration_ms": 17.81
       }
     },
     {
@@ -1893,7 +1893,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 27.69
+        "duration_ms": 25.86
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1901,7 +1901,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.32
+        "duration_ms": 15.9
       }
     },
     {
@@ -1932,7 +1932,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.66
+        "duration_ms": 26.7
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1940,7 +1940,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.25
+        "duration_ms": 14.68
       }
     },
     {
@@ -1971,7 +1971,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.96
+        "duration_ms": 25.63
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1979,7 +1979,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.49
+        "duration_ms": 14.93
       }
     },
     {
@@ -2010,7 +2010,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.23
+        "duration_ms": 24.96
       },
       "rudy_native": {
         "exit_code": 70,
@@ -2018,7 +2018,7 @@
         "stderr": "\nUnhandled Exception[E0901]: RuntimeError: issubclass() arg 1 must be a class.\n  --> <script>:1 (in script)\n   |\n   1 | print(isinstance(True, int), issubclass(bool, int))\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.89
+        "duration_ms": 15.96
       }
     },
     {
@@ -2049,7 +2049,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.56
+        "duration_ms": 26.0
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2057,7 +2057,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.26
+        "duration_ms": 15.8
       }
     },
     {
@@ -2088,7 +2088,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.42
+        "duration_ms": 26.59
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2096,7 +2096,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 45.81
+        "duration_ms": 15.58
       }
     },
     {
@@ -2127,7 +2127,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.42
+        "duration_ms": 27.02
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2135,7 +2135,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.9
+        "duration_ms": 16.6
       }
     },
     {
@@ -2166,7 +2166,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.51
+        "duration_ms": 27.61
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2174,7 +2174,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.07
+        "duration_ms": 17.44
       }
     },
     {
@@ -2205,7 +2205,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.33
+        "duration_ms": 27.95
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2213,7 +2213,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.6
+        "duration_ms": 17.82
       }
     },
     {
@@ -2245,7 +2245,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 55.97
+        "duration_ms": 29.12
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2253,7 +2253,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.12
+        "duration_ms": 16.21
       }
     },
     {
@@ -2285,7 +2285,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.53
+        "duration_ms": 27.29
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2293,7 +2293,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.67
+        "duration_ms": 16.34
       }
     },
     {
@@ -2325,7 +2325,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.67
+        "duration_ms": 26.93
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2333,7 +2333,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.51
+        "duration_ms": 15.28
       }
     },
     {
@@ -2365,7 +2365,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.08
+        "duration_ms": 26.09
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2373,7 +2373,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 46.1
+        "duration_ms": 15.07
       }
     },
     {
@@ -2404,7 +2404,7 @@
         "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n    t[0] = 99\n    ~^^^\nTypeError: 'tuple' object does not support item assignment\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 61.63
+        "duration_ms": 62.83
       },
       "rudy_native": {
         "exit_code": 70,
@@ -2443,7 +2443,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.21
+        "duration_ms": 56.15
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2451,7 +2451,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.86
+        "duration_ms": 15.79
       }
     },
     {
@@ -2482,7 +2482,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.39
+        "duration_ms": 26.57
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2490,7 +2490,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.9
+        "duration_ms": 16.15
       }
     },
     {
@@ -2521,7 +2521,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 55.96
+        "duration_ms": 26.17
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2529,7 +2529,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.6
+        "duration_ms": 16.4
       }
     },
     {
@@ -2560,7 +2560,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 28.99
+        "duration_ms": 28.44
       },
       "rudy_native": {
         "exit_code": 65,
@@ -2568,7 +2568,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Unexpected character.\n  --> <script>:1:3\n   |\n   1 | r�sultat = 42\n   |   ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n\nError[E0001]: SyntaxError: Unexpected character.\n  --> <script>:2:9\n   |\n   2 | print(r�sultat)\n   |         ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 17.28
+        "duration_ms": 17.66
       }
     },
     {
@@ -2599,7 +2599,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 27.47
+        "duration_ms": 27.66
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2607,7 +2607,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.52
+        "duration_ms": 17.07
       }
     },
     {
@@ -2638,7 +2638,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.22
+        "duration_ms": 26.96
       },
       "rudy_native": {
         "exit_code": 70,
@@ -2646,7 +2646,7 @@
         "stderr": "\nUnhandled Exception[E0901]: RuntimeError: Object has no method 'casefold'.\n  --> <script>:1 (in script)\n   |\n   1 | print('�'.casefold())\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.78
+        "duration_ms": 16.77
       }
     },
     {
@@ -2678,7 +2678,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.05
+        "duration_ms": 31.28
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2686,7 +2686,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 21.24
+        "duration_ms": 16.28
       }
     },
     {
@@ -2718,7 +2718,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.03
+        "duration_ms": 27.39
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2726,7 +2726,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.97
+        "duration_ms": 16.3
       }
     },
     {
@@ -2758,7 +2758,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 60.74
+        "duration_ms": 29.74
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2766,7 +2766,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 17.61
+        "duration_ms": 17.2
       }
     },
     {
@@ -2797,7 +2797,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 27.27
+        "duration_ms": 28.23
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2805,7 +2805,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.08
+        "duration_ms": 16.64
       }
     },
     {
@@ -2837,7 +2837,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 27.11
+        "duration_ms": 28.05
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2845,7 +2845,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.84
+        "duration_ms": 18.04
       }
     },
     {
@@ -2877,7 +2877,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.21
+        "duration_ms": 27.8
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2885,7 +2885,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 45.63
+        "duration_ms": 17.98
       }
     },
     {
@@ -2916,7 +2916,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.37
+        "duration_ms": 27.96
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2924,7 +2924,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.17
+        "duration_ms": 17.3
       }
     },
     {
@@ -2955,7 +2955,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 28.84
+        "duration_ms": 27.28
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2963,7 +2963,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.71
+        "duration_ms": 16.88
       }
     },
     {
@@ -2994,7 +2994,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.78
+        "duration_ms": 28.22
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3002,7 +3002,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.53
+        "duration_ms": 15.98
       }
     },
     {
@@ -3033,7 +3033,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.79
+        "duration_ms": 26.47
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3041,7 +3041,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.55
+        "duration_ms": 16.56
       }
     },
     {
@@ -3072,7 +3072,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.07
+        "duration_ms": 28.15
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3080,7 +3080,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.33
+        "duration_ms": 16.53
       }
     },
     {
@@ -3111,7 +3111,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 27.32
+        "duration_ms": 27.33
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3119,7 +3119,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.89
+        "duration_ms": 17.13
       }
     },
     {
@@ -3150,7 +3150,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.97
+        "duration_ms": 29.36
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3158,7 +3158,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 46.23
+        "duration_ms": 17.43
       }
     },
     {
@@ -3189,7 +3189,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.71
+        "duration_ms": 29.32
       },
       "rudy_native": {
         "exit_code": 70,
@@ -3197,7 +3197,7 @@
         "stderr": "\nUnhandled Exception[E0901]: RuntimeError: Object has no method or attribute 'non_existent'.\n  --> <script>:4 (in script)\n   |\n   4 |     print('caught_attr_error')\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 4 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.53
+        "duration_ms": 18.67
       }
     },
     {
@@ -3228,7 +3228,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.9
+        "duration_ms": 29.7
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3236,7 +3236,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.88
+        "duration_ms": 16.02
       }
     },
     {
@@ -3267,7 +3267,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.5
+        "duration_ms": 29.63
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3275,7 +3275,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.09
+        "duration_ms": 16.77
       }
     },
     {
@@ -3306,7 +3306,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 57.51
+        "duration_ms": 28.29
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3314,7 +3314,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.94
+        "duration_ms": 17.41
       }
     },
     {
@@ -3345,7 +3345,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.73
+        "duration_ms": 27.19
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3353,7 +3353,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.74
+        "duration_ms": 16.28
       }
     },
     {
@@ -3384,7 +3384,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.07
+        "duration_ms": 28.2
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3392,7 +3392,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.74
+        "duration_ms": 16.48
       }
     },
     {
@@ -3422,7 +3422,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.2
+        "duration_ms": 59.92
       },
       "rudy_native": {
         "exit_code": 70,
@@ -3430,7 +3430,7 @@
         "stderr": "\nUnhandled Exception[E0102]: AttributeError: Class 'B' has no attribute '__mro__'.\n  --> <script>:3 (in script)\n   |\n   3 | print([c.__name__ for c in B.__mro__[:2]])\n   |\n   = Note: Target object does not possess this property or method.\n   = AI-Remediation: Check attribute spelling or verify the object type at runtime.\n\nCall Stack Trace (most recent call first):\n  [0] line 3 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 46.88
+        "duration_ms": 17.05
       }
     },
     {
@@ -3461,7 +3461,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.94
+        "duration_ms": 27.21
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3469,7 +3469,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.17
+        "duration_ms": 16.87
       }
     },
     {
@@ -3479,19 +3479,19 @@
       "grammar_rules": [
         "expression"
       ],
-      "status": "FAIL",
-      "reason": "rudy_failed_to_raise_SyntaxError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "OK",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "invalid syntax",
         "line": 1
       },
       "rudy_error_details": {
-        "kind": "OK",
-        "message": null,
-        "line": null
+        "kind": "SyntaxError",
+        "message": "Rudy operator '??' is disabled in strict Python mode.",
+        "line": 1
       },
       "oracle": {
         "exit_code": 1,
@@ -3499,15 +3499,15 @@
         "stderr": "  File \"<string>\", line 1\n    print(None ?? 7)\n               ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 65.14
+        "duration_ms": 68.11
       },
       "rudy_native": {
-        "exit_code": 0,
-        "stdout": "7\n",
-        "stderr": "",
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Rudy operator '??' is disabled in strict Python mode.\n  --> <script>:1:12\n   |\n   1 | print(None ?? 7)\n   |            ^^\n   |\n   = Note: Rudy language syntax extensions are disabled when compiling in strict Python mode.\n   = AI-Remediation: Use standard Python 3.15 syntax or remove the --python flag to execute in Rudy mode.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.58
+        "duration_ms": 18.22
       }
     },
     {
@@ -3517,19 +3517,19 @@
       "grammar_rules": [
         "expression"
       ],
-      "status": "FAIL",
-      "reason": "rudy_failed_to_raise_SyntaxError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "OK",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "invalid syntax",
         "line": 1
       },
       "rudy_error_details": {
-        "kind": "OK",
-        "message": null,
-        "line": null
+        "kind": "SyntaxError",
+        "message": "Rudy operator '|>' is disabled in strict Python mode.",
+        "line": 1
       },
       "oracle": {
         "exit_code": 1,
@@ -3537,15 +3537,15 @@
         "stderr": "  File \"<string>\", line 1\n    print(3 |> int)\n             ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 96.49
+        "duration_ms": 68.52
       },
       "rudy_native": {
-        "exit_code": 0,
-        "stdout": "3\n",
-        "stderr": "",
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Rudy operator '|>' is disabled in strict Python mode.\n  --> <script>:1:9\n   |\n   1 | print(3 |> int)\n   |         ^^\n   |\n   = Note: Rudy language syntax extensions are disabled when compiling in strict Python mode.\n   = AI-Remediation: Use standard Python 3.15 syntax or remove the --python flag to execute in Rudy mode.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.61
+        "duration_ms": 19.08
       }
     },
     {
@@ -3555,19 +3555,19 @@
       "grammar_rules": [
         "assignment"
       ],
-      "status": "FAIL",
-      "reason": "rudy_failed_to_raise_SyntaxError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "OK",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "invalid syntax",
         "line": 2
       },
       "rudy_error_details": {
-        "kind": "OK",
-        "message": null,
-        "line": null
+        "kind": "SyntaxError",
+        "message": "Rudy operator '??=' is disabled in strict Python mode.",
+        "line": 2
       },
       "oracle": {
         "exit_code": 1,
@@ -3575,15 +3575,15 @@
         "stderr": "  File \"<string>\", line 2\n    x ??= 5\n      ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 65.52
+        "duration_ms": 66.51
       },
       "rudy_native": {
-        "exit_code": 0,
-        "stdout": "5\n",
-        "stderr": "",
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Rudy operator '??=' is disabled in strict Python mode.\n  --> <script>:2:3\n   |\n   2 | x ??= 5\n   |   ^^^\n   |\n   = Note: Rudy language syntax extensions are disabled when compiling in strict Python mode.\n   = AI-Remediation: Use standard Python 3.15 syntax or remove the --python flag to execute in Rudy mode.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.62
+        "duration_ms": 16.71
       }
     },
     {
@@ -3593,19 +3593,19 @@
       "grammar_rules": [
         "primary"
       ],
-      "status": "FAIL",
-      "reason": "rudy_failed_to_raise_SyntaxError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "OK",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "invalid syntax",
         "line": 2
       },
       "rudy_error_details": {
-        "kind": "OK",
-        "message": null,
-        "line": null
+        "kind": "SyntaxError",
+        "message": "Rudy operator '?.' is disabled in strict Python mode.",
+        "line": 2
       },
       "oracle": {
         "exit_code": 1,
@@ -3613,15 +3613,15 @@
         "stderr": "  File \"<string>\", line 2\n    print(x?.y)\n           ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 64.54
+        "duration_ms": 67.69
       },
       "rudy_native": {
-        "exit_code": 0,
-        "stdout": "None\n",
-        "stderr": "",
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Rudy operator '?.' is disabled in strict Python mode.\n  --> <script>:2:8\n   |\n   2 | print(x?.y)\n   |        ^^\n   |\n   = Note: Rudy language syntax extensions are disabled when compiling in strict Python mode.\n   = AI-Remediation: Use standard Python 3.15 syntax or remove the --python flag to execute in Rudy mode.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.93
+        "duration_ms": 16.93
       }
     },
     {
@@ -3631,19 +3631,19 @@
       "grammar_rules": [
         "lambdef"
       ],
-      "status": "FAIL",
-      "reason": "rudy_failed_to_raise_SyntaxError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "OK",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "invalid syntax",
         "line": 1
       },
       "rudy_error_details": {
-        "kind": "OK",
-        "message": null,
-        "line": null
+        "kind": "SyntaxError",
+        "message": "Rudy operator '=>' is disabled in strict Python mode.",
+        "line": 1
       },
       "oracle": {
         "exit_code": 1,
@@ -3651,15 +3651,15 @@
         "stderr": "  File \"<string>\", line 1\n    f = x => x * 2\n           ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 94.46
+        "duration_ms": 69.97
       },
       "rudy_native": {
-        "exit_code": 0,
-        "stdout": "10\n",
-        "stderr": "",
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Rudy operator '=>' is disabled in strict Python mode.\n  --> <script>:1:5\n   |\n   1 | f = x => x * 2\n   |     ^\n   |\n   = Note: Rudy language syntax extensions are disabled when compiling in strict Python mode.\n   = AI-Remediation: Use standard Python 3.15 syntax or remove the --python flag to execute in Rudy mode.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.43
+        "duration_ms": 18.61
       }
     },
     {
@@ -3689,7 +3689,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.45
+        "duration_ms": 27.9
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3697,7 +3697,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.37
+        "duration_ms": 17.74
       }
     },
     {
@@ -3727,7 +3727,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.91
+        "duration_ms": 29.28
       },
       "rudy_native": {
         "exit_code": 70,
@@ -3735,7 +3735,7 @@
         "stderr": "\nUnhandled Exception[E0101]: NameError: Undefined variable 'frozendict'.\n  --> <script>:1 (in script)\n   |\n   1 | print(type(frozendict()).__name__)\n   |\n   = Note: Identifier 'frozendict' is not bound in local scope, closure upvalues, or globals.\n   = AI-Remediation: Declare or assign 'frozendict' before referencing it, or check for typos.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 18.86
+        "duration_ms": 17.73
       }
     },
     {
@@ -3765,7 +3765,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.16
+        "duration_ms": 27.32
       },
       "rudy_native": {
         "exit_code": 70,
@@ -3773,7 +3773,7 @@
         "stderr": "\nUnhandled Exception[E0101]: NameError: Undefined variable 'sentinel'.\n  --> <script>:1 (in script)\n   |\n   1 | print(type(sentinel('x')).__name__)\n   |\n   = Note: Identifier 'sentinel' is not bound in local scope, closure upvalues, or globals.\n   = AI-Remediation: Declare or assign 'sentinel' before referencing it, or check for typos.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 18.92
+        "duration_ms": 18.14
       }
     },
     {
@@ -3803,7 +3803,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.55
+        "duration_ms": 28.53
       },
       "rudy_native": {
         "exit_code": 70,
@@ -3811,7 +3811,7 @@
         "stderr": "\nUnhandled Exception[E0101]: NameError: Undefined variable 'lazy'.\n  --> <script>:1 (in script)\n   |\n   1 | lazy import math\n   |\n   = Note: Identifier 'lazy' is not bound in local scope, closure upvalues, or globals.\n   = Suggestion: Did you mean 'any'?\n   = AI-Remediation: Replace 'lazy' with 'any' or declare it before reference.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.25
+        "duration_ms": 17.56
       }
     },
     {
@@ -3842,7 +3842,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.6
+        "duration_ms": 27.95
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3850,7 +3850,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 45.23
+        "duration_ms": 17.04
       }
     },
     {
@@ -3881,7 +3881,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 27.77
+        "duration_ms": 27.23
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3889,7 +3889,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.35
+        "duration_ms": 16.78
       }
     },
     {
@@ -3920,7 +3920,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 28.46
+        "duration_ms": 26.82
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3928,7 +3928,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.52
+        "duration_ms": 16.57
       }
     },
     {
@@ -3959,7 +3959,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 57.21
+        "duration_ms": 38.21
       },
       "rudy_native": {
         "exit_code": 0,
@@ -3967,7 +3967,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 17.3
+        "duration_ms": 22.18
       }
     },
     {
@@ -3998,7 +3998,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.97
+        "duration_ms": 38.01
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4006,7 +4006,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.78
+        "duration_ms": 26.45
       }
     },
     {
@@ -4036,7 +4036,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 27.87
+        "duration_ms": 31.22
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4044,7 +4044,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 45.53
+        "duration_ms": 19.78
       }
     },
     {
@@ -4075,7 +4075,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.23
+        "duration_ms": 31.47
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4083,7 +4083,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.72
+        "duration_ms": 19.23
       }
     },
     {
@@ -4113,7 +4113,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.56
+        "duration_ms": 32.87
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4121,7 +4121,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.14
+        "duration_ms": 20.49
       }
     },
     {
@@ -4151,7 +4151,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.82
+        "duration_ms": 31.38
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4159,7 +4159,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 43.49
+        "duration_ms": 19.48
       }
     },
     {
@@ -4189,7 +4189,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.34
+        "duration_ms": 30.17
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4197,7 +4197,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.42
+        "duration_ms": 18.91
       }
     },
     {
@@ -4227,7 +4227,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.98
+        "duration_ms": 28.85
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4235,7 +4235,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.83
+        "duration_ms": 18.43
       }
     },
     {
@@ -4265,7 +4265,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 21.44
+        "duration_ms": 23.08
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4273,7 +4273,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 43.79
+        "duration_ms": 45.88
       }
     },
     {
@@ -4303,7 +4303,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.63
+        "duration_ms": 28.89
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4311,7 +4311,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.76
+        "duration_ms": 15.29
       }
     },
     {
@@ -4341,7 +4341,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.14
+        "duration_ms": 28.56
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4349,7 +4349,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.94
+        "duration_ms": 17.19
       }
     },
     {
@@ -4381,7 +4381,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.94
+        "duration_ms": 28.6
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4389,7 +4389,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 47.4
+        "duration_ms": 18.51
       }
     },
     {
@@ -4420,7 +4420,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.32
+        "duration_ms": 28.05
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4428,7 +4428,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.51
+        "duration_ms": 18.43
       }
     },
     {
@@ -4458,7 +4458,7 @@
         "stderr": "  File \"<string>\", line 1\n    del 123\n        ^^^\nSyntaxError: cannot delete literal\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 63.87
+        "duration_ms": 70.19
       },
       "rudy_native": {
         "exit_code": 65,
@@ -4466,7 +4466,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected target after 'del'.\n  --> <script>:1:5\n   |\n   1 | del 123\n   |     ^^^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.1
+        "duration_ms": 18.84
       }
     },
     {
@@ -4496,7 +4496,7 @@
         "stderr": "  File \"<string>\", line 1\n    raise 1 from\n            ^^^^\nSyntaxError: did you forget an expression after 'from'?\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 63.25
+        "duration_ms": 71.81
       },
       "rudy_native": {
         "exit_code": 65,
@@ -4504,7 +4504,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:13\n   |\n   1 | raise 1 from\n   |             ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 45.47
+        "duration_ms": 17.35
       }
     },
     {
@@ -4534,7 +4534,7 @@
         "stderr": "  File \"<string>\", line 1\n    [x for x in]\n               ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 64.21
+        "duration_ms": 70.98
       },
       "rudy_native": {
         "exit_code": 65,
@@ -4542,7 +4542,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:12\n   |\n   1 | [x for x in]\n   |            ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.56
+        "duration_ms": 17.9
       }
     },
     {
@@ -4572,7 +4572,7 @@
         "stderr": "  File \"<string>\", line 1\n    1 if 2\n    ^^^^^^\nSyntaxError: expected 'else' after 'if' expression\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 63.02
+        "duration_ms": 72.61
       },
       "rudy_native": {
         "exit_code": 65,
@@ -4580,7 +4580,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected 'else' after conditional expression.\n  --> <script>:1:7\n   |\n   1 | 1 if 2\n   |       ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.82
+        "duration_ms": 19.13
       }
     },
     {
@@ -4590,18 +4590,18 @@
       "grammar_rules": [
         "invalid_arguments"
       ],
-      "status": "FAIL",
-      "reason": "exception_mismatch_SyntaxError_vs_RuntimeError",
+      "status": "PASS",
+      "reason": null,
       "oracle_class": "SyntaxError",
-      "rudy_class": "RuntimeError",
+      "rudy_class": "SyntaxError",
       "oracle_error_details": {
         "kind": "SyntaxError",
         "message": "positional argument follows keyword argument",
         "line": 2
       },
       "rudy_error_details": {
-        "kind": "RuntimeError",
-        "message": "Positional argument cannot follow keyword argument.",
+        "kind": "SyntaxError",
+        "message": "positional argument follows keyword argument",
         "line": 2
       },
       "oracle": {
@@ -4610,15 +4610,15 @@
         "stderr": "  File \"<string>\", line 2\n    f(a=1, 2)\n            ^\nSyntaxError: positional argument follows keyword argument\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 62.23
+        "duration_ms": 68.2
       },
       "rudy_native": {
         "exit_code": 65,
         "stdout": "",
-        "stderr": "\nError[E0901]: RuntimeError: Positional argument cannot follow keyword argument.\n  --> <script>:2:6\n   |\n   2 | f(a=1, 2)\n   |      ^\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n",
+        "stderr": "\nError[E0001]: SyntaxError: positional argument follows keyword argument\n  --> <script>:2:8\n   |\n   2 | f(a=1, 2)\n   |        ^\n   |\n   = Note: Positional arguments cannot appear after keyword arguments in a function call.\n   = AI-Remediation: Move all positional arguments before keyword arguments or pass them as keyword arguments.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 46.61
+        "duration_ms": 19.69
       }
     },
     {
@@ -4648,7 +4648,7 @@
         "stderr": "  File \"<string>\", line 1\n    def f(a=1, b): pass\n               ^\nSyntaxError: parameter without a default follows parameter with a default\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 67.06
+        "duration_ms": 69.22
       },
       "rudy_native": {
         "exit_code": 65,
@@ -4656,7 +4656,7 @@
         "stderr": "\nError[E0001]: SyntaxError: parameter without a default follows parameter with a default\n  --> <script>:1:12\n   |\n   1 | def f(a=1, b): pass\n   |            ^\n   |\n   = Note: Non-default positional parameters cannot follow parameters with default values.\n   = AI-Remediation: Move parameters without default values before any parameters with defaults, or make them keyword-only after '*'.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 16.78
+        "duration_ms": 17.78
       }
     },
     {
@@ -4686,7 +4686,7 @@
         "stderr": "  File \"<string>\", line 1\n    assert\n          ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 64.41
+        "duration_ms": 68.73
       },
       "rudy_native": {
         "exit_code": 65,
@@ -4694,7 +4694,7 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:7\n   |\n   1 | assert\n   |       ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 17.81
+        "duration_ms": 17.11
       }
     },
     {
@@ -4726,7 +4726,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.2
+        "duration_ms": 27.23
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4734,7 +4734,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 45.83
+        "duration_ms": 17.28
       }
     },
     {
@@ -4764,7 +4764,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 24.85
+        "duration_ms": 30.68
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4772,7 +4772,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.75
+        "duration_ms": 16.93
       }
     },
     {
@@ -4802,7 +4802,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.87
+        "duration_ms": 27.69
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4810,7 +4810,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.42
+        "duration_ms": 17.63
       }
     },
     {
@@ -4840,7 +4840,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 26.86
+        "duration_ms": 27.11
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4848,7 +4848,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 46.11
+        "duration_ms": 16.56
       }
     },
     {
@@ -4878,7 +4878,7 @@
         "stderr": "  File \"<string>\", line 1\n    def f(**kwargs, a): pass\n                    ^\nSyntaxError: parameters cannot follow var-keyword parameter\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 62.92
+        "duration_ms": 70.6
       },
       "rudy_native": {
         "exit_code": 65,
@@ -4886,7 +4886,7 @@
         "stderr": "\nError[E0001]: SyntaxError: parameters cannot follow var-keyword parameter\n  --> <script>:1:17\n   |\n   1 | def f(**kwargs, a): pass\n   |                 ^\n   |\n   = Note: No parameters may appear after a '**kwargs' dictionary parameter.\n   = AI-Remediation: Move '**kwargs' to be the last parameter in the function signature.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 15.43
+        "duration_ms": 17.99
       }
     },
     {
@@ -4916,7 +4916,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 25.27
+        "duration_ms": 30.01
       },
       "rudy_native": {
         "exit_code": 0,
@@ -4924,7 +4924,7 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 14.76
+        "duration_ms": 16.93
       }
     },
     {
@@ -4954,7 +4954,7 @@
         "stderr": "  File \"<string>\", line 1\n    def f(a=1, /, b): pass\n                  ^\nSyntaxError: parameter without a default follows parameter with a default\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 62.0
+        "duration_ms": 70.45
       },
       "rudy_native": {
         "exit_code": 65,
@@ -4962,7 +4962,161 @@
         "stderr": "\nError[E0001]: SyntaxError: parameter without a default follows parameter with a default\n  --> <script>:1:15\n   |\n   1 | def f(a=1, /, b): pass\n   |               ^\n   |\n   = Note: Non-default positional parameters cannot follow parameters with default values.\n   = AI-Remediation: Move parameters without default values before any parameters with defaults, or make them keyword-only after '*'.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 45.41
+        "duration_ms": 19.47
+      }
+    },
+    {
+      "id": "grammar_call_kwarg",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "4\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 30.32
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "4\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 17.89
+      }
+    },
+    {
+      "id": "grammar_call_pos_then_starred",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "6\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 30.52
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "6\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 48.81
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_arguments_unpack",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_arguments"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "SyntaxError",
+      "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "positional argument follows keyword argument unpacking",
+        "line": 2
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "positional argument follows keyword argument unpacking",
+        "line": 2
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 2\n    f(**{'a': 1}, 2)\n                   ^\nSyntaxError: positional argument follows keyword argument unpacking\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 71.24
+      },
+      "rudy_native": {
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: positional argument follows keyword argument unpacking\n  --> <script>:2:15\n   |\n   2 | f(**{'a': 1}, 2)\n   |               ^\n   |\n   = Note: Positional arguments cannot appear after keyword arguments in a function call.\n   = AI-Remediation: Move all positional arguments before keyword arguments or pass them as keyword arguments.\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 20.37
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_arguments_kwarg_and_star",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_arguments"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "SyntaxError",
+      "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "positional argument follows keyword argument",
+        "line": 2
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "positional argument follows keyword argument",
+        "line": 2
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 2\n    f(a=1, *[2], 3)\n                  ^\nSyntaxError: positional argument follows keyword argument\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 73.15
+      },
+      "rudy_native": {
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: positional argument follows keyword argument\n  --> <script>:2:14\n   |\n   2 | f(a=1, *[2], 3)\n   |              ^\n   |\n   = Note: Positional arguments cannot appear after keyword arguments in a function call.\n   = AI-Remediation: Move all positional arguments before keyword arguments or pass them as keyword arguments.\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 19.47
       }
     }
   ]

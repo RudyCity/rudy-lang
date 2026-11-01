@@ -1,14 +1,28 @@
 # Rudy Native versus CPython 3.15.2 — M0 Discrepancy Ledger
 
 **Status: OPEN / M0 PARTIAL; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 127 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 87
-- **FAIL:** 40
+**Test Execution:** 131 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 100
+- **FAIL:** 31
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 15 P0 blockers, 21 P1 major semantic gaps, 4 P2 diagnostic gaps.
+**Deficit Triage:** 10 P0 blockers, 17 P1 major semantic gaps, 4 P2 diagnostic gaps.
+
+## Remediated Discrepancies (This Batch)
+
+| Case ID | Category | Status | Remediated Mechanism |
+|---|---|---|---|
+| `rudy_specific_nullish` | strict_dialect | PASS | Rejected as `SyntaxError` in `--python` / `.py` mode; Rudy `.rdy` behavior unchanged |
+| `rudy_specific_pipeline` | strict_dialect | PASS | Rejected as `SyntaxError` in `--python` / `.py` mode; Rudy `.rdy` behavior unchanged |
+| `rudy_specific_nullish_assign` | strict_dialect | PASS | Rejected as `SyntaxError` in `--python` / `.py` mode; Rudy `.rdy` behavior unchanged |
+| `rudy_specific_optional_chaining` | strict_dialect | PASS | Rejected as `SyntaxError` in `--python` / `.py` mode; Rudy `.rdy` behavior unchanged |
+| `rudy_specific_arrow_func` | strict_dialect | PASS | Rejected as `SyntaxError` in `--python` / `.py` mode; Rudy `.rdy` behavior unchanged |
+| `grammar_negative_invalid_arguments` | grammar | PASS | Compile-time `SyntaxError: positional argument follows keyword argument` |
+| `grammar_negative_break_outside_loop` | grammar | PASS | Compile-time `SyntaxError: 'break' outside loop` |
+| `grammar_negative_continue_outside_loop` | grammar | PASS | Compile-time `SyntaxError: 'continue' not properly in loop` |
+| `grammar_negative_return_outside_func` | grammar | PASS | Compile-time `SyntaxError: 'return' outside function` |
 
 ## P0 Discrepancies — Core Language Blockers
 
@@ -26,11 +40,6 @@ P0 discrepancies directly violate fundamental Python language invariants (numeri
 | `unicode_multi_byte_slice` | unicode | `fé` | `f�` | M2 (Unicode/String) | stdout_mismatch |
 | `unicode_identifier_variable` | unicode | `42` | `SyntaxError (65)` | M1 (Lexer/Unicode Identifiers) | rudy_raised_unexpected_SyntaxError |
 | `scope_negative_unbound_local` | scopes | `unbound` | `None` | M4 (Scopes/UnboundLocalError) | stdout_mismatch |
-| `rudy_specific_nullish` | strict_dialect | `SyntaxError` | `7` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
-| `rudy_specific_pipeline` | strict_dialect | `SyntaxError` | `3` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
-| `rudy_specific_nullish_assign` | strict_dialect | `SyntaxError` | `5` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
-| `rudy_specific_optional_chaining` | strict_dialect | `SyntaxError` | `None` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
-| `rudy_specific_arrow_func` | strict_dialect | `SyntaxError` | `10` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
 
 ## P1 Discrepancies — Major Standard Semantics
 
@@ -41,9 +50,6 @@ P1 discrepancies involve missing builtin types, iterator protocols, object model
 | `grammar_set_comprehension` | grammar | `[0, 1, 2]` | `[]` | M1/M3 (Set Comprehensions) | stdout_mismatch |
 | `grammar_lambda_multi_args` | grammar | `6` | `SyntaxError (65)` | M1/M4 (Lambda Default Arguments) | rudy_raised_unexpected_SyntaxError |
 | `grammar_type_alias_stmt` | grammar | `MyInt` | `RuntimeError (70)` | M1/M9 (Type Alias Statements PEP 695) | rudy_raised_unexpected_RuntimeError |
-| `grammar_negative_break_outside_loop` | grammar | `SyntaxError` | `RuntimeError (65)` | M1 (SyntaxError Diagnostics) | exception_mismatch_SyntaxError_vs_RuntimeError |
-| `grammar_negative_continue_outside_loop` | grammar | `SyntaxError` | `RuntimeError (65)` | M1 (SyntaxError Diagnostics) | exception_mismatch_SyntaxError_vs_RuntimeError |
-| `grammar_negative_return_outside_func` | grammar | `SyntaxError` | `RuntimeError (65)` | M1 (SyntaxError Diagnostics) | exception_mismatch_SyntaxError_vs_RuntimeError |
 | `enumerate_type` | iteration | `enumerate` | `list` | M5 (Lazy Iterator Objects) | stdout_mismatch |
 | `zip_type` | iteration | `zip` | `list` | M5 (Lazy Iterator Objects) | stdout_mismatch |
 | `iterator_iter_next` | iteration | `10 20` | `UNKNOWN_FAILURE (70)` | M5 (Iterator Protocol iter/next) | rudy_raised_unexpected_UNKNOWN_FAILURE |
@@ -58,7 +64,6 @@ P1 discrepancies involve missing builtin types, iterator protocols, object model
 | `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | rudy_raised_unexpected_NameError |
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | rudy_raised_unexpected_NameError |
 | `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | rudy_raised_unexpected_NameError |
-| `grammar_negative_invalid_arguments` | grammar | `SyntaxError` | `RuntimeError (65)` | M1 (SyntaxError Diagnostics) | exception_mismatch_SyntaxError_vs_RuntimeError |
 
 ## P2 Discrepancies — Diagnostic & Edge Semantics
 

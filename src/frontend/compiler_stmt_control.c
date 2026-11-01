@@ -20,7 +20,7 @@ void raiseStatement(void) {
 
 void breakStatement(void) {
     if (current->currentLoop == NULL) {
-        error("Can't use 'break' outside of a loop.");
+        error("'break' outside loop");
         advance(); /* consume stray token: keep the parser moving (KI-26) */
         return;
     }
@@ -47,7 +47,7 @@ void breakStatement(void) {
 
 void continueStatement(void) {
     if (current->currentLoop == NULL) {
-        error("Can't use 'continue' outside of a loop.");
+        error("'continue' not properly in loop");
         advance(); /* consume stray token: keep the parser moving (KI-26) */
         return;
     }
@@ -73,7 +73,7 @@ void continueStatement(void) {
 }
 
 void returnStatement(void) {
-    if (current->type == TYPE_SCRIPT) error("Can't return from top-level code.");
+    if (current->type == TYPE_SCRIPT) error("'return' outside function");
     consume(TOKEN_RETURN, "Expected 'return'.");
     if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
         emitReturn();

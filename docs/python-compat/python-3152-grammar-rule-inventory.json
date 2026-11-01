@@ -14,8 +14,8 @@
     "positive_only_rules": 49,
     "negative_only_rules": 16,
     "both_tested_rules": 5,
-    "manifest_cases_total": 127,
-    "manifest_cases_linked": 127
+    "manifest_cases_total": 131,
+    "manifest_cases_linked": 131
   },
   "categories": {
     "general": 59,
@@ -5003,7 +5003,7 @@
       "category": "parameter",
       "inline": "",
       "status": "UNVERIFIED",
-      "positive_tests": 12,
+      "positive_tests": 14,
       "negative_tests": 0,
       "linked_case_ids": [
         "sum_start",
@@ -5017,7 +5017,9 @@
         "builtin_sorted_key",
         "builtin_chr_ord",
         "builtin_divmod",
-        "builtin_id_identity"
+        "builtin_id_identity",
+        "grammar_call_kwarg",
+        "grammar_call_pos_then_starred"
       ],
       "alternatives": [
         "a=args [','] &')'",
@@ -5585,9 +5587,11 @@
       "inline": "",
       "status": "UNVERIFIED",
       "positive_tests": 0,
-      "negative_tests": 1,
+      "negative_tests": 3,
       "linked_case_ids": [
-        "grammar_negative_invalid_arguments"
+        "grammar_negative_invalid_arguments",
+        "grammar_negative_invalid_arguments_unpack",
+        "grammar_negative_invalid_arguments_kwarg_and_star"
       ],
       "alternatives": [
         "((','.(starred_expression | ( assignment_expression | expression !':=') !'=')+ ',' kwargs) | kwargs) a=',' ','.(starred_expression !'=')+",

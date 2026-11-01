@@ -1,5 +1,6 @@
 #include "test_suites.h"
 #include "rudy/core/diagnostic.h"
+#include "rudy/frontend/compiler.h"
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,6 +133,47 @@ void testAiErrorDiagnosticsSuite(void) {
 
     InterpretResult resGoodParamOrder = interpret("def f(a, b=1, *, c, d=2):\n    return a + b + c + d\n");
     TEST_ASSERT(resGoodParamOrder == INTERPRET_OK, "valid parameter ordering compiles and runs OK");
+
+    /* Call-site argument ordering tests */
+    InterpretResult resBadArgOrder = interpret("def f(a, b):\n    pass\nf(a=1, 2)\n");
+    TEST_ASSERT(resBadArgOrder == INTERPRET_COMPILE_ERROR, "positional arg following kwarg reports compile error");
+
+    InterpretResult resBadArgUnpack = interpret("def f(a, b):\n    pass\nf(**{'a': 1}, 2)\n");
+    TEST_ASSERT(resBadArgUnpack == INTERPRET_COMPILE_ERROR, "positional arg following kwarg unpack reports compile error");
+
+    InterpretResult resBadArgStarKwarg = interpret("def f(a, b, c):\n    pass\nf(a=1, *[2], 3)\n");
+    TEST_ASSERT(resBadArgStarKwarg == INTERPRET_COMPILE_ERROR, "positional arg following kwarg and star reports compile error");
+
+    InterpretResult resGoodCallKwarg = interpret("def f(a, b=2):\n    return a + b\nf(1, b=3)\n");
+    TEST_ASSERT(resGoodCallKwarg == INTERPRET_OK, "valid call with kwargs compiles and runs OK");
+
+    InterpretResult resGoodCallStarred = interpret("def f(a, b, c):\n    return a + b + c\nf(1, *[2, 3])\n");
+    TEST_ASSERT(resGoodCallStarred == INTERPRET_OK, "valid call with starred unpack compiles and runs OK");
+
+    /* Statement boundary loop control tests */
+    InterpretResult resBadBreak = interpret("break\n");
+    TEST_ASSERT(resBadBreak == INTERPRET_COMPILE_ERROR, "break outside loop reports compile error");
+
+    InterpretResult resBadContinue = interpret("continue\n");
+    TEST_ASSERT(resBadContinue == INTERPRET_COMPILE_ERROR, "continue outside loop reports compile error");
+
+    InterpretResult resBadReturn = interpret("return 42\n");
+    TEST_ASSERT(resBadReturn == INTERPRET_COMPILE_ERROR, "return outside function reports compile error");
+
+    /* Strict Python dialect vs Rudy dialect tests */
+    compilerSetStrictPython(true);
+    TEST_ASSERT(interpret("print(None ?? 7)\n") == INTERPRET_COMPILE_ERROR, "?? rejected in strict Python mode");
+    TEST_ASSERT(interpret("print(3 |> int)\n") == INTERPRET_COMPILE_ERROR, "|> rejected in strict Python mode");
+    TEST_ASSERT(interpret("x = None\nx ??= 5\n") == INTERPRET_COMPILE_ERROR, "??= rejected in strict Python mode");
+    TEST_ASSERT(interpret("x = None\nprint(x?.y)\n") == INTERPRET_COMPILE_ERROR, "?. rejected in strict Python mode");
+    TEST_ASSERT(interpret("f = x => x * 2\n") == INTERPRET_COMPILE_ERROR, "=> rejected in strict Python mode");
+
+    compilerSetStrictPython(false);
+    TEST_ASSERT(interpret("print(None ?? 7)\n") == INTERPRET_OK, "?? allowed in Rudy mode");
+    TEST_ASSERT(interpret("print(3 |> int)\n") == INTERPRET_OK, "|> allowed in Rudy mode");
+    TEST_ASSERT(interpret("x = None\nx ??= 5\n") == INTERPRET_OK, "??= allowed in Rudy mode");
+    TEST_ASSERT(interpret("x = None\nprint(x?.y)\n") == INTERPRET_OK, "?. allowed in Rudy mode");
+    TEST_ASSERT(interpret("f = x => x * 2\n") == INTERPRET_OK, "=> allowed in Rudy mode");
 
     /* Inline code must attribute errors to <script>, not to whatever file ran
      * before it: runFile() leaves the diagnostic file set, and bare interpret()

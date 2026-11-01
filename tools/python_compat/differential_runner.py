@@ -363,6 +363,8 @@ def main() -> int:
     p.add_argument("--target", default="3.15.2")
     p.add_argument("--allow-provisional", action="store_true",
                    help="Test older CPython for development; cannot certify G0")
+    p.add_argument("--no-python-mode", action="store_true",
+                   help="Do not pass --python flag to Rudy executable")
     p.add_argument("--timeout", type=float, default=7.0)
     p.add_argument("--max-output", type=int, default=16_384)
     ns = p.parse_args()
@@ -432,7 +434,11 @@ def main() -> int:
             continue
 
         cp = invoke([ns.cpython, "-c", case["source"]], timeout=ns.timeout, limit=ns.max_output)
-        rd = invoke([ns.rudy, "-c", case["source"]], timeout=ns.timeout, limit=ns.max_output)
+        rudy_cmd = [ns.rudy]
+        if not ns.no_python_mode and case.get("python_mode", True):
+            rudy_cmd.append("--python")
+        rudy_cmd.extend(["-c", case["source"]])
+        rd = invoke(rudy_cmd, timeout=ns.timeout, limit=ns.max_output)
 
         cclass = classify_error(cp)
         rclass = classify_error(rd)

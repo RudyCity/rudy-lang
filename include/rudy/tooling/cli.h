@@ -40,6 +40,7 @@ typedef struct {
     bool debug;                     /* -d (debug parser/runtime output) */
     bool dryRun;                    /* -n / --dry-run (syntax & compilation check only, do not execute) */
     bool strict;                    /* --strict (strict type and warning mode) */
+    bool pythonMode;                /* --python (strict Python 3.15.2 dialect mode) */
     bool noInit;                    /* --no-init (skip default runtime init script) */
 
     /* -X implementation options */

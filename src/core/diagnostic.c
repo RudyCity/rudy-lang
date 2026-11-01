@@ -82,6 +82,12 @@ DiagnosticCategory diagnosticClassify(const char* rawMsg) {
         strstr(rawMsg, "Multiple starred") || strstr(rawMsg, "Loop body too large") ||
         strstr(rawMsg, "Too much code") || strstr(rawMsg, "Too many") ||
         strstr(rawMsg, "'yield' outside function") ||
+        strstr(rawMsg, "'break' outside loop") ||
+        strstr(rawMsg, "'continue' not properly in loop") ||
+        strstr(rawMsg, "'return' outside function") ||
+        strstr(rawMsg, "positional argument follows keyword argument") ||
+        strstr(rawMsg, "Positional argument cannot follow keyword argument") ||
+        strstr(rawMsg, "Rudy operator") ||
         strstr(rawMsg, "parameter without a default follows parameter with a default") ||
         strstr(rawMsg, "parameters cannot follow var-keyword parameter")) {
         return DIAG_CAT_SYNTAX;
@@ -419,6 +425,18 @@ static void buildAiContext(DiagnosticCategory cat, const char* rawMsg, const cha
             } else if (strstr(rawMsg, "parameters cannot follow var-keyword")) {
                 snprintf(noteBuf, noteSize, "No parameters may appear after a '**kwargs' dictionary parameter.");
                 snprintf(aiRemBuf, aiRemSize, "Move '**kwargs' to be the last parameter in the function signature.");
+            } else if (strstr(rawMsg, "positional argument follows keyword argument")) {
+                snprintf(noteBuf, noteSize, "Positional arguments cannot appear after keyword arguments in a function call.");
+                snprintf(aiRemBuf, aiRemSize, "Move all positional arguments before keyword arguments or pass them as keyword arguments.");
+            } else if (strstr(rawMsg, "'break' outside loop") || strstr(rawMsg, "'continue' not properly in loop")) {
+                snprintf(noteBuf, noteSize, "Loop control keywords must be enclosed within an active 'for' or 'while' loop body.");
+                snprintf(aiRemBuf, aiRemSize, "Move this statement inside a loop or guard it within loop control flow.");
+            } else if (strstr(rawMsg, "'return' outside function")) {
+                snprintf(noteBuf, noteSize, "The 'return' statement can only be used inside a function definition.");
+                snprintf(aiRemBuf, aiRemSize, "Enclose the return statement within a 'def' function or use 'sys.exit()' for script termination.");
+            } else if (strstr(rawMsg, "Rudy operator")) {
+                snprintf(noteBuf, noteSize, "Rudy language syntax extensions are disabled when compiling in strict Python mode.");
+                snprintf(aiRemBuf, aiRemSize, "Use standard Python 3.15 syntax or remove the --python flag to execute in Rudy mode.");
             } else {
                 snprintf(noteBuf, noteSize, "The parser encountered an unexpected token structure.");
                 snprintf(aiRemBuf, aiRemSize, "Review token syntax and ensure matching delimiters and Python-style indentation.");

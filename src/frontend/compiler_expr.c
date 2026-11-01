@@ -1,4 +1,4 @@
-﻿#include "rudy/frontend/compiler_internal.h"
+#include "rudy/frontend/compiler_internal.h"
 #include <math.h>
 #include <string.h>
 
@@ -238,6 +238,10 @@ void dot(bool canAssign) {
 
 void safeDot(bool canAssign) {
     (void)canAssign;
+    if (current && current->strictPython) {
+        error("Rudy operator '?.' is disabled in strict Python mode.");
+        return;
+    }
     if (parser.current.type == TOKEN_IDENTIFIER || (parser.current.type >= TOKEN_AND && parser.current.type <= TOKEN_YIELD)) {
         advance();
     } else {
@@ -249,6 +253,10 @@ void safeDot(bool canAssign) {
 
 void nullCoalesce(bool canAssign) {
     (void)canAssign;
+    if (current && current->strictPython) {
+        error("Rudy operator '??' is disabled in strict Python mode.");
+        return;
+    }
     emitByte(OP_DUP);
     emitByte(OP_NONE);
     emitByte(OP_EQUAL); // true if left is None
@@ -268,6 +276,10 @@ void nullCoalesce(bool canAssign) {
  * interpreting fn(...) as an early call without the piped value. */
 void pipeOp(bool canAssign) {
     (void)canAssign;
+    if (current && current->strictPython) {
+        error("Rudy operator '|>' is disabled in strict Python mode.");
+        return;
+    }
     consume(TOKEN_IDENTIFIER, "Expected function name after '|>'.");
     Token funcTok = parser.previous;
     namedVariable(funcTok, false);
@@ -381,6 +393,10 @@ void grouping(bool canAssign) {
      * tuple. The probe validates the raw token shape without
      * touching parser or lexer state. */
     if (lexerProbeArrowParams(parser.previous.start)) {
+        if (current && current->strictPython) {
+            error("Rudy operator '=>' is disabled in strict Python mode.");
+            return;
+        }
         arrowLambdaParens();
         return;
     }
@@ -951,6 +967,10 @@ void namedVariable(Token name, bool canAssign) {
      * existing binding is None. Unlike ?? this is an lvalue operation.
      * Preserve non-None values including 0, false and empty containers. */
     if (canAssign && match(TOKEN_QUESTION_QUESTION_EQUAL)) {
+        if (current && current->strictPython) {
+            error("Rudy operator '??=' is disabled in strict Python mode.");
+            return;
+        }
         if (getOp16) emitConstOp(getOp, getOp16, arg);
         else if (getOp == OP_GET_LOCAL && arg <= 7)
             emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
@@ -1092,6 +1112,10 @@ void variable(bool canAssign) {
      * one-param lambda instead of reading the identifier as a
      * variable. */
     if (check(TOKEN_FAT_ARROW)) {
+        if (current && current->strictPython) {
+            error("Rudy operator '=>' is disabled in strict Python mode.");
+            return;
+        }
         arrowLambdaSingle();
         return;
     }

@@ -214,6 +214,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->explicitNonlocalCount = 0;
     compiler->exprStartChunkOffset = 0;
     compiler->lastCmpOffset = -1;
+    compiler->strictPython = (compiler->enclosing != NULL) ? compiler->enclosing->strictPython : false;
     compiler->function = newFunction();
     current = compiler;
 
@@ -414,6 +415,8 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
     uint8_t kwCount = 0;
     bool hasVarargs = false;
     bool hasKwargs = false;
+    bool hasKeywordArg = false;
+    bool hasKwargsUnpack = false;
     bool hasDictOnStack = false;
 
     /* A bare generator expression is the sole positional call argument.
@@ -434,6 +437,7 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
                 expression();
             } else if (match(TOKEN_STAR_STAR)) {
                 hasKwargs = true;
+                hasKwargsUnpack = true;
                 if (!hasDictOnStack) {
                     if (kwCount > 0) {
                         emitBytes(OP_BUILD_DICT, kwCount);
@@ -474,6 +478,7 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
 
                 if (isKeyword) {
                     hasKwargs = true;
+                    hasKeywordArg = true;
                     Token kwTok = parser.current;
                     advance();
                     consume(TOKEN_EQUAL, "Expected '=' in keyword argument.");
@@ -488,8 +493,12 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
                         kwCount++;
                     }
                 } else {
-                    if (hasKwargs) {
-                        error("Positional argument cannot follow keyword argument.");
+                    if (hasKwargsUnpack) {
+                        errorAtCurrent("positional argument follows keyword argument unpacking");
+                        return posCount;
+                    }
+                    if (hasKeywordArg) {
+                        errorAtCurrent("positional argument follows keyword argument");
                         return posCount;
                     }
                     expression();

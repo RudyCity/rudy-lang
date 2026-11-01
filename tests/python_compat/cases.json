@@ -1278,5 +1278,45 @@
     "mode": "negative",
     "expected_error": "SyntaxError",
     "source": "def f(a=1, /, b): pass"
+  },
+  {
+    "id": "grammar_call_kwarg",
+    "category": "grammar",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ],
+    "mode": "positive",
+    "source": "def f(a, b=2):\n    return a + b\nprint(f(1, b=3))"
+  },
+  {
+    "id": "grammar_call_pos_then_starred",
+    "category": "grammar",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ],
+    "mode": "positive",
+    "source": "def f(a, b, c):\n    return a + b + c\nprint(f(1, *[2, 3]))"
+  },
+  {
+    "id": "grammar_negative_invalid_arguments_unpack",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_arguments"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "def f(a, b): pass\nf(**{'a': 1}, 2)"
+  },
+  {
+    "id": "grammar_negative_invalid_arguments_kwarg_and_star",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_arguments"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "def f(a, b, c): pass\nf(a=1, *[2], 3)"
   }
 ]

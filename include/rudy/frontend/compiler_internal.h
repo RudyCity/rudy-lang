@@ -1,4 +1,4 @@
-﻿#ifndef RUDY_COMPILER_INTERNAL_H
+#ifndef RUDY_COMPILER_INTERNAL_H
 #define RUDY_COMPILER_INTERNAL_H
 
 #include "rudy/frontend/compiler.h"
@@ -113,6 +113,7 @@ typedef struct Compiler {
      * fuse it into a fused jump only while it is still the last
      * byte; a stale or folded-away comparison must never fuse. */
     int lastCmpOffset;
+    bool strictPython;
 } Compiler;
 
 extern Parser parser;
