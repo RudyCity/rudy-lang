@@ -1,6 +1,7 @@
 #include "rudy/ai/native/lfm3.h"
 #include "rudy/ai/native/tokenizer.h"
 #include "test_suites.h"
+#include "oracle_fixtures.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -548,6 +549,428 @@ static void test_lfm3_tokenizer_lifecycle(void) {
 }
 
 // =============================================================================
+// Synthetic Bounded GGUF Fixture Builder (P0-D1, P0-D2, P0-D3, P1-D4 Remediation)
+// =============================================================================
+
+typedef struct SynthGGUF {
+    uint8_t* data;
+    size_t cap;
+    size_t len;
+} SynthGGUF;
+
+static void sgguf_init(SynthGGUF* b) {
+    b->cap = 4096;
+    b->len = 0;
+    b->data = (uint8_t*)malloc(b->cap);
+    assert(b->data != NULL);
+}
+
+static void sgguf_free(SynthGGUF* b) {
+    if (b->data) free(b->data);
+    b->data = NULL;
+    b->len = b->cap = 0;
+}
+
+static void sgguf_write(SynthGGUF* b, const void* src, size_t len) {
+    while (b->len + len > b->cap) {
+        b->cap *= 2;
+        b->data = (uint8_t*)realloc(b->data, b->cap);
+        assert(b->data != NULL);
+    }
+    memcpy(b->data + b->len, src, len);
+    b->len += len;
+}
+
+static void sgguf_write_u32(SynthGGUF* b, uint32_t val) {
+    sgguf_write(b, &val, sizeof(val));
+}
+
+static void sgguf_write_u64(SynthGGUF* b, uint64_t val) {
+    sgguf_write(b, &val, sizeof(val));
+}
+
+static void sgguf_write_str(SynthGGUF* b, const char* s) {
+    uint64_t slen = s ? strlen(s) : 0;
+    sgguf_write_u64(b, slen);
+    if (slen > 0) sgguf_write(b, s, (size_t)slen);
+}
+
+static void sgguf_write_kv_str(SynthGGUF* b, const char* key, const char* val) {
+    sgguf_write_str(b, key);
+    sgguf_write_u32(b, 8); // vtype = STRING
+    sgguf_write_str(b, val);
+}
+
+static void sgguf_write_kv_strings(SynthGGUF* b, const char* key, const char** arr, uint64_t count) {
+    sgguf_write_str(b, key);
+    sgguf_write_u32(b, 9); // vtype = ARRAY
+    sgguf_write_u32(b, 8); // etype = STRING
+    sgguf_write_u64(b, count);
+    for (uint64_t i = 0; i < count; i++) {
+        sgguf_write_str(b, arr[i]);
+    }
+}
+
+static void sgguf_write_kv_i32s(SynthGGUF* b, const char* key, const int32_t* arr, uint64_t count) {
+    sgguf_write_str(b, key);
+    sgguf_write_u32(b, 9); // vtype = ARRAY
+    sgguf_write_u32(b, 5); // etype = INT32
+    sgguf_write_u64(b, count);
+    for (uint64_t i = 0; i < count; i++) {
+        sgguf_write_u32(b, (uint32_t)arr[i]);
+    }
+}
+
+static bool run_load_synth_fixture(const SynthGGUF* b, RudyNativeTokenizer* out_tok) {
+    const char* tmp_path = "build/tmp_test_synth.gguf";
+    FILE* f = fopen(tmp_path, "wb");
+    if (!f) return false;
+    fwrite(b->data, 1, b->len, f);
+    fclose(f);
+
+    bool ok = rudy_native_tokenizer_load_gguf(tmp_path, out_tok);
+    remove(tmp_path);
+    return ok;
+}
+
+static void test_lfm3_tokenizer_malformed_gguf_fixtures(void) {
+    printf("[RUN ] test_lfm3_tokenizer_malformed_gguf_fixtures\n");
+
+    RudyNativeTokenizer tok;
+    const char* sample_tokens[5] = {"<|startoftext|>", "a", "b", "c", "d"};
+    const char* sample_merges[1] = {"a b"};
+
+    // 1. Truncated Header (< 24 bytes)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747); // magic
+        sgguf_write_u32(&b, 3);          // version
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 2. Corrupt Magic
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x11223344);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 0);
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 3. Unsupported GGUF Version (e.g. 1 or 99)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 99);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 0);
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 4. UINT64_MAX string length (P0-D1 integer overflow)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 1); // 1 KV pair
+        sgguf_write_u64(&b, UINT64_MAX); // wrapped length
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 5. Overflow array count * type_size (P0-D1)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 1);
+        sgguf_write_str(&b, "general.dummy");
+        sgguf_write_u32(&b, 9); // ARRAY
+        sgguf_write_u32(&b, 4); // UINT32 (4 bytes)
+        sgguf_write_u64(&b, 0x4000000000000001ULL); // count * 4 wraps around 64-bit integer
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 6. Missing tokenizer.ggml.model (P1-D4)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 2);
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", sample_tokens, 5);
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.merges", sample_merges, 1);
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 7. Unrecognized tokenizer.ggml.model (P1-D4)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 3);
+        sgguf_write_kv_str(&b, "tokenizer.ggml.model", "unsupported_bert_model");
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", sample_tokens, 5);
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.merges", sample_merges, 1);
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 8. Explicit unrecognized tokenizer.ggml.pre (P1-D4)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 4);
+        sgguf_write_kv_str(&b, "tokenizer.ggml.model", "gpt2");
+        sgguf_write_kv_str(&b, "tokenizer.ggml.pre", "custom_unknown_pre");
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", sample_tokens, 5);
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.merges", sample_merges, 1);
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 9. Short token_type vs vocab_size (P0-D3): tokens before token_type
+    {
+        int32_t short_types[2] = {3, 1}; // count 2 vs vocab 5
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 5);
+        sgguf_write_kv_str(&b, "tokenizer.ggml.model", "gpt2");
+        sgguf_write_kv_str(&b, "tokenizer.ggml.pre", "lfm2");
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", sample_tokens, 5);
+        sgguf_write_kv_i32s(&b, "tokenizer.ggml.token_type", short_types, 2);
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.merges", sample_merges, 1);
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 10. Short token_type vs vocab_size (P0-D3): token_type BEFORE tokens (reversed metadata order)
+    {
+        int32_t short_types[2] = {3, 1}; // count 2 vs vocab 5
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 5);
+        sgguf_write_kv_str(&b, "tokenizer.ggml.model", "gpt2");
+        sgguf_write_kv_str(&b, "tokenizer.ggml.pre", "lfm2");
+        sgguf_write_kv_i32s(&b, "tokenizer.ggml.token_type", short_types, 2); // comes FIRST!
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", sample_tokens, 5); // comes SECOND!
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.merges", sample_merges, 1);
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 11. Truncated tokens array (P0-D2)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 3);
+        sgguf_write_kv_str(&b, "tokenizer.ggml.model", "gpt2");
+        sgguf_write_str(&b, "tokenizer.ggml.tokens");
+        sgguf_write_u32(&b, 9); // ARRAY
+        sgguf_write_u32(&b, 8); // STRING
+        sgguf_write_u64(&b, 10); // Declares 10 tokens
+        sgguf_write_str(&b, "tok0");
+        sgguf_write_str(&b, "tok1"); // Only writes 2 tokens, then file ends!
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 12. Truncated merges array (P0-D2)
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 3);
+        sgguf_write_kv_str(&b, "tokenizer.ggml.model", "gpt2");
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", sample_tokens, 5);
+        sgguf_write_str(&b, "tokenizer.ggml.merges");
+        sgguf_write_u32(&b, 9);
+        sgguf_write_u32(&b, 8);
+        sgguf_write_u64(&b, 10); // Declares 10 merges
+        sgguf_write_str(&b, "a b"); // Only writes 1 merge, then file ends!
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 13. Duplicate tokens array rejection
+    {
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 4);
+        sgguf_write_kv_str(&b, "tokenizer.ggml.model", "gpt2");
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", sample_tokens, 5);
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", sample_tokens, 5); // Duplicate!
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.merges", sample_merges, 1);
+        assert(!run_load_synth_fixture(&b, &tok));
+        sgguf_free(&b);
+    }
+
+    // 14. Deterministic Valid Minimal Synthetic GGUF (Roundtrip verification)
+    {
+        int32_t types[4] = {3, 1, 1, 1};
+        const char* vtokens[4] = {"<|startoftext|>", "a", "b", "ab"};
+        const char* vmerges[1] = {"a b"};
+
+        SynthGGUF b; sgguf_init(&b);
+        sgguf_write_u32(&b, 0x46554747);
+        sgguf_write_u32(&b, 3);
+        sgguf_write_u64(&b, 0);
+        sgguf_write_u64(&b, 5);
+        sgguf_write_kv_str(&b, "tokenizer.ggml.model", "gpt2");
+        sgguf_write_kv_str(&b, "tokenizer.ggml.pre", "lfm2");
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.tokens", vtokens, 4);
+        sgguf_write_kv_i32s(&b, "tokenizer.ggml.token_type", types, 4);
+        sgguf_write_kv_strings(&b, "tokenizer.ggml.merges", vmerges, 1);
+
+        assert(run_load_synth_fixture(&b, &tok));
+        assert(tok.is_loaded);
+        assert(tok.vocab_size == 4);
+        assert(tok.merges_count == 1);
+        assert(tok.token_types_count == 4);
+
+        // Verify bounds checks on queries
+        assert(rudy_native_tokenizer_is_special_token(&tok, 0) == true);
+        assert(rudy_native_tokenizer_is_special_token(&tok, 1) == false);
+        assert(rudy_native_tokenizer_is_special_token(&tok, -1) == false);
+        assert(rudy_native_tokenizer_is_special_token(&tok, 4) == false);
+        assert(rudy_native_tokenizer_is_special_token(&tok, 9999) == false);
+
+        assert(rudy_native_tokenizer_token_type(&tok, 0) == 3);
+        assert(rudy_native_tokenizer_token_type(&tok, 1) == 1);
+        assert(rudy_native_tokenizer_token_type(&tok, -1) == -1);
+        assert(rudy_native_tokenizer_token_type(&tok, 4) == -1);
+        assert(rudy_native_tokenizer_token_type(&tok, 9999) == -1);
+
+        rudy_native_tokenizer_free(&tok);
+        assert(!tok.is_loaded);
+        sgguf_free(&b);
+    }
+
+    printf("[PASS] test_lfm3_tokenizer_malformed_gguf_fixtures (14 deterministic adversarial cases)\n");
+}
+
+static void test_lfm3_tokenizer_long_bpe_token_limits(void) {
+    printf("[RUN ] test_lfm3_tokenizer_long_bpe_token_limits\n");
+
+    const char* path = get_real_lfm3_gguf_path();
+    if (access(path, 0) != 0) {
+        printf("[SKIP] real LFM3 fixture not found\n");
+        return;
+    }
+
+    RudyNativeTokenizer tok;
+    assert(rudy_lfm3_tokenizer_load(path, &tok));
+
+    // 1. Test 500-char unbroken alphabetic sequence
+    char long_word[512];
+    memset(long_word, 'a', 500);
+    long_word[500] = '\0';
+
+    int32_t out_tokens[1024];
+    size_t count = 0;
+    assert(rudy_native_tokenizer_encode(&tok, long_word, 500, out_tokens, 1024, &count, false, false));
+    assert(count > 0);
+
+    size_t dec_len = 0;
+    char* decoded = rudy_native_tokenizer_decode(&tok, out_tokens, count, false, &dec_len);
+    assert(decoded != NULL);
+    assert(dec_len == 500);
+    assert(strcmp(decoded, long_word) == 0);
+    free(decoded);
+
+    // 2. Test 2000-char unbroken alphanumeric sequence
+    char huge_text[2048];
+    for (int i = 0; i < 2000; i++) {
+        huge_text[i] = (char)('0' + (i % 10));
+    }
+    huge_text[2000] = '\0';
+
+    int32_t huge_tokens[4096];
+    size_t huge_count = 0;
+    assert(rudy_native_tokenizer_encode(&tok, huge_text, 2000, huge_tokens, 4096, &huge_count, false, false));
+    assert(huge_count > 0);
+
+    size_t huge_dec_len = 0;
+    char* huge_dec = rudy_native_tokenizer_decode(&tok, huge_tokens, huge_count, false, &huge_dec_len);
+    assert(huge_dec != NULL);
+    assert(huge_dec_len == 2000);
+    assert(strcmp(huge_dec, huge_text) == 0);
+    free(huge_dec);
+
+    rudy_native_tokenizer_free(&tok);
+    printf("[PASS] test_lfm3_tokenizer_long_bpe_token_limits (500b & 2000b byte-exact roundtrips)\n");
+}
+
+static void test_bitnet_oracle_exact_parity(void) {
+    printf("[RUN ] test_bitnet_oracle_exact_parity (19 BitNet reference vectors)\n");
+
+    const char* bitnet_path = "models/ggml-model-i2_s.gguf";
+    if (access(bitnet_path, 0) != 0) {
+        printf("[SKIP] %s not found on disk, skipping BitNet parity\n", bitnet_path);
+        return;
+    }
+
+    RudyNativeTokenizer tok;
+    assert(rudy_native_tokenizer_load_gguf(bitnet_path, &tok));
+    assert(tok.is_loaded);
+    assert(tok.model_type == RUDY_NATIVE_TOKENIZER_MODEL_GPT2);
+    assert(tok.pre_profile == RUDY_NATIVE_PRE_PROFILE_LLAMA3);
+    assert(tok.vocab_size == 128256);
+    assert(tok.merges_count == 280147);
+
+    int32_t tokens_buf[1024];
+
+    for (size_t i = 0; i < RUDY_ORACLE_TEST_COUNT; i++) {
+        const RudyOracleTestCase* tc = &k_oracle_test_cases[i];
+        size_t count = 0;
+        bool enc_ok = rudy_native_tokenizer_encode(&tok,
+                                                   tc->text,
+                                                   -1,
+                                                   tokens_buf,
+                                                   1024,
+                                                   &count,
+                                                   false, // add_bos
+                                                   tc->parse_special);
+        assert(enc_ok && "Encoding must succeed for oracle test case");
+        assert(count == tc->expected_count && "Emitted token count must match oracle exactly");
+
+        for (size_t j = 0; j < count; j++) {
+            assert(tokens_buf[j] == tc->expected_tokens[j]);
+        }
+
+        // Test detokenizer roundtrip
+        size_t dec_len = 0;
+        char* decoded = rudy_native_tokenizer_decode(&tok, tokens_buf, count, false, &dec_len);
+        assert(decoded != NULL && "Detokenizer must produce string");
+        assert(strcmp(decoded, tc->text) == 0 && "Detokenizer must reproduce original text 100%");
+        free(decoded);
+    }
+
+    rudy_native_tokenizer_free(&tok);
+    printf("[PASS] test_bitnet_oracle_exact_parity (19/19 exact token-ID and roundtrip match)\n");
+}
+
+// =============================================================================
 // Main Test Suite Entry Point
 // =============================================================================
 
@@ -561,6 +984,9 @@ void testNativeLFM3TokenizerSuite(void) {
     test_lfm3_chat_template();
     test_lfm3_tokenizer_fail_closed_defenses();
     test_lfm3_tokenizer_lifecycle();
+    test_lfm3_tokenizer_malformed_gguf_fixtures();
+    test_lfm3_tokenizer_long_bpe_token_limits();
+    test_bitnet_oracle_exact_parity();
 
     printf("=== testNativeLFM3TokenizerSuite PASSED ===\n\n");
 }

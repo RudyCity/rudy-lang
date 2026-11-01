@@ -872,6 +872,9 @@ bool rudy_lfm3_tokenizer_load(const char* gguf_path, RudyNativeTokenizer* out_to
     if (out_tok->pad_token_id != RUDY_LFM3_PAD_TOKEN_ID) {
         valid = false;
     }
+    if (!out_tok->token_types || out_tok->token_types_count != RUDY_LFM3_VOCAB_SIZE) {
+        valid = false;
+    }
     if (out_tok->add_bos) {
         valid = false;
     }
@@ -905,7 +908,7 @@ bool rudy_lfm3_format_generation_prompt(char* out_buf,
         ? "<|im_start|>assistant\n<think>\n"
         : "<|im_start|>assistant\n<think></think>";
     size_t plen = strlen(prompt);
-    if (plen + 1 > out_cap) {
+    if (out_cap <= plen) {
         if (out_len) *out_len = 0;
         out_buf[0] = '\0';
         return false;
@@ -931,13 +934,15 @@ bool rudy_lfm3_apply_chat_template(const RudyLFM3ChatMessage* messages,
 
     #define CHAT_APPEND(s, slen) do { \
         size_t _sl = (slen); \
-        if (pos + _sl + 1 > out_cap) { \
+        if (out_cap == 0 || pos >= out_cap || _sl > out_cap - 1 - pos) { \
             out_buf[0] = '\0'; \
             if (out_len) *out_len = 0; \
             return false; \
         } \
-        memcpy(out_buf + pos, (s), _sl); \
-        pos += _sl; \
+        if (_sl > 0) { \
+            memcpy(out_buf + pos, (s), _sl); \
+            pos += _sl; \
+        } \
     } while (0)
 
     #define CHAT_APPEND_STR(str_literal) CHAT_APPEND(str_literal, strlen(str_literal))

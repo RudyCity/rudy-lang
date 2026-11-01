@@ -13,17 +13,17 @@ extern "C" {
 
 /* Supported tokenizer models / pre-tokenizer profiles */
 typedef enum RudyNativeTokenizerModel {
-    RUDY_NATIVE_TOKENIZER_MODEL_GPT2    = 0, // BPE ByteLevel (used by BitNet b1.58 / Llama-3)
-    RUDY_NATIVE_TOKENIZER_MODEL_SPM     = 1, // SentencePiece
-    RUDY_NATIVE_TOKENIZER_MODEL_UNKNOWN = 99
+    RUDY_NATIVE_TOKENIZER_MODEL_UNKNOWN = 0,
+    RUDY_NATIVE_TOKENIZER_MODEL_GPT2    = 1, // BPE ByteLevel (used by BitNet b1.58 / Llama-3 / LFM3)
+    RUDY_NATIVE_TOKENIZER_MODEL_SPM     = 2  // SentencePiece
 } RudyNativeTokenizerModel;
 
 typedef enum RudyNativePreTokenizerProfile {
-    RUDY_NATIVE_PRE_PROFILE_LLAMA3    = 0, // Canonical Llama-3 / BitNet regex profile
-    RUDY_NATIVE_PRE_PROFILE_GPT2      = 1, // Standard GPT-2 regex profile
-    RUDY_NATIVE_PRE_PROFILE_DEFAULT   = 2, // Basic whitespace profile
-    RUDY_NATIVE_PRE_PROFILE_LFM2      = 3, // Liquid LFM2/LFM3 regex profile (Phase R8-C)
-    RUDY_NATIVE_PRE_PROFILE_UNKNOWN   = 99
+    RUDY_NATIVE_PRE_PROFILE_UNKNOWN   = 0,
+    RUDY_NATIVE_PRE_PROFILE_LLAMA3    = 1, // Canonical Llama-3 / BitNet regex profile
+    RUDY_NATIVE_PRE_PROFILE_GPT2      = 2, // Standard GPT-2 regex profile
+    RUDY_NATIVE_PRE_PROFILE_DEFAULT   = 3, // Basic whitespace profile
+    RUDY_NATIVE_PRE_PROFILE_LFM2      = 4  // Liquid LFM2/LFM3 regex profile (Phase R8-C)
 } RudyNativePreTokenizerProfile;
 
 /* Vocabulary entry for fast open-addressing hash table lookup */
@@ -63,9 +63,10 @@ typedef struct RudyNativeTokenizer {
     int32_t eot_token_id; // <|eot_id|>
 
     uint32_t vocab_size;
-    char** id_to_token;      // Array of token strings (size vocab_size)
-    uint32_t* token_lens;    // Length of each token string
-    int32_t* token_types;    // GGUF token types array (size vocab_size, or NULL)
+    char** id_to_token;         // Array of token strings (size vocab_size)
+    uint32_t* token_lens;       // Length of each token string
+    int32_t* token_types;       // GGUF token types array (size vocab_size, or NULL)
+    uint32_t token_types_count; // Length of token_types array (must equal vocab_size if present)
 
     // Fast open-addressing vocabulary hash table
     RudyNativeVocabEntry* vocab_table;

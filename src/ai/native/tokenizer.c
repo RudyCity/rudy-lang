@@ -397,7 +397,7 @@ static int32_t merge_lookup(const RudyNativeTokenizer* tok, const char* pair_str
 // =============================================================================
 
 typedef struct BpeSymbol {
-    char str[128];
+    char str[256];
     uint32_t len;
 } BpeSymbol;
 
@@ -408,11 +408,12 @@ static bool bpe_encode_chunk(const RudyNativeTokenizer* tok,
     if (*out_count >= max_tokens) return false;
 
     // Convert raw UTF-8 bytes to ByteLevel unicode characters
-    BpeSymbol local_symbols[512];
+    BpeSymbol local_symbols[128];
     BpeSymbol* symbols = local_symbols;
     size_t num_symbols = chunk_len;
 
-    if (num_symbols > 512) {
+    if (num_symbols > 128) {
+        if (num_symbols > SIZE_MAX / sizeof(BpeSymbol)) return false;
         symbols = (BpeSymbol*)malloc(num_symbols * sizeof(BpeSymbol));
         if (!symbols) return false;
     }
@@ -428,11 +429,11 @@ static bool bpe_encode_chunk(const RudyNativeTokenizer* tok,
     }
 
     if (tok->ignore_merges) {
-        char whole_chunk[1024];
+        char whole_chunk[2048];
         size_t whole_len = 0;
         bool fits = true;
         for (size_t i = 0; i < num_symbols; i++) {
-            if (whole_len + symbols[i].len < sizeof(whole_chunk)) {
+            if (sizeof(whole_chunk) - 1 - whole_len >= symbols[i].len) {
                 memcpy(whole_chunk + whole_len, symbols[i].str, symbols[i].len);
                 whole_len += symbols[i].len;
             } else {
@@ -441,6 +442,7 @@ static bool bpe_encode_chunk(const RudyNativeTokenizer* tok,
             }
         }
         if (fits) {
+            whole_chunk[whole_len] = '\0';
             int32_t direct_id = vocab_lookup(tok, whole_chunk, (uint32_t)whole_len);
             if (direct_id >= 0) {
                 if (symbols != local_symbols) free(symbols);
@@ -452,7 +454,7 @@ static bool bpe_encode_chunk(const RudyNativeTokenizer* tok,
     }
 
     // Repeatedly merge adjacent pair with lowest rank
-    char pair_buf[256];
+    char pair_buf[512];
     while (num_symbols > 1) {
         int32_t best_rank = INT32_MAX;
         int best_idx = -1;
@@ -460,7 +462,7 @@ static bool bpe_encode_chunk(const RudyNativeTokenizer* tok,
         for (size_t i = 0; i < num_symbols - 1; i++) {
             size_t l1 = symbols[i].len;
             size_t l2 = symbols[i + 1].len;
-            if (l1 + 1 + l2 < sizeof(pair_buf)) {
+            if (l1 + 1 + l2 < sizeof(pair_buf) && (l1 + l2 < sizeof(symbols[i].str))) {
                 memcpy(pair_buf, symbols[i].str, l1);
                 pair_buf[l1] = ' ';
                 memcpy(pair_buf + l1 + 1, symbols[i + 1].str, l2);
@@ -530,6 +532,55 @@ static bool bpe_encode_chunk(const RudyNativeTokenizer* tok,
     return true;
 }
 
+// Bounded memory buffer reader for zero-TOCTOU GGUF parsing
+typedef struct RudyGGUFReader {
+    const uint8_t* data;
+    size_t size;
+    size_t pos;
+    bool error;
+} RudyGGUFReader;
+
+static inline bool r_read(RudyGGUFReader* r, void* dst, size_t len) {
+    if (!r || r->error || !dst) return false;
+    if (len > r->size - r->pos) {
+        r->error = true;
+        return false;
+    }
+    memcpy(dst, r->data + r->pos, len);
+    r->pos += len;
+    return true;
+}
+
+static inline bool r_skip(RudyGGUFReader* r, size_t len) {
+    if (!r || r->error) return false;
+    if (len > r->size - r->pos) {
+        r->error = true;
+        return false;
+    }
+    r->pos += len;
+    return true;
+}
+
+static inline bool r_read_u8(RudyGGUFReader* r, uint8_t* val) {
+    return r_read(r, val, 1);
+}
+
+static inline bool r_read_u32(RudyGGUFReader* r, uint32_t* val) {
+    return r_read(r, val, 4);
+}
+
+static inline bool r_read_i32(RudyGGUFReader* r, int32_t* val) {
+    return r_read(r, val, 4);
+}
+
+static inline bool r_read_u64(RudyGGUFReader* r, uint64_t* val) {
+    return r_read(r, val, 8);
+}
+
+static inline bool r_read_i64(RudyGGUFReader* r, int64_t* val) {
+    return r_read(r, val, 8);
+}
+
 // Scalar size for GGUF metadata value types
 static unsigned gguf_scalar_size(uint32_t type) {
     switch (type) {
@@ -568,8 +619,9 @@ const char* rudy_native_pre_profile_name(RudyNativePreTokenizerProfile profile) 
 }
 
 bool rudy_native_tokenizer_is_special_token(const RudyNativeTokenizer* tok, int32_t token_id) {
-    if (!tok || token_id < 0 || (uint32_t)token_id >= tok->vocab_size) return false;
+    if (!tok || !tok->is_loaded || token_id < 0 || (uint32_t)token_id >= tok->vocab_size) return false;
     if (tok->token_types != NULL) {
+        if ((uint32_t)token_id >= tok->token_types_count) return false;
         int32_t tt = tok->token_types[token_id];
         return (tt == 3 || tt == 4);
     }
@@ -579,8 +631,9 @@ bool rudy_native_tokenizer_is_special_token(const RudyNativeTokenizer* tok, int3
 }
 
 int32_t rudy_native_tokenizer_token_type(const RudyNativeTokenizer* tok, int32_t token_id) {
-    if (!tok || token_id < 0 || (uint32_t)token_id >= tok->vocab_size) return -1;
+    if (!tok || !tok->is_loaded || token_id < 0 || (uint32_t)token_id >= tok->vocab_size) return -1;
     if (tok->token_types != NULL) {
+        if ((uint32_t)token_id >= tok->token_types_count) return -1;
         return tok->token_types[token_id];
     }
     return -1;
@@ -600,6 +653,8 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
     memset(out_tok, 0, sizeof(RudyNativeTokenizer));
 
     strncpy(out_tok->model_path, gguf_path, sizeof(out_tok->model_path) - 1);
+    out_tok->model_type = RUDY_NATIVE_TOKENIZER_MODEL_UNKNOWN;
+    out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_UNKNOWN;
     out_tok->bos_token_id = -1;
     out_tok->eos_token_id = -1;
     out_tok->pad_token_id = -1;
@@ -611,24 +666,35 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
     }
 
     RudyMappedFile mfile;
+    memset(&mfile, 0, sizeof(mfile));
     if (!rudy_mapped_file_open(&mfile, gguf_path)) {
         return false;
     }
 
-    const uint8_t* data = (const uint8_t*)mfile.address;
-    size_t file_size = (size_t)mfile.size;
-
-    // Validate GGUF Header
-    if (file_size < 24) {
+    // Validate GGUF Header size
+    if (mfile.size < 24) {
         rudy_mapped_file_close(&mfile);
         return false;
     }
 
-    uint64_t offset = 0;
-    uint32_t magic = *(const uint32_t*)(data + offset); offset += 4;
-    uint32_t version = *(const uint32_t*)(data + offset); offset += 4;
-    uint64_t tensor_count = *(const uint64_t*)(data + offset); offset += 8;
-    uint64_t kv_count = *(const uint64_t*)(data + offset); offset += 8;
+    RudyGGUFReader reader;
+    reader.data = (const uint8_t*)mfile.address;
+    reader.size = (size_t)mfile.size;
+    reader.pos = 0;
+    reader.error = false;
+
+    uint32_t magic = 0;
+    uint32_t version = 0;
+    uint64_t tensor_count = 0;
+    uint64_t kv_count = 0;
+
+    if (!r_read_u32(&reader, &magic) ||
+        !r_read_u32(&reader, &version) ||
+        !r_read_u64(&reader, &tensor_count) ||
+        !r_read_u64(&reader, &kv_count)) {
+        rudy_mapped_file_close(&mfile);
+        return false;
+    }
 
     (void)tensor_count;
 
@@ -639,61 +705,90 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
 
     bool found_tokens = false;
     bool found_merges = false;
+    bool had_unrecognized_pre = false;
 
-    // Scan metadata KV pairs
-    for (uint64_t i = 0; i < kv_count && offset + 12 <= file_size; i++) {
-        uint64_t klen = *(const uint64_t*)(data + offset); offset += 8;
-        if (offset + klen + 4 > file_size) break;
-
-        const char* key = (const char*)(data + offset); offset += klen;
-        uint32_t vtype = *(const uint32_t*)(data + offset); offset += 4;
+    // Scan metadata KV pairs with strictly bounded, aligned operations
+    for (uint64_t i = 0; i < kv_count; i++) {
+        uint64_t klen = 0;
+        if (!r_read_u64(&reader, &klen)) goto fail_cleanup;
+        if (klen == 0 || klen > 256 || klen > reader.size - reader.pos) goto fail_cleanup;
 
         char key_buf[128];
         if (klen < sizeof(key_buf)) {
-            memcpy(key_buf, key, klen);
+            if (!r_read(&reader, key_buf, (size_t)klen)) goto fail_cleanup;
             key_buf[klen] = '\0';
         } else {
+            if (!r_skip(&reader, (size_t)klen)) goto fail_cleanup;
             key_buf[0] = '\0';
         }
 
+        uint32_t vtype = 0;
+        if (!r_read_u32(&reader, &vtype)) goto fail_cleanup;
+
         if (strcmp(key_buf, "tokenizer.ggml.tokens") == 0 && vtype == 9) {
-            if (offset + 12 > file_size) break;
-            uint32_t etype = *(const uint32_t*)(data + offset); offset += 4;
-            uint64_t count = *(const uint64_t*)(data + offset); offset += 8;
-            if (etype != 8 || count == 0 || count > 1000000) break;
+            if (found_tokens) goto fail_cleanup; // Duplicate key rejection
+
+            uint32_t etype = 0;
+            uint64_t count = 0;
+            if (!r_read_u32(&reader, &etype) || !r_read_u64(&reader, &count)) goto fail_cleanup;
+            if (etype != 8 || count == 0 || count > 1000000) goto fail_cleanup;
+
+            // If token_types already parsed, enforce exact equality
+            if (out_tok->token_types != NULL && out_tok->token_types_count != (uint32_t)count) {
+                goto fail_cleanup;
+            }
 
             out_tok->vocab_size = (uint32_t)count;
-            out_tok->id_to_token = (char**)calloc(count, sizeof(char*));
-            out_tok->token_lens = (uint32_t*)calloc(count, sizeof(uint32_t));
+            if (count > SIZE_MAX / sizeof(char*) || count > SIZE_MAX / sizeof(uint32_t)) {
+                goto fail_cleanup;
+            }
+            out_tok->id_to_token = (char**)calloc((size_t)count, sizeof(char*));
+            out_tok->token_lens = (uint32_t*)calloc((size_t)count, sizeof(uint32_t));
+            if (!out_tok->id_to_token || !out_tok->token_lens) goto fail_cleanup;
 
             // Fast hash table: next power of 2 >= count * 2
             uint32_t cap = 16;
-            while (cap < (uint32_t)(count * 2)) cap *= 2;
+            while (cap < (uint32_t)(count * 2)) {
+                if (cap > (UINT32_MAX / 2)) goto fail_cleanup;
+                cap *= 2;
+            }
             out_tok->vocab_table = (RudyNativeVocabEntry*)calloc(cap, sizeof(RudyNativeVocabEntry));
+            if (!out_tok->vocab_table) goto fail_cleanup;
             out_tok->vocab_mask = cap - 1;
-            out_tok->memory_allocated += count * sizeof(char*) + count * sizeof(uint32_t) + cap * sizeof(RudyNativeVocabEntry);
+
+            out_tok->memory_allocated += (size_t)count * sizeof(char*) +
+                                         (size_t)count * sizeof(uint32_t) +
+                                         (size_t)cap * sizeof(RudyNativeVocabEntry);
 
             for (uint64_t j = 0; j < count; j++) {
-                if (offset + 8 > file_size) break;
-                uint64_t slen = *(const uint64_t*)(data + offset); offset += 8;
-                if (offset + slen > file_size) break;
+                uint64_t slen = 0;
+                if (!r_read_u64(&reader, &slen)) goto fail_cleanup;
+                if (slen > 65536 || slen > reader.size - reader.pos) goto fail_cleanup;
 
-                char* s = (char*)malloc(slen + 1);
-                if (!s) break;
-                if (slen > 0) memcpy(s, data + offset, slen);
+                char* s = (char*)malloc((size_t)slen + 1);
+                if (!s) goto fail_cleanup;
+                if (slen > 0) {
+                    if (!r_read(&reader, s, (size_t)slen)) {
+                        free(s);
+                        goto fail_cleanup;
+                    }
+                }
                 s[slen] = '\0';
-                offset += slen;
 
                 out_tok->id_to_token[j] = s;
                 out_tok->token_lens[j] = (uint32_t)slen;
-                out_tok->memory_allocated += slen + 1;
+                out_tok->memory_allocated += (size_t)slen + 1;
 
-                // Insert into vocab hash table
+                // Insert into vocab hash table with bounded open addressing
                 uint32_t h = hash_string(s, (uint32_t)slen);
                 uint32_t idx = h & out_tok->vocab_mask;
-                while (out_tok->vocab_table[idx].str != NULL) {
+                uint32_t probes = 0;
+                while (out_tok->vocab_table[idx].str != NULL && probes < cap) {
                     idx = (idx + 1) & out_tok->vocab_mask;
+                    probes++;
                 }
+                if (probes >= cap) goto fail_cleanup;
+
                 out_tok->vocab_table[idx].str = s;
                 out_tok->vocab_table[idx].len = (uint32_t)slen;
                 out_tok->vocab_table[idx].hash = h;
@@ -719,34 +814,50 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
             }
             found_tokens = true;
         } else if (strcmp(key_buf, "tokenizer.ggml.merges") == 0 && vtype == 9) {
-            if (offset + 12 > file_size) break;
-            uint32_t etype = *(const uint32_t*)(data + offset); offset += 4;
-            uint64_t count = *(const uint64_t*)(data + offset); offset += 8;
-            if (etype != 8 || count == 0 || count > 2000000) break;
+            if (found_merges) goto fail_cleanup; // Duplicate key rejection
+
+            uint32_t etype = 0;
+            uint64_t count = 0;
+            if (!r_read_u32(&reader, &etype) || !r_read_u64(&reader, &count)) goto fail_cleanup;
+            if (etype != 8 || count == 0 || count > 2000000) goto fail_cleanup;
 
             out_tok->merges_count = (uint32_t)count;
             uint32_t cap = 16;
-            while (cap < (uint32_t)(count * 2)) cap *= 2;
+            while (cap < (uint32_t)(count * 2)) {
+                if (cap > (UINT32_MAX / 2)) goto fail_cleanup;
+                cap *= 2;
+            }
             out_tok->merges_table = (RudyNativeMergeEntry*)calloc(cap, sizeof(RudyNativeMergeEntry));
+            if (!out_tok->merges_table) goto fail_cleanup;
             out_tok->merges_mask = cap - 1;
-            out_tok->memory_allocated += cap * sizeof(RudyNativeMergeEntry);
+            out_tok->memory_allocated += (size_t)cap * sizeof(RudyNativeMergeEntry);
 
             for (uint64_t j = 0; j < count; j++) {
-                if (offset + 8 > file_size) break;
-                uint64_t slen = *(const uint64_t*)(data + offset); offset += 8;
-                if (offset + slen > file_size) break;
+                uint64_t slen = 0;
+                if (!r_read_u64(&reader, &slen)) goto fail_cleanup;
+                if (slen > 65536 || slen > reader.size - reader.pos) goto fail_cleanup;
 
-                char* s = (char*)malloc(slen + 1);
-                if (!s) break;
-                if (slen > 0) memcpy(s, data + offset, slen);
+                char* s = (char*)malloc((size_t)slen + 1);
+                if (!s) goto fail_cleanup;
+                if (slen > 0) {
+                    if (!r_read(&reader, s, (size_t)slen)) {
+                        free(s);
+                        goto fail_cleanup;
+                    }
+                }
                 s[slen] = '\0';
-                offset += slen;
-                out_tok->memory_allocated += slen + 1;
+                out_tok->memory_allocated += (size_t)slen + 1;
 
                 uint32_t h = hash_string(s, (uint32_t)slen);
                 uint32_t idx = h & out_tok->merges_mask;
-                while (out_tok->merges_table[idx].pair_str != NULL) {
+                uint32_t probes = 0;
+                while (out_tok->merges_table[idx].pair_str != NULL && probes < cap) {
                     idx = (idx + 1) & out_tok->merges_mask;
+                    probes++;
+                }
+                if (probes >= cap) {
+                    free(s);
+                    goto fail_cleanup;
                 }
                 out_tok->merges_table[idx].pair_str = s;
                 out_tok->merges_table[idx].len = (uint32_t)slen;
@@ -755,27 +866,28 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
             }
             found_merges = true;
         } else if (vtype == 8) { // STRING
-            if (offset + 8 > file_size) break;
-            uint64_t slen = *(const uint64_t*)(data + offset); offset += 8;
-            if (offset + slen > file_size) break;
+            uint64_t slen = 0;
+            if (!r_read_u64(&reader, &slen)) goto fail_cleanup;
+            if (slen > 10000000 || slen > reader.size - reader.pos) goto fail_cleanup;
+
             if (strcmp(key_buf, "tokenizer.ggml.model") == 0) {
                 char model_str[64];
                 size_t copy_len = slen < sizeof(model_str) - 1 ? (size_t)slen : sizeof(model_str) - 1;
-                memcpy(model_str, data + offset, copy_len);
+                if (!r_read(&reader, model_str, copy_len)) goto fail_cleanup;
                 model_str[copy_len] = '\0';
+                if (!r_skip(&reader, (size_t)(slen - copy_len))) goto fail_cleanup;
+
                 if (strcmp(model_str, "gpt2") == 0) {
                     out_tok->model_type = RUDY_NATIVE_TOKENIZER_MODEL_GPT2;
-                    if (out_tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_DEFAULT ||
-                        out_tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_UNKNOWN) {
-                        out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_LLAMA3;
-                    }
                 } else {
                     out_tok->model_type = RUDY_NATIVE_TOKENIZER_MODEL_UNKNOWN;
                 }
             } else if (strcmp(key_buf, "tokenizer.ggml.pre") == 0) {
                 size_t copy_len = slen < sizeof(out_tok->pre_name) - 1 ? (size_t)slen : sizeof(out_tok->pre_name) - 1;
-                memcpy(out_tok->pre_name, data + offset, copy_len);
+                if (!r_read(&reader, out_tok->pre_name, copy_len)) goto fail_cleanup;
                 out_tok->pre_name[copy_len] = '\0';
+                if (!r_skip(&reader, (size_t)(slen - copy_len))) goto fail_cleanup;
+
                 if (strcmp(out_tok->pre_name, "lfm2") == 0) {
                     out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_LFM2;
                 } else if (strcmp(out_tok->pre_name, "llama3") == 0 || strcmp(out_tok->pre_name, "llama-3") == 0) {
@@ -784,76 +896,87 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
                     out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_GPT2;
                 } else if (strcmp(out_tok->pre_name, "default") == 0) {
                     out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_DEFAULT;
+                } else {
+                    out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_UNKNOWN;
+                    had_unrecognized_pre = true;
                 }
             } else if (strcmp(key_buf, "tokenizer.chat_template") == 0) {
                 size_t copy_len = slen < sizeof(out_tok->chat_template) - 1 ? (size_t)slen : sizeof(out_tok->chat_template) - 1;
-                memcpy(out_tok->chat_template, data + offset, copy_len);
+                if (!r_read(&reader, out_tok->chat_template, copy_len)) goto fail_cleanup;
                 out_tok->chat_template[copy_len] = '\0';
+                if (!r_skip(&reader, (size_t)(slen - copy_len))) goto fail_cleanup;
+            } else {
+                if (!r_skip(&reader, (size_t)slen)) goto fail_cleanup;
             }
-            offset += slen;
-        } else if (vtype == 9) { // ARRAY (scores, token_type, etc.)
-            if (offset + 12 > file_size) break;
-            uint32_t etype = *(const uint32_t*)(data + offset); offset += 4;
-            uint64_t count = *(const uint64_t*)(data + offset); offset += 8;
+        } else if (vtype == 9) { // ARRAY
+            uint32_t etype = 0;
+            uint64_t count = 0;
+            if (!r_read_u32(&reader, &etype) || !r_read_u64(&reader, &count)) goto fail_cleanup;
+
             if (strcmp(key_buf, "tokenizer.ggml.token_type") == 0 && (etype == 4 || etype == 5)) {
-                if (offset + count * 4 > file_size) break;
-                if (count > 0 && count <= 1000000) {
-                    out_tok->token_types = (int32_t*)malloc(count * sizeof(int32_t));
-                    if (out_tok->token_types) {
-                        memcpy(out_tok->token_types, data + offset, count * sizeof(int32_t));
-                        out_tok->memory_allocated += count * sizeof(int32_t);
-                    }
-                }
-                offset += count * 4;
+                if (out_tok->token_types != NULL) goto fail_cleanup; // duplicate
+                if (count == 0 || count > 1000000) goto fail_cleanup;
+                if (found_tokens && (uint32_t)count != out_tok->vocab_size) goto fail_cleanup;
+                if (count > SIZE_MAX / sizeof(int32_t) || count > (reader.size - reader.pos) / 4) goto fail_cleanup;
+
+                out_tok->token_types = (int32_t*)malloc((size_t)count * sizeof(int32_t));
+                if (!out_tok->token_types) goto fail_cleanup;
+                out_tok->token_types_count = (uint32_t)count;
+                if (!r_read(&reader, out_tok->token_types, (size_t)count * sizeof(int32_t))) goto fail_cleanup;
+                out_tok->memory_allocated += (size_t)count * sizeof(int32_t);
             } else {
                 unsigned each = gguf_scalar_size(etype);
                 if (each > 0) {
-                    if (offset + count * each > file_size) break;
-                    offset += count * each;
+                    if (count > SIZE_MAX / each) goto fail_cleanup;
+                    size_t total_bytes = (size_t)count * each;
+                    if (!r_skip(&reader, total_bytes)) goto fail_cleanup;
                 } else if (etype == 8) { // array of strings
-                    for (uint64_t j = 0; j < count && offset + 8 <= file_size; j++) {
-                        uint64_t slen = *(const uint64_t*)(data + offset); offset += 8;
-                        if (offset + slen > file_size) break;
-                        offset += slen;
+                    for (uint64_t j = 0; j < count; j++) {
+                        uint64_t slen = 0;
+                        if (!r_read_u64(&reader, &slen)) goto fail_cleanup;
+                        if (slen > reader.size - reader.pos) goto fail_cleanup;
+                        if (!r_skip(&reader, (size_t)slen)) goto fail_cleanup;
                     }
                 } else {
-                    break;
+                    goto fail_cleanup;
                 }
             }
         } else {
-            // Scalar types (UINT8, UINT16, UINT32, UINT64, INT8, INT16, INT32, INT64, FLOAT32, FLOAT64, BOOL)
+            // Scalar types
             unsigned sz = gguf_scalar_size(vtype);
-            if (sz > 0) {
-                if (offset + sz > file_size) break;
-                if (vtype == 4 || vtype == 5) { // UINT32 or INT32
-                    int32_t ival = *(const int32_t*)(data + offset);
-                    if (strcmp(key_buf, "tokenizer.ggml.bos_token_id") == 0) {
-                        out_tok->bos_token_id = ival;
-                    } else if (strcmp(key_buf, "tokenizer.ggml.eos_token_id") == 0) {
-                        out_tok->eos_token_id = ival;
-                    } else if (strcmp(key_buf, "tokenizer.ggml.padding_token_id") == 0) {
-                        out_tok->pad_token_id = ival;
-                    }
-                } else if (vtype == 10 || vtype == 11) { // UINT64 or INT64
-                    int64_t ival64 = *(const int64_t*)(data + offset);
-                    if (strcmp(key_buf, "tokenizer.ggml.bos_token_id") == 0) {
-                        out_tok->bos_token_id = (int32_t)ival64;
-                    } else if (strcmp(key_buf, "tokenizer.ggml.eos_token_id") == 0) {
-                        out_tok->eos_token_id = (int32_t)ival64;
-                    } else if (strcmp(key_buf, "tokenizer.ggml.padding_token_id") == 0) {
-                        out_tok->pad_token_id = (int32_t)ival64;
-                    }
-                } else if (vtype == 7) { // BOOL
-                    uint8_t bval = *(const uint8_t*)(data + offset);
-                    if (strcmp(key_buf, "tokenizer.ggml.add_bos_token") == 0) {
-                        out_tok->add_bos = (bval != 0);
-                    } else if (strcmp(key_buf, "tokenizer.ggml.add_eos_token") == 0) {
-                        out_tok->add_eos = (bval != 0);
-                    }
+            if (sz == 0) goto fail_cleanup;
+
+            if (vtype == 4 || vtype == 5) { // UINT32 or INT32
+                int32_t ival = 0;
+                if (!r_read_i32(&reader, &ival)) goto fail_cleanup;
+                if (strcmp(key_buf, "tokenizer.ggml.bos_token_id") == 0) {
+                    out_tok->bos_token_id = ival;
+                } else if (strcmp(key_buf, "tokenizer.ggml.eos_token_id") == 0) {
+                    out_tok->eos_token_id = ival;
+                } else if (strcmp(key_buf, "tokenizer.ggml.padding_token_id") == 0) {
+                    out_tok->pad_token_id = ival;
                 }
-                offset += sz;
+            } else if (vtype == 10 || vtype == 11) { // UINT64 or INT64
+                int64_t ival64 = 0;
+                if (!r_read_i64(&reader, &ival64)) goto fail_cleanup;
+                int32_t ival = (ival64 >= -1 && ival64 <= INT32_MAX) ? (int32_t)ival64 : -1;
+                if (strcmp(key_buf, "tokenizer.ggml.bos_token_id") == 0) {
+                    out_tok->bos_token_id = ival;
+                } else if (strcmp(key_buf, "tokenizer.ggml.eos_token_id") == 0) {
+                    out_tok->eos_token_id = ival;
+                } else if (strcmp(key_buf, "tokenizer.ggml.padding_token_id") == 0) {
+                    out_tok->pad_token_id = ival;
+                }
+            } else if (vtype == 7) { // BOOL
+                uint8_t bval = 0;
+                if (!r_read_u8(&reader, &bval)) goto fail_cleanup;
+                if (strcmp(key_buf, "tokenizer.ggml.add_bos_token") == 0) {
+                    out_tok->add_bos = (bval != 0);
+                } else if (strcmp(key_buf, "tokenizer.ggml.add_eos_token") == 0) {
+                    out_tok->add_eos = (bval != 0);
+                }
             } else {
-                break;
+                if (!r_skip(&reader, sz)) goto fail_cleanup;
             }
         }
     }
@@ -869,6 +992,25 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
     if (out_tok->model_type == RUDY_NATIVE_TOKENIZER_MODEL_UNKNOWN) {
         rudy_native_tokenizer_free(out_tok);
         return false;
+    }
+
+    // Fail closed on explicitly unrecognized pre profile
+    if (had_unrecognized_pre || out_tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_UNKNOWN) {
+        if (!had_unrecognized_pre && out_tok->pre_name[0] == '\0' &&
+            out_tok->model_type == RUDY_NATIVE_TOKENIZER_MODEL_GPT2) {
+            out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_LLAMA3;
+        } else {
+            rudy_native_tokenizer_free(out_tok);
+            return false;
+        }
+    }
+
+    // Enforce token_types count equality with vocab_size if token_types is present
+    if (out_tok->token_types != NULL) {
+        if (out_tok->token_types_count != out_tok->vocab_size) {
+            rudy_native_tokenizer_free(out_tok);
+            return false;
+        }
     }
 
     if (out_tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_LFM2 ||
@@ -896,14 +1038,19 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
         }
 
         if (is_special) {
-            if (out_tok->special_tokens_count < RUDY_NATIVE_TOKENIZER_MAX_SPECIAL) {
-                RudyNativeSpecialToken* sp = &out_tok->special_tokens[out_tok->special_tokens_count++];
-                size_t copylen = slen < sizeof(sp->str) - 1 ? (size_t)slen : sizeof(sp->str) - 1;
-                memcpy(sp->str, s, copylen);
-                sp->str[copylen] = '\0';
-                sp->len = (uint32_t)copylen;
-                sp->id = (int32_t)j;
+            if (out_tok->special_tokens_count >= RUDY_NATIVE_TOKENIZER_MAX_SPECIAL) {
+                rudy_native_tokenizer_free(out_tok);
+                return false;
             }
+            if (slen >= sizeof(out_tok->special_tokens[0].str)) {
+                rudy_native_tokenizer_free(out_tok);
+                return false;
+            }
+            RudyNativeSpecialToken* sp = &out_tok->special_tokens[out_tok->special_tokens_count++];
+            memcpy(sp->str, s, slen);
+            sp->str[slen] = '\0';
+            sp->len = slen;
+            sp->id = (int32_t)j;
         }
     }
 
@@ -925,6 +1072,11 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
 
     out_tok->is_loaded = true;
     return true;
+
+fail_cleanup:
+    rudy_mapped_file_close(&mfile);
+    rudy_native_tokenizer_free(out_tok);
+    return false;
 }
 
 void rudy_native_tokenizer_free(RudyNativeTokenizer* tok) {
@@ -1073,12 +1225,33 @@ bool rudy_native_tokenizer_encode(const RudyNativeTokenizer* tok,
 // 9. Public API: Decode
 // =============================================================================
 
+static bool safe_grow_buffer(char** pbuf, size_t* pcap, size_t needed_len) {
+    size_t cap = *pcap;
+    if (needed_len >= cap) {
+        size_t new_cap = cap;
+        while (new_cap <= needed_len) {
+            if (new_cap > SIZE_MAX / 2) {
+                if (needed_len >= SIZE_MAX - 1) return false;
+                new_cap = needed_len + 1;
+                break;
+            }
+            new_cap *= 2;
+        }
+        char* new_buf = (char*)realloc(*pbuf, new_cap);
+        if (!new_buf) return false;
+        *pbuf = new_buf;
+        *pcap = new_cap;
+    }
+    return true;
+}
+
 char* rudy_native_tokenizer_decode(const RudyNativeTokenizer* tok,
                                    const int32_t* tokens,
                                    size_t count,
                                    bool skip_special,
                                    size_t* out_len) {
     if (!tok || !tok->is_loaded || !tokens) return NULL;
+    if (count > (SIZE_MAX - 64) / 8) return NULL;
 
     size_t cap = count * 8 + 64;
     char* buf = (char*)malloc(cap);
@@ -1096,11 +1269,9 @@ char* rudy_native_tokenizer_decode(const RudyNativeTokenizer* tok,
         // Check if special token (e.g. <|startoftext|>, <think>, </think>, etc.)
         if (rudy_native_tokenizer_is_special_token(tok, id)) {
             if (!skip_special) {
-                if (len + slen + 1 >= cap) {
-                    cap = (cap + slen) * 2;
-                    char* new_buf = (char*)realloc(buf, cap);
-                    if (!new_buf) { free(buf); return NULL; }
-                    buf = new_buf;
+                if (!safe_grow_buffer(&buf, &cap, len + slen + 1)) {
+                    free(buf);
+                    return NULL;
                 }
                 memcpy(buf + len, s, slen);
                 len += slen;
@@ -1115,11 +1286,9 @@ char* rudy_native_tokenizer_decode(const RudyNativeTokenizer* tok,
             uint32_t cp = utf8_next_codepoint(s, slen, &pos, &clen);
             int b = gpt2_unicode_to_byte((int)cp);
             if (b >= 0) {
-                if (len + 2 >= cap) {
-                    cap *= 2;
-                    char* new_buf = (char*)realloc(buf, cap);
-                    if (!new_buf) { free(buf); return NULL; }
-                    buf = new_buf;
+                if (!safe_grow_buffer(&buf, &cap, len + 2)) {
+                    free(buf);
+                    return NULL;
                 }
                 buf[len++] = (char)(uint8_t)b;
             }
