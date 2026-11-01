@@ -33,7 +33,7 @@ Match upstream LiquidAI model graph to exact tensor names from GGUF and verified
 - Tests: controlled synthetic convolution + gate, first real layer position 0,1,7 and step vs prefill parity against a trusted reference activation dump; no silent fake pass.
 
 ### R8-D2: 16×(Q), 4×(KV) attention and SWA/global dual state
-Use actual attention Q/K rmsnorm (128), RoPE base as verified per layer, 4-group GQA, head gate, Q/K/V projections, output projection, causal mask. Validate tensor row orientation from immutable GGUF registry, do not assume PyTorch layout.
+Use actual attention Q/K rmsnorm (128); full RoPE for SWA but partial RoPE on the highest-frequency half in GLOBAL attention (the other half remains unrotated); 4-group GQA; SIGMOID per-head gate; Q/K/V and output projections, causal mask. Official upstream LFM3 architecture sources: https://www.liquid.ai/blog/lfm3 and https://huggingface.co/blog/LiquidAI/lfm3 . Validate tensor row orientation from immutable GGUF registry; do not assume PyTorch layout.
 - Separate five SWA ring buffers of width 256 from six global KV buffers; strict per-sequence memory quota, overflow checks, no unbounded 262144-token allocation. Guard rollback, reset, concurrent streams, prefill/decode consistency.
 - Tests: synthetic Q/K parity, RoPE even/odd layout agreement, sliding-boundary positions 255/256/257, GQA and attention output parity vs reference.
 
