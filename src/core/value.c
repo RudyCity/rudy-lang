@@ -1,4 +1,5 @@
 #include "rudy/core/value.h"
+#include "rudy/core/bigint.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/runtime/vm.h"
@@ -51,6 +52,24 @@ bool valuesEqual(Value a, Value b) {
         if (IS_FLOAT(a) && IS_BOOL(b)) {
             return AS_FLOAT(a) == (double)(AS_BOOL(b) ? 1.0 : 0.0);
         }
+        if (IS_BIGINT(a)) {
+            if (IS_INT(b)) return bigIntEqualsInt64(AS_BIGINT(a), AS_INT(b));
+            if (IS_BOOL(b)) return bigIntEqualsInt64(AS_BIGINT(a), AS_BOOL(b) ? 1 : 0);
+            if (IS_FLOAT(b)) {
+                double fb = AS_FLOAT(b);
+                if (isnan(fb) || isinf(fb)) return false;
+                return bigIntToDouble(AS_BIGINT(a)) == fb;
+            }
+        }
+        if (IS_BIGINT(b)) {
+            if (IS_INT(a)) return bigIntEqualsInt64(AS_BIGINT(b), AS_INT(a));
+            if (IS_BOOL(a)) return bigIntEqualsInt64(AS_BIGINT(b), AS_BOOL(a) ? 1 : 0);
+            if (IS_FLOAT(a)) {
+                double fa = AS_FLOAT(a);
+                if (isnan(fa) || isinf(fa)) return false;
+                return fa == bigIntToDouble(AS_BIGINT(b));
+            }
+        }
         return false;
     }
 
@@ -65,6 +84,9 @@ bool valuesEqual(Value a, Value b) {
             if (objA == objB) return true;
             if (objA->type != objB->type) return false;
 
+            if (objA->type == OBJ_BIGINT) {
+                return bigIntCompare((ObjBigInt*)objA, (ObjBigInt*)objB) == 0;
+            }
             if (objA->type == OBJ_STRING) {
                 ObjString* strA = (ObjString*)objA;
                 ObjString* strB = (ObjString*)objB;
@@ -173,6 +195,9 @@ bool isTruthy(Value value) {
         case VAL_FLOAT: return AS_FLOAT(value) != 0.0;
         case VAL_OBJ: {
             Obj* obj = AS_OBJ(value);
+            if (obj->type == OBJ_BIGINT) {
+                return ((ObjBigInt*)obj)->size != 0;
+            }
             if (obj->type == OBJ_STRING) {
                 return ((ObjString*)obj)->length > 0;
             }

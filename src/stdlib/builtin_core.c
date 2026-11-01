@@ -1,4 +1,5 @@
-﻿#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/bigint.h"
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/polyglot/python_bridge.h"
@@ -151,6 +152,7 @@ static Value builtinType(int argCount, Value* args) {
         case VAL_FLOAT: typeName = "float"; break;
         case VAL_OBJ: {
             switch (OBJ_TYPE(val)) {
+                case OBJ_BIGINT:       typeName = "int"; break;
                 case OBJ_STRING:       typeName = "str"; break;
                 case OBJ_LIST:         typeName = "list"; break;
                 case OBJ_TUPLE:        typeName = "tuple"; break;
@@ -235,9 +237,13 @@ static Value builtinInt(int argCount, Value* args) {
     if (argCount != 1) { runtimeError("int() takes exactly 1 argument."); return NONE_VAL; }
     Value val = args[0];
     if (IS_INT(val)) return val;
+    if (IS_BIGINT(val)) return val;
     if (IS_FLOAT(val)) return INT_VAL((int64_t)AS_FLOAT(val));
     if (IS_BOOL(val)) return INT_VAL(AS_BOOL(val) ? 1 : 0);
-    if (IS_STRING(val)) return INT_VAL(strtoll(AS_CSTRING(val), NULL, 0));
+    if (IS_STRING(val)) {
+        ObjBigInt* bi = bigIntFromString(AS_CSTRING(val), -1, 0);
+        return bigIntToCanonicalValue(bi);
+    }
     runtimeError("Cannot convert object to int.");
     return NONE_VAL;
 }
@@ -246,6 +252,7 @@ static Value builtinFloat(int argCount, Value* args) {
     if (argCount != 1) { runtimeError("float() takes exactly 1 argument."); return NONE_VAL; }
     Value val = args[0];
     if (IS_FLOAT(val)) return val;
+    if (IS_BIGINT(val)) return FLOAT_VAL(bigIntToDouble(AS_BIGINT(val)));
     if (IS_INT(val)) return FLOAT_VAL((double)AS_INT(val));
     if (IS_BOOL(val)) return FLOAT_VAL(AS_BOOL(val) ? 1.0 : 0.0);
     if (IS_STRING(val)) return FLOAT_VAL(strtod(AS_CSTRING(val), NULL));
@@ -260,7 +267,12 @@ static Value builtinBool(int argCount, Value* args) {
 
 static Value builtinAbs(int argCount, Value* args) {
     if (argCount != 1) { runtimeError("abs() takes exactly 1 argument."); return NONE_VAL; }
-    if (IS_INT(args[0])) { int64_t n = AS_INT(args[0]); return INT_VAL(n < 0 ? -n : n); }
+    if (IS_BIGINT(args[0])) return bigIntToCanonicalValue(bigIntAbs(AS_BIGINT(args[0])));
+    if (IS_INT(args[0])) {
+        int64_t n = AS_INT(args[0]);
+        if (n == INT64_MIN) return bigIntToCanonicalValue(bigIntAbs(bigIntFromInt64(INT64_MIN)));
+        return INT_VAL(n < 0 ? -n : n);
+    }
     if (IS_FLOAT(args[0])) return FLOAT_VAL(fabs(AS_FLOAT(args[0])));
     runtimeError("abs() argument must be a number.");
     return NONE_VAL;
@@ -1143,9 +1155,9 @@ static bool checkIsInstance(Value val, Value typeVal) {
 
     if (IS_STRING(typeVal)) {
         const char* t = AS_CSTRING(typeVal);
-        if (strcmp(t, "int") == 0) return IS_INT(val) || IS_BOOL(val);
+        if (strcmp(t, "int") == 0) return IS_INT(val) || IS_BOOL(val) || IS_BIGINT(val);
         if (strcmp(t, "float") == 0) return IS_FLOAT(val);
-        if (strcmp(t, "number") == 0) return IS_INT(val) || IS_FLOAT(val) || IS_BOOL(val);
+        if (strcmp(t, "number") == 0) return IS_INT(val) || IS_FLOAT(val) || IS_BOOL(val) || IS_BIGINT(val);
         if (strcmp(t, "str") == 0 || strcmp(t, "string") == 0) return IS_STRING(val);
         if (strcmp(t, "bool") == 0) return IS_BOOL(val);
         if (strcmp(t, "list") == 0 || strcmp(t, "List") == 0 || strncmp(t, "List[", 5) == 0) return IS_LIST(val);
@@ -1162,7 +1174,7 @@ static bool checkIsInstance(Value val, Value typeVal) {
     if (IS_NATIVE(typeVal)) {
         ObjNative* nat = AS_NATIVE(typeVal);
         const char* name = nat->name ? objStringChars(nat->name) : "";
-        if (strcmp(name, "int") == 0) return IS_INT(val) || IS_BOOL(val);
+        if (strcmp(name, "int") == 0) return IS_INT(val) || IS_BOOL(val) || IS_BIGINT(val);
         if (strcmp(name, "float") == 0) return IS_FLOAT(val);
         if (strcmp(name, "str") == 0) return IS_STRING(val);
         if (strcmp(name, "bool") == 0) return IS_BOOL(val);
@@ -1546,38 +1558,57 @@ static Value builtinExec(int argCount, Value* args) {
 
 static Value builtinDivmod(int argCount, Value* args) {
     if (argCount != 2) { runtimeError("divmod() takes exactly 2 arguments"); return NONE_VAL; }
-    if ((!IS_NUMBER(args[0]) && !IS_BOOL(args[0])) || (!IS_NUMBER(args[1]) && !IS_BOOL(args[1]))) {
+    Value v0 = args[0], v1 = args[1];
+    if ((!IS_NUMBER(v0) && !IS_BOOL(v0) && !IS_BIGINT(v0)) ||
+        (!IS_NUMBER(v1) && !IS_BOOL(v1) && !IS_BIGINT(v1))) {
         runtimeError("TypeError: divmod() requires numeric arguments");
         return NONE_VAL;
     }
-    if ((IS_INT(args[0]) || IS_BOOL(args[0])) && (IS_INT(args[1]) || IS_BOOL(args[1]))) {
-        int64_t a = IS_INT(args[0]) ? AS_INT(args[0]) : (int64_t)(AS_BOOL(args[0]) ? 1 : 0);
-        int64_t b = IS_INT(args[1]) ? AS_INT(args[1]) : (int64_t)(AS_BOOL(args[1]) ? 1 : 0);
-        if (b == 0) {
+    if ((IS_BIGINT(v0) || IS_INT(v0) || IS_BOOL(v0)) && (IS_BIGINT(v1) || IS_INT(v1) || IS_BOOL(v1))) {
+        if (!IS_BIGINT(v0) && !IS_BIGINT(v1)) {
+            int64_t a = IS_INT(v0) ? AS_INT(v0) : (int64_t)(AS_BOOL(v0) ? 1 : 0);
+            int64_t b = IS_INT(v1) ? AS_INT(v1) : (int64_t)(AS_BOOL(v1) ? 1 : 0);
+            if (b == 0) {
+                runtimeError("ZeroDivisionError: integer division or modulo by zero");
+                return NONE_VAL;
+            }
+            if (!(a == INT64_MIN && b == -1)) {
+                int64_t q = a / b;
+                int64_t r = a % b;
+                if ((r != 0) && ((r < 0) != (b < 0))) {
+                    q--;
+                    r += b;
+                }
+                ObjTuple* tuple = newTuple(2);
+                push(OBJ_VAL(tuple));
+                tuple->items.values[0] = INT_VAL(q);
+                tuple->items.values[1] = INT_VAL(r);
+                pop();
+                return OBJ_VAL(tuple);
+            }
+        }
+        ObjBigInt* bia = IS_BIGINT(v0) ? AS_BIGINT(v0) : bigIntFromInt64(IS_INT(v0) ? AS_INT(v0) : (AS_BOOL(v0) ? 1 : 0));
+        push(OBJ_VAL(bia));
+        ObjBigInt* bib = IS_BIGINT(v1) ? AS_BIGINT(v1) : bigIntFromInt64(IS_INT(v1) ? AS_INT(v1) : (AS_BOOL(v1) ? 1 : 0));
+        push(OBJ_VAL(bib));
+        if (bib->size == 0) {
+            pop(); pop();
             runtimeError("ZeroDivisionError: integer division or modulo by zero");
             return NONE_VAL;
         }
-        int64_t q, r;
-        if (a == INT64_MIN && b == -1) {
-            q = INT64_MIN;
-            r = 0;
-        } else {
-            q = a / b;
-            r = a % b;
-            if ((r != 0) && ((r < 0) != (b < 0))) {
-                q--;
-                r += b;
-            }
-        }
+        ObjBigInt* qBi = bigIntFloorDiv(bia, bib);
+        push(OBJ_VAL(qBi));
+        ObjBigInt* rBi = bigIntMod(bia, bib);
+        push(OBJ_VAL(rBi));
         ObjTuple* tuple = newTuple(2);
         push(OBJ_VAL(tuple));
-        tuple->items.values[0] = INT_VAL(q);
-        tuple->items.values[1] = INT_VAL(r);
-        pop();
+        tuple->items.values[0] = bigIntToCanonicalValue(qBi);
+        tuple->items.values[1] = bigIntToCanonicalValue(rBi);
+        pop(); pop(); pop(); pop(); pop();
         return OBJ_VAL(tuple);
     } else {
-        double a = IS_BOOL(args[0]) ? (AS_BOOL(args[0]) ? 1.0 : 0.0) : AS_NUMBER(args[0]);
-        double b = IS_BOOL(args[1]) ? (AS_BOOL(args[1]) ? 1.0 : 0.0) : AS_NUMBER(args[1]);
+        double a = IS_BIGINT(v0) ? bigIntToDouble(AS_BIGINT(v0)) : (IS_BOOL(v0) ? (AS_BOOL(v0) ? 1.0 : 0.0) : AS_NUMBER(v0));
+        double b = IS_BIGINT(v1) ? bigIntToDouble(AS_BIGINT(v1)) : (IS_BOOL(v1) ? (AS_BOOL(v1) ? 1.0 : 0.0) : AS_NUMBER(v1));
         if (b == 0.0) {
             runtimeError("ZeroDivisionError: float divmod()");
             return NONE_VAL;

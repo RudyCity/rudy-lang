@@ -1395,5 +1395,56 @@
       "arith_expr",
       "term"
     ]
+  },
+  {
+    "id": "bigint_arithmetic_cross_limb",
+    "category": "numbers",
+    "source": "print(2**63, 10**40, -2**101, 0x8000000000000000, 1 << 63)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "term"
+    ]
+  },
+  {
+    "id": "bigint_multi_limb_divmod",
+    "category": "numbers",
+    "source": "a = 10**40 + 7\nb = 10**20 + 3\nprint(a // b, a % b, -a // b, -a % b, a // -b, a % -b, -a // -b, -a % -b)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "term"
+    ]
+  },
+  {
+    "id": "bigint_bitwise_twos_complement",
+    "category": "numbers",
+    "source": "a = 10**40 + 10\nprint(a & -4, a | -4, a ^ -4, -a & 4, -a | 4, -a ^ 4)",
+    "mode": "positive",
+    "grammar_rules": [
+      "bitwise_or",
+      "bitwise_and",
+      "bitwise_xor"
+    ]
+  },
+  {
+    "id": "bigint_negative_zero_div",
+    "category": "numbers",
+    "source": "x = 10**40 // 0",
+    "mode": "negative",
+    "expected_error": "ZeroDivisionError",
+    "grammar_rules": [
+      "arith_expr"
+    ]
+  },
+  {
+    "id": "bigint_negative_shift",
+    "category": "numbers",
+    "source": "x = (10**40) << -5",
+    "mode": "negative",
+    "expected_error": "ValueError",
+    "grammar_rules": [
+      "shift_expr"
+    ]
   }
 ]

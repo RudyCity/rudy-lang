@@ -49,8 +49,11 @@ typedef enum {
     OBJ_LLAMA_CONTEXT,
     OBJ_PROPERTY,
     OBJ_REGEX_MATCH,
-    OBJ_ARG_PARSER
+    OBJ_ARG_PARSER,
+    OBJ_BIGINT
 } ObjType;
+
+typedef struct ObjBigInt ObjBigInt;
 
 struct Obj {
     ObjType type;
@@ -402,6 +405,8 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_LOCK(value)           isObjType(value, OBJ_LOCK)
 #define IS_ENUM(value)           isObjType(value, OBJ_ENUM)
 #define IS_GGUF_MODEL(value)     isObjType(value, OBJ_GGUF_MODEL)
+#define IS_BIGINT(value)         isObjType(value, OBJ_BIGINT)
+#define AS_BIGINT(value)         ((ObjBigInt*)AS_OBJ(value))
 
 #define AS_STRING(value)         ((ObjString*)AS_OBJ(value))
 /* KI-3 (P1-7 full): AS_CSTRING materializes cons cells on demand; for flat
@@ -461,12 +466,15 @@ static inline ObjString* copyCString(const char* chars) {
 }
 
 uint32_t hashObjectComplex(Obj* obj);
+uint32_t bigIntHash(ObjBigInt* bi);
 
 static inline uint32_t hashValue(Value value) {
     if (value.type == VAL_OBJ) {
         Obj* obj = value.as.obj;
         if (obj != NULL) {
-            if (obj->type == OBJ_STRING) {
+            if (obj->type == OBJ_BIGINT) {
+                return bigIntHash((ObjBigInt*)obj);
+            } else if (obj->type == OBJ_STRING) {
                 /* P1-7 follow-up: dynamic strings hash lazily; hashValue must
                    resolve on first use or every dict/set probe degenerates to
                    index 0 with hash 0 (O(n) per lookup - see KI-1 session log). */

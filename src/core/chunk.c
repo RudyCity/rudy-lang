@@ -1,4 +1,5 @@
 #include "rudy/core/chunk.h"
+#include "rudy/core/bigint.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/opcode.h"
@@ -90,6 +91,14 @@ static void serializeValue(FILE* f, Value val) {
                 uint32_t len = (uint32_t)s->length;
                 fwrite(&len, sizeof(uint32_t), 1, f);
                 fwrite(objStringChars(s), sizeof(char), len, f);
+            } else if (objType == OBJ_BIGINT) {
+                ObjBigInt* bi = (ObjBigInt*)obj;
+                int32_t size = bi->size;
+                fwrite(&size, sizeof(int32_t), 1, f);
+                int32_t n = size < 0 ? -size : size;
+                if (n > 0) {
+                    fwrite(bi->digits, sizeof(mp_digit), n, f);
+                }
             } else if (objType == OBJ_FUNCTION) {
                 ObjFunction* fn = (ObjFunction*)obj;
                 uint32_t arity = (uint32_t)fn->arity;
@@ -160,6 +169,17 @@ static Value deserializeValue(FILE* f) {
                 }
                 buf[len] = '\0';
                 return OBJ_VAL(takeString(buf, (int)len));
+            } else if (objType == OBJ_BIGINT) {
+                int32_t size;
+                if (fread(&size, sizeof(int32_t), 1, f) != 1) return NONE_VAL;
+                int32_t n = size < 0 ? -size : size;
+                if (n < 0 || n > 1000000) return NONE_VAL;
+                ObjBigInt* bi = newBigInt(n > 0 ? n : MP_INLINE_CAP);
+                bi->size = size;
+                if (n > 0) {
+                    if (fread(bi->digits, sizeof(mp_digit), n, f) != (size_t)n) return NONE_VAL;
+                }
+                return bigIntToCanonicalValue(bi);
             } else if (objType == OBJ_FUNCTION) {
                 ObjFunction* fn = newFunction();
                 uint32_t arity, upvalues;

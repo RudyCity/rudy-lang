@@ -132,6 +132,7 @@ endif()
 # web, polyglot, enterprise, tooling. Headers stay flat in include/rudy/.
 set(RUDY_CORE_SOURCES
     # core: values, objects, memory/GC, tables, chunks, diagnostics
+    src/core/bigint.c
     src/core/chunk.c
     src/core/memory.c
     src/core/value.c

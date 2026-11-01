@@ -1,4 +1,33 @@
 #include "rudy/runtime/vm_internal.h"
+#include "rudy/core/bigint.h"
+
+static int compareNumericValues(Value a, Value b, bool* ok) {
+    *ok = true;
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            if (IS_BIGINT(a) && IS_BIGINT(b)) {
+                return bigIntCompare(AS_BIGINT(a), AS_BIGINT(b));
+            } else if (IS_BIGINT(a)) {
+                int64_t vb = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
+                return bigIntCompareInt64(AS_BIGINT(a), vb);
+            } else {
+                int64_t va = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
+                return -bigIntCompareInt64(AS_BIGINT(b), va);
+            }
+        }
+        if (IS_FLOAT(a) || IS_FLOAT(b)) {
+            double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a));
+            double db = IS_BIGINT(b) ? bigIntToDouble(AS_BIGINT(b)) : (IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b));
+            if (isnan(da) || isnan(db)) {
+                *ok = false;
+                return 0;
+            }
+            return (da > db) ? 1 : ((da < db) ? -1 : 0);
+        }
+    }
+    *ok = false;
+    return 0;
+}
 static bool isNumberOrComplex(Value v);
 static void getComplex(Value v, double* r, double* i);
 
@@ -58,6 +87,12 @@ bool vmExecuteNotEqual(void) {
 bool vmExecuteGreater(void) {
     Value b = pop();
     Value a = pop();
+    bool cmpOk;
+    int cmp = compareNumericValues(a, b, &cmpOk);
+    if (cmpOk) {
+        push(BOOL_VAL(cmp > 0));
+        return true;
+    }
     if (IS_INSTANCE(a)) {
         Value res;
         if (vmInvokeDunder1(a, "__gt__", b, &res)) {
@@ -87,6 +122,12 @@ bool vmExecuteGreater(void) {
 bool vmExecuteGreaterEqual(void) {
     Value b = pop();
     Value a = pop();
+    bool cmpOk;
+    int cmp = compareNumericValues(a, b, &cmpOk);
+    if (cmpOk) {
+        push(BOOL_VAL(cmp >= 0));
+        return true;
+    }
     if (IS_INSTANCE(a)) {
         Value res;
         if (vmInvokeDunder1(a, "__ge__", b, &res)) {
@@ -115,6 +156,12 @@ bool vmExecuteGreaterEqual(void) {
 bool vmExecuteLess(void) {
     Value b = pop();
     Value a = pop();
+    bool cmpOk;
+    int cmp = compareNumericValues(a, b, &cmpOk);
+    if (cmpOk) {
+        push(BOOL_VAL(cmp < 0));
+        return true;
+    }
     if (IS_INSTANCE(a)) {
         Value res;
         if (vmInvokeDunder1(a, "__lt__", b, &res)) {
@@ -143,6 +190,12 @@ bool vmExecuteLess(void) {
 bool vmExecuteLessEqual(void) {
     Value b = pop();
     Value a = pop();
+    bool cmpOk;
+    int cmp = compareNumericValues(a, b, &cmpOk);
+    if (cmpOk) {
+        push(BOOL_VAL(cmp <= 0));
+        return true;
+    }
     if (IS_INSTANCE(a)) {
         Value res;
         if (vmInvokeDunder1(a, "__le__", b, &res)) {
@@ -230,11 +283,42 @@ bool vmExecuteAdd(void) {
         vm.stackTop[-2] = OBJ_VAL(allocateComplex(r1 + r2, i1 + i2));
         vm.stackTop--;
         return true;
+    } else if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(IS_INT(b) ? AS_INT(b) : (AS_BOOL(b) ? 1 : 0));
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntAdd(bia, bib);
+            pop(); pop();
+            vm.stackTop[-2] = bigIntToCanonicalValue(res);
+            vm.stackTop--;
+            return true;
+        } else if (IS_FLOAT(a) || IS_FLOAT(b)) {
+            double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a));
+            double db = IS_BIGINT(b) ? bigIntToDouble(AS_BIGINT(b)) : (IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b));
+            vm.stackTop[-2] = FLOAT_VAL(da + db);
+            vm.stackTop--;
+            return true;
+        }
     } else if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
         int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
         int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
-        vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)va + (uint64_t)vb));
+        int64_t sum;
+        if (!addInt64Overflow(va, vb, &sum)) {
+            vm.stackTop--;
+            vm.stackTop[-1] = INT_VAL(sum);
+        } else {
+            ObjBigInt* bia = bigIntFromInt64(va);
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = bigIntFromInt64(vb);
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntAdd(bia, bib);
+            pop(); pop();
+            vm.stackTop[-2] = bigIntToCanonicalValue(res);
+            vm.stackTop--;
+        }
+        return true;
     } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
         double da = IS_BOOL(a) ? (a.as.boolean ? 1.0 : 0.0) : AS_NUMBER(a);
         double db = IS_BOOL(b) ? (b.as.boolean ? 1.0 : 0.0) : AS_NUMBER(b);
@@ -344,11 +428,42 @@ bool vmExecuteSubtract(void) {
         }
     }
 
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(IS_INT(b) ? AS_INT(b) : (AS_BOOL(b) ? 1 : 0));
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntSub(bia, bib);
+            pop(); pop();
+            vm.stackTop[-2] = bigIntToCanonicalValue(res);
+            vm.stackTop--;
+            return true;
+        } else if (IS_FLOAT(a) || IS_FLOAT(b)) {
+            double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a));
+            double db = IS_BIGINT(b) ? bigIntToDouble(AS_BIGINT(b)) : (IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b));
+            vm.stackTop[-2] = FLOAT_VAL(da - db);
+            vm.stackTop--;
+            return true;
+        }
+    }
     if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
         int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
         int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
-        vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)va - (uint64_t)vb));
+        int64_t diff;
+        if (!subInt64Overflow(va, vb, &diff)) {
+            vm.stackTop--;
+            vm.stackTop[-1] = INT_VAL(diff);
+        } else {
+            ObjBigInt* bia = bigIntFromInt64(va);
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = bigIntFromInt64(vb);
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntSub(bia, bib);
+            pop(); pop();
+            vm.stackTop[-2] = bigIntToCanonicalValue(res);
+            vm.stackTop--;
+        }
         return true;
     } else if ((IS_COMPLEX(a) && isNumberOrComplex(b)) || (isNumberOrComplex(a) && IS_COMPLEX(b))) {
         double r1, i1, r2, i2;
@@ -412,11 +527,42 @@ bool vmExecuteMultiply(void) {
         }
     }
 
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(IS_INT(b) ? AS_INT(b) : (AS_BOOL(b) ? 1 : 0));
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntMul(bia, bib);
+            pop(); pop();
+            vm.stackTop[-2] = bigIntToCanonicalValue(res);
+            vm.stackTop--;
+            return true;
+        } else if (IS_FLOAT(a) || IS_FLOAT(b)) {
+            double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a));
+            double db = IS_BIGINT(b) ? bigIntToDouble(AS_BIGINT(b)) : (IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b));
+            vm.stackTop[-2] = FLOAT_VAL(da * db);
+            vm.stackTop--;
+            return true;
+        }
+    }
     if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
         int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
         int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
-        vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)va * (uint64_t)vb));
+        int64_t prod;
+        if (!mulInt64Overflow(va, vb, &prod)) {
+            vm.stackTop--;
+            vm.stackTop[-1] = INT_VAL(prod);
+        } else {
+            ObjBigInt* bia = bigIntFromInt64(va);
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = bigIntFromInt64(vb);
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntMul(bia, bib);
+            pop(); pop();
+            vm.stackTop[-2] = bigIntToCanonicalValue(res);
+            vm.stackTop--;
+        }
         return true;
     } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
         double da = IS_BOOL(a) ? (a.as.boolean ? 1.0 : 0.0) : AS_NUMBER(a);
@@ -533,6 +679,17 @@ bool vmExecuteDivide(void) {
             return true;
         }
     }
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a));
+        double db = IS_BIGINT(b) ? bigIntToDouble(AS_BIGINT(b)) : (IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b));
+        if (db == 0.0) {
+            runtimeError("ZeroDivisionError: division by zero");
+            return false;
+        }
+        vm.stackTop[-2] = FLOAT_VAL(da / db);
+        vm.stackTop--;
+        return true;
+    }
 
     if (IS_DICT(a)) {
         Value typeVal;
@@ -605,6 +762,34 @@ bool vmExecuteDivide(void) {
 bool vmExecuteModulo(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(IS_INT(b) ? AS_INT(b) : (AS_BOOL(b) ? 1 : 0));
+            push(OBJ_VAL(bib));
+            if (bib->size == 0) {
+                pop(); pop();
+                runtimeError("ZeroDivisionError: integer modulo by zero");
+                return false;
+            }
+            ObjBigInt* res = bigIntMod(bia, bib);
+            pop(); pop();
+            push(bigIntToCanonicalValue(res));
+            return true;
+        } else if (IS_FLOAT(a) || IS_FLOAT(b)) {
+            double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a));
+            double db = IS_BIGINT(b) ? bigIntToDouble(AS_BIGINT(b)) : (IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b));
+            if (db == 0.0) {
+                runtimeError("ZeroDivisionError: float modulo by zero");
+                return false;
+            }
+            double m = fmod(da, db);
+            if (m != 0.0 && ((m < 0.0) != (db < 0.0))) m += db;
+            push(FLOAT_VAL(m));
+            return true;
+        }
+    }
     if ((IS_INT(a) || IS_BOOL(a)) && (IS_INT(b) || IS_BOOL(b))) {
         int64_t av = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
         int64_t bv = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
@@ -635,31 +820,46 @@ bool vmExecuteModulo(void) {
 bool vmExecutePower(void) {
     Value b = pop();
     Value a = pop();
-    if ((IS_INT(a) || IS_BOOL(a)) && (IS_INT(b) || IS_BOOL(b))) {
-        int64_t base = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
-        int64_t exp = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
-        if (exp >= 0) {
-            int64_t res = 1;
-            while (exp > 0) {
-                if (exp % 2 == 1) res = (int64_t)((uint64_t)res * (uint64_t)base); /* KI-12: wrap */
-                base = (int64_t)((uint64_t)base * (uint64_t)base); /* KI-12: wrap */
-                exp /= 2;
+    if ((IS_INT(a) || IS_BOOL(a) || IS_BIGINT(a)) && (IS_INT(b) || IS_BOOL(b) || IS_BIGINT(b))) {
+        int64_t exp = 0;
+        bool expIsBig = false;
+        if (IS_BIGINT(b)) {
+            if (!bigIntToInt64(AS_BIGINT(b), &exp)) {
+                expIsBig = true;
             }
-            push(INT_VAL(res));
-            return true;
         } else {
-            push(FLOAT_VAL(pow((double)base, (double)exp)));
+            exp = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
+        }
+        if (expIsBig) {
+            if (AS_BIGINT(b)->size < 0) {
+                push(FLOAT_VAL(0.0));
+                return true;
+            }
+            runtimeError("OverflowError: power exponent too large");
+            return false;
+        }
+        if (exp < 0) {
+            double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_INT(a) ? (double)AS_INT(a) : (AS_BOOL(a) ? 1.0 : 0.0));
+            push(FLOAT_VAL(pow(da, (double)exp)));
             return true;
         }
-    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
-        double da = IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a);
-        double db = IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b);
+        ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+        push(OBJ_VAL(bia));
+        ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(exp);
+        push(OBJ_VAL(bib));
+        ObjBigInt* res = bigIntPow(bia, bib);
+        pop(); pop();
+        push(bigIntToCanonicalValue(res));
+        return true;
+    } else if ((IS_NUMBER(a) || IS_BOOL(a) || IS_BIGINT(a)) && (IS_NUMBER(b) || IS_BOOL(b) || IS_BIGINT(b))) {
+        double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a));
+        double db = IS_BIGINT(b) ? bigIntToDouble(AS_BIGINT(b)) : (IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b));
         push(FLOAT_VAL(pow(da, db)));
+        return true;
     } else {
         runtimeError("Operands must be numbers for **.");
         return false;
     }
-    return true;
 }
 
 static bool callDunderBinary(Value a, Value b, const char* name) {
@@ -710,14 +910,48 @@ bool vmExecuteMatmul(void) {
 bool vmExecuteFloorDivide(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(IS_INT(b) ? AS_INT(b) : (AS_BOOL(b) ? 1 : 0));
+            push(OBJ_VAL(bib));
+            if (bib->size == 0) {
+                pop(); pop();
+                runtimeError("ZeroDivisionError: floor division by zero");
+                return false;
+            }
+            ObjBigInt* res = bigIntFloorDiv(bia, bib);
+            pop(); pop();
+            push(bigIntToCanonicalValue(res));
+            return true;
+        } else if (IS_FLOAT(a) || IS_FLOAT(b)) {
+            double da = IS_BIGINT(a) ? bigIntToDouble(AS_BIGINT(a)) : (IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a));
+            double db = IS_BIGINT(b) ? bigIntToDouble(AS_BIGINT(b)) : (IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b));
+            if (db == 0.0) {
+                runtimeError("ZeroDivisionError: floor division by zero");
+                return false;
+            }
+            push(FLOAT_VAL(floor(da / db)));
+            return true;
+        }
+    }
     if (IS_INT(a) && IS_INT(b)) {
         int64_t bv = AS_INT(b);
         if (bv == 0) { runtimeError("ZeroDivisionError: floor division by zero"); return false; }
         int64_t av = AS_INT(a);
-        /* KI-12: INT64_MIN / -1 is C UB; the wrap rule gives INT64_MIN. */
-        int64_t res, rem;
-        if (av == INT64_MIN && bv == -1) { res = INT64_MIN; rem = 0; }
-        else { res = av / bv; rem = av % bv; }
+        if (av == INT64_MIN && bv == -1) {
+            ObjBigInt* bia = bigIntFromInt64(av);
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = bigIntFromInt64(bv);
+            push(OBJ_VAL(bib));
+            ObjBigInt* resBi = bigIntFloorDiv(bia, bib);
+            pop(); pop();
+            push(bigIntToCanonicalValue(resBi));
+            return true;
+        }
+        int64_t res = av / bv;
+        int64_t rem = av % bv;
         if ((av ^ bv) < 0 && rem != 0) res--;
         push(INT_VAL(res));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -736,7 +970,18 @@ bool vmExecuteFloorDivide(void) {
 bool vmExecuteBitAnd(void) {
     Value b = pop();
     Value a = pop();
-    if (IS_INT(a) && IS_INT(b)) {
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(IS_INT(b) ? AS_INT(b) : (AS_BOOL(b) ? 1 : 0));
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntBitAnd(bia, bib);
+            pop(); pop();
+            push(bigIntToCanonicalValue(res));
+            return true;
+        }
+    } else if (IS_INT(a) && IS_INT(b)) {
         push(INT_VAL(AS_INT(a) & AS_INT(b)));
     } else if (IS_DICT(a) && IS_DICT(b)) {
         ObjDict* da = AS_DICT(a); ObjDict* db = AS_DICT(b);
@@ -773,7 +1018,18 @@ bool vmExecuteBitAnd(void) {
 bool vmExecuteBitOr(void) {
     Value b = pop();
     Value a = pop();
-    if (IS_INT(a) && IS_INT(b)) {
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(IS_INT(b) ? AS_INT(b) : (AS_BOOL(b) ? 1 : 0));
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntBitOr(bia, bib);
+            pop(); pop();
+            push(bigIntToCanonicalValue(res));
+            return true;
+        }
+    } else if (IS_INT(a) && IS_INT(b)) {
         push(INT_VAL(AS_INT(a) | AS_INT(b)));
     } else if (IS_DICT(a) && IS_DICT(b)) {
         ObjDict* da = AS_DICT(a); ObjDict* db = AS_DICT(b);
@@ -811,7 +1067,18 @@ bool vmExecuteBitOr(void) {
 bool vmExecuteBitXor(void) {
     Value b = pop();
     Value a = pop();
-    if (IS_INT(a) && IS_INT(b)) {
+    if (IS_BIGINT(a) || IS_BIGINT(b)) {
+        if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
+            ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
+            push(OBJ_VAL(bia));
+            ObjBigInt* bib = IS_BIGINT(b) ? AS_BIGINT(b) : bigIntFromInt64(IS_INT(b) ? AS_INT(b) : (AS_BOOL(b) ? 1 : 0));
+            push(OBJ_VAL(bib));
+            ObjBigInt* res = bigIntBitXor(bia, bib);
+            pop(); pop();
+            push(bigIntToCanonicalValue(res));
+            return true;
+        }
+    } else if (IS_INT(a) && IS_INT(b)) {
         push(INT_VAL(AS_INT(a) ^ AS_INT(b)));
     } else if (IS_DICT(a) && IS_DICT(b)) {
         ObjDict* da = AS_DICT(a); ObjDict* db = AS_DICT(b);
@@ -858,41 +1125,78 @@ bool vmExecuteBitXor(void) {
 
 bool vmExecuteBitNot(void) {
     Value a = pop();
-    if (IS_INT(a)) {
+    if (IS_BIGINT(a)) {
+        push(bigIntToCanonicalValue(bigIntBitNot(AS_BIGINT(a))));
+        return true;
+    } else if (IS_INT(a)) {
         push(INT_VAL(~AS_INT(a)));
+        return true;
+    } else if (IS_BOOL(a)) {
+        push(INT_VAL(~(int64_t)(AS_BOOL(a) ? 1 : 0)));
+        return true;
     } else {
         runtimeError("Operand must be an integer for ~.");
         return false;
     }
-    return true;
 }
 
 bool vmExecuteShiftLeft(void) {
     Value b = pop();
     Value a = pop();
-    if (IS_INT(a) && IS_INT(b)) {
-        int64_t shift = AS_INT(b);
-        if (shift < 0) { runtimeError("Negative shift count."); return false; }
-        push(INT_VAL(AS_INT(a) << shift));
+    if ((IS_INT(a) || IS_BIGINT(a)) && (IS_INT(b) || IS_BIGINT(b))) {
+        int64_t shift = 0;
+        if (IS_BIGINT(b)) {
+            if (AS_BIGINT(b)->size < 0) { runtimeError("ValueError: negative shift count"); return false; }
+            if (!bigIntToInt64(AS_BIGINT(b), &shift)) {
+                runtimeError("OverflowError: shift count too large");
+                return false;
+            }
+        } else {
+            shift = AS_INT(b);
+            if (shift < 0) { runtimeError("ValueError: negative shift count"); return false; }
+        }
+        if (shift > 1000000) {
+            runtimeError("OverflowError: shift count too large");
+            return false;
+        }
+        ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(AS_INT(a));
+        push(OBJ_VAL(bia));
+        ObjBigInt* res = bigIntShiftLeft(bia, (uint64_t)shift);
+        pop();
+        push(bigIntToCanonicalValue(res));
+        return true;
     } else {
         runtimeError("Operands must be integers for <<.");
         return false;
     }
-    return true;
 }
 
 bool vmExecuteShiftRight(void) {
     Value b = pop();
     Value a = pop();
-    if (IS_INT(a) && IS_INT(b)) {
-        int64_t shift = AS_INT(b);
-        if (shift < 0) { runtimeError("Negative shift count."); return false; }
-        push(INT_VAL(AS_INT(a) >> shift));
+    if ((IS_INT(a) || IS_BIGINT(a)) && (IS_INT(b) || IS_BIGINT(b))) {
+        int64_t shift = 0;
+        if (IS_BIGINT(b)) {
+            if (AS_BIGINT(b)->size < 0) { runtimeError("ValueError: negative shift count"); return false; }
+            if (!bigIntToInt64(AS_BIGINT(b), &shift)) {
+                bool isNeg = IS_BIGINT(a) ? (AS_BIGINT(a)->size < 0) : (AS_INT(a) < 0);
+                push(INT_VAL(isNeg ? -1 : 0));
+                return true;
+            }
+        } else {
+            shift = AS_INT(b);
+            if (shift < 0) { runtimeError("ValueError: negative shift count"); return false; }
+        }
+        ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(AS_INT(a));
+        push(OBJ_VAL(bia));
+        ObjBigInt* res = bigIntShiftRight(bia, (uint64_t)shift);
+        pop();
+        push(bigIntToCanonicalValue(res));
+        return true;
     } else {
         runtimeError("Operands must be integers for >>.");
         return false;
     }
-    return true;
 }
 
 /* ---- P1-7: fused string-concat chain ------------------------------------

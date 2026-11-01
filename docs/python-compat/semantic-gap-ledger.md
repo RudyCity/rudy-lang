@@ -1,16 +1,16 @@
-# Rudy Native versus CPython 3.15.2 — M0/M2-A Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M2-B Discrepancy Ledger
 
-**Status: OPEN / M2-A PARTIAL; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 139 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 113
-- **FAIL:** 26
+**Status: OPEN / M2-B COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 144 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 120
+- **FAIL:** 24
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 7 P0 blockers, 15 P1 major semantic gaps, 4 P2 diagnostic gaps (26 total active gaps).
+**Deficit Triage:** 5 P0 blockers, 15 P1 major semantic gaps, 4 P2 diagnostic gaps (24 total active gaps).
 
-## Remediated Discrepancies (Milestones M1 and M2-A)
+## Remediated Discrepancies (Milestones M1, M2-A, and M2-B)
 
 | Case ID | Category | Status | Remediated Mechanism |
 |---|---|---|---|
@@ -36,15 +36,20 @@
 | `grammar_negative_break_outside_loop` | grammar | PASS | Compile-time `SyntaxError: 'break' outside loop` |
 | `grammar_negative_continue_outside_loop` | grammar | PASS | Compile-time `SyntaxError: 'continue' not properly in loop` |
 | `grammar_negative_return_outside_func` | grammar | PASS | Compile-time `SyntaxError: 'return' outside function` |
+| `bigint_power_100` | numbers | PASS | Milestone M2-B arbitrary-precision BigInt promotion on int64 overflow; exponentiation by squaring |
+| `bigint_decimal_literal` | numbers | PASS | Milestone M2-B arbitrary-precision BigInt literal parsing for decimal, hex, oct, and bin |
+| `bigint_arithmetic_cross_limb` | numbers | PASS | Milestone M2-B multi-limb cross-carry addition, subtraction, and multiplication across 30-bit limbs |
+| `bigint_multi_limb_divmod` | numbers | PASS | Milestone M2-B Knuth-style multi-limb floor division and modulo across all sign quadrants |
+| `bigint_bitwise_twos_complement` | numbers | PASS | Milestone M2-B arbitrary-precision two's complement bitwise AND, OR, XOR with infinite sign extension |
+| `bigint_negative_zero_div` | numbers | PASS | Milestone M2-B division and modulo by zero guard emitting ZeroDivisionError for BigInt operands |
+| `bigint_negative_shift` | numbers | PASS | Milestone M2-B negative shift count validation emitting ValueError for BigInt operands |
 
-## P0 Discrepancies — Core Language Blockers (7 Remaining)
+## P0 Discrepancies — Core Language Blockers (5 Remaining)
 
 P0 discrepancies directly violate fundamental Python language invariants (arbitrary precision range, unicode indexing, and compiler stability).
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `bigint_power_100` | numbers | `1267650600228229401496703205376` | `0` | M2-B (Arbitrary Precision BigInt) | 64-bit int overflow; requires heap `ObjBigInt` |
-| `bigint_decimal_literal` | numbers | `123456789012345678901234567890` | `9223372036854775807` | M2-B (Arbitrary Precision BigInt) | Literal parser clamps to `INT64_MAX` |
 | `string_unicode_index` | unicode | `é` | `` | M3 (Unicode/String) | Byte-indexed instead of UTF-8 codepoints |
 | `unicode_string_len` | unicode | `2` | `3` | M3 (Unicode/String) | Byte length instead of codepoints |
 | `unicode_multi_byte_slice` | unicode | `fé` | `f` | M3 (Unicode/String) | Slicing splits multi-byte UTF-8 sequences |
@@ -86,7 +91,7 @@ P2 discrepancies include exception subclassing nuances, casefold string algorith
 
 ## Remediation Roadmaps by Milestone
 
-- **M2-B (Arbitrary Precision BigInt):** Introduce heap-allocated `ObjBigInt` (`OBJ_BIGINT`) dynamic promotion on int64 overflow; implement Karatsuba multiplication, division, string conversion, and binary exponentiation.
+- **M2-B (Arbitrary Precision BigInt - COMPLETED):** Introduced heap-allocated `ObjBigInt` (`OBJ_BIGINT`) dynamic promotion on int64 overflow; 30-bit limbs, Knuth-style multi-limb division/modulo, Karatsuba-compatible multiplication, binary exponentiation, two's complement bitwise logic, and decimal/prefixed literal parsing. Certified 7/7 differential fixtures PASS.
 - **M3 (Unicode & String Semantics):** UTF-8 codepoint indexing, slicing, length, unicode identifiers, escape sequences, and casefolding.
 - **M4 (Grammar & Syntax Expansion):** Set comprehensions, lambda multi-arguments, PEP 695 type alias statements, and IndentationError classification.
 - **M5 (Lazy Iteration & Protocols):** True lazy `zip` and `enumerate` iterators; `iter()` and `next()` builtins; `StopIteration` protocol.

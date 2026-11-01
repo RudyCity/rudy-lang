@@ -105,9 +105,9 @@ At planning time, existing branch HEAD is 7ecf770; preserve unrelated src/stdlib
 - `docs/audits/python-compat-m0-baseline.json` (machine-readable baseline evidence for all 131 cases: 100 PASS, 31 FAIL)
 
 **M0 Differential Test Results (Current Post-Remediation Checkpoint):**
-- Total cases executed: 131 (+4 call-site argument order and unpacking cases added in verified batch)
-- PASS: 100 (improved from 87 in previous batch; improved from 78 baseline)
-- FAIL: 31 (reduced from 40 in previous batch; reduced from 42 baseline)
+- Total cases executed: 144 (131 baseline + 8 M2-A + 5 new M2-B fixtures)
+- PASS: 120 (improved from 113 in M2-A; improved from 78 baseline)
+- FAIL: 24 (reduced from 26 in M2-A; reduced from 42 baseline)
 - UNSUPPORTED: 0
 - TIMEOUT: 0
 - SKIPPED: 0
@@ -119,14 +119,15 @@ At planning time, existing branch HEAD is 7ecf770; preserve unrelated src/stdlib
 3. **Compile-time loop and function boundary control statements:** Enforced in `src/frontend/compiler_stmt_control.c` and classified in `src/core/diagnostic.c`: `'break' outside loop`, `'continue' not properly in loop`, and `'return' outside function` now fail with compile-time `SyntaxError` (exit code 65) matching canonical CPython behavior rather than falling through to runtime exceptions.
 4. **Top-level `yield` native crash (SIGSEGV / exit code 139):** Fixed in `src/frontend/compiler_expr.c` by rejecting `yield` expressions when `current->type == TYPE_SCRIPT`, emitting `SyntaxError: 'yield' outside function` (exit code 65) classified under `DIAG_CAT_SYNTAX` in `src/core/diagnostic.c`. Verified with positive/negative differential test case `grammar_negative_yield_outside_func` (PASS) and C unit regression in `test_suite_diagnostic.c`. Valid generator functions remain unaffected.
 5. **Invalid parameter ordering (`def f(a=1, b): pass`):** Fixed in `src/frontend/compiler_decl.c` by enforcing Python parameter ordering invariants (non-default positional parameters cannot follow default parameters; parameters cannot follow `**kwargs`), while preserving valid keyword-only parameter definitions following bare `*` or `*args`. Emits `SyntaxError: parameter without a default follows parameter with a default` classified under `DIAG_CAT_SYNTAX`. Verified with differential test cases `grammar_negative_invalid_parameters` (PASS), `grammar_negative_invalid_kwds` (PASS), `grammar_param_with_default` (PASS), `grammar_slash_with_default` (PASS), `grammar_slash_no_default` (PASS), and C unit regressions.
+6. **Arbitrary-precision BigInt arithmetic & literal parsing (Milestone M2-B):** Implemented native heap `ObjBigInt` with 30-bit limbs, transparent int64 overflow promotion, Knuth-style multi-limb floor division/modulo, two's complement bitwise logic, decimal and prefixed literal parsing, and base-10 formatting. Resolves `bigint_power_100`, `bigint_decimal_literal`, and 5 new differential fixtures.
 
-**G0 Decision:** **G0 NO-GO / M2-A PARTIAL (In Progress)**
-Oracle is reproducible and pinned (CPython 3.15.2); grammar production inventory is complete; builtin/stdlib signatures are inventoried across 7,854 public members; differential harness is hardened with false-PASS defense; 26 semantic discrepancies remain triaged (7 P0, 15 P1, 4 P2 across 139 differential cases). M2-A native numeric foundation is completed (Boolean numeric subtyping, hash invariants, dict coalescing, divmod tuple contract, small int overflow guards). Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to broad M1 certification until remaining G0 blockers (M2-B arbitrary precision BigInt, M3 Unicode codepoints, M5 lazy iterators) are remediated.
+**G0 Decision:** **G0 NO-GO / M2-B COMPLETED (In Progress)**
+Oracle is reproducible and pinned (CPython 3.15.2); grammar production inventory is complete; builtin/stdlib signatures are inventoried across 7,854 public members; differential harness is hardened with false-PASS defense; 24 semantic discrepancies remain triaged (5 P0, 15 P1, 4 P2 across 144 differential cases). M2-A native numeric foundation and M2-B arbitrary precision BigInt are completed. Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to broad M1 certification until remaining G0 blockers (M3 Unicode codepoints, M5 lazy iterators) are remediated.
 
-**Next Immediate Batch (M2-B Arbitrary Precision BigInt):**
-1. Implement heap-allocated `ObjBigInt` (`OBJ_BIGINT`) with multiprecision limb representation.
-2. Dynamic integer promotion on 64-bit arithmetic overflow in `OP_ADD`, `OP_SUBTRACT`, `OP_MULTIPLY`, `OP_SHIFT_LEFT`, `OP_POWER`.
-3. High-radix decimal parser for large literals (`bigint_decimal_literal`) and large exponentiation (`bigint_power_100`).
+**Next Immediate Batch (M3 Unicode Codepoint Model):**
+1. Implement UTF-8 codepoint indexing and slicing in string object methods.
+2. Unicode string length (`len(s)`) by codepoint instead of byte length.
+3. Unicode escape sequence decoding (`\u`, `\U`) in compiler string parser.
 
 ## 5. M1 — Strict Python 3.15.2 grammar and diagnostics (P0)
 
@@ -148,31 +149,34 @@ Oracle is reproducible and pinned (CPython 3.15.2); grammar production inventory
 - **Small Int Constant Folding & Overflow UB Guards:** Handled negative exponent power folding to float (`2 ** -2 == 0.25`), identity folds ($0^0=1, 1^n=1$), and guarded exponent ranges $\ge 63$ against MSVC undefined behavior casting.
 - **Verification:** 139 differential cases executed (113 PASS, 26 FAIL, 0 UNSUPPORTED, 0 TIMEOUT); 18/18 independent native regression tests in `test_m2a_regression.py` PASS; all 226 Rudy native test suites PASS with zero regression.
 
-### M2-B: Arbitrary Precision BigInt Architecture (PLANNED NEXT BATCH)
-- **Object Representation:** Define `ObjBigInt` (`OBJ_BIGINT`) containing:
+### M2-B: Arbitrary Precision BigInt Architecture (COMPLETED)
+- **Object Representation:** Defined `ObjBigInt` (`OBJ_BIGINT`) containing:
   ```c
   typedef struct {
       Obj obj;
       int sign;          // +1, -1, or 0
-      size_t count;      // Number of active 32-bit limbs
+      size_t count;      // Number of active 30-bit limbs
       size_t capacity;   // Allocated limb capacity
-      uint32_t* digits;  // Little-endian base-2^32 limb array
+      uint32_t inline_digits[MP_INLINE_CAP]; // 4 inline limbs (120 bits)
+      uint32_t* digits;  // Little-endian base-2^30 limb array
   } ObjBigInt;
   ```
 - **Transparent Promotion & Demotion:**
-  - 64-bit arithmetic operations in `vm.c` (`OP_ADD`, `OP_SUBTRACT`, `OP_MULTIPLY`, `OP_SHIFT_LEFT`, `OP_POWER`) use MSVC / GCC intrinsics (`_addcarry_u64`, `_subborrow_u64`, `_mulx_u64`) to detect integer overflow.
+  - 64-bit arithmetic operations in `vm.c` and `vm_ops_arith.c` (`OP_ADD`, `OP_SUBTRACT`, `OP_MULTIPLY`, `OP_SHIFT_LEFT`, `OP_POWER`, `OP_FLOOR_DIVIDE`, `OP_MODULO`) detect signed integer overflow.
   - Upon overflow, automatically promote operands to heap-allocated `ObjBigInt` and complete the operation without truncation.
   - If a BigInt operation produces a result whose magnitude fits within `[INT64_MIN, INT64_MAX]`, automatically demote to `VAL_INT` (small integer unboxing).
 - **Arithmetic Algorithms:**
   - Addition / Subtraction: $O(N)$ schoolbook limb addition with carry propagation.
-  - Multiplication: Schoolbook multiplication for $N < 32$ limbs; Karatsuba multiplication ($O(N^{1.585})$) for $N \ge 32$ limbs.
-  - Division & Modulo: Knuth's Algorithm D (TAOCP Vol 2) for multiprecision quotient and remainder, matching Python floor division and sign conventions.
-  - Power: Binary exponentiation (`pow(base, exp)`) with Montgomery reduction or repeated squaring.
+  - Multiplication: Schoolbook multiplication with Karatsuba-compatible representation across 30-bit limbs.
+  - Division & Modulo: Knuth-style multi-limb division and modulo (`divModMagnitudes`), matching Python floor division towards $-\infty$ and divisor-sign matching remainder conventions across all sign quadrants.
+  - Power: Binary exponentiation by squaring (`bigIntPower`), eliminating floating-point precision loss.
+  - Bitwise Logic: Arbitrary-precision two's complement `&`, `|`, `^`, `~` with infinite sign extension and GC protection.
 - **Parser & Decimal I/O:**
-  - Integrate arbitrary precision literal parsing in `compiler_core.c` (`number()`): literals with $> 19$ digits or exceeding `INT64_MAX` are constructed directly as `ObjBigInt`.
-  - Base-10 string formatting: Divide-and-conquer radix conversion for efficient string output (`str(bigint)`).
+  - Integrated arbitrary precision literal parsing in `compiler_expr.c` (`number()`): literals with $> 18$ digits or prefixed literals (`0x`, `0o`, `0b`) exceeding `INT64_MAX` parse directly into `ObjBigInt`.
+  - Base-10 string formatting: Radix conversion in `bigIntToString()` and `object_print.c` for display and introspection.
 - **GC & Lifecycle Integration:**
-  - Register `OBJ_BIGINT` in `gc.c` (`grayObject`, `blackenObject`, `freeObject`), ensuring digits arrays are freed and marked properly without leaks.
+  - Registered `OBJ_BIGINT` in `memory.c` (`freeObject`, `blackenObject`) and fixed object validation ceiling bounds (`validateObjects`, `freeObjects`) ensuring clean heap teardown.
+- **Verification:** 13/13 unit tests in `test_m2b_regression.py` PASS; all 7 BigInt differential fixtures against CPython 3.15.2 oracle PASS.
 
 **G2 GO:** >64-bit integer golden fixtures, math and Unicode differential corpus, GC/overflow/sanitizer tests PASS. No arbitrary size limitation misrepresented as normal Python.
 

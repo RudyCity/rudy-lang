@@ -1,4 +1,5 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/bigint.h"
 // ==========================================
 // 9. Standard C-FFI Module
 // ==========================================
@@ -75,6 +76,14 @@ static Value ffiCallNative(int argc, Value* args) {
     memset(cArgs, 0, sizeof(cArgs));
     for (int i = 0; i < ffiArgc; i++) {
         if (IS_INT(ffiArgs[i])) cArgs[i] = (intptr_t)AS_INT(ffiArgs[i]);
+        else if (IS_BIGINT(ffiArgs[i])) {
+            int64_t v;
+            if (!bigIntToInt64(AS_BIGINT(ffiArgs[i]), &v)) {
+                runtimeError("OverflowError: Python int too large to convert to C intptr_t");
+                return NONE_VAL;
+            }
+            cArgs[i] = (intptr_t)v;
+        }
         else if (IS_FLOAT(ffiArgs[i])) cArgs[i] = (intptr_t)(int64_t)AS_FLOAT(ffiArgs[i]);
         else if (IS_BOOL(ffiArgs[i])) cArgs[i] = AS_BOOL(ffiArgs[i]) ? 1 : 0;
         else if (IS_NONE(ffiArgs[i])) cArgs[i] = 0;

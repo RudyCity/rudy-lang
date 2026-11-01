@@ -1,4 +1,5 @@
 #include "rudy/core/object.h"
+#include "rudy/core/bigint.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/runtime/gpu.h"
@@ -114,6 +115,14 @@ void printObject(Value value) {
                 printf("%gj", c->imag);
             } else {
                 printf("(%g+%gj)", c->real, c->imag);
+            }
+            break;
+        }
+        case OBJ_BIGINT: {
+            char* s = bigIntToString(AS_BIGINT(value), 10);
+            if (s) {
+                printf("%s", s);
+                free(s);
             }
             break;
         }
@@ -456,6 +465,9 @@ char* objectToStringAlloc(Value value) {
                 snprintf(str, 64, "(%g+%gj)", c->real, c->imag);
             }
             return str;
+        }
+        case OBJ_BIGINT: {
+            return bigIntToString(AS_BIGINT(value), 10);
         }
         case OBJ_STRING: {
             ObjString* s = AS_STRING(value);

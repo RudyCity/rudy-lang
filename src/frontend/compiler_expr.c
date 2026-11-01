@@ -1,4 +1,5 @@
 #include "rudy/frontend/compiler_internal.h"
+#include "rudy/core/bigint.h"
 #include <math.h>
 #include <string.h>
 
@@ -23,9 +24,21 @@ static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rh
         int64_t l = AS_INT(lVal);
         int64_t r = AS_INT(rVal);
         switch (op) {
-            case TOKEN_PLUS:        folded = INT_VAL((int64_t)((uint64_t)l + (uint64_t)r)); canFold = true; break; /* KI-12: wrap */
-            case TOKEN_MINUS:       folded = INT_VAL((int64_t)((uint64_t)l - (uint64_t)r)); canFold = true; break; /* KI-12: wrap */
-            case TOKEN_STAR:        folded = INT_VAL((int64_t)((uint64_t)l * (uint64_t)r)); canFold = true; break; /* KI-12: wrap */
+            case TOKEN_PLUS: {
+                int64_t res;
+                if (!addInt64Overflow(l, r, &res)) { folded = INT_VAL(res); canFold = true; }
+                break;
+            }
+            case TOKEN_MINUS: {
+                int64_t res;
+                if (!subInt64Overflow(l, r, &res)) { folded = INT_VAL(res); canFold = true; }
+                break;
+            }
+            case TOKEN_STAR: {
+                int64_t res;
+                if (!mulInt64Overflow(l, r, &res)) { folded = INT_VAL(res); canFold = true; }
+                break;
+            }
             case TOKEN_SLASH:
                 if (r != 0) { folded = FLOAT_VAL((double)l / (double)r); canFold = true; }
                 break;
@@ -52,10 +65,23 @@ static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rh
                     if (l == 0 && r == 0) { folded = INT_VAL(1); canFold = true; }
                     else if (l == 1 || r == 0) { folded = INT_VAL(1); canFold = true; }
                     else if (l == -1) { folded = INT_VAL((r % 2 == 0) ? 1 : -1); canFold = true; }
-                    else if (r > 0 && r < 63) {
-                        double pw = pow((double)l, (double)r);
-                        if (pw >= (double)INT64_MIN && pw <= (double)INT64_MAX) {
-                            folded = INT_VAL((int64_t)pw);
+                    else if (l == 0) { folded = INT_VAL(0); canFold = true; }
+                    else if (r > 0) {
+                        int64_t res = 1;
+                        int64_t b = l;
+                        int64_t e = r;
+                        bool overflow = false;
+                        while (e > 0) {
+                            if (e & 1) {
+                                if (mulInt64Overflow(res, b, &res)) { overflow = true; break; }
+                            }
+                            e >>= 1;
+                            if (e > 0) {
+                                if (mulInt64Overflow(b, b, &b)) { overflow = true; break; }
+                            }
+                        }
+                        if (!overflow) {
+                            folded = INT_VAL(res);
                             canFold = true;
                         }
                     }
@@ -68,7 +94,17 @@ static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rh
             case TOKEN_PIPE:        folded = INT_VAL(l | r); canFold = true; break;
             case TOKEN_CARET:       folded = INT_VAL(l ^ r); canFold = true; break;
             case TOKEN_LEFT_SHIFT:
-                if (r >= 0 && r < 64) { folded = INT_VAL(l << r); canFold = true; }
+                if (r == 0) { folded = INT_VAL(l); canFold = true; }
+                else if (l == 0 && r >= 0) { folded = INT_VAL(0); canFold = true; }
+                else if (r > 0 && r < 63) {
+                    if (l > 0 && l <= (INT64_MAX >> r)) {
+                        folded = INT_VAL((int64_t)((uint64_t)l << r));
+                        canFold = true;
+                    } else if (l < 0 && l >= (INT64_MIN >> r)) {
+                        folded = INT_VAL((int64_t)((uint64_t)l << r));
+                        canFold = true;
+                    }
+                }
                 break;
             case TOKEN_RIGHT_SHIFT:
                 if (r >= 0 && r < 64) { folded = INT_VAL(l >> r); canFold = true; }
@@ -440,27 +476,42 @@ void grouping(bool canAssign) {
 
 void number(bool canAssign) {
     (void)canAssign;
-    char buf[128];
-    int len = parser.previous.length;
-    if (len >= (int)sizeof(buf)) len = (int)sizeof(buf) - 1;
-    int j = 0;
-    for (int i = 0; i < len; i++) {
-        char c = parser.previous.start[i];
-        if (c != '_') buf[j++] = c;
-    }
-    buf[j] = '\0';
-
     if (parser.previous.type == TOKEN_INT) {
-        int64_t value = 0;
-        if (buf[0] == '0' && (buf[1] == 'o' || buf[1] == 'O')) {
-            value = (int64_t)strtoll(buf + 2, NULL, 8);
-        } else if (buf[0] == '0' && (buf[1] == 'b' || buf[1] == 'B')) {
-            value = (int64_t)strtoll(buf + 2, NULL, 2);
-        } else {
-            value = (int64_t)strtoll(buf, NULL, 0);
+        int rawLen = parser.previous.length;
+        const char* rawStart = parser.previous.start;
+        bool hasBasePrefix = (rawLen >= 2 && rawStart[0] == '0' &&
+                             (rawStart[1] == 'x' || rawStart[1] == 'X' ||
+                              rawStart[1] == 'o' || rawStart[1] == 'O' ||
+                              rawStart[1] == 'b' || rawStart[1] == 'B'));
+        if (!hasBasePrefix && rawLen <= 18) {
+            char buf[32];
+            int j = 0;
+            for (int i = 0; i < rawLen; i++) {
+                char c = rawStart[i];
+                if (c != '_') buf[j++] = c;
+            }
+            buf[j] = '\0';
+            int64_t value = (int64_t)strtoll(buf, NULL, 10);
+            emitConstant(INT_VAL(value));
+            return;
         }
-        emitConstant(INT_VAL(value));
+
+        ObjBigInt* bi = bigIntFromString(rawStart, rawLen, 0);
+        if (bi != NULL) {
+            emitConstant(bigIntToCanonicalValue(bi));
+        } else {
+            emitConstant(INT_VAL(0));
+        }
     } else {
+        char buf[128];
+        int len = parser.previous.length;
+        if (len >= (int)sizeof(buf)) len = (int)sizeof(buf) - 1;
+        int j = 0;
+        for (int i = 0; i < len; i++) {
+            char c = parser.previous.start[i];
+            if (c != '_') buf[j++] = c;
+        }
+        buf[j] = '\0';
         double value = strtod(buf, NULL);
         emitConstant(FLOAT_VAL(value));
     }
@@ -1176,7 +1227,15 @@ static bool tryFoldUnary(TokenType op, Chunk* chunk, int operandStartOffset) {
 
     switch (op) {
         case TOKEN_MINUS:
-            if (IS_INT(rVal)) { folded = INT_VAL(-AS_INT(rVal)); canFold = true; }
+            if (IS_INT(rVal)) {
+                if (AS_INT(rVal) != INT64_MIN) {
+                    folded = INT_VAL(-AS_INT(rVal));
+                    canFold = true;
+                }
+            } else if (IS_BIGINT(rVal)) {
+                folded = bigIntToCanonicalValue(bigIntNegate(AS_BIGINT(rVal)));
+                canFold = true;
+            }
             else if (IS_FLOAT(rVal)) { folded = FLOAT_VAL(-AS_FLOAT(rVal)); canFold = true; }
             else if (IS_BOOL(rVal)) { folded = INT_VAL(AS_BOOL(rVal) ? -1 : 0); canFold = true; }
             break;

@@ -1,4 +1,5 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/bigint.h"
 #include "rudy/runtime/vm_internal.h"
 
 // =============================================================================
@@ -411,6 +412,11 @@ static Value builtinHash(int argCount, Value* args) {
     Value v = args[0];
     if (IS_STRING(v)) return INT_VAL((int64_t)objStringHash(AS_STRING(v)));
     if (IS_INT(v)) return INT_VAL(AS_INT(v));
+    if (IS_BIGINT(v)) {
+        int64_t iv;
+        if (bigIntToInt64(AS_BIGINT(v), &iv)) return INT_VAL(iv);
+        return INT_VAL((int64_t)bigIntHash(AS_BIGINT(v)));
+    }
     if (IS_FLOAT(v)) {
         double d = AS_FLOAT(v);
         if (floor(d) == d && d >= (double)INT64_MIN && d <= (double)INT64_MAX) {
@@ -536,9 +542,27 @@ static Value builtinOrd(int argCount, Value* args) {
 }
 
 static Value builtinBin(int argCount, Value* args) {
-    if (argCount < 1 || !IS_INT(args[0])) {
+    if (argCount < 1 || (!IS_INT(args[0]) && !IS_BIGINT(args[0]))) {
         runtimeError("bin() expected integer argument.");
         return NONE_VAL;
+    }
+    if (IS_BIGINT(args[0])) {
+        char* s = bigIntToString(AS_BIGINT(args[0]), 2);
+        if (!s) return OBJ_VAL(copyString("0b0", 3));
+        int slen = (int)strlen(s);
+        bool neg = (s[0] == '-');
+        const char* digits = neg ? s + 1 : s;
+        int dlen = neg ? slen - 1 : slen;
+        int outLen = (neg ? 3 : 2) + dlen;
+        char* out = (char*)malloc(outLen + 1);
+        int o = 0;
+        if (neg) out[o++] = '-';
+        out[o++] = '0';
+        out[o++] = 'b';
+        memcpy(out + o, digits, dlen);
+        out[outLen] = 0;
+        free(s);
+        return OBJ_VAL(takeString(out, outLen));
     }
     int64_t n = AS_INT(args[0]);
     char buf[70];
@@ -569,9 +593,27 @@ static Value builtinBin(int argCount, Value* args) {
 }
 
 static Value builtinOct(int argCount, Value* args) {
-    if (argCount < 1 || !IS_INT(args[0])) {
+    if (argCount < 1 || (!IS_INT(args[0]) && !IS_BIGINT(args[0]))) {
         runtimeError("oct() expected integer argument.");
         return NONE_VAL;
+    }
+    if (IS_BIGINT(args[0])) {
+        char* s = bigIntToString(AS_BIGINT(args[0]), 8);
+        if (!s) return OBJ_VAL(copyString("0o0", 3));
+        int slen = (int)strlen(s);
+        bool neg = (s[0] == '-');
+        const char* digits = neg ? s + 1 : s;
+        int dlen = neg ? slen - 1 : slen;
+        int outLen = (neg ? 3 : 2) + dlen;
+        char* out = (char*)malloc(outLen + 1);
+        int o = 0;
+        if (neg) out[o++] = '-';
+        out[o++] = '0';
+        out[o++] = 'o';
+        memcpy(out + o, digits, dlen);
+        out[outLen] = 0;
+        free(s);
+        return OBJ_VAL(takeString(out, outLen));
     }
     int64_t n = AS_INT(args[0]);
     char buf[32];
@@ -594,9 +636,27 @@ static Value builtinOct(int argCount, Value* args) {
 }
 
 static Value builtinHex(int argCount, Value* args) {
-    if (argCount < 1 || !IS_INT(args[0])) {
+    if (argCount < 1 || (!IS_INT(args[0]) && !IS_BIGINT(args[0]))) {
         runtimeError("hex() expected integer argument.");
         return NONE_VAL;
+    }
+    if (IS_BIGINT(args[0])) {
+        char* s = bigIntToString(AS_BIGINT(args[0]), 16);
+        if (!s) return OBJ_VAL(copyString("0x0", 3));
+        int slen = (int)strlen(s);
+        bool neg = (s[0] == '-');
+        const char* digits = neg ? s + 1 : s;
+        int dlen = neg ? slen - 1 : slen;
+        int outLen = (neg ? 3 : 2) + dlen;
+        char* out = (char*)malloc(outLen + 1);
+        int o = 0;
+        if (neg) out[o++] = '-';
+        out[o++] = '0';
+        out[o++] = 'x';
+        memcpy(out + o, digits, dlen);
+        out[outLen] = 0;
+        free(s);
+        return OBJ_VAL(takeString(out, outLen));
     }
     int64_t n = AS_INT(args[0]);
     char buf[32];

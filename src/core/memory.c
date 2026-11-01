@@ -1,4 +1,5 @@
 #include "rudy/core/memory.h"
+#include "rudy/core/bigint.h"
 #include "rudy/runtime/jit.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/runtime/gpu.h"
@@ -249,6 +250,7 @@ static void blackenObject(Obj* object) {
         case OBJ_BYTES:
         case OBJ_BYTEARRAY:
         case OBJ_COMPLEX:
+        case OBJ_BIGINT:
         case OBJ_STRING: {
             /* KI-3 (P1-7 full): cons cells own two child strings. */
             ObjString* cons = (ObjString*)object;
@@ -710,6 +712,14 @@ static void freeObject(Obj* object) {
             FREE(ObjComplex, object);
             break;
         }
+        case OBJ_BIGINT: {
+            ObjBigInt* bi = (ObjBigInt*)object;
+            if (bi->digits != bi->inlineBuffer && bi->digits != NULL) {
+                FREE_ARRAY(mp_digit, bi->digits, bi->capacity);
+            }
+            FREE(ObjBigInt, object);
+            break;
+        }
         case OBJ_STRING: {
             ObjString* string = (ObjString*)object;
             if (string->chars != string->ssoBuffer && string->chars != NULL) {
@@ -1143,7 +1153,7 @@ void freeObjects(void) {
         int prevType = (int)object->type;
         void* prevPtr = (void*)object;
         freeObject(object);
-        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_ARG_PARSER)) {
+        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_BIGINT)) {
             printf("CORRUPTED immediately after freeing obj %p (type %d)! next=%p (type %d)\n",
                    prevPtr, prevType, (void*)next, (int)next->type);
             fflush(stdout);
@@ -1168,7 +1178,7 @@ void validateObjects(const char* label) {
     Obj* o = vm.objects;
     int count = 0;
     while (o) {
-        if ((int)o->type < 0 || (int)o->type > (int)OBJ_ARG_PARSER) {
+        if ((int)o->type < 0 || (int)o->type > (int)OBJ_BIGINT) {
             printf("HEAP CORRUPTED at [%s]! obj=%p idx=%d type=%d next=%p\n",
                    label, (void*)o, count, (int)o->type, (void*)o->next);
             fflush(stdout);
