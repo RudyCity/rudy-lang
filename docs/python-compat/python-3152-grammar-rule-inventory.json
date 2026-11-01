@@ -1,0 +1,1678 @@
+{
+  "schema": "rudy-python-3152-grammar-inventory-m0-v1",
+  "source_tag": "v3.15.2",
+  "source_url": "https://raw.githubusercontent.com/python/cpython/v3.15.2/Grammar/python.gram",
+  "source_sha256": "36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6",
+  "rule_count": 278,
+  "warning": "Rule names inventoried, NOT implemented or tested",
+  "rules": [
+    {
+      "name": "annotated_rhs",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "annotation",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "args",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "arguments",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "as_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "assert_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "assignment",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "assignment_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "atom",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "attr",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "augassign",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "await_primary",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "bitwise_and",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "bitwise_xor",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "block",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "break_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "capture_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "case_block",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "class_def",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "class_def_raw",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "class_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "closed_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "compare_op_bitwise_or_pair",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "comparison",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "complex_number",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "compound_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "conjunction",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "continue_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "decorators",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "del_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "del_t_atom",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "del_target",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "del_targets",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "dict",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "dictcomp",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "disjunction",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "dotted_as_name",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "dotted_as_names",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "dotted_name",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "double_star_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "double_starred_kvpair",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "double_starred_kvpairs",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "elif_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "else_block",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "eq_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "eval",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "except_block",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "except_star_block",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "expression_without_invalid",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "expressions",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "factor",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "file",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "finally_block",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "for_if_clause",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "for_if_clauses",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "for_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "fstring",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "fstring_conversion",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "fstring_format_spec",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "fstring_full_format_spec",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "fstring_middle",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "fstring_replacement_field",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "func_type",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "func_type_comment",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "function_def",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "function_def_raw",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "genexp",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "global_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "group",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "group_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "gt_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "gte_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "guard",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "if_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "if_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "imaginary_number",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "import_from",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "import_from_as_name",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "import_from_as_names",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "import_from_targets",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "import_name",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "import_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "in_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "interactive",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_ann_assign_target",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_arguments",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_arithmetic",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_as_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_assert_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_assignment",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_block",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_case_block",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_class_argument_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_class_def_raw",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_class_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_comprehension",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_def_raw",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_del_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_dotted_as_name",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_double_starred_kvpairs",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_double_type_comments",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_elif_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_else_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_except_star_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_except_star_stmt_indent",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_except_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_except_stmt_indent",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_factor",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_finally_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_for_if_clause",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_for_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_for_target",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_fstring_conversion_character",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_fstring_replacement_field",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_group",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_if_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_if_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_import",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_import_from",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_import_from_as_name",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_import_from_targets",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_kvpair",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_kvpair_unpacking",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_kwarg",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_kwds",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_lambda_kwds",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_lambda_parameters",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_lambda_parameters_helper",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_lambda_star_etc",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_legacy_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_mapping_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_match_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_named_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_noteq",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_parameters",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_parameters_helper",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_raise_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_star_etc",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_starred_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_starred_expression_unpacking",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_starred_expression_unpacking_sequence",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_string_tstring_concat",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_try_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_tstring_conversion_character",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_tstring_replacement_field",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_type_param",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_type_params",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_while_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_with_item",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_with_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "invalid_with_stmt_indent",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "inversion",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "is_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "isnot_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "items_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "key_value_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "keyword_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "keyword_patterns",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "kvpair",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "kwarg_or_double_starred",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "kwarg_or_starred",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "kwargs",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "kwds",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_kwds",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_param",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_param_maybe_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_param_no_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_param_with_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_parameters",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_params",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_slash_no_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_slash_with_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambda_star_etc",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lambdef",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "list",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "listcomp",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "literal_expr",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "literal_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lt_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "lte_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "mapping_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "match_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "maybe_sequence_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "maybe_star_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "name_or_attr",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "named_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "nonlocal_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "noteq_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "notin_bitwise_or",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "open_sequence_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "or_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "param",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "param_maybe_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "param_no_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "param_no_default_star_annotation",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "param_star_annotation",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "param_with_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "parameters",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "params",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "pass_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "pattern_capture_target",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "patterns",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "positional_patterns",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "power",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "primary",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "raise_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "real_number",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "return_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "sequence_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "set",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "setcomp",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "shift_expr",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "signed_number",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "signed_real_number",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "simple_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "simple_stmts",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "single_compound_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "single_subscript_attribute_target",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "single_target",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "slash_no_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "slash_with_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "slice",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "slices",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_annotation",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_atom",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_etc",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_expressions",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_named_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_named_expression_sequence",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_named_expressions",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_named_expressions_sequence",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_target",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_targets",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_targets_list_seq",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "star_targets_tuple_seq",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "starred_expression",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "statement",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "statement_newline",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "statements",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "string",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "strings",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "subject_expr",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "sum",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "t_lookahead",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "t_primary",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "target_with_star_atom",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "term",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "try_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "tstring",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "tstring_format_spec",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "tstring_format_spec_replacement_field",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "tstring_full_format_spec",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "tstring_middle",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "tstring_replacement_field",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "tuple",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "type_alias",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "type_expressions",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "type_param",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "type_param_bound",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "type_param_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "type_param_seq",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "type_param_starred_default",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "type_params",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "value_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "while_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "wildcard_pattern",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "with_item",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "with_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "yield_expr",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    },
+    {
+      "name": "yield_stmt",
+      "status": "UNVERIFIED",
+      "positive_tests": 0,
+      "negative_tests": 0
+    }
+  ]
+}

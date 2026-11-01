@@ -1,0 +1,124 @@
+[
+  {
+    "id": "numeric_addition",
+    "category": "numbers",
+    "source": "print(7 + 5)"
+  },
+  {
+    "id": "bigint_power_100",
+    "category": "numbers",
+    "source": "print(2**100)"
+  },
+  {
+    "id": "bigint_decimal_literal",
+    "category": "numbers",
+    "source": "print(123456789012345678901234567890)"
+  },
+  {
+    "id": "negative_floor",
+    "category": "numbers",
+    "source": "print(-7 // 3)"
+  },
+  {
+    "id": "negative_modulo",
+    "category": "numbers",
+    "source": "print(-7 % 3)"
+  },
+  {
+    "id": "python_bool_int",
+    "category": "numbers",
+    "source": "print(True + 1)"
+  },
+  {
+    "id": "bool_dict_key_equivalence",
+    "category": "objects",
+    "source": "d = {True: 'T', 1: 'I'}\nprint(len(d))"
+  },
+  {
+    "id": "list_comprehension",
+    "category": "grammar",
+    "source": "print([x*x for x in [1, 2, 3]])"
+  },
+  {
+    "id": "nested_comprehension",
+    "category": "grammar",
+    "source": "print([(x,y) for x in [1,2] for y in [3,4]])"
+  },
+  {
+    "id": "generator_basic",
+    "category": "iteration",
+    "source": "print(list(x+1 for x in [1,2]))"
+  },
+  {
+    "id": "generator_nested",
+    "category": "iteration",
+    "source": "print(list(x for x in (y for y in [1,2])))"
+  },
+  {
+    "id": "enumerate_type",
+    "category": "iteration",
+    "source": "print(type(enumerate([1,2])).__name__)"
+  },
+  {
+    "id": "zip_type",
+    "category": "iteration",
+    "source": "print(type(zip([1,2], [3,4])).__name__)"
+  },
+  {
+    "id": "sum_start",
+    "category": "builtins",
+    "source": "print(sum([1,2], 10))"
+  },
+  {
+    "id": "list_slicing",
+    "category": "collections",
+    "source": "print([0,1,2,3][1:3])"
+  },
+  {
+    "id": "dict_key_type",
+    "category": "collections",
+    "source": "print({1:2}[1])"
+  },
+  {
+    "id": "string_unicode_index",
+    "category": "unicode",
+    "source": "print('café'[3])"
+  },
+  {
+    "id": "closure",
+    "category": "scopes",
+    "source": "def make(n):\n    return lambda x: x+n\nprint(make(5)(3))"
+  },
+  {
+    "id": "exception_type",
+    "category": "exceptions",
+    "source": "try:\n    1/0\nexcept ZeroDivisionError:\n    print('caught')"
+  },
+  {
+    "id": "syntax_invalid",
+    "category": "grammar",
+    "source": "x = (1 + )"
+  },
+  {
+    "id": "rudy_specific_nullish",
+    "category": "strict_dialect",
+    "source": "print(None ?? 7)"
+  },
+  {
+    "id": "rudy_specific_pipeline",
+    "category": "strict_dialect",
+    "source": "print(3 |> int)"
+  },
+  {
+    "id": "python_315_frozendict",
+    "category": "python_315",
+    "source": "print(type(frozendict()).__name__)",
+    "minimum_oracle_version": "3.15"
+  },
+  {
+    "id": "python_315_sentinel",
+    "category": "python_315",
+    "source": "print(type(sentinel('x')).__name__)",
+    "minimum_oracle_version": "3.15"
+  }
+]

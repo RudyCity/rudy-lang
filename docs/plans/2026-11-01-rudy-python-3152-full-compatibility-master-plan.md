@@ -314,3 +314,17 @@ At plan creation, preexisting tracked change **src/stdlib/builtin_stdlib_io.c**,
 - [ ] M14 independent audit and qualified GO
 
 **Decision: NO-GO until all applicable target gates have real proof. Start with M0, then prioritize BigInt, object semantics, grammar and lazy iteration before additional surface syntax.**
+
+
+## M0 implementation checkpoint — 2026-11-01
+
+**Status: PARTIAL / NO-GO (first M0 batch implemented; remainder pending).**
+
+- Downloaded official CPython 3.15.2 embeddable Windows binary to TEMP without system installation. Archive SHA-256 was verified against Python.org: d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62.
+- Implemented native Rudy vs exact CPython subprocess differential runner, timeout/output bounds, fail-closed version guard, case manifest, SHA-256 artifact evidence and honest PASS/FAIL/SKIPPED classification.
+- Ran 24 exact-oracle cases: **13 PASS, 11 FAIL, 0 timeout**. This narrow corpus is NOT an overall Python compatibility score.
+- Inventoried 105 Rudy lexer tokens, 153 VM opcode names, 53 core native builtin registrations; imported 149 CPython builtin names, 296 stdlib module names and 278 grammar production names. Presence does not mean compatibility; inventory remains UNVERIFIED.
+- Established M0 discrepancy ledger, machine-readable baseline and audit; no native interpreter code modified.
+- Remaining G0 blockers: detailed public-API inventory, positive/negative cases for grammar rules, independent review, JIT/GC/platform matrix and full Rudy regression on final source.
+
+Next batch after G0 review: strict Python syntax mode and BigInt/object model work with direct differential regression proof.

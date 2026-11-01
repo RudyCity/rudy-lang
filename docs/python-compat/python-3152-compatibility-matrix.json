@@ -1,0 +1,2234 @@
+{
+  "schema": "python-compat-m0-v1",
+  "version": "3.15.2",
+  "warning": "Name presence is NOT semantic parity",
+  "builtins": [
+    {
+      "name": "ArithmeticError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "AssertionError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "AttributeError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "BaseException",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "BaseExceptionGroup",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "BlockingIOError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "BrokenPipeError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "BufferError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "BytesWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ChildProcessError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ConnectionAbortedError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ConnectionError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ConnectionRefusedError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ConnectionResetError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "DeprecationWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "EOFError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "Ellipsis",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "EncodingWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "EnvironmentError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "Exception",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ExceptionGroup",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "False",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "FileExistsError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "FileNotFoundError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "FloatingPointError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "FutureWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "GeneratorExit",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "IOError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ImportCycleError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ImportError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ImportWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "IndentationError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "IndexError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "InterruptedError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "IsADirectoryError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "KeyError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "KeyboardInterrupt",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "LookupError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "MemoryError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ModuleNotFoundError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "NameError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "None",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "NotADirectoryError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "NotImplemented",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "NotImplementedError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "OSError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "OverflowError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "PendingDeprecationWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "PermissionError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ProcessLookupError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "PythonFinalizationError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "RecursionError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ReferenceError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ResourceWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "RuntimeError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "RuntimeWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "StopAsyncIteration",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "StopIteration",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "SyntaxError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "SyntaxWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "SystemError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "SystemExit",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "TabError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "TimeoutError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "True",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "TypeError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "UnboundLocalError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "UnicodeDecodeError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "UnicodeEncodeError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "UnicodeError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "UnicodeTranslateError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "UnicodeWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "UserWarning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ValueError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "Warning",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "WindowsError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ZeroDivisionError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "_IncompleteInputError",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "abs",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "aiter",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "all",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "anext",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "any",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ascii",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "bin",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "bool",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "breakpoint",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "bytearray",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "bytes",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "callable",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "chr",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "classmethod",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "compile",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "complex",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "delattr",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "dict",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "dir",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "divmod",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "enumerate",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "eval",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "exec",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "filter",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "float",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "format",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "frozendict",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "frozenset",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "getattr",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "globals",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "hasattr",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "hash",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "hex",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "id",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "input",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "int",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "isinstance",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "issubclass",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "iter",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "len",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "list",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "locals",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "map",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "max",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "memoryview",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "min",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "next",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "object",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "oct",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "open",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "ord",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "pow",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "print",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "property",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "range",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "repr",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "reversed",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "round",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "sentinel",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "set",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "setattr",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "slice",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "sorted",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "staticmethod",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "str",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "sum",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "super",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "tuple",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "type",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "vars",
+      "registered_global_in_source": false,
+      "status": "UNVERIFIED"
+    },
+    {
+      "name": "zip",
+      "registered_global_in_source": true,
+      "status": "UNVERIFIED"
+    }
+  ],
+  "stdlib_modules": [
+    {
+      "name": "__future__",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_abc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_aix_support",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_android_support",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_apple_support",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_ast",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_ast_unparse",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_asyncio",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_bisect",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_blake2",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_bz2",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_codecs",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_codecs_cn",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_codecs_hk",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_codecs_iso2022",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_codecs_jp",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_codecs_kr",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_codecs_tw",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_collections",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_collections_abc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_colorize",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_compat_pickle",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_contextvars",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_csv",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_ctypes",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_curses",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_curses_panel",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_datetime",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_dbm",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_decimal",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_elementtree",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_frozen_importlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_frozen_importlib_external",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_functools",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_gdbm",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_hashlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_heapq",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_hmac",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_imp",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_interpchannels",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_interpqueues",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_interpreters",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_io",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_ios_support",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_json",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_locale",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_lsprof",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_lzma",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_markupbase",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_math_integer",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_md5",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_multibytecodec",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_multiprocessing",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_opcode",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_opcode_metadata",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_operator",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_osx_support",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_overlapped",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_pickle",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_posixshmem",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_posixsubprocess",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_py_abc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_py_warnings",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_pydatetime",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_pydecimal",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_pyio",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_pylong",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_pyrepl",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_queue",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_random",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_remote_debugging",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_scproxy",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_sha1",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_sha2",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_sha3",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_signal",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_sitebuiltins",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_socket",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_sqlite3",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_sre",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_ssl",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_stat",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_statistics",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_string",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_strptime",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_struct",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_suggestions",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_symtable",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_sysconfig",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_thread",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_threading_local",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_tkinter",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_tokenize",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_tracemalloc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_types",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_typing",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_uuid",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_warnings",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_weakref",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_weakrefset",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_winapi",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_wmi",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_zoneinfo",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "_zstd",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "abc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "annotationlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "antigravity",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "argparse",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "array",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "ast",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "asyncio",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "atexit",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "base64",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "bdb",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "binascii",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "bisect",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "builtins",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "bz2",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "cProfile",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "calendar",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "cmath",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "cmd",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "code",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "codecs",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "codeop",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "collections",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "colorsys",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "compileall",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "compression",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "concurrent",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "configparser",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "contextlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "contextvars",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "copy",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "copyreg",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "csv",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "ctypes",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "curses",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "dataclasses",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "datetime",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "dbm",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "decimal",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "difflib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "dis",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "doctest",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "email",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "encodings",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "ensurepip",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "enum",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "errno",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "faulthandler",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "fcntl",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "filecmp",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "fileinput",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "fnmatch",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "fractions",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "ftplib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "functools",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "gc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "genericpath",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "getopt",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "getpass",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "gettext",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "glob",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "graphlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "grp",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "gzip",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "hashlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "heapq",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "hmac",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "html",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "http",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "idlelib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "imaplib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "importlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "inspect",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "io",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "ipaddress",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "itertools",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "json",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "keyword",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "linecache",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "locale",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "logging",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "lzma",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "mailbox",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "marshal",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "math",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "mimetypes",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "mmap",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "modulefinder",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "msvcrt",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "multiprocessing",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "netrc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "nt",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "ntpath",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "nturl2path",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "numbers",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "opcode",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "operator",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "optparse",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "os",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pathlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pdb",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pickle",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pickletools",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pkgutil",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "platform",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "plistlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "poplib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "posix",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "posixpath",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pprint",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "profile",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "profiling",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pstats",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pty",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pwd",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "py_compile",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pyclbr",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pydoc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pydoc_data",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "pyexpat",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "queue",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "quopri",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "random",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "re",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "readline",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "reprlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "resource",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "rlcompleter",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "runpy",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "sched",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "secrets",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "select",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "selectors",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "shelve",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "shlex",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "shutil",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "signal",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "site",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "smtplib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "socket",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "socketserver",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "sqlite3",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "ssl",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "stat",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "statistics",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "string",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "stringprep",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "struct",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "subprocess",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "symtable",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "sys",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "sysconfig",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "syslog",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "tabnanny",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "tarfile",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "tempfile",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "termios",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "textwrap",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "this",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "threading",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "time",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "timeit",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "tkinter",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "token",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "tokenize",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "tomllib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "trace",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "traceback",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "tracemalloc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "tty",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "turtle",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "turtledemo",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "types",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "typing",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "unicodedata",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "unittest",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "urllib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "uuid",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "venv",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "warnings",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "wave",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "weakref",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "webbrowser",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "winreg",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "winsound",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "wsgiref",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "xml",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "xmlrpc",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "zipapp",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "zipfile",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "zipimport",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "zlib",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    },
+    {
+      "name": "zoneinfo",
+      "status": "UNVERIFIED",
+      "source_mapping_status": "NOT_AUDITED"
+    }
+  ]
+}
