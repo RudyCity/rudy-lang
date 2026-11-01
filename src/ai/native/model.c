@@ -93,6 +93,12 @@ bool rudy_native_lookup_embedding(const RudyNativeModelBinding* binding,
         return false;
     }
 
+    if (binding->token_embd_view.desc->quant_type == RUDY_NATIVE_QUANT_Q4_K ||
+        binding->token_embd_view.desc->quant_type == RUDY_NATIVE_QUANT_Q6_K) {
+        if (embedding_dim > SIZE_MAX) return false;
+        return rudy_native_tensor_view_dequantize_row_f32(
+            &binding->token_embd_view, token_id, out_embedding, (size_t)embedding_dim);
+    }
     return rudy_native_dequantize_row_f32(binding->token_embd_view.desc->quant_type,
                                           row_ptr,
                                           out_embedding,
@@ -112,6 +118,13 @@ bool rudy_native_compute_logit(const RudyNativeModelBinding* binding,
         return false;
     }
 
+    if (binding->output_view.desc->quant_type == RUDY_NATIVE_QUANT_Q4_K ||
+        binding->output_view.desc->quant_type == RUDY_NATIVE_QUANT_Q6_K) {
+        if (binding->embedding_dim > SIZE_MAX) return false;
+        return rudy_native_tensor_view_row_dot_f32(
+            &binding->output_view, candidate_token_id, hidden_state,
+            (size_t)binding->embedding_dim, out_logit);
+    }
     return rudy_native_row_dot_f32(binding->output_view.desc->quant_type,
                                    row_ptr,
                                    hidden_state,

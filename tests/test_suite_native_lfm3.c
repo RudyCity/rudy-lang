@@ -619,6 +619,97 @@ static void test_lfm3_real_model_admission(void) {
     printf("[PASS] test_lfm3_real_model_admission (All 287 tensors verified on actual 1.1GB GGUF)\n");
 }
 
+typedef struct LFM3QKFixture {
+    const char* name;
+    uint32_t quant_type;
+    const uint8_t* packed;
+    size_t packed_len;
+    const uint32_t* reference_f32_bits;
+    double reference_dot_f64;
+} QKFixture;
+#include "fixtures/lfm3_qk_real_vectors.inc"
+
+static float lfm3_test_ref_f32(uint32_t u) {
+    float f;
+    memcpy(&f, &u, sizeof(f));
+    return f;
+}
+
+static void test_lfm3_real_qk_tensor_view_integration(void) {
+    printf("[RUN ] test_lfm3_real_qk_tensor_view_integration (real Q4_K/Q6_K rows)\n");
+    const char* path = get_real_lfm3_gguf_path();
+    if (access(path, 0) != 0) {
+        assert(!is_real_lfm3_fixture_required() && "Required LFM3 GGUF missing");
+        printf("[SKIP] real LFM3 GGUF unavailable\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor desc;
+    rudy_lfm3_descriptor_init(&desc);
+    assert(rudy_lfm3_descriptor_load(path, &desc));
+
+    const RudyNativeTensorView* views[5] = {
+        &desc.layers[0].conv.shortconv_in_proj,
+        &desc.layers[0].conv.shortconv_in_proj,
+        &desc.layers[0].conv.ffn_down,
+        &desc.base.token_embd_view,
+        &desc.base.token_embd_view
+    };
+    const uint64_t rows[5] = {0, 0, 0, 0, 1};
+    const size_t blocks[5] = {0, 4, 0, 0, 3};
+
+    float scratch[7680];
+    float hidden[7680];
+    for (size_t k = 0; k < K_REAL_FIXTURE_COUNT; ++k) {
+        const RudyNativeTensorView* view = views[k];
+        size_t elems = (size_t)view->desc->dims[0];
+        assert(view->is_valid && elems <= 7680);
+        assert(view->desc->quant_type == k_real_fixtures[k].quant_type);
+        const void* rowptr = NULL;
+        size_t rowbytes = 0;
+        assert(rudy_native_tensor_view_row(view, rows[k], &rowptr, &rowbytes));
+        assert(rowbytes == (elems / 256u) * k_real_fixtures[k].packed_len);
+        assert(memcmp((const uint8_t*)rowptr + blocks[k] * k_real_fixtures[k].packed_len,
+                      k_real_fixtures[k].packed, k_real_fixtures[k].packed_len) == 0);
+        memset(scratch, 0, sizeof(scratch));
+        assert(rudy_native_tensor_view_dequantize_row_f32(view, rows[k], scratch, elems));
+        for (size_t i = 0; i < 256; ++i) {
+            float expected = lfm3_test_ref_f32(k_real_fixtures[k].reference_f32_bits[i]);
+            assert(fabsf(scratch[blocks[k] * 256u + i] - expected) <=
+                   1e-5f * (1.0f + fabsf(expected)));
+        }
+        memset(hidden, 0, sizeof(hidden));
+        for (size_t i = 0; i < 256; ++i)
+            hidden[blocks[k] * 256u + i] = (float)(((int)((i * 17u) % 23u) - 11) / 10.0);
+        float dot = 0.0f;
+        assert(rudy_native_tensor_view_row_dot_f32(view, rows[k], hidden, elems, &dot));
+        assert(fabs((double)dot - k_real_fixtures[k].reference_dot_f64) <=
+               1e-4 * (1.0 + fabs(k_real_fixtures[k].reference_dot_f64)));
+        assert(!rudy_native_tensor_view_dequantize_row_f32(view, rows[k], scratch, elems - 1));
+        assert(!rudy_native_tensor_view_row_dot_f32(view, rows[k], hidden, elems - 1, &dot));
+        assert(!rudy_native_tensor_view_dequantize_row_f32(
+                    view, view->desc->dims[1], scratch, elems));
+        RudyNativeTensorView bad = *view;
+        bad.byte_length = rowbytes - 1;
+        assert(!rudy_native_tensor_view_dequantize_row_f32(&bad, rows[k], scratch, elems));
+    }
+
+    float emb[2048];
+    assert(rudy_native_lookup_embedding(&desc.base, 0, emb, 2048));
+    for (size_t i = 0; i < 256; ++i)
+        assert(emb[i] == lfm3_test_ref_f32(k_real_fixtures[3].reference_f32_bits[i]));
+    assert(!rudy_native_lookup_embedding(&desc.base, 128000, emb, 2048));
+
+    memset(hidden, 0, sizeof(hidden));
+    for (size_t i = 0; i < 256; ++i)
+        hidden[i] = (float)(((int)((i * 17u) % 23u) - 11) / 10.0);
+    float logit = 0.0f;
+    assert(rudy_native_compute_logit(&desc.base, hidden, 0, &logit));
+    assert(fabs((double)logit - k_real_fixtures[3].reference_dot_f64) <=
+           1e-4 * (1.0 + fabs(k_real_fixtures[3].reference_dot_f64)));
+    rudy_lfm3_descriptor_free(&desc);
+    printf("[PASS] test_lfm3_real_qk_tensor_view_integration (5 blocks, embedding + tied logits)\n");
+}
+
 void testNativeLFM3Suite(void) {
     printf("\n=== Running Native LFM3-1.7B Architecture Descriptor Suite (Phase R8-B) ===\n");
     test_lfm3_topology_helpers();
@@ -627,5 +718,6 @@ void testNativeLFM3Suite(void) {
     test_lfm3_metadata_security_validation();
     test_lfm3_lifecycle_and_reload();
     test_lfm3_real_model_admission();
+    test_lfm3_real_qk_tensor_view_integration();
     printf("=== Native LFM3-1.7B Architecture Descriptor Suite: ALL TESTS PASSED ===\n\n");
 }

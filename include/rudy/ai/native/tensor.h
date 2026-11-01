@@ -103,6 +103,18 @@ bool rudy_native_tensor_view_row(const RudyNativeTensorView* view,
                                  const void** out_row_ptr,
                                  size_t* out_row_bytes);
 
+/* Bounded tensor-view APIs: use these for GGUF Q4_K/Q6_K, never unsized raw
+ * source pointers; callers supply exact F32 element capacity. */
+bool rudy_native_tensor_view_dequantize_row_f32(const RudyNativeTensorView* view,
+                                                 uint64_t row_idx,
+                                                 float* dst,
+                                                 size_t dst_capacity);
+bool rudy_native_tensor_view_row_dot_f32(const RudyNativeTensorView* view,
+                                          uint64_t row_idx,
+                                          const float* hidden,
+                                          size_t hidden_capacity,
+                                          float* out_dot);
+
 /* Dequantizes a row of elements into caller-supplied F32 buffer */
 bool rudy_native_dequantize_row_f32(uint32_t quant_type,
                                     const void* src,

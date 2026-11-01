@@ -10,7 +10,13 @@ static float qk_fp16_to_f32(const uint8_t *p) {
     const unsigned exponent = (h >> 10) & 31u;
     const unsigned mantissa = h & 1023u;
     if (exponent == 0) return sign * ldexpf((float)mantissa, -24);
-    if (exponent == 31) return mantissa ? NAN : (sign * INFINITY);
+    if (exponent == 31) {
+        uint32_t bits = (h & UINT16_C(0x8000)) ? UINT32_C(0xFF800000) : UINT32_C(0x7F800000);
+        if (mantissa) bits |= UINT32_C(0x00400000) | ((uint32_t)mantissa << 13);
+        float result;
+        memcpy(&result, &bits, sizeof(result));
+        return result;
+    }
     return sign * ldexpf((float)(1024u + mantissa), (int)exponent - 25);
 }
 

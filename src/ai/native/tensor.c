@@ -1,5 +1,6 @@
 #include "rudy/ai/native/tensor.h"
 #include "rudy/ai/native/cpu/scalar.h"
+#include "rudy/ai/native/cpu/lfm3_qk.h"
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -500,9 +501,17 @@ static size_t calculate_row_byte_size(uint32_t quant_type, uint64_t row_elements
         case RUDY_NATIVE_QUANT_Q5_0: bytes_per_block = 22; break;
         case RUDY_NATIVE_QUANT_Q4_0: bytes_per_block = 18; break;
         case RUDY_NATIVE_QUANT_I2_S: bytes_per_block = 32; break;
+        case RUDY_NATIVE_QUANT_Q4_K: bytes_per_block = RUDY_LFM3_Q4_K_BLOCK_BYTES; break;
+        case RUDY_NATIVE_QUANT_Q6_K: bytes_per_block = RUDY_LFM3_Q6_K_BLOCK_BYTES; break;
         default: return 0;
     }
-    uint64_t block_elems = quant_type == RUDY_NATIVE_QUANT_I2_S ? 128u : 32u;
+    uint64_t block_elems = (quant_type == RUDY_NATIVE_QUANT_Q4_K ||
+                            quant_type == RUDY_NATIVE_QUANT_Q6_K) ? 256u :
+                            (quant_type == RUDY_NATIVE_QUANT_I2_S ? 128u : 32u);
+    /* The K-family blocks must be complete; partial rows are invalid GGUF. */
+    if ((quant_type == RUDY_NATIVE_QUANT_Q4_K ||
+         quant_type == RUDY_NATIVE_QUANT_Q6_K) &&
+        row_elements % block_elems != 0) return 0;
     if (row_elements > UINT64_MAX - (block_elems - 1u)) return 0;
     block_count = (row_elements + block_elems - 1u) / block_elems;
     if (block_count > SIZE_MAX / bytes_per_block) return 0;
@@ -526,12 +535,50 @@ bool rudy_native_tensor_view_row(const RudyNativeTensorView* view,
     size_t row_bytes = calculate_row_byte_size(view->desc->quant_type, row_elements);
     if (row_bytes == 0) return false;
 
+    if (row_bytes > view->byte_length ||
+        row_idx > (uint64_t)(view->byte_length / row_bytes)) return false;
     uint64_t byte_offset = row_idx * (uint64_t)row_bytes;
-    if (byte_offset + row_bytes > (uint64_t)view->byte_length) return false;
+    if (byte_offset > (uint64_t)view->byte_length ||
+        row_bytes > view->byte_length - (size_t)byte_offset) return false;
 
     *out_row_ptr = (const uint8_t*)view->data_ptr + byte_offset;
     *out_row_bytes = row_bytes;
     return true;
+}
+
+bool rudy_native_tensor_view_dequantize_row_f32(const RudyNativeTensorView* view,
+                                                 uint64_t row_idx,
+                                                 float* dst,
+                                                 size_t dst_capacity) {
+    if (!view || !view->desc || !dst || view->desc->n_dims != 2) return false;
+    uint64_t elems = view->desc->dims[0];
+    if (!elems || elems > SIZE_MAX || elems > dst_capacity) return false;
+    const void* packed = NULL;
+    size_t packed_bytes = 0;
+    if (!rudy_native_tensor_view_row(view, row_idx, &packed, &packed_bytes)) return false;
+    uint32_t quant = view->desc->quant_type;
+    if (quant == RUDY_NATIVE_QUANT_Q4_K || quant == RUDY_NATIVE_QUANT_Q6_K)
+        return rudy_lfm3_qk_dequantize_checked(quant, packed, packed_bytes,
+                                               dst, dst_capacity, elems);
+    return rudy_native_dequantize_row_f32(quant, packed, dst, elems);
+}
+
+bool rudy_native_tensor_view_row_dot_f32(const RudyNativeTensorView* view,
+                                          uint64_t row_idx,
+                                          const float* hidden,
+                                          size_t hidden_capacity,
+                                          float* out_dot) {
+    if (!view || !view->desc || !hidden || !out_dot || view->desc->n_dims != 2) return false;
+    uint64_t elems = view->desc->dims[0];
+    if (!elems || elems > SIZE_MAX || elems > hidden_capacity) return false;
+    const void* packed = NULL;
+    size_t packed_bytes = 0;
+    if (!rudy_native_tensor_view_row(view, row_idx, &packed, &packed_bytes)) return false;
+    uint32_t quant = view->desc->quant_type;
+    if (quant == RUDY_NATIVE_QUANT_Q4_K || quant == RUDY_NATIVE_QUANT_Q6_K)
+        return rudy_lfm3_qk_row_dot_checked(quant, packed, packed_bytes,
+                                             hidden, hidden_capacity, elems, out_dot);
+    return rudy_native_row_dot_f32(quant, packed, hidden, elems, out_dot);
 }
 
 bool rudy_native_dequantize_row_f32(uint32_t quant_type,
