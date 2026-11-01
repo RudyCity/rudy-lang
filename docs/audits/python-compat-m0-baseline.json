@@ -1,6 +1,6 @@
 {
   "schema": "rudy-python-compat-m0-v2",
-  "created_utc": "2026-11-01T01:39:06.922973+00:00",
+  "created_utc": "2026-11-01T03:16:53.219942+00:00",
   "target_cpython": "3.15.2",
   "oracle": {
     "version": "3.15.2",
@@ -17,10 +17,10 @@
   "strict_python_mode_available": false,
   "oracle_exact": true,
   "gate": "M0_BASELINE_ONLY_PENDING_COMPLETE_INVENTORY_AND_REVIEW",
-  "cases_total": 97,
+  "cases_total": 120,
   "counts": {
-    "PASS": 57,
-    "FAIL": 40,
+    "PASS": 78,
+    "FAIL": 42,
     "UNSUPPORTED": 0,
     "SKIPPED": 0,
     "TIMEOUT": 0,
@@ -30,17 +30,33 @@
     {
       "id": "numeric_addition",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "12\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 58.64
+        "duration_ms": 25.1
       },
       "rudy_native": {
         "exit_code": 0,
@@ -48,23 +64,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 54.55
+        "duration_ms": 14.57
       }
     },
     {
       "id": "bigint_power_100",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "1267650600228229401496703205376\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.56
+        "duration_ms": 25.01
       },
       "rudy_native": {
         "exit_code": 0,
@@ -72,23 +104,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.7
+        "duration_ms": 14.07
       }
     },
     {
       "id": "bigint_decimal_literal",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "123456789012345678901234567890\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 48.92
+        "duration_ms": 24.63
       },
       "rudy_native": {
         "exit_code": 0,
@@ -96,23 +144,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 38.06
+        "duration_ms": 14.47
       }
     },
     {
       "id": "negative_floor",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "-3\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.93
+        "duration_ms": 25.81
       },
       "rudy_native": {
         "exit_code": 0,
@@ -120,23 +184,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.17
+        "duration_ms": 15.62
       }
     },
     {
       "id": "negative_modulo",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "2\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.31
+        "duration_ms": 26.31
       },
       "rudy_native": {
         "exit_code": 0,
@@ -144,23 +224,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 29.68
+        "duration_ms": 15.79
       }
     },
     {
       "id": "python_bool_int",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "2\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 57.32
+        "duration_ms": 26.53
       },
       "rudy_native": {
         "exit_code": 0,
@@ -168,23 +264,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.52
+        "duration_ms": 15.28
       }
     },
     {
       "id": "numeric_float_true_div",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "3.5\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.56
+        "duration_ms": 27.39
       },
       "rudy_native": {
         "exit_code": 0,
@@ -192,23 +304,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 29.67
+        "duration_ms": 16.06
       }
     },
     {
       "id": "numeric_float_exact_div",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "4.0\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 48.33
+        "duration_ms": 25.93
       },
       "rudy_native": {
         "exit_code": 0,
@@ -216,23 +344,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.06
+        "duration_ms": 15.14
       }
     },
     {
       "id": "numeric_hex_oct_bin",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "255 63 10\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.81
+        "duration_ms": 25.47
       },
       "rudy_native": {
         "exit_code": 0,
@@ -240,23 +384,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.2
+        "duration_ms": 14.95
       }
     },
     {
       "id": "numeric_underscores",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "1000042\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 48.44
+        "duration_ms": 25.9
       },
       "rudy_native": {
         "exit_code": 0,
@@ -264,23 +424,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.31
+        "duration_ms": 15.11
       }
     },
     {
       "id": "numeric_negative_zero_div",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "caught_zero_div\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 53.52
+        "duration_ms": 25.74
       },
       "rudy_native": {
         "exit_code": 0,
@@ -288,23 +464,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.85
+        "duration_ms": 15.16
       }
     },
     {
       "id": "numeric_float_int_equality",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "True True\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 48.84
+        "duration_ms": 25.59
       },
       "rudy_native": {
         "exit_code": 0,
@@ -312,23 +504,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 39.44
+        "duration_ms": 14.78
       }
     },
     {
       "id": "numeric_bool_subtraction",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_TypeError",
       "oracle_class": "OK",
       "rudy_class": "TypeError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "TypeError",
+        "message": "Operands must be numbers or tensors for -.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "0 -1\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.42
+        "duration_ms": 25.32
       },
       "rudy_native": {
         "exit_code": 70,
@@ -336,23 +544,39 @@
         "stderr": "\nUnhandled Exception[E0201]: TypeError: Operands must be numbers or tensors for -.\n  --> <script>:1 (in script)\n   |\n   1 | print(True - True, False - 1)\n   |\n   = Note: Operation not supported between incompatible data types.\n   = AI-Remediation: Convert operands explicitly using 'str()', 'int()', 'float()', or 'list()'.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.92
+        "duration_ms": 17.12
       }
     },
     {
       "id": "numeric_pow_negative_exp",
       "category": "numbers",
+      "mode": "positive",
+      "grammar_rules": [
+        "arith_expr",
+        "literal_expr",
+        "term"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "0.25\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.15
+        "duration_ms": 25.59
       },
       "rudy_native": {
         "exit_code": 0,
@@ -360,23 +584,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.61
+        "duration_ms": 15.31
       }
     },
     {
       "id": "bool_dict_key_equivalence",
       "category": "objects",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "comparison"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "1\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 61.97
+        "duration_ms": 25.27
       },
       "rudy_native": {
         "exit_code": 0,
@@ -384,23 +623,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 30.71
+        "duration_ms": 14.74
       }
     },
     {
       "id": "list_comprehension",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "for_if_clauses",
+        "listcomp"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 4, 9]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 53.38
+        "duration_ms": 24.79
       },
       "rudy_native": {
         "exit_code": 0,
@@ -408,23 +662,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 69.97
+        "duration_ms": 15.14
       }
     },
     {
       "id": "nested_comprehension",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "for_if_clauses",
+        "listcomp"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[(1, 3), (1, 4), (2, 3), (2, 4)]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.16
+        "duration_ms": 25.42
       },
       "rudy_native": {
         "exit_code": 0,
@@ -432,23 +701,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.81
+        "duration_ms": 15.43
       }
     },
     {
       "id": "grammar_dict_comprehension",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "dictcomp"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "{1: 2, 2: 4, 3: 6}\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.75
+        "duration_ms": 51.84
       },
       "rudy_native": {
         "exit_code": 0,
@@ -456,23 +739,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.89
+        "duration_ms": 15.77
       }
     },
     {
       "id": "grammar_set_comprehension",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "setcomp"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[0, 1, 2]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.15
+        "duration_ms": 26.71
       },
       "rudy_native": {
         "exit_code": 0,
@@ -480,23 +777,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.84
+        "duration_ms": 16.93
       }
     },
     {
       "id": "grammar_walrus_expr",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "named_expression"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "10\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 55.51
+        "duration_ms": 24.99
       },
       "rudy_native": {
         "exit_code": 0,
@@ -504,23 +815,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 39.46
+        "duration_ms": 15.0
       }
     },
     {
       "id": "grammar_starred_unpack",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "assignment",
+        "star_expressions"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "1 [2, 3, 4] 5\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.73
+        "duration_ms": 25.82
       },
       "rudy_native": {
         "exit_code": 0,
@@ -528,23 +854,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 35.11
+        "duration_ms": 14.87
       }
     },
     {
       "id": "grammar_match_case",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "case_block",
+        "closed_pattern",
+        "match_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "matched\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.71
+        "duration_ms": 25.62
       },
       "rudy_native": {
         "exit_code": 0,
@@ -552,23 +894,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 38.01
+        "duration_ms": 14.98
       }
     },
     {
       "id": "grammar_fstring_eval",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "fstring",
+        "fstring_replacement_field"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "answer: 42\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 54.1
+        "duration_ms": 24.42
       },
       "rudy_native": {
         "exit_code": 0,
@@ -576,23 +933,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 39.41
+        "duration_ms": 15.11
       }
     },
     {
       "id": "grammar_lambda_multi_args",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "lambda_params",
+        "lambdef"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_SyntaxError",
       "oracle_class": "OK",
       "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected ':' after lambda parameters.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "6\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 64.86
+        "duration_ms": 25.95
       },
       "rudy_native": {
         "exit_code": 65,
@@ -600,23 +972,38 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected ':' after lambda parameters.\n  --> <script>:1:19\n   |\n   1 | f = lambda a, b, c=1: a + b + c\n   |                   ^\n   |\n   = Note: Block headers in Rudy ('if', 'for', 'while', 'def', 'class') must end with ':'.\n   = AI-Remediation: Append ':' to the end of the statement line before the indented body.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.19
+        "duration_ms": 16.86
       }
     },
     {
       "id": "grammar_pos_only_param",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "function_def",
+        "posonly_bare"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "3\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 57.67
+        "duration_ms": 25.32
       },
       "rudy_native": {
         "exit_code": 0,
@@ -624,23 +1011,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 30.41
+        "duration_ms": 14.74
       }
     },
     {
       "id": "grammar_kw_only_param",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "function_def",
+        "star_etc"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "42\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.11
+        "duration_ms": 24.95
       },
       "rudy_native": {
         "exit_code": 0,
@@ -648,23 +1050,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.1
+        "duration_ms": 15.02
       }
     },
     {
       "id": "grammar_type_alias_stmt",
       "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "type_alias"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_RuntimeError",
       "oracle_class": "OK",
       "rudy_class": "RuntimeError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "RuntimeError",
+        "message": "Object has no method or attribute '__name__'.",
+        "line": 2
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "MyInt\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.96
+        "duration_ms": 24.22
       },
       "rudy_native": {
         "exit_code": 70,
@@ -672,23 +1088,38 @@
         "stderr": "\nUnhandled Exception[E0901]: RuntimeError: Object has no method or attribute '__name__'.\n  --> <script>:2 (in script)\n   |\n   2 | print(MyInt.__name__)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 2 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.58
+        "duration_ms": 15.73
       }
     },
     {
       "id": "syntax_invalid",
       "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "atom",
+        "invalid_legacy_expression"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "SyntaxError",
       "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "invalid syntax",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected expression.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\n    x = (1 + )\n             ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 142.89
+        "duration_ms": 63.16
       },
       "rudy_native": {
         "exit_code": 65,
@@ -696,23 +1127,37 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:10\n   |\n   1 | x = (1 + )\n   |          ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 37.53
+        "duration_ms": 15.71
       }
     },
     {
       "id": "grammar_negative_invalid_indent",
       "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_block"
+      ],
       "status": "FAIL",
       "reason": "exception_mismatch_IndentationError_vs_SyntaxError",
       "oracle_class": "IndentationError",
       "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "IndentationError",
+        "message": "expected an indented block after function definition on line 1",
+        "line": 2
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected unindent after block.",
+        "line": 2
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 2\n    print(1)\n    ^^^^^\nIndentationError: expected an indented block after function definition on line 1\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 141.69
+        "duration_ms": 61.31
       },
       "rudy_native": {
         "exit_code": 65,
@@ -720,23 +1165,37 @@
         "stderr": "\nError[E0001]: SyntaxError: Expected indented block after ':'.\n  --> <script>:2:1\n   |\n   2 | print(1)\n   | ^^^^^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n\nError[E0001]: SyntaxError: Expected unindent after block.\n  --> <script>:2:9\n   |\n   2 | print(1)\n   |         ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 37.42
+        "duration_ms": 15.98
       }
     },
     {
       "id": "grammar_negative_assign_to_literal",
       "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_assignment"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "SyntaxError",
       "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "cannot assign to literal here. Maybe you meant '==' instead of '='?",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Invalid assignment target.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\n    42 = x\n    ^^\nSyntaxError: cannot assign to literal here. Maybe you meant '==' instead of '='?\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 146.66
+        "duration_ms": 60.95
       },
       "rudy_native": {
         "exit_code": 65,
@@ -744,23 +1203,37 @@
         "stderr": "\nError[E0001]: SyntaxError: Invalid assignment target.\n  --> <script>:1:4\n   |\n   1 | 42 = x\n   |    ^\n   |\n   = Note: Assignment target must be a variable, attribute, or subscriptable container.\n   = AI-Remediation: If comparison was intended, use '==' instead of single '='.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.21
+        "duration_ms": 14.54
       }
     },
     {
       "id": "grammar_negative_break_outside_loop",
       "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "break_stmt"
+      ],
       "status": "FAIL",
       "reason": "exception_mismatch_SyntaxError_vs_RuntimeError",
       "oracle_class": "SyntaxError",
       "rudy_class": "RuntimeError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "'break' outside loop",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "RuntimeError",
+        "message": "Can't use 'break' outside of a loop.",
+        "line": 0
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\nSyntaxError: 'break' outside loop\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 136.07
+        "duration_ms": 63.04
       },
       "rudy_native": {
         "exit_code": 65,
@@ -768,23 +1241,37 @@
         "stderr": "\nError[E0901]: RuntimeError: Can't use 'break' outside of a loop.\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.74
+        "duration_ms": 14.53
       }
     },
     {
       "id": "grammar_negative_continue_outside_loop",
       "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "continue_stmt"
+      ],
       "status": "FAIL",
       "reason": "exception_mismatch_SyntaxError_vs_RuntimeError",
       "oracle_class": "SyntaxError",
       "rudy_class": "RuntimeError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "'continue' not properly in loop",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "RuntimeError",
+        "message": "Can't use 'continue' outside of a loop.",
+        "line": 0
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\nSyntaxError: 'continue' not properly in loop\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 125.96
+        "duration_ms": 63.33
       },
       "rudy_native": {
         "exit_code": 65,
@@ -792,23 +1279,37 @@
         "stderr": "\nError[E0901]: RuntimeError: Can't use 'continue' outside of a loop.\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.22
+        "duration_ms": 17.35
       }
     },
     {
       "id": "grammar_negative_return_outside_func",
       "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "return_stmt"
+      ],
       "status": "FAIL",
       "reason": "exception_mismatch_SyntaxError_vs_RuntimeError",
       "oracle_class": "SyntaxError",
       "rudy_class": "RuntimeError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "'return' outside function",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "RuntimeError",
+        "message": "Can't return from top-level code.",
+        "line": 0
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\nSyntaxError: 'return' outside function\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 120.23
+        "duration_ms": 62.91
       },
       "rudy_native": {
         "exit_code": 65,
@@ -816,23 +1317,37 @@
         "stderr": "\nError[E0901]: RuntimeError: Can't return from top-level code.\n  --> <script>:0:0\n   |\n   0 | (source line unavailable)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 35.2
+        "duration_ms": 15.95
       }
     },
     {
       "id": "grammar_negative_yield_outside_func",
       "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "yield_expr"
+      ],
       "status": "FAIL",
       "reason": "interpreter_crash (cp=1, rd=139)",
       "oracle_class": "SyntaxError",
       "rudy_class": "CRASH",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "'yield' outside function",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "CRASH",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\nSyntaxError: 'yield' outside function\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 121.89
+        "duration_ms": 60.38
       },
       "rudy_native": {
         "exit_code": 139,
@@ -840,23 +1355,38 @@
         "stderr": "\n[RUDY FATAL CRASH] Caught signal 11: SIGSEGV (Segmentation Fault / Access Violation)\nVM state: idle or pre-initialization\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.8
+        "duration_ms": 15.28
       }
     },
     {
       "id": "generator_basic",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[2, 3]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 53.93
+        "duration_ms": 25.4
       },
       "rudy_native": {
         "exit_code": 0,
@@ -864,23 +1394,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.69
+        "duration_ms": 14.76
       }
     },
     {
       "id": "generator_nested",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 2]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.93
+        "duration_ms": 24.51
       },
       "rudy_native": {
         "exit_code": 0,
@@ -888,23 +1433,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.15
+        "duration_ms": 14.8
       }
     },
     {
       "id": "enumerate_type",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "enumerate\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.17
+        "duration_ms": 24.15
       },
       "rudy_native": {
         "exit_code": 0,
@@ -912,23 +1472,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 37.02
+        "duration_ms": 14.83
       }
     },
     {
       "id": "zip_type",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "zip\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.51
+        "duration_ms": 53.55
       },
       "rudy_native": {
         "exit_code": 0,
@@ -936,23 +1511,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 40.28
+        "duration_ms": 15.25
       }
     },
     {
       "id": "iterator_iter_next",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_UNKNOWN_FAILURE",
       "oracle_class": "OK",
       "rudy_class": "UNKNOWN_FAILURE",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "UNKNOWN_FAILURE",
+        "message": "next() requires a generator or iterator object.",
+        "line": 2
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "10 20\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.65
+        "duration_ms": 25.67
       },
       "rudy_native": {
         "exit_code": 70,
@@ -960,23 +1550,38 @@
         "stderr": "\nUnhandled Exception[E0301]: ArgumentError: next() requires a generator or iterator object.\n  --> <script>:2 (in script)\n   |\n   2 | print(next(it), next(it))\n   |\n   = Note: Function call arity does not match parameter requirements.\n   = AI-Remediation: Verify function signature and provide required arguments.\n\nCall Stack Trace (most recent call first):\n  [0] line 2 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 47.07
+        "duration_ms": 15.57
       }
     },
     {
       "id": "iterator_stop_iteration",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_UNKNOWN_FAILURE",
       "oracle_class": "OK",
       "rudy_class": "UNKNOWN_FAILURE",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "UNKNOWN_FAILURE",
+        "message": "next() requires a generator or iterator object.",
+        "line": 2
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "exhausted\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 47.6
+        "duration_ms": 25.96
       },
       "rudy_native": {
         "exit_code": 70,
@@ -984,23 +1589,38 @@
         "stderr": "\nUnhandled Exception[E0301]: ArgumentError: next() requires a generator or iterator object.\n  --> <script>:2 (in script)\n   |\n   2 | next(it)\n   |\n   = Note: Function call arity does not match parameter requirements.\n   = AI-Remediation: Verify function signature and provide required arguments.\n\nCall Stack Trace (most recent call first):\n  [0] line 2 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.18
+        "duration_ms": 15.13
       }
     },
     {
       "id": "iterator_generator_yield",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 2]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 96.36
+        "duration_ms": 24.32
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1008,23 +1628,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.14
+        "duration_ms": 15.25
       }
     },
     {
       "id": "iterator_generator_yield_from",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 2]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.24
+        "duration_ms": 27.78
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1032,23 +1667,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.21
+        "duration_ms": 15.08
       }
     },
     {
       "id": "iterator_single_pass_consumption",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 2] []\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.82
+        "duration_ms": 30.16
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1056,23 +1706,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 30.43
+        "duration_ms": 16.45
       }
     },
     {
       "id": "iterator_map_filter",
       "category": "iteration",
+      "mode": "positive",
+      "grammar_rules": [
+        "call",
+        "for_stmt"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_SyntaxError",
       "oracle_class": "OK",
       "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected at most 1 arguments but got 2.",
+        "line": 0
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[4, 6]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.08
+        "duration_ms": 27.0
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1080,23 +1745,38 @@
         "stderr": "\nUnhandled Exception[E0001]: SyntaxError: Expected at most 1 arguments but got 2.\n  --> <script>:0 (in lambda)\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n\nCall Stack Trace (most recent call first):\n  [3] line 0 in lambda\n  [2] line 0 in lambda\n  [1] line 0 in lambda\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.07
+        "duration_ms": 14.91
       }
     },
     {
       "id": "sum_start",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "13\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 48.47
+        "duration_ms": 25.77
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1104,23 +1784,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.27
+        "duration_ms": 17.33
       }
     },
     {
       "id": "builtin_len_types",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "2 1 1 3\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.77
+        "duration_ms": 25.61
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1128,23 +1823,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.88
+        "duration_ms": 15.61
       }
     },
     {
       "id": "builtin_range_step",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[0, 3, 6, 9]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.37
+        "duration_ms": 26.44
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1152,23 +1862,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 30.61
+        "duration_ms": 15.74
       }
     },
     {
       "id": "builtin_range_negative_step",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[5, 3, 1]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.77
+        "duration_ms": 27.63
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1176,23 +1901,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.89
+        "duration_ms": 15.67
       }
     },
     {
       "id": "builtin_abs_min_max",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "5 1 4\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.84
+        "duration_ms": 24.03
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1200,23 +1940,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 29.08
+        "duration_ms": 14.72
       }
     },
     {
       "id": "builtin_all_any",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "False True\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.2
+        "duration_ms": 25.82
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1224,23 +1979,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 35.65
+        "duration_ms": 14.97
       }
     },
     {
       "id": "builtin_isinstance_subclass",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_RuntimeError",
       "oracle_class": "OK",
       "rudy_class": "RuntimeError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "RuntimeError",
+        "message": "issubclass() arg 1 must be a class.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "True True\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.43
+        "duration_ms": 25.91
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1248,23 +2018,38 @@
         "stderr": "\nUnhandled Exception[E0901]: RuntimeError: issubclass() arg 1 must be a class.\n  --> <script>:1 (in script)\n   |\n   1 | print(isinstance(True, int), issubclass(bool, int))\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 37.53
+        "duration_ms": 15.4
       }
     },
     {
       "id": "builtin_callable_check",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "True False\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.42
+        "duration_ms": 25.67
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1272,23 +2057,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.07
+        "duration_ms": 14.9
       }
     },
     {
       "id": "builtin_sorted_key",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "['fig', 'apple', 'banana']\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.22
+        "duration_ms": 26.61
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1296,23 +2096,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.04
+        "duration_ms": 15.34
       }
     },
     {
       "id": "builtin_chr_ord",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "A 65\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.27
+        "duration_ms": 26.03
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1320,23 +2135,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.68
+        "duration_ms": 15.62
       }
     },
     {
       "id": "builtin_divmod",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "(3, 2)\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.48
+        "duration_ms": 25.02
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1344,23 +2174,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 30.44
+        "duration_ms": 14.19
       }
     },
     {
       "id": "builtin_id_identity",
       "category": "builtins",
+      "mode": "positive",
+      "grammar_rules": [
+        "arguments",
+        "call"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "True True\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 47.82
+        "duration_ms": 27.69
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1368,23 +2213,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.08
+        "duration_ms": 15.67
       }
     },
     {
       "id": "list_slicing",
       "category": "collections",
+      "mode": "positive",
+      "grammar_rules": [
+        "assignment",
+        "atom",
+        "slices"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 2]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.96
+        "duration_ms": 24.68
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1392,23 +2253,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.75
+        "duration_ms": 14.9
       }
     },
     {
       "id": "dict_key_type",
       "category": "collections",
+      "mode": "positive",
+      "grammar_rules": [
+        "assignment",
+        "atom",
+        "slices"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "2\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.42
+        "duration_ms": 51.39
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1416,23 +2293,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.24
+        "duration_ms": 15.34
       }
     },
     {
       "id": "collections_dict_get_default",
       "category": "collections",
+      "mode": "positive",
+      "grammar_rules": [
+        "assignment",
+        "atom",
+        "slices"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "42\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.77
+        "duration_ms": 25.54
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1440,23 +2333,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.35
+        "duration_ms": 15.25
       }
     },
     {
       "id": "collections_set_ops",
       "category": "collections",
+      "mode": "positive",
+      "grammar_rules": [
+        "assignment",
+        "atom",
+        "slices"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 2, 3] [2]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 53.46
+        "duration_ms": 26.34
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1464,23 +2373,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 40.18
+        "duration_ms": 15.87
       }
     },
     {
       "id": "collections_negative_tuple_assign",
       "category": "collections",
+      "mode": "negative",
+      "grammar_rules": [
+        "assignment",
+        "slices"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "TypeError",
       "rudy_class": "TypeError",
+      "oracle_error_details": {
+        "kind": "TypeError",
+        "message": "'tuple' object does not support item assignment",
+        "line": 2
+      },
+      "rudy_error_details": {
+        "kind": "TypeError",
+        "message": "Subscript assignment not supported for this type.",
+        "line": 2
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n    t[0] = 99\n    ~^^^\nTypeError: 'tuple' object does not support item assignment\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 132.13
+        "duration_ms": 64.46
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1488,23 +2412,38 @@
         "stderr": "\nUnhandled Exception[E0201]: TypeError: Subscript assignment not supported for this type.\n  --> <script>:2 (in script)\n   |\n   2 | t[0] = 99\n   |\n   = Note: Operation not supported between incompatible data types.\n   = AI-Remediation: Convert operands explicitly using 'str()', 'int()', 'float()', or 'list()'.\n\nCall Stack Trace (most recent call first):\n  [0] line 2 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 39.41
+        "duration_ms": 17.47
       }
     },
     {
       "id": "string_unicode_index",
       "category": "unicode",
+      "mode": "positive",
+      "grammar_rules": [
+        "literal_expr",
+        "string"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "é\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 57.18
+        "duration_ms": 26.08
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1512,23 +2451,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 40.19
+        "duration_ms": 15.19
       }
     },
     {
       "id": "unicode_string_len",
       "category": "unicode",
+      "mode": "positive",
+      "grammar_rules": [
+        "literal_expr",
+        "string"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "2\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 53.66
+        "duration_ms": 27.46
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1536,23 +2490,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 39.03
+        "duration_ms": 15.6
       }
     },
     {
       "id": "unicode_multi_byte_slice",
       "category": "unicode",
+      "mode": "positive",
+      "grammar_rules": [
+        "literal_expr",
+        "string"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "fé\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 52.36
+        "duration_ms": 27.3
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1560,23 +2529,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 40.46
+        "duration_ms": 15.17
       }
     },
     {
       "id": "unicode_identifier_variable",
       "category": "unicode",
+      "mode": "positive",
+      "grammar_rules": [
+        "literal_expr",
+        "string"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_SyntaxError",
       "oracle_class": "OK",
       "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Unexpected character.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "42\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 99.82
+        "duration_ms": 29.39
       },
       "rudy_native": {
         "exit_code": 65,
@@ -1584,23 +2568,38 @@
         "stderr": "\nError[E0001]: SyntaxError: Unexpected character.\n  --> <script>:1:3\n   |\n   1 | r�sultat = 42\n   |   ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n\nError[E0001]: SyntaxError: Unexpected character.\n  --> <script>:2:9\n   |\n   2 | print(r�sultat)\n   |         ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 40.85
+        "duration_ms": 16.95
       }
     },
     {
       "id": "unicode_escape_sequence",
       "category": "unicode",
+      "mode": "positive",
+      "grammar_rules": [
+        "literal_expr",
+        "string"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "A😀\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 64.96
+        "duration_ms": 25.07
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1608,23 +2607,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.48
+        "duration_ms": 16.41
       }
     },
     {
       "id": "unicode_casefold",
       "category": "unicode",
+      "mode": "positive",
+      "grammar_rules": [
+        "literal_expr",
+        "string"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_RuntimeError",
       "oracle_class": "OK",
       "rudy_class": "RuntimeError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "RuntimeError",
+        "message": "Object has no method 'casefold'.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "ss\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.48
+        "duration_ms": 28.23
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1632,23 +2646,39 @@
         "stderr": "\nUnhandled Exception[E0901]: RuntimeError: Object has no method 'casefold'.\n  --> <script>:1 (in script)\n   |\n   1 | print('�'.casefold())\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 35.25
+        "duration_ms": 16.39
       }
     },
     {
       "id": "closure",
       "category": "scopes",
+      "mode": "positive",
+      "grammar_rules": [
+        "function_def",
+        "global_stmt",
+        "nonlocal_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "8\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.53
+        "duration_ms": 25.51
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1656,23 +2686,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.95
+        "duration_ms": 16.17
       }
     },
     {
       "id": "scope_global_write",
       "category": "scopes",
+      "mode": "positive",
+      "grammar_rules": [
+        "function_def",
+        "global_stmt",
+        "nonlocal_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "20\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 59.42
+        "duration_ms": 26.72
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1680,23 +2726,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 38.45
+        "duration_ms": 15.68
       }
     },
     {
       "id": "scope_nonlocal_write",
       "category": "scopes",
+      "mode": "positive",
+      "grammar_rules": [
+        "function_def",
+        "global_stmt",
+        "nonlocal_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "2\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 54.35
+        "duration_ms": 25.65
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1704,23 +2766,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.39
+        "duration_ms": 14.63
       }
     },
     {
       "id": "scope_listcomp_no_leak",
       "category": "scopes",
+      "mode": "positive",
+      "grammar_rules": [
+        "global_stmt",
+        "nonlocal_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "outside\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 53.37
+        "duration_ms": 24.58
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1728,23 +2805,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.05
+        "duration_ms": 14.32
       }
     },
     {
       "id": "scope_negative_unbound_local",
       "category": "scopes",
+      "mode": "positive",
+      "grammar_rules": [
+        "function_def",
+        "global_stmt",
+        "nonlocal_stmt"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "unbound\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 55.72
+        "duration_ms": 26.84
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1752,23 +2845,39 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 40.29
+        "duration_ms": 16.05
       }
     },
     {
       "id": "scope_class_namespace_no_closure",
       "category": "scopes",
+      "mode": "positive",
+      "grammar_rules": [
+        "function_def",
+        "global_stmt",
+        "nonlocal_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "1\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 54.32
+        "duration_ms": 27.6
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1776,23 +2885,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 39.27
+        "duration_ms": 15.99
       }
     },
     {
       "id": "exception_type",
       "category": "exceptions",
+      "mode": "positive",
+      "grammar_rules": [
+        "raise_stmt",
+        "try_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "caught\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 61.21
+        "duration_ms": 26.06
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1800,23 +2924,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 37.93
+        "duration_ms": 17.02
       }
     },
     {
       "id": "exception_try_finally",
       "category": "exceptions",
+      "mode": "positive",
+      "grammar_rules": [
+        "raise_stmt",
+        "try_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 2]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 55.88
+        "duration_ms": 25.53
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1824,23 +2963,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.65
+        "duration_ms": 15.68
       }
     },
     {
       "id": "exception_try_else",
       "category": "exceptions",
+      "mode": "positive",
+      "grammar_rules": [
+        "raise_stmt",
+        "try_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[1, 2]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.7
+        "duration_ms": 28.3
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1848,23 +3002,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.12
+        "duration_ms": 17.17
       }
     },
     {
       "id": "exception_raise_custom",
       "category": "exceptions",
+      "mode": "positive",
+      "grammar_rules": [
+        "raise_stmt",
+        "try_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "boom\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 58.45
+        "duration_ms": 25.93
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1872,23 +3041,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 33.83
+        "duration_ms": 14.94
       }
     },
     {
       "id": "exception_raise_from",
       "category": "exceptions",
+      "mode": "positive",
+      "grammar_rules": [
+        "raise_stmt",
+        "try_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "ZeroDivisionError\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 54.75
+        "duration_ms": 24.71
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1896,23 +3080,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.64
+        "duration_ms": 47.08
       }
     },
     {
       "id": "exception_multiple_except",
       "category": "exceptions",
+      "mode": "positive",
+      "grammar_rules": [
+        "raise_stmt",
+        "try_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "caught_index\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.01
+        "duration_ms": 26.03
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1920,23 +3119,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.1
+        "duration_ms": 15.22
       }
     },
     {
       "id": "exception_negative_key_error",
       "category": "exceptions",
+      "mode": "positive",
+      "grammar_rules": [
+        "raise_stmt",
+        "try_stmt"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "caught_key_error\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 60.32
+        "duration_ms": 26.17
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1944,23 +3158,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 45.63
+        "duration_ms": 16.1
       }
     },
     {
       "id": "exception_negative_attribute_error",
       "category": "exceptions",
+      "mode": "positive",
+      "grammar_rules": [
+        "raise_stmt",
+        "try_stmt"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_RuntimeError",
       "oracle_class": "OK",
       "rudy_class": "RuntimeError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "RuntimeError",
+        "message": "Object has no method or attribute 'non_existent'.",
+        "line": 4
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "caught_attr_error\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.97
+        "duration_ms": 27.62
       },
       "rudy_native": {
         "exit_code": 70,
@@ -1968,23 +3197,38 @@
         "stderr": "\nUnhandled Exception[E0901]: RuntimeError: Object has no method or attribute 'non_existent'.\n  --> <script>:4 (in script)\n   |\n   4 |     print('caught_attr_error')\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 4 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 38.19
+        "duration_ms": 16.9
       }
     },
     {
       "id": "datamodel_dunder_len_getitem",
       "category": "datamodel",
+      "mode": "positive",
+      "grammar_rules": [
+        "class_def",
+        "function_def"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "3 20\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.76
+        "duration_ms": 26.45
       },
       "rudy_native": {
         "exit_code": 0,
@@ -1992,23 +3236,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 35.01
+        "duration_ms": 16.72
       }
     },
     {
       "id": "datamodel_dunder_str_repr",
       "category": "datamodel",
+      "mode": "positive",
+      "grammar_rules": [
+        "class_def",
+        "function_def"
+      ],
       "status": "FAIL",
       "reason": "stdout_mismatch",
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "str_p repr_p\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 55.88
+        "duration_ms": 25.93
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2016,23 +3275,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 36.4
+        "duration_ms": 15.08
       }
     },
     {
       "id": "datamodel_dunder_call",
       "category": "datamodel",
+      "mode": "positive",
+      "grammar_rules": [
+        "class_def",
+        "function_def"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "21\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 57.7
+        "duration_ms": 26.26
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2040,23 +3314,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.33
+        "duration_ms": 16.16
       }
     },
     {
       "id": "datamodel_dunder_contains",
       "category": "datamodel",
+      "mode": "positive",
+      "grammar_rules": [
+        "class_def",
+        "function_def"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "True False\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.52
+        "duration_ms": 26.26
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2064,23 +3353,38 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 29.94
+        "duration_ms": 15.74
       }
     },
     {
       "id": "datamodel_hash_equality",
       "category": "datamodel",
+      "mode": "positive",
+      "grammar_rules": [
+        "class_def",
+        "function_def"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "val\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 61.93
+        "duration_ms": 25.19
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2088,23 +3392,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 41.74
+        "duration_ms": 16.21
       }
     },
     {
       "id": "datamodel_mro_inheritance",
       "category": "datamodel",
+      "mode": "positive",
+      "grammar_rules": [
+        "class_def"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_AttributeError",
       "oracle_class": "OK",
       "rudy_class": "AttributeError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "AttributeError",
+        "message": "Class 'B' has no attribute '__mro__'.",
+        "line": 3
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "['B', 'A']\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 56.26
+        "duration_ms": 25.76
       },
       "rudy_native": {
         "exit_code": 70,
@@ -2112,23 +3430,38 @@
         "stderr": "\nUnhandled Exception[E0102]: AttributeError: Class 'B' has no attribute '__mro__'.\n  --> <script>:3 (in script)\n   |\n   3 | print([c.__name__ for c in B.__mro__[:2]])\n   |\n   = Note: Target object does not possess this property or method.\n   = AI-Remediation: Check attribute spelling or verify the object type at runtime.\n\nCall Stack Trace (most recent call first):\n  [0] line 3 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 42.87
+        "duration_ms": 17.61
       }
     },
     {
       "id": "datamodel_property_getter_setter",
       "category": "datamodel",
+      "mode": "positive",
+      "grammar_rules": [
+        "class_def",
+        "function_def"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "42\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 54.33
+        "duration_ms": 27.31
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2136,23 +3469,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 39.05
+        "duration_ms": 17.49
       }
     },
     {
       "id": "rudy_specific_nullish",
       "category": "strict_dialect",
+      "mode": "negative",
+      "grammar_rules": [
+        "expression"
+      ],
       "status": "FAIL",
       "reason": "rudy_failed_to_raise_SyntaxError",
       "oracle_class": "SyntaxError",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "invalid syntax",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\n    print(None ?? 7)\n               ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 142.63
+        "duration_ms": 65.69
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2160,23 +3507,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 37.83
+        "duration_ms": 17.14
       }
     },
     {
       "id": "rudy_specific_pipeline",
       "category": "strict_dialect",
+      "mode": "negative",
+      "grammar_rules": [
+        "expression"
+      ],
       "status": "FAIL",
       "reason": "rudy_failed_to_raise_SyntaxError",
       "oracle_class": "SyntaxError",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "invalid syntax",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\n    print(3 |> int)\n             ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 177.02
+        "duration_ms": 68.95
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2184,23 +3545,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.07
+        "duration_ms": 15.97
       }
     },
     {
       "id": "rudy_specific_nullish_assign",
       "category": "strict_dialect",
+      "mode": "negative",
+      "grammar_rules": [
+        "assignment"
+      ],
       "status": "FAIL",
       "reason": "rudy_failed_to_raise_SyntaxError",
       "oracle_class": "SyntaxError",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "invalid syntax",
+        "line": 2
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 2\n    x ??= 5\n      ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 130.55
+        "duration_ms": 64.59
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2208,23 +3583,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 32.18
+        "duration_ms": 14.58
       }
     },
     {
       "id": "rudy_specific_optional_chaining",
       "category": "strict_dialect",
+      "mode": "negative",
+      "grammar_rules": [
+        "primary"
+      ],
       "status": "FAIL",
       "reason": "rudy_failed_to_raise_SyntaxError",
       "oracle_class": "SyntaxError",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "invalid syntax",
+        "line": 2
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 2\n    print(x?.y)\n           ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 154.8
+        "duration_ms": 64.7
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2232,23 +3621,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 34.85
+        "duration_ms": 15.85
       }
     },
     {
       "id": "rudy_specific_arrow_func",
       "category": "strict_dialect",
+      "mode": "negative",
+      "grammar_rules": [
+        "lambdef"
+      ],
       "status": "FAIL",
       "reason": "rudy_failed_to_raise_SyntaxError",
       "oracle_class": "SyntaxError",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "invalid syntax",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 1,
         "stdout": "",
         "stderr": "  File \"<string>\", line 1\n    f = x => x * 2\n           ^\nSyntaxError: invalid syntax\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 138.58
+        "duration_ms": 69.06
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2256,23 +3659,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 31.66
+        "duration_ms": 16.25
       }
     },
     {
       "id": "python_315_comprehension_unpacking",
       "category": "python_315",
+      "mode": "positive",
+      "grammar_rules": [
+        "call"
+      ],
       "status": "PASS",
       "reason": null,
       "oracle_class": "OK",
       "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "[0, 1, 2, 99]\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 54.69
+        "duration_ms": 27.31
       },
       "rudy_native": {
         "exit_code": 0,
@@ -2280,23 +3697,37 @@
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 35.04
+        "duration_ms": 15.05
       }
     },
     {
       "id": "python_315_frozendict",
       "category": "python_315",
+      "mode": "positive",
+      "grammar_rules": [
+        "call"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_NameError",
       "oracle_class": "OK",
       "rudy_class": "NameError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "NameError",
+        "message": "Undefined variable 'frozendict'.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "frozendict\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 50.71
+        "duration_ms": 55.76
       },
       "rudy_native": {
         "exit_code": 70,
@@ -2304,23 +3735,37 @@
         "stderr": "\nUnhandled Exception[E0101]: NameError: Undefined variable 'frozendict'.\n  --> <script>:1 (in script)\n   |\n   1 | print(type(frozendict()).__name__)\n   |\n   = Note: Identifier 'frozendict' is not bound in local scope, closure upvalues, or globals.\n   = AI-Remediation: Declare or assign 'frozendict' before referencing it, or check for typos.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 35.58
+        "duration_ms": 16.55
       }
     },
     {
       "id": "python_315_sentinel",
       "category": "python_315",
+      "mode": "positive",
+      "grammar_rules": [
+        "call"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_NameError",
       "oracle_class": "OK",
       "rudy_class": "NameError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "NameError",
+        "message": "Undefined variable 'sentinel'.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "sentinel\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 49.26
+        "duration_ms": 26.87
       },
       "rudy_native": {
         "exit_code": 70,
@@ -2328,23 +3773,37 @@
         "stderr": "\nUnhandled Exception[E0101]: NameError: Undefined variable 'sentinel'.\n  --> <script>:1 (in script)\n   |\n   1 | print(type(sentinel('x')).__name__)\n   |\n   = Note: Identifier 'sentinel' is not bound in local scope, closure upvalues, or globals.\n   = AI-Remediation: Declare or assign 'sentinel' before referencing it, or check for typos.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 39.71
+        "duration_ms": 17.31
       }
     },
     {
       "id": "python_315_lazy_import_syntax",
       "category": "python_315",
+      "mode": "positive",
+      "grammar_rules": [
+        "call"
+      ],
       "status": "FAIL",
       "reason": "rudy_raised_unexpected_NameError",
       "oracle_class": "OK",
       "rudy_class": "NameError",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "NameError",
+        "message": "Undefined variable 'lazy'.",
+        "line": 1
+      },
       "oracle": {
         "exit_code": 0,
         "stdout": "4.0\n",
         "stderr": "",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 51.92
+        "duration_ms": 27.66
       },
       "rudy_native": {
         "exit_code": 70,
@@ -2352,7 +3811,890 @@
         "stderr": "\nUnhandled Exception[E0101]: NameError: Undefined variable 'lazy'.\n  --> <script>:1 (in script)\n   |\n   1 | lazy import math\n   |\n   = Note: Identifier 'lazy' is not bound in local scope, closure upvalues, or globals.\n   = Suggestion: Did you mean 'any'?\n   = AI-Remediation: Replace 'lazy' with 'any' or declare it before reference.\n\nCall Stack Trace (most recent call first):\n  [0] line 1 in <script>\n",
         "truncated": false,
         "timed_out": false,
-        "duration_ms": 44.04
+        "duration_ms": 17.07
+      }
+    },
+    {
+      "id": "grammar_if_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "block",
+        "if_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "if_ok\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 25.8
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "if_ok\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 16.1
+      }
+    },
+    {
+      "id": "grammar_while_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "assignment",
+        "while_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "3\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 25.91
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "3\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.61
+      }
+    },
+    {
+      "id": "grammar_for_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "augassign",
+        "for_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "6\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 28.22
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "6\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 16.4
+      }
+    },
+    {
+      "id": "grammar_try_finally_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "finally_block",
+        "try_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "try_body\nfinally_body\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 25.44
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "try_body\nfinally_body\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 16.02
+      }
+    },
+    {
+      "id": "grammar_with_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "with_item",
+        "with_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "ctx\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 24.63
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "ctx\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.73
+      }
+    },
+    {
+      "id": "grammar_class_def",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "class_def"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "hello\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 26.34
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "hello\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 16.92
+      }
+    },
+    {
+      "id": "grammar_function_def",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "function_def",
+        "return_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "15\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 26.69
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "15\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.76
+      }
+    },
+    {
+      "id": "grammar_pass_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "pass_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "pass_ok\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 26.87
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "pass_ok\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 14.08
+      }
+    },
+    {
+      "id": "grammar_assert_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "assert_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "assert_ok\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 26.4
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "assert_ok\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 14.99
+      }
+    },
+    {
+      "id": "grammar_del_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "del_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "0\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 25.71
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "0\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 14.69
+      }
+    },
+    {
+      "id": "grammar_global_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "global_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "99\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 25.42
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "99\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.27
+      }
+    },
+    {
+      "id": "grammar_nonlocal_stmt",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "nonlocal_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "2\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 22.81
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "2\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 13.19
+      }
+    },
+    {
+      "id": "grammar_if_expression",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "if_expression"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 25.84
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 16.08
+      }
+    },
+    {
+      "id": "grammar_shift_expr",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "shift_expr"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "16 8\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 25.36
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "16 8\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.89
+      }
+    },
+    {
+      "id": "grammar_bitwise_ops",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "bitwise_and",
+        "bitwise_or",
+        "bitwise_xor"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "8 14 6\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 29.18
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "8 14 6\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.77
+      }
+    },
+    {
+      "id": "grammar_slice_step",
+      "category": "grammar",
+      "mode": "positive",
+      "grammar_rules": [
+        "slice",
+        "slices"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "OK",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 0,
+        "stdout": "[1, 3]\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 27.0
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "[1, 3]\n",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.44
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_del",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_del_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "SyntaxError",
+      "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "cannot delete literal",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected target after 'del'.",
+        "line": 1
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 1\n    del 123\n        ^^^\nSyntaxError: cannot delete literal\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 61.56
+      },
+      "rudy_native": {
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Expected target after 'del'.\n  --> <script>:1:5\n   |\n   1 | del 123\n   |     ^^^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 45.48
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_raise_from",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_raise_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "SyntaxError",
+      "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "did you forget an expression after 'from'?",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected expression.",
+        "line": 1
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 1\n    raise 1 from\n            ^^^^\nSyntaxError: did you forget an expression after 'from'?\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 64.85
+      },
+      "rudy_native": {
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:13\n   |\n   1 | raise 1 from\n   |             ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.81
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_comprehension",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_comprehension"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "SyntaxError",
+      "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "invalid syntax",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected expression.",
+        "line": 1
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 1\n    [x for x in]\n               ^\nSyntaxError: invalid syntax\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 64.33
+      },
+      "rudy_native": {
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:12\n   |\n   1 | [x for x in]\n   |            ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 16.81
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_if_expr",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_if_expression"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "SyntaxError",
+      "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "expected 'else' after 'if' expression",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected 'else' after conditional expression.",
+        "line": 1
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 1\n    1 if 2\n    ^^^^^^\nSyntaxError: expected 'else' after 'if' expression\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 62.66
+      },
+      "rudy_native": {
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Expected 'else' after conditional expression.\n  --> <script>:1:7\n   |\n   1 | 1 if 2\n   |       ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.98
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_arguments",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_arguments"
+      ],
+      "status": "FAIL",
+      "reason": "exception_mismatch_SyntaxError_vs_RuntimeError",
+      "oracle_class": "SyntaxError",
+      "rudy_class": "RuntimeError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "positional argument follows keyword argument",
+        "line": 2
+      },
+      "rudy_error_details": {
+        "kind": "RuntimeError",
+        "message": "Positional argument cannot follow keyword argument.",
+        "line": 2
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 2\n    f(a=1, 2)\n            ^\nSyntaxError: positional argument follows keyword argument\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 61.86
+      },
+      "rudy_native": {
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0901]: RuntimeError: Positional argument cannot follow keyword argument.\n  --> <script>:2:6\n   |\n   2 | f(a=1, 2)\n   |      ^\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 16.0
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_parameters",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_parameters"
+      ],
+      "status": "FAIL",
+      "reason": "rudy_failed_to_raise_SyntaxError",
+      "oracle_class": "SyntaxError",
+      "rudy_class": "OK",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "parameter without a default follows parameter with a default",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "OK",
+        "message": null,
+        "line": null
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 1\n    def f(a=1, b): pass\n               ^\nSyntaxError: parameter without a default follows parameter with a default\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 63.42
+      },
+      "rudy_native": {
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": "",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 15.76
+      }
+    },
+    {
+      "id": "grammar_negative_invalid_assert",
+      "category": "grammar",
+      "mode": "negative",
+      "grammar_rules": [
+        "invalid_assert_stmt"
+      ],
+      "status": "PASS",
+      "reason": null,
+      "oracle_class": "SyntaxError",
+      "rudy_class": "SyntaxError",
+      "oracle_error_details": {
+        "kind": "SyntaxError",
+        "message": "invalid syntax",
+        "line": 1
+      },
+      "rudy_error_details": {
+        "kind": "SyntaxError",
+        "message": "Expected expression.",
+        "line": 1
+      },
+      "oracle": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "  File \"<string>\", line 1\n    assert\n          ^\nSyntaxError: invalid syntax\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 64.47
+      },
+      "rudy_native": {
+        "exit_code": 65,
+        "stdout": "",
+        "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:7\n   |\n   1 | assert\n   |       ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n",
+        "truncated": false,
+        "timed_out": false,
+        "duration_ms": 16.35
       }
     }
   ]

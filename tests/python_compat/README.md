@@ -54,9 +54,9 @@ Run test framework unit tests:
 python -m unittest discover -s tests/python_compat -p test_*.py -v
 ```
 
-**Scope & Limits:** The M0 suite contains 97 curated differential test cases across:
+**Scope & Limits:** The M0 suite contains 120 curated differential test cases (78 PASS, 42 FAIL; G0 NO-GO) across:
 - numbers (arbitrary precision, bool-as-int, float div, negatives)
-- grammar (comprehensions, walrus, match/case, f-strings, lambdas, negative syntax)
+- grammar (comprehensions, walrus, match/case, f-strings, lambdas, statements, expressions, invalid syntax productions)
 - builtins (len, range, abs, min, max, all, any, isinstance, divmod, id)
 - scopes (global, nonlocal, closure, listcomp scope isolation, UnboundLocalError)
 - exceptions (try/except, try/finally, try/else, raise from, custom exceptions)

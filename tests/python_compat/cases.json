@@ -2,489 +2,1214 @@
   {
     "id": "numeric_addition",
     "category": "numbers",
-    "source": "print(7 + 5)"
+    "source": "print(7 + 5)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "bigint_power_100",
     "category": "numbers",
-    "source": "print(2**100)"
+    "source": "print(2**100)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "bigint_decimal_literal",
     "category": "numbers",
-    "source": "print(123456789012345678901234567890)"
+    "source": "print(123456789012345678901234567890)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "negative_floor",
     "category": "numbers",
-    "source": "print(-7 // 3)"
+    "source": "print(-7 // 3)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "negative_modulo",
     "category": "numbers",
-    "source": "print(-7 % 3)"
+    "source": "print(-7 % 3)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "python_bool_int",
     "category": "numbers",
-    "source": "print(True + 1)"
+    "source": "print(True + 1)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "numeric_float_true_div",
     "category": "numbers",
-    "source": "print(7 / 2)"
+    "source": "print(7 / 2)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "numeric_float_exact_div",
     "category": "numbers",
-    "source": "print(8 / 2)"
+    "source": "print(8 / 2)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "numeric_hex_oct_bin",
     "category": "numbers",
-    "source": "print(0xFF, 0o77, 0b1010)"
+    "source": "print(0xFF, 0o77, 0b1010)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "numeric_underscores",
     "category": "numbers",
-    "source": "print(1_000_000 + 42)"
+    "source": "print(1_000_000 + 42)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "numeric_negative_zero_div",
     "category": "numbers",
-    "source": "try:\n    1 / 0\nexcept ZeroDivisionError:\n    print('caught_zero_div')"
+    "source": "try:\n    1 / 0\nexcept ZeroDivisionError:\n    print('caught_zero_div')",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "numeric_float_int_equality",
     "category": "numbers",
-    "source": "print(1 == 1.0, 0 == 0.0)"
+    "source": "print(1 == 1.0, 0 == 0.0)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "numeric_bool_subtraction",
     "category": "numbers",
-    "source": "print(True - True, False - 1)"
+    "source": "print(True - True, False - 1)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "numeric_pow_negative_exp",
     "category": "numbers",
-    "source": "print(2 ** -2)"
+    "source": "print(2 ** -2)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "literal_expr",
+      "term"
+    ]
   },
   {
     "id": "bool_dict_key_equivalence",
     "category": "objects",
-    "source": "d = {True: 'T', 1: 'I'}\nprint(len(d))"
+    "source": "d = {True: 'T', 1: 'I'}\nprint(len(d))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "comparison"
+    ]
   },
   {
     "id": "list_comprehension",
     "category": "grammar",
-    "source": "print([x*x for x in [1, 2, 3]])"
+    "source": "print([x*x for x in [1, 2, 3]])",
+    "mode": "positive",
+    "grammar_rules": [
+      "for_if_clauses",
+      "listcomp"
+    ]
   },
   {
     "id": "nested_comprehension",
     "category": "grammar",
-    "source": "print([(x,y) for x in [1,2] for y in [3,4]])"
+    "source": "print([(x,y) for x in [1,2] for y in [3,4]])",
+    "mode": "positive",
+    "grammar_rules": [
+      "for_if_clauses",
+      "listcomp"
+    ]
   },
   {
     "id": "grammar_dict_comprehension",
     "category": "grammar",
-    "source": "print({k: k*2 for k in [1, 2, 3]})"
+    "source": "print({k: k*2 for k in [1, 2, 3]})",
+    "mode": "positive",
+    "grammar_rules": [
+      "dictcomp"
+    ]
   },
   {
     "id": "grammar_set_comprehension",
     "category": "grammar",
-    "source": "print(sorted(list({x % 3 for x in range(6)})))"
+    "source": "print(sorted(list({x % 3 for x in range(6)})))",
+    "mode": "positive",
+    "grammar_rules": [
+      "setcomp"
+    ]
   },
   {
     "id": "grammar_walrus_expr",
     "category": "grammar",
-    "source": "if (x := 10) > 5:\n    print(x)"
+    "source": "if (x := 10) > 5:\n    print(x)",
+    "mode": "positive",
+    "grammar_rules": [
+      "named_expression"
+    ]
   },
   {
     "id": "grammar_starred_unpack",
     "category": "grammar",
-    "source": "a, *b, c = [1, 2, 3, 4, 5]\nprint(a, b, c)"
+    "source": "a, *b, c = [1, 2, 3, 4, 5]\nprint(a, b, c)",
+    "mode": "positive",
+    "grammar_rules": [
+      "assignment",
+      "star_expressions"
+    ]
   },
   {
     "id": "grammar_match_case",
     "category": "grammar",
-    "source": "val = 42\nmatch val:\n    case 42:\n        print('matched')\n    case _:\n        print('other')"
+    "source": "val = 42\nmatch val:\n    case 42:\n        print('matched')\n    case _:\n        print('other')",
+    "mode": "positive",
+    "grammar_rules": [
+      "case_block",
+      "closed_pattern",
+      "match_stmt"
+    ]
   },
   {
     "id": "grammar_fstring_eval",
     "category": "grammar",
-    "source": "n = 21\nprint(f'answer: {n * 2}')"
+    "source": "n = 21\nprint(f'answer: {n * 2}')",
+    "mode": "positive",
+    "grammar_rules": [
+      "fstring",
+      "fstring_replacement_field"
+    ]
   },
   {
     "id": "grammar_lambda_multi_args",
     "category": "grammar",
-    "source": "f = lambda a, b, c=1: a + b + c\nprint(f(2, 3))"
+    "source": "f = lambda a, b, c=1: a + b + c\nprint(f(2, 3))",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_params",
+      "lambdef"
+    ]
   },
   {
     "id": "grammar_pos_only_param",
     "category": "grammar",
-    "source": "def fn(a, /, b): return a + b\nprint(fn(1, b=2))"
+    "source": "def fn(a, /, b): return a + b\nprint(fn(1, b=2))",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "posonly_bare"
+    ]
   },
   {
     "id": "grammar_kw_only_param",
     "category": "grammar",
-    "source": "def fn(*, a): return a\nprint(fn(a=42))"
+    "source": "def fn(*, a): return a\nprint(fn(a=42))",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "star_etc"
+    ]
   },
   {
     "id": "grammar_type_alias_stmt",
     "category": "grammar",
-    "source": "type MyInt = int\nprint(MyInt.__name__)"
+    "source": "type MyInt = int\nprint(MyInt.__name__)",
+    "mode": "positive",
+    "grammar_rules": [
+      "type_alias"
+    ]
   },
   {
     "id": "syntax_invalid",
     "category": "grammar",
-    "source": "x = (1 + )"
+    "source": "x = (1 + )",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "atom",
+      "invalid_legacy_expression"
+    ]
   },
   {
     "id": "grammar_negative_invalid_indent",
     "category": "grammar",
-    "source": "def f():\nprint(1)"
+    "source": "def f():\nprint(1)",
+    "mode": "negative",
+    "expected_error": "IndentationError",
+    "grammar_rules": [
+      "invalid_block"
+    ]
   },
   {
     "id": "grammar_negative_assign_to_literal",
     "category": "grammar",
-    "source": "42 = x"
+    "source": "42 = x",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "invalid_assignment"
+    ]
   },
   {
     "id": "grammar_negative_break_outside_loop",
     "category": "grammar",
-    "source": "break"
+    "source": "break",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "break_stmt"
+    ]
   },
   {
     "id": "grammar_negative_continue_outside_loop",
     "category": "grammar",
-    "source": "continue"
+    "source": "continue",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "continue_stmt"
+    ]
   },
   {
     "id": "grammar_negative_return_outside_func",
     "category": "grammar",
-    "source": "return 42"
+    "source": "return 42",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "return_stmt"
+    ]
   },
   {
     "id": "grammar_negative_yield_outside_func",
     "category": "grammar",
-    "source": "yield 1"
+    "source": "yield 1",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "yield_expr"
+    ]
   },
   {
     "id": "generator_basic",
     "category": "iteration",
-    "source": "print(list(x+1 for x in [1,2]))"
+    "source": "print(list(x+1 for x in [1,2]))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "generator_nested",
     "category": "iteration",
-    "source": "print(list(x for x in (y for y in [1,2])))"
+    "source": "print(list(x for x in (y for y in [1,2])))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "enumerate_type",
     "category": "iteration",
-    "source": "print(type(enumerate([1,2])).__name__)"
+    "source": "print(type(enumerate([1,2])).__name__)",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "zip_type",
     "category": "iteration",
-    "source": "print(type(zip([1,2], [3,4])).__name__)"
+    "source": "print(type(zip([1,2], [3,4])).__name__)",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "iterator_iter_next",
     "category": "iteration",
-    "source": "it = iter([10, 20])\nprint(next(it), next(it))"
+    "source": "it = iter([10, 20])\nprint(next(it), next(it))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "iterator_stop_iteration",
     "category": "iteration",
-    "source": "it = iter([1])\nnext(it)\ntry:\n    next(it)\nexcept StopIteration:\n    print('exhausted')"
+    "source": "it = iter([1])\nnext(it)\ntry:\n    next(it)\nexcept StopIteration:\n    print('exhausted')",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "iterator_generator_yield",
     "category": "iteration",
-    "source": "def gen():\n    yield 1\n    yield 2\nprint(list(gen()))"
+    "source": "def gen():\n    yield 1\n    yield 2\nprint(list(gen()))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "iterator_generator_yield_from",
     "category": "iteration",
-    "source": "def g1(): yield from [1, 2]\nprint(list(g1()))"
+    "source": "def g1(): yield from [1, 2]\nprint(list(g1()))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "iterator_single_pass_consumption",
     "category": "iteration",
-    "source": "it = (x for x in [1, 2])\nprint(list(it), list(it))"
+    "source": "it = (x for x in [1, 2])\nprint(list(it), list(it))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "iterator_map_filter",
     "category": "iteration",
-    "source": "print(list(map(lambda x: x*2, filter(lambda x: x > 1, [1, 2, 3]))))"
+    "source": "print(list(map(lambda x: x*2, filter(lambda x: x > 1, [1, 2, 3]))))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "for_stmt"
+    ]
   },
   {
     "id": "sum_start",
     "category": "builtins",
-    "source": "print(sum([1,2], 10))"
+    "source": "print(sum([1,2], 10))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_len_types",
     "category": "builtins",
-    "source": "print(len([1,2]), len((1,)), len({'a':1}), len('abc'))"
+    "source": "print(len([1,2]), len((1,)), len({'a':1}), len('abc'))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_range_step",
     "category": "builtins",
-    "source": "print(list(range(0, 10, 3)))"
+    "source": "print(list(range(0, 10, 3)))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_range_negative_step",
     "category": "builtins",
-    "source": "print(list(range(5, 0, -2)))"
+    "source": "print(list(range(5, 0, -2)))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_abs_min_max",
     "category": "builtins",
-    "source": "print(abs(-5), min(3, 1, 4), max(3, 1, 4))"
+    "source": "print(abs(-5), min(3, 1, 4), max(3, 1, 4))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_all_any",
     "category": "builtins",
-    "source": "print(all([True, True, False]), any([False, 1, 0]))"
+    "source": "print(all([True, True, False]), any([False, 1, 0]))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_isinstance_subclass",
     "category": "builtins",
-    "source": "print(isinstance(True, int), issubclass(bool, int))"
+    "source": "print(isinstance(True, int), issubclass(bool, int))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_callable_check",
     "category": "builtins",
-    "source": "print(callable(len), callable(42))"
+    "source": "print(callable(len), callable(42))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_sorted_key",
     "category": "builtins",
-    "source": "print(sorted(['apple', 'fig', 'banana'], key=len))"
+    "source": "print(sorted(['apple', 'fig', 'banana'], key=len))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_chr_ord",
     "category": "builtins",
-    "source": "print(chr(65), ord('A'))"
+    "source": "print(chr(65), ord('A'))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_divmod",
     "category": "builtins",
-    "source": "print(divmod(17, 5))"
+    "source": "print(divmod(17, 5))",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "builtin_id_identity",
     "category": "builtins",
-    "source": "x = [1]; y = x\nprint(x is y, x is not [1])"
+    "source": "x = [1]; y = x\nprint(x is y, x is not [1])",
+    "mode": "positive",
+    "grammar_rules": [
+      "arguments",
+      "call"
+    ]
   },
   {
     "id": "list_slicing",
     "category": "collections",
-    "source": "print([0,1,2,3][1:3])"
+    "source": "print([0,1,2,3][1:3])",
+    "mode": "positive",
+    "grammar_rules": [
+      "assignment",
+      "atom",
+      "slices"
+    ]
   },
   {
     "id": "dict_key_type",
     "category": "collections",
-    "source": "print({1:2}[1])"
+    "source": "print({1:2}[1])",
+    "mode": "positive",
+    "grammar_rules": [
+      "assignment",
+      "atom",
+      "slices"
+    ]
   },
   {
     "id": "collections_dict_get_default",
     "category": "collections",
-    "source": "d = {'a': 1}\nprint(d.get('b', 42))"
+    "source": "d = {'a': 1}\nprint(d.get('b', 42))",
+    "mode": "positive",
+    "grammar_rules": [
+      "assignment",
+      "atom",
+      "slices"
+    ]
   },
   {
     "id": "collections_set_ops",
     "category": "collections",
-    "source": "s1 = {1, 2}; s2 = {2, 3}\nprint(sorted(list(s1 | s2)), sorted(list(s1 & s2)))"
+    "source": "s1 = {1, 2}; s2 = {2, 3}\nprint(sorted(list(s1 | s2)), sorted(list(s1 & s2)))",
+    "mode": "positive",
+    "grammar_rules": [
+      "assignment",
+      "atom",
+      "slices"
+    ]
   },
   {
     "id": "collections_negative_tuple_assign",
     "category": "collections",
-    "source": "t = (1, 2)\nt[0] = 99"
+    "source": "t = (1, 2)\nt[0] = 99",
+    "mode": "negative",
+    "expected_error": "TypeError",
+    "grammar_rules": [
+      "assignment",
+      "slices"
+    ]
   },
   {
     "id": "string_unicode_index",
     "category": "unicode",
-    "source": "print('café'[3])"
+    "source": "print('café'[3])",
+    "mode": "positive",
+    "grammar_rules": [
+      "literal_expr",
+      "string"
+    ]
   },
   {
     "id": "unicode_string_len",
     "category": "unicode",
-    "source": "print(len('🐍✨'))"
+    "source": "print(len('🐍✨'))",
+    "mode": "positive",
+    "grammar_rules": [
+      "literal_expr",
+      "string"
+    ]
   },
   {
     "id": "unicode_multi_byte_slice",
     "category": "unicode",
-    "source": "print('café'[2:4])"
+    "source": "print('café'[2:4])",
+    "mode": "positive",
+    "grammar_rules": [
+      "literal_expr",
+      "string"
+    ]
   },
   {
     "id": "unicode_identifier_variable",
     "category": "unicode",
-    "source": "résultat = 42\nprint(résultat)"
+    "source": "résultat = 42\nprint(résultat)",
+    "mode": "positive",
+    "grammar_rules": [
+      "literal_expr",
+      "string"
+    ]
   },
   {
     "id": "unicode_escape_sequence",
     "category": "unicode",
-    "source": "print('\\u0041\\U0001F600')"
+    "source": "print('\\u0041\\U0001F600')",
+    "mode": "positive",
+    "grammar_rules": [
+      "literal_expr",
+      "string"
+    ]
   },
   {
     "id": "unicode_casefold",
     "category": "unicode",
-    "source": "print('ß'.casefold())"
+    "source": "print('ß'.casefold())",
+    "mode": "positive",
+    "grammar_rules": [
+      "literal_expr",
+      "string"
+    ]
   },
   {
     "id": "closure",
     "category": "scopes",
-    "source": "def make(n):\n    return lambda x: x+n\nprint(make(5)(3))"
+    "source": "def make(n):\n    return lambda x: x+n\nprint(make(5)(3))",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "global_stmt",
+      "nonlocal_stmt"
+    ]
   },
   {
     "id": "scope_global_write",
     "category": "scopes",
-    "source": "x = 10\ndef f():\n    global x\n    x = 20\nf()\nprint(x)"
+    "source": "x = 10\ndef f():\n    global x\n    x = 20\nf()\nprint(x)",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "global_stmt",
+      "nonlocal_stmt"
+    ]
   },
   {
     "id": "scope_nonlocal_write",
     "category": "scopes",
-    "source": "def outer():\n    x = 1\n    def inner():\n        nonlocal x\n        x = 2\n    inner()\n    return x\nprint(outer())"
+    "source": "def outer():\n    x = 1\n    def inner():\n        nonlocal x\n        x = 2\n    inner()\n    return x\nprint(outer())",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "global_stmt",
+      "nonlocal_stmt"
+    ]
   },
   {
     "id": "scope_listcomp_no_leak",
     "category": "scopes",
-    "source": "x = 'outside'\n_ = [x for x in [1, 2, 3]]\nprint(x)"
+    "source": "x = 'outside'\n_ = [x for x in [1, 2, 3]]\nprint(x)",
+    "mode": "positive",
+    "grammar_rules": [
+      "global_stmt",
+      "nonlocal_stmt"
+    ]
   },
   {
     "id": "scope_negative_unbound_local",
     "category": "scopes",
-    "source": "x = 10\ndef f():\n    print(x)\n    x = 20\ntry:\n    f()\nexcept UnboundLocalError:\n    print('unbound')"
+    "source": "x = 10\ndef f():\n    print(x)\n    x = 20\ntry:\n    f()\nexcept UnboundLocalError:\n    print('unbound')",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "global_stmt",
+      "nonlocal_stmt"
+    ]
   },
   {
     "id": "scope_class_namespace_no_closure",
     "category": "scopes",
-    "source": "x = 1\nclass A:\n    x = 2\n    def f(self):\n        return x\nprint(A().f())"
+    "source": "x = 1\nclass A:\n    x = 2\n    def f(self):\n        return x\nprint(A().f())",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "global_stmt",
+      "nonlocal_stmt"
+    ]
   },
   {
     "id": "exception_type",
     "category": "exceptions",
-    "source": "try:\n    1/0\nexcept ZeroDivisionError:\n    print('caught')"
+    "source": "try:\n    1/0\nexcept ZeroDivisionError:\n    print('caught')",
+    "mode": "positive",
+    "grammar_rules": [
+      "raise_stmt",
+      "try_stmt"
+    ]
   },
   {
     "id": "exception_try_finally",
     "category": "exceptions",
-    "source": "res = []\ntry:\n    res.append(1)\nfinally:\n    res.append(2)\nprint(res)"
+    "source": "res = []\ntry:\n    res.append(1)\nfinally:\n    res.append(2)\nprint(res)",
+    "mode": "positive",
+    "grammar_rules": [
+      "raise_stmt",
+      "try_stmt"
+    ]
   },
   {
     "id": "exception_try_else",
     "category": "exceptions",
-    "source": "res = []\ntry:\n    res.append(1)\nexcept Exception:\n    pass\nelse:\n    res.append(2)\nprint(res)"
+    "source": "res = []\ntry:\n    res.append(1)\nexcept Exception:\n    pass\nelse:\n    res.append(2)\nprint(res)",
+    "mode": "positive",
+    "grammar_rules": [
+      "raise_stmt",
+      "try_stmt"
+    ]
   },
   {
     "id": "exception_raise_custom",
     "category": "exceptions",
-    "source": "class MyErr(Exception): pass\ntry:\n    raise MyErr('boom')\nexcept MyErr as e:\n    print(str(e))"
+    "source": "class MyErr(Exception): pass\ntry:\n    raise MyErr('boom')\nexcept MyErr as e:\n    print(str(e))",
+    "mode": "positive",
+    "grammar_rules": [
+      "raise_stmt",
+      "try_stmt"
+    ]
   },
   {
     "id": "exception_raise_from",
     "category": "exceptions",
-    "source": "try:\n    try:\n        1/0\n    except Exception as e:\n        raise ValueError('bad') from e\nexcept ValueError as v:\n    print(type(v.__cause__).__name__)"
+    "source": "try:\n    try:\n        1/0\n    except Exception as e:\n        raise ValueError('bad') from e\nexcept ValueError as v:\n    print(type(v.__cause__).__name__)",
+    "mode": "positive",
+    "grammar_rules": [
+      "raise_stmt",
+      "try_stmt"
+    ]
   },
   {
     "id": "exception_multiple_except",
     "category": "exceptions",
-    "source": "try:\n    [][0]\nexcept (KeyError, IndexError):\n    print('caught_index')"
+    "source": "try:\n    [][0]\nexcept (KeyError, IndexError):\n    print('caught_index')",
+    "mode": "positive",
+    "grammar_rules": [
+      "raise_stmt",
+      "try_stmt"
+    ]
   },
   {
     "id": "exception_negative_key_error",
     "category": "exceptions",
-    "source": "try:\n    {}[1]\nexcept KeyError:\n    print('caught_key_error')"
+    "source": "try:\n    {}[1]\nexcept KeyError:\n    print('caught_key_error')",
+    "mode": "positive",
+    "grammar_rules": [
+      "raise_stmt",
+      "try_stmt"
+    ]
   },
   {
     "id": "exception_negative_attribute_error",
     "category": "exceptions",
-    "source": "try:\n    (1).non_existent\nexcept AttributeError:\n    print('caught_attr_error')"
+    "source": "try:\n    (1).non_existent\nexcept AttributeError:\n    print('caught_attr_error')",
+    "mode": "positive",
+    "grammar_rules": [
+      "raise_stmt",
+      "try_stmt"
+    ]
   },
   {
     "id": "datamodel_dunder_len_getitem",
     "category": "datamodel",
-    "source": "class Seq:\n    def __len__(self): return 3\n    def __getitem__(self, idx): return idx * 10\ns = Seq()\nprint(len(s), s[2])"
+    "source": "class Seq:\n    def __len__(self): return 3\n    def __getitem__(self, idx): return idx * 10\ns = Seq()\nprint(len(s), s[2])",
+    "mode": "positive",
+    "grammar_rules": [
+      "class_def",
+      "function_def"
+    ]
   },
   {
     "id": "datamodel_dunder_str_repr",
     "category": "datamodel",
-    "source": "class P:\n    def __str__(self): return 'str_p'\n    def __repr__(self): return 'repr_p'\np = P()\nprint(str(p), repr(p))"
+    "source": "class P:\n    def __str__(self): return 'str_p'\n    def __repr__(self): return 'repr_p'\np = P()\nprint(str(p), repr(p))",
+    "mode": "positive",
+    "grammar_rules": [
+      "class_def",
+      "function_def"
+    ]
   },
   {
     "id": "datamodel_dunder_call",
     "category": "datamodel",
-    "source": "class C:\n    def __call__(self, x): return x * 3\nprint(C()(7))"
+    "source": "class C:\n    def __call__(self, x): return x * 3\nprint(C()(7))",
+    "mode": "positive",
+    "grammar_rules": [
+      "class_def",
+      "function_def"
+    ]
   },
   {
     "id": "datamodel_dunder_contains",
     "category": "datamodel",
-    "source": "class Cont:\n    def __contains__(self, item): return item == 42\nprint(42 in Cont(), 0 in Cont())"
+    "source": "class Cont:\n    def __contains__(self, item): return item == 42\nprint(42 in Cont(), 0 in Cont())",
+    "mode": "positive",
+    "grammar_rules": [
+      "class_def",
+      "function_def"
+    ]
   },
   {
     "id": "datamodel_hash_equality",
     "category": "datamodel",
-    "source": "class K:\n    def __eq__(self, o): return True\n    def __hash__(self): return 42\nd = {K(): 'val'}\nprint(d.get(K()))"
+    "source": "class K:\n    def __eq__(self, o): return True\n    def __hash__(self): return 42\nd = {K(): 'val'}\nprint(d.get(K()))",
+    "mode": "positive",
+    "grammar_rules": [
+      "class_def",
+      "function_def"
+    ]
   },
   {
     "id": "datamodel_mro_inheritance",
     "category": "datamodel",
-    "source": "class A: pass\nclass B(A): pass\nprint([c.__name__ for c in B.__mro__[:2]])"
+    "source": "class A: pass\nclass B(A): pass\nprint([c.__name__ for c in B.__mro__[:2]])",
+    "mode": "positive",
+    "grammar_rules": [
+      "class_def"
+    ]
   },
   {
     "id": "datamodel_property_getter_setter",
     "category": "datamodel",
-    "source": "class Box:\n    def __init__(self): self._v = 0\n    @property\n    def v(self): return self._v\n    @v.setter\n    def v(self, val): self._v = val\nb = Box()\nb.v = 42\nprint(b.v)"
+    "source": "class Box:\n    def __init__(self): self._v = 0\n    @property\n    def v(self): return self._v\n    @v.setter\n    def v(self, val): self._v = val\nb = Box()\nb.v = 42\nprint(b.v)",
+    "mode": "positive",
+    "grammar_rules": [
+      "class_def",
+      "function_def"
+    ]
   },
   {
     "id": "rudy_specific_nullish",
     "category": "strict_dialect",
-    "source": "print(None ?? 7)"
+    "source": "print(None ?? 7)",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "expression"
+    ]
   },
   {
     "id": "rudy_specific_pipeline",
     "category": "strict_dialect",
-    "source": "print(3 |> int)"
+    "source": "print(3 |> int)",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "expression"
+    ]
   },
   {
     "id": "rudy_specific_nullish_assign",
     "category": "strict_dialect",
-    "source": "x = None\nx ??= 5\nprint(x)"
+    "source": "x = None\nx ??= 5\nprint(x)",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "assignment"
+    ]
   },
   {
     "id": "rudy_specific_optional_chaining",
     "category": "strict_dialect",
-    "source": "x = None\nprint(x?.y)"
+    "source": "x = None\nprint(x?.y)",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "primary"
+    ]
   },
   {
     "id": "rudy_specific_arrow_func",
     "category": "strict_dialect",
-    "source": "f = x => x * 2\nprint(f(5))"
+    "source": "f = x => x * 2\nprint(f(5))",
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "grammar_rules": [
+      "lambdef"
+    ]
   },
   {
     "id": "python_315_comprehension_unpacking",
     "category": "python_315",
-    "source": "print([*range(3), 99])"
+    "source": "print([*range(3), 99])",
+    "mode": "positive",
+    "grammar_rules": [
+      "call"
+    ]
   },
   {
     "id": "python_315_frozendict",
     "category": "python_315",
     "source": "print(type(frozendict()).__name__)",
-    "minimum_oracle_version": "3.15"
+    "minimum_oracle_version": "3.15",
+    "mode": "positive",
+    "grammar_rules": [
+      "call"
+    ]
   },
   {
     "id": "python_315_sentinel",
     "category": "python_315",
     "source": "print(type(sentinel('x')).__name__)",
-    "minimum_oracle_version": "3.15"
+    "minimum_oracle_version": "3.15",
+    "mode": "positive",
+    "grammar_rules": [
+      "call"
+    ]
   },
   {
     "id": "python_315_lazy_import_syntax",
     "category": "python_315",
     "source": "lazy import math\nprint(math.sqrt(16))",
-    "minimum_oracle_version": "3.15"
+    "minimum_oracle_version": "3.15",
+    "mode": "positive",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "grammar_if_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "block",
+      "if_stmt"
+    ],
+    "mode": "positive",
+    "source": "if 1:\n    print('if_ok')"
+  },
+  {
+    "id": "grammar_while_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "assignment",
+      "while_stmt"
+    ],
+    "mode": "positive",
+    "source": "i = 0\nwhile i < 3:\n    i += 1\nprint(i)"
+  },
+  {
+    "id": "grammar_for_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "augassign",
+      "for_stmt"
+    ],
+    "mode": "positive",
+    "source": "s = 0\nfor x in [1, 2, 3]:\n    s += x\nprint(s)"
+  },
+  {
+    "id": "grammar_try_finally_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "finally_block",
+      "try_stmt"
+    ],
+    "mode": "positive",
+    "source": "try:\n    print('try_body')\nfinally:\n    print('finally_body')"
+  },
+  {
+    "id": "grammar_with_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "with_item",
+      "with_stmt"
+    ],
+    "mode": "positive",
+    "source": "class C:\n    def __enter__(self):\n        return 'ctx'\n    def __exit__(self, *a):\n        pass\nwith C() as x:\n    print(x)"
+  },
+  {
+    "id": "grammar_class_def",
+    "category": "grammar",
+    "grammar_rules": [
+      "class_def"
+    ],
+    "mode": "positive",
+    "source": "class Greeter:\n    greeting = 'hello'\nprint(Greeter.greeting)"
+  },
+  {
+    "id": "grammar_function_def",
+    "category": "grammar",
+    "grammar_rules": [
+      "function_def",
+      "return_stmt"
+    ],
+    "mode": "positive",
+    "source": "def add(x, y=10):\n    return x + y\nprint(add(5))"
+  },
+  {
+    "id": "grammar_pass_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "pass_stmt"
+    ],
+    "mode": "positive",
+    "source": "def noop():\n    pass\nnoop()\nprint('pass_ok')"
+  },
+  {
+    "id": "grammar_assert_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "assert_stmt"
+    ],
+    "mode": "positive",
+    "source": "assert 1 == 1\nprint('assert_ok')"
+  },
+  {
+    "id": "grammar_del_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "del_stmt"
+    ],
+    "mode": "positive",
+    "source": "d = {'a': 1}\ndel d['a']\nprint(len(d))"
+  },
+  {
+    "id": "grammar_global_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "global_stmt"
+    ],
+    "mode": "positive",
+    "source": "g = 1\ndef modify():\n    global g\n    g = 99\nmodify()\nprint(g)"
+  },
+  {
+    "id": "grammar_nonlocal_stmt",
+    "category": "grammar",
+    "grammar_rules": [
+      "nonlocal_stmt"
+    ],
+    "mode": "positive",
+    "source": "def outer():\n    x = 1\n    def inner():\n        nonlocal x\n        x = 2\n    inner()\n    return x\nprint(outer())"
+  },
+  {
+    "id": "grammar_if_expression",
+    "category": "grammar",
+    "grammar_rules": [
+      "if_expression"
+    ],
+    "mode": "positive",
+    "source": "print('a' if 1 < 2 else 'b')"
+  },
+  {
+    "id": "grammar_shift_expr",
+    "category": "grammar",
+    "grammar_rules": [
+      "shift_expr"
+    ],
+    "mode": "positive",
+    "source": "print(1 << 4, 32 >> 2)"
+  },
+  {
+    "id": "grammar_bitwise_ops",
+    "category": "grammar",
+    "grammar_rules": [
+      "bitwise_and",
+      "bitwise_or",
+      "bitwise_xor"
+    ],
+    "mode": "positive",
+    "source": "print(0b1100 & 0b1010, 0b1100 | 0b1010, 0b1100 ^ 0b1010)"
+  },
+  {
+    "id": "grammar_slice_step",
+    "category": "grammar",
+    "grammar_rules": [
+      "slice",
+      "slices"
+    ],
+    "mode": "positive",
+    "source": "print([0, 1, 2, 3, 4][1:4:2])"
+  },
+  {
+    "id": "grammar_negative_invalid_del",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_del_stmt"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "del 123"
+  },
+  {
+    "id": "grammar_negative_invalid_raise_from",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_raise_stmt"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "raise 1 from"
+  },
+  {
+    "id": "grammar_negative_invalid_comprehension",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_comprehension"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "[x for x in]"
+  },
+  {
+    "id": "grammar_negative_invalid_if_expr",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_if_expression"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "1 if 2"
+  },
+  {
+    "id": "grammar_negative_invalid_arguments",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_arguments"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "def f(a, b): pass\nf(a=1, 2)"
+  },
+  {
+    "id": "grammar_negative_invalid_parameters",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_parameters"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "def f(a=1, b): pass"
+  },
+  {
+    "id": "grammar_negative_invalid_assert",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_assert_stmt"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "assert"
   }
 ]

@@ -1,14 +1,14 @@
 # Rudy Native versus CPython 3.15.2 — M0 Discrepancy Ledger
 
 **Status: OPEN / M0 PARTIAL; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 97 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 57
-- **FAIL:** 40
+**Test Execution:** 120 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 78
+- **FAIL:** 42
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 16 P0 blockers, 20 P1 major semantic gaps, 4 P2 diagnostic gaps.
+**Deficit Triage:** 17 P0 blockers, 21 P1 major semantic gaps, 4 P2 diagnostic gaps.
 
 ## P0 Discrepancies — Core Language Blockers
 
@@ -32,6 +32,7 @@ P0 discrepancies directly violate fundamental Python language invariants (numeri
 | `rudy_specific_nullish_assign` | strict_dialect | `SyntaxError` | `5` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
 | `rudy_specific_optional_chaining` | strict_dialect | `SyntaxError` | `None` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
 | `rudy_specific_arrow_func` | strict_dialect | `SyntaxError` | `10` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
+| `grammar_negative_invalid_parameters` | grammar | `SyntaxError` | `` | M1 (SyntaxError Diagnostics) | rudy_failed_to_raise_SyntaxError |
 
 ## P1 Discrepancies — Major Standard Semantics
 
@@ -59,6 +60,7 @@ P1 discrepancies involve missing builtin types, iterator protocols, object model
 | `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | rudy_raised_unexpected_NameError |
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | rudy_raised_unexpected_NameError |
 | `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | rudy_raised_unexpected_NameError |
+| `grammar_negative_invalid_arguments` | grammar | `SyntaxError` | `RuntimeError (65)` | M1 (SyntaxError Diagnostics) | exception_mismatch_SyntaxError_vs_RuntimeError |
 
 ## P2 Discrepancies — Diagnostic & Edge Semantics
 
@@ -73,7 +75,7 @@ P2 discrepancies include exception subclassing nuances (IndentationError vs Synt
 
 ## Remediation Roadmaps by Milestone
 
-- **M1 (Strict Grammar & Diagnostics):** Enforce strict Python mode rejecting `??`, `|>`, `?.`, `??=`, `=>`; eliminate compiler crash on `yield` outside function; classify SyntaxError vs RuntimeError.
+- **M1 (Strict Grammar & Diagnostics):** Enforce strict Python mode rejecting `??`, `|>`, `?.`, `??=`, `=>`; eliminate compiler crash on `yield` outside function; classify SyntaxError vs RuntimeError; reject invalid parameter ordering (`def f(a=1, b): pass`).
 - **M2 (BigInt, Numeric & Unicode):** Introduce arbitrary precision integer heap allocation; support Python bool-as-int; UTF-8 codepoint indexing and length; Unicode identifier parsing.
 - **M3 (Object Model & Dunders):** Dict key hashing equivalence (`hash(True) == hash(1)`); implement `__str__`, `__repr__`, `__mro__`; set bitwise operators (`|`, `&`).
 - **M4 (Scopes & Exceptions):** UnboundLocalError detection for local assignment after read; exception attribute propagation.

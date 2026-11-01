@@ -93,32 +93,33 @@ At planning time, existing branch HEAD is 7ecf770; preserve unrelated src/stdlib
 ## 4. M0 — Pinned CPython oracle and complete gap inventory (P0)
 
 **Deliverables & M0 Batch Status:**
-- `docs/python-compat/python-3152-compatibility-matrix.json` (149 CPython 3.15.2 builtins with exact signatures, 296 stdlib modules, 71 builtin modules)
-- `docs/python-compat/python-3152-grammar-rule-inventory.json` (278 PEG rules, 686 production alternatives from official v3.15.2 python.gram, SHA256 `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`)
-- `docs/python-compat/semantic-gap-ledger.md` (16 P0 blockers, 20 P1 gaps, 4 P2 gaps triaged with exact stdout/stderr differentials)
-- `tools/python_compat/differential_runner.py` (hardened differential runner, comprehensive exception taxonomy, crash exit-code detection, duration telemetry, native-only backend enforcement)
-- `tools/python_compat/compat_matrix.py` (official oracle probe for callable signatures and stdlib exports with side-effect stdout suppression)
-- `tools/python_compat/grammar_inventory.py` (production-level PEG grammar parser and test linkage)
-- `tests/python_compat/cases.json` (97 verified differential test cases across grammar, numeric, builtins, scopes, exceptions, datamodel, iteration, unicode, 3.15 features, and strict dialect)
-- `tests/python_compat/test_framework.py` (8 unit tests for differential runner, classifier, version gate, and evaluation matrix)
+- `docs/python-compat/python-3152-compatibility-matrix.json` (149 CPython 3.15.2 builtins, 53 inspectable signatures, 91 non-introspectable with documented limitations; 296 stdlib modules, 268 importable, 7,854 public members, 3,309 inspectable signatures, 925 non-introspectable, import side effects safely isolated)
+- `docs/python-compat/python-3152-grammar-rule-inventory.json` (278 PEG rules, 686 production alternatives from official v3.15.2 python.gram, SHA256 `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`; explicit coverage metrics: 63/278 rules [22.66%] tested by manifest cases, 215 unverified rules)
+- `docs/python-compat/semantic-gap-ledger.md` (17 P0 blockers, 21 P1 gaps, 4 P2 gaps triaged with exact stdout/stderr differentials)
+- `tools/python_compat/differential_runner.py` (hardened differential runner, comprehensive exception taxonomy, crash/assertion/signal detection, false-PASS defense on positive test cases, native-only backend verification, duration telemetry)
+- `tools/python_compat/compat_matrix.py` (official oracle probe for per-member callable signatures and stdlib exports with complete side-effect isolation and platform reporting)
+- `tools/python_compat/grammar_inventory.py` (production-level PEG grammar parser, rule-boundary validation, and explicit manifest coverage metrics)
+- `tests/python_compat/cases.json` (120 verified differential test cases across grammar, numeric, builtins, scopes, exceptions, datamodel, iteration, unicode, 3.15 features, and strict dialect with explicit mode and grammar rule linkage)
+- `tests/python_compat/test_framework.py` (13 unit tests for differential runner, classifier, crash detection, false-PASS defense, output truncation, version gate, and evaluation matrix)
 - `docs/audits/2026-11-01-rudy-python-3152-m0-baseline-audit.md` (audit report with oracle SHA256 `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`, Rudy SHA256 `8717da4a6c236bb2cdc23ce8fe6bc8169f63fd04c17661fee14f5b19dfeeee22`)
-- `docs/audits/python-compat-m0-baseline.json` (machine-readable baseline evidence)
+- `docs/audits/python-compat-m0-baseline.json` (machine-readable baseline evidence for all 120 cases)
 
 **M0 Differential Test Results:**
-- Total cases executed: 97
-- PASS: 57
-- FAIL: 40
+- Total cases executed: 120
+- PASS: 78
+- FAIL: 42
 - UNSUPPORTED: 0
 - TIMEOUT: 0
 - SKIPPED: 0
-- Bridge status: Disabled (native Rudy CLI only)
+- Bridge status: Disabled (native Rudy CLI only; bridge contamination actively guarded)
 
 **G0 Decision:** **G0 NO-GO / M0 PARTIAL**
-Oracle is reproducible and pinned; grammar production inventory is complete; builtin/stdlib signatures are inventoried; differential harness is hardened; 40 semantic discrepancies are triaged. Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to M1 full certification until G0 blockers (compiler crash on orphan yield, strict Python mode boundary) are remediated.
+Oracle is reproducible and pinned; grammar production inventory is complete; builtin/stdlib signatures are inventoried across 7,854 public members; differential harness is hardened with false-PASS defense; 42 semantic discrepancies are triaged into an issue/priority table (17 P0, 21 P1, 4 P2). Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to M1 full certification until G0 blockers (compiler crash on orphan yield, strict Python mode boundary, invalid parameter ordering) are remediated.
 
 **Next Immediate Batch:** Smallest blocker resolution:
 1. Fix compiler crash on top-level `yield` (`grammar_negative_yield_outside_func`).
 2. Implement strict dialect flag (`--python`) to reject Rudy-specific operators in Python mode.
+3. Reject invalid parameter ordering in function definitions (`grammar_negative_invalid_parameters`).
 
 ## 5. M1 — Strict Python 3.15.2 grammar and diagnostics (P0)
 
@@ -332,13 +333,16 @@ At plan creation, preexisting tracked change **src/stdlib/builtin_stdlib_io.c**,
 
 ## M0 implementation checkpoint — 2026-11-01
 
-**Status: PARTIAL / NO-GO (first M0 batch implemented; remainder pending).**
+**Status: PARTIAL / NO-GO (M0 gap-closure batch completed; remainder pending G0 remediation).**
 
-- Downloaded official CPython 3.15.2 embeddable Windows binary to TEMP without system installation. Archive SHA-256 was verified against Python.org: d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62.
-- Implemented native Rudy vs exact CPython subprocess differential runner, timeout/output bounds, fail-closed version guard, case manifest, SHA-256 artifact evidence and honest PASS/FAIL/SKIPPED classification.
-- Ran 24 exact-oracle cases: **13 PASS, 11 FAIL, 0 timeout**. This narrow corpus is NOT an overall Python compatibility score.
-- Inventoried 105 Rudy lexer tokens, 153 VM opcode names, 53 core native builtin registrations; imported 149 CPython builtin names, 296 stdlib module names and 278 grammar production names. Presence does not mean compatibility; inventory remains UNVERIFIED.
-- Established M0 discrepancy ledger, machine-readable baseline and audit; no native interpreter code modified.
-- Remaining G0 blockers: detailed public-API inventory, positive/negative cases for grammar rules, independent review, JIT/GC/platform matrix and full Rudy regression on final source.
+- Pinned official CPython 3.15.2 embeddable Windows binary to TEMP without system installation. Archive SHA-256 verified against Python.org: `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`.
+- Implemented native Rudy vs exact CPython subprocess differential runner with false-PASS defense, crash/signal/assertion detection, output bounds, fail-closed version guard, explicit `mode` and `grammar_rules` linkage, SHA-256 artifact evidence, and honest PASS/FAIL/SKIPPED classification.
+- Expanded differential test suite from initial 24-case scratch and 97-case intermediate to **120 exact-oracle cases: 78 PASS, 42 FAIL, 0 UNSUPPORTED, 0 TIMEOUT, 0 SKIPPED**.
+- Discrepancy triage: **17 P0 blockers, 21 P1 major semantic gaps, 4 P2 diagnostic gaps**.
+- Production-level PEG grammar inventory: 278 rules, 686 production alternatives from official v3.15.2 `python.gram` (SHA-256 `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`). Explicit coverage metric: 63/278 rules (22.66%) covered; remaining 215 rules remain UNVERIFIED.
+- Standard library and builtins inventory: 149 builtins (53 inspectable, 91 non-introspectable with documented limitations); 296 stdlib modules (268 importable, 7,854 public members, 3,309 inspectable signatures, 925 non-introspectable, import side effects safely isolated).
+- Framework unit tests: 13 unit tests in `test_framework.py` passing cleanly (0.92s).
+- Remaining G0 blockers: compiler crash on orphan yield (exit code 139), strict Python mode flag rejection of Rudy-specific operators (`??`, `|>`, `?.`, `??=`, `=>`), invalid parameter ordering, arbitrary precision integers, booleans as integer subtypes, Unicode codepoints, lazy iterators (`zip`, `enumerate`, `iter`/`next`), and Python 3.15 features (`frozendict`, `sentinel`, `lazy import`).
+- Source compiler yield crash remains documented blocker and is NOT touched in this scoped M0 job to preserve concurrent LFM3 job integrity.
 
 Next batch after G0 review: strict Python syntax mode and BigInt/object model work with direct differential regression proof.

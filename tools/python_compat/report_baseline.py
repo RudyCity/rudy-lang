@@ -29,6 +29,7 @@ P0_CASES = {
     "rudy_specific_arrow_func",
     "grammar_negative_yield_outside_func",
     "scope_negative_unbound_local",
+    "grammar_negative_invalid_parameters",
 }
 
 P1_CASES = {
@@ -43,6 +44,7 @@ P1_CASES = {
     "grammar_set_comprehension",
     "grammar_lambda_multi_args",
     "grammar_type_alias_stmt",
+    "grammar_negative_invalid_arguments",
     "builtin_isinstance_subclass",
     "builtin_divmod",
     "builtin_id_identity",
@@ -76,6 +78,8 @@ TARGET_MILESTONES = {
     "grammar_negative_break_outside_loop": "M1 (SyntaxError Diagnostics)",
     "grammar_negative_continue_outside_loop": "M1 (SyntaxError Diagnostics)",
     "grammar_negative_return_outside_func": "M1 (SyntaxError Diagnostics)",
+    "grammar_negative_invalid_arguments": "M1 (SyntaxError Diagnostics)",
+    "grammar_negative_invalid_parameters": "M1 (SyntaxError Diagnostics)",
     "grammar_set_comprehension": "M1/M3 (Set Comprehensions)",
     "grammar_lambda_multi_args": "M1/M4 (Lambda Default Arguments)",
     "grammar_type_alias_stmt": "M1/M9 (Type Alias Statements PEP 695)",
@@ -111,7 +115,7 @@ def main() -> None:
     if not s["oracle_exact"] or s["oracle"]["version"] != "3.15.2":
         raise SystemExit("Versioned baseline must use exact pinned CPython 3.15.2 oracle")
 
-    bad = [r for r in s["cases"] if r["status"] == "FAIL"]
+    bad = [r for r in s["cases"] if r["status"] in ("FAIL", "TIMEOUT", "UNSUPPORTED")]
     p0_list = [r for r in bad if r["id"] in P0_CASES]
     p1_list = [r for r in bad if r["id"] in P1_CASES]
     p2_list = [r for r in bad if r["id"] not in P0_CASES and r["id"] not in P1_CASES]
@@ -182,7 +186,7 @@ def main() -> None:
         "",
         "## Remediation Roadmaps by Milestone",
         "",
-        "- **M1 (Strict Grammar & Diagnostics):** Enforce strict Python mode rejecting `??`, `|>`, `?.`, `??=`, `=>`; eliminate compiler crash on `yield` outside function; classify SyntaxError vs RuntimeError.",
+        "- **M1 (Strict Grammar & Diagnostics):** Enforce strict Python mode rejecting `??`, `|>`, `?.`, `??=`, `=>`; eliminate compiler crash on `yield` outside function; classify SyntaxError vs RuntimeError; reject invalid parameter ordering (`def f(a=1, b): pass`).",
         "- **M2 (BigInt, Numeric & Unicode):** Introduce arbitrary precision integer heap allocation; support Python bool-as-int; UTF-8 codepoint indexing and length; Unicode identifier parsing.",
         "- **M3 (Object Model & Dunders):** Dict key hashing equivalence (`hash(True) == hash(1)`); implement `__str__`, `__repr__`, `__mro__`; set bitwise operators (`|`, `&`).",
         "- **M4 (Scopes & Exceptions):** UnboundLocalError detection for local assignment after read; exception attribute propagation.",
@@ -200,15 +204,24 @@ def main() -> None:
     opcode_count = i.get("bytecode_opcodes", {}).get("count", 0)
     builtin_core_count = i.get("registered_global_builtins", {}).get("count", 0)
     builtins_total = m.get("summary", {}).get("builtins_total", 149)
+    builtins_insp = m.get("summary", {}).get("builtins_inspectable", 53)
+    builtins_non_insp = m.get("summary", {}).get("builtins_non_introspectable", 91)
     stdlib_total = m.get("summary", {}).get("stdlib_modules_total", 296)
+    stdlib_importable = m.get("summary", {}).get("stdlib_modules_importable", 268)
+    stdlib_members = m.get("summary", {}).get("stdlib_members_total", 7854)
+    stdlib_insp = m.get("summary", {}).get("stdlib_inspectable_signatures", 3309)
+    stdlib_non_insp = m.get("summary", {}).get("stdlib_non_introspectable_signatures", 925)
     rules_total = g.get("rule_count", 278)
     alts_total = g.get("total_alternatives", 686)
+    cov_metrics = g.get("coverage_metrics", {})
+    rules_tested = cov_metrics.get("tested_rules_count", 63)
+    rules_cov_pct = cov_metrics.get("coverage_percentage", 22.66)
 
     audit_text = [
         "# M0 Audit — CPython 3.15.2 versus Rudy Native",
         "",
         "**Date:** 2026-11-01 (Asia/Jakarta)",
-        "**Decision:** M0 PARTIAL / G0 NO-GO (Full conformance not yet certified; 40 active semantic gaps).",
+        f"**Decision:** M0 PARTIAL / G0 NO-GO (Full conformance not yet certified; {s['counts']['FAIL']} active semantic gaps).",
         "",
         f"- **Oracle Binary:** CPython {s['oracle']['version']} at `{s['oracle']['executable']}`",
         f"- **Oracle Binary SHA256:** `{s['oracle_sha256']}`",
@@ -225,8 +238,9 @@ def main() -> None:
         "## Production & Inventory Scope",
         "",
         f"- **CPython PEG Grammar Productions:** {rules_total} rules, {alts_total} production alternatives (Source SHA256: `{g.get('source_sha256', 'unknown')}`)",
-        f"- **CPython Builtin API Signatures:** {builtins_total} builtins inventoried with exact callable signatures, parameter specs, kinds, and docs",
-        f"- **CPython Standard Library Modules:** {stdlib_total} modules mapped (`{m.get('summary', {}).get('stdlib_modules_importable', 270)}` importable in isolated embed, `{m.get('summary', {}).get('stdlib_modules_builtin', 71)}` compiled builtins)",
+        f"- **Grammar Rule Coverage:** {rules_tested}/{rules_total} rules ({rules_cov_pct}%) tested by differential manifest ({rules_total - rules_tested} unverified)",
+        f"- **CPython Builtin API Signatures:** {builtins_total} builtins inventoried ({builtins_insp} inspectable callable signatures, {builtins_non_insp} non-introspectable builtins/types with documented limitations)",
+        f"- **CPython Standard Library Modules:** {stdlib_total} modules mapped (`{stdlib_importable}` importable in isolated embed, `{stdlib_members}` public members, `{stdlib_insp}` inspectable signatures, `{stdlib_non_insp}` non-introspectable)",
         f"- **Rudy Source Declarations:** {lexer_count} lexer tokens, {opcode_count} bytecode opcodes, {builtin_core_count} registered globals in `builtin_core.c`",
         "",
         "Every inventory entry is UNVERIFIED until individually verified by differential test. Name presence in source is NOT semantic parity.",
@@ -238,9 +252,10 @@ def main() -> None:
         "3. **Unicode Codepoint Indexing (P0):** Rudy strings index by byte offset instead of UTF-8 codepoints. Multi-byte characters (emoji, accented characters) return corrupted or partial bytes.",
         "4. **Strict Dialect Boundaries (P0):** Rudy currently permits non-Python syntax (`??`, `|>`, `?.`, `??=`, `=>`) unconditionally. In strict Python mode, these must raise `SyntaxError`.",
         "5. **Compiler Crash on Orphan `yield` (P0):** Top-level `yield` outside function causes compiler assertion failure / segfault (exit code 139) instead of clean `SyntaxError`.",
-        "6. **Eager Iterator Materialization (P1):** Builtins `zip()` and `enumerate()` eagerly materialize into lists rather than returning lazy iterator instances.",
-        "7. **Missing Iterator Protocols (P1):** Builtin `iter()` and `next()` functions and `StopIteration` exception propagation are incomplete.",
-        "8. **Missing Python 3.15 Features (P1):** `frozendict` (PEP 814), `sentinel` (PEP 661), and `lazy import` (PEP 810) are not yet implemented.",
+        "6. **Invalid Parameter Ordering (P0):** Function definition with non-default parameter after default parameter (`def f(a=1, b): pass`) compiles without raising `SyntaxError`.",
+        "7. **Eager Iterator Materialization (P1):** Builtins `zip()` and `enumerate()` eagerly materialize into lists rather than returning lazy iterator instances.",
+        "8. **Missing Iterator Protocols (P1):** Builtin `iter()` and `next()` functions and `StopIteration` exception propagation are incomplete.",
+        "9. **Missing Python 3.15 Features (P1):** `frozendict` (PEP 814), `sentinel` (PEP 661), and `lazy import` (PEP 810) are not yet implemented.",
         "",
         "## Evidence & Artifacts",
         "",
@@ -252,9 +267,10 @@ def main() -> None:
         "",
         "## Next Batch Recommendation",
         "",
-        "Since G0 certification is NO-GO (40 discrepancies remaining), M1 must NOT be certified prematurely. The smallest next blocker batch is:",
+        f"Since G0 certification is NO-GO ({s['counts']['FAIL']} discrepancies remaining), M1 must NOT be certified prematurely. The smallest next blocker batch is:",
         "1. **Remediate compiler crash on orphan yield** (`grammar_negative_yield_outside_func`) to ensure compiler robustness.",
         "2. **Implement strict dialect flag** (`--python`) to reject Rudy-specific operators in Python mode.",
+        "3. **Remediate invalid parameter order compilation** (`grammar_negative_invalid_parameters`).",
         "",
         "No C source files were altered in M0. All dirty files in the workspace were preserved.",
         "",
