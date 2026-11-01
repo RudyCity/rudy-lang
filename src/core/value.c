@@ -37,6 +37,20 @@ bool valuesEqual(Value a, Value b) {
         if (IS_NUMBER(a) && IS_NUMBER(b)) {
             return AS_NUMBER(a) == AS_NUMBER(b);
         }
+        // Cross bool-int / bool-float comparison in Python numeric semantics:
+        // True == 1, True == 1.0, False == 0, False == 0.0
+        if (IS_BOOL(a) && IS_INT(b)) {
+            return (int64_t)(AS_BOOL(a) ? 1 : 0) == AS_INT(b);
+        }
+        if (IS_INT(a) && IS_BOOL(b)) {
+            return AS_INT(a) == (int64_t)(AS_BOOL(b) ? 1 : 0);
+        }
+        if (IS_BOOL(a) && IS_FLOAT(b)) {
+            return (double)(AS_BOOL(a) ? 1.0 : 0.0) == AS_FLOAT(b);
+        }
+        if (IS_FLOAT(a) && IS_BOOL(b)) {
+            return AS_FLOAT(a) == (double)(AS_BOOL(b) ? 1.0 : 0.0);
+        }
         return false;
     }
 

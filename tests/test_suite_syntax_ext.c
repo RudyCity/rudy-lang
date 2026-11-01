@@ -276,7 +276,7 @@ void testSyntaxFundamentalsAndStdlibExtSuite(void) {
         "# 23. bin, oct, hex, divmod, pow\n"
         "if bin(10) != '0b1010' or oct(10) != '0o12' or hex(255) != '0xff':\n"
         "    raise 'FAIL: bin/oct/hex'\n"
-        "if divmod(17, 5) != [3, 2]:\n"
+        "if divmod(17, 5) != (3, 2):\n"
         "    raise 'FAIL: divmod'\n"
         "if pow(2, 10) != 1024 or pow(2, 10, 1000) != 24:\n"
         "    raise 'FAIL: pow with modular arithmetic'\n"

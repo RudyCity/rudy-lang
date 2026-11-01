@@ -312,32 +312,82 @@ static bool isSubclassInternal(ObjClass* sub, ObjClass* sup) {
     return false;
 }
 
+static const char* getReflectTypeName(Value v) {
+    if (IS_CLASS(v)) {
+        ObjClass* c = AS_CLASS(v);
+        return c->name ? objStringChars(c->name) : "";
+    }
+    if (IS_NATIVE(v)) {
+        ObjNative* n = AS_NATIVE(v);
+        return n->name ? objStringChars(n->name) : "";
+    }
+    if (IS_STRING(v)) {
+        return AS_CSTRING(v);
+    }
+    return NULL;
+}
+
+static bool checkSingleSubclass(Value subVal, Value supVal) {
+    if (IS_CLASS(subVal) && IS_CLASS(supVal)) {
+        return isSubclassInternal(AS_CLASS(subVal), AS_CLASS(supVal));
+    }
+    const char* subName = getReflectTypeName(subVal);
+    const char* supName = getReflectTypeName(supVal);
+    if (subName == NULL || supName == NULL) return false;
+
+    if (strcmp(subName, supName) == 0) return true;
+    if (strcmp(supName, "object") == 0) return true;
+    if (strcmp(subName, "bool") == 0 && strcmp(supName, "int") == 0) return true;
+    return false;
+}
+
+static bool checkSubclassArg2(Value subVal, Value supVal, bool* validArg2) {
+    if (IS_TUPLE(supVal)) {
+        ObjTuple* tup = AS_TUPLE(supVal);
+        for (int i = 0; i < tup->items.count; i++) {
+            bool valid = false;
+            if (checkSubclassArg2(subVal, tup->items.values[i], &valid)) return true;
+            if (!valid) { *validArg2 = false; return false; }
+        }
+        *validArg2 = true;
+        return false;
+    }
+    if (IS_LIST(supVal)) {
+        ObjList* list = AS_LIST(supVal);
+        for (int i = 0; i < list->items.count; i++) {
+            bool valid = false;
+            if (checkSubclassArg2(subVal, list->items.values[i], &valid)) return true;
+            if (!valid) { *validArg2 = false; return false; }
+        }
+        *validArg2 = true;
+        return false;
+    }
+    const char* supName = getReflectTypeName(supVal);
+    if (supName == NULL && !IS_CLASS(supVal)) {
+        *validArg2 = false;
+        return false;
+    }
+    *validArg2 = true;
+    return checkSingleSubclass(subVal, supVal);
+}
+
 static Value builtinIssubclass(int argCount, Value* args) {
     if (argCount < 2) {
         runtimeError("issubclass() expected 2 arguments.");
         return NONE_VAL;
     }
-    if (!IS_CLASS(args[0])) {
-        runtimeError("issubclass() arg 1 must be a class.");
+    const char* subName = getReflectTypeName(args[0]);
+    if (!IS_CLASS(args[0]) && subName == NULL) {
+        runtimeError("TypeError: issubclass() arg 1 must be a class.");
         return NONE_VAL;
     }
-    ObjClass* sub = AS_CLASS(args[0]);
-    if (IS_CLASS(args[1])) {
-        return BOOL_VAL(isSubclassInternal(sub, AS_CLASS(args[1])));
+    bool validArg2 = true;
+    bool res = checkSubclassArg2(args[0], args[1], &validArg2);
+    if (!validArg2) {
+        runtimeError("TypeError: issubclass() arg 2 must be a class, a tuple of classes, or a union.");
+        return NONE_VAL;
     }
-    if (IS_LIST(args[1])) {
-        ObjList* list = AS_LIST(args[1]);
-        for (int i = 0; i < list->items.count; i++) {
-            if (IS_CLASS(list->items.values[i])) {
-                if (isSubclassInternal(sub, AS_CLASS(list->items.values[i]))) {
-                    return BOOL_VAL(true);
-                }
-            }
-        }
-        return BOOL_VAL(false);
-    }
-    runtimeError("issubclass() arg 2 must be a class or list of classes.");
-    return NONE_VAL;
+    return BOOL_VAL(res);
 }
 
 static Value builtinId(int argCount, Value* args) {
@@ -361,7 +411,19 @@ static Value builtinHash(int argCount, Value* args) {
     Value v = args[0];
     if (IS_STRING(v)) return INT_VAL((int64_t)objStringHash(AS_STRING(v)));
     if (IS_INT(v)) return INT_VAL(AS_INT(v));
-    if (IS_FLOAT(v)) return INT_VAL((int64_t)AS_FLOAT(v));
+    if (IS_FLOAT(v)) {
+        double d = AS_FLOAT(v);
+        if (floor(d) == d && d >= (double)INT64_MIN && d <= (double)INT64_MAX) {
+            return INT_VAL((int64_t)d);
+        }
+        union { double d; uint64_t u; } u;
+        u.d = d;
+        uint64_t bits = u.u;
+        bits = (bits ^ (bits >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+        bits = (bits ^ (bits >> 27)) * UINT64_C(0x94d049bb133111eb);
+        bits = bits ^ (bits >> 31);
+        return INT_VAL((int64_t)bits);
+    }
     if (IS_BOOL(v)) return INT_VAL(AS_BOOL(v) ? 1 : 0);
     if (IS_NONE(v)) return INT_VAL(0);
     if (IS_LIST(v)) {
@@ -556,47 +618,7 @@ static Value builtinHex(int argCount, Value* args) {
     return OBJ_VAL(copyString(buf, idx));
 }
 
-static Value builtinDivmod(int argCount, Value* args) {
-    if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
-        runtimeError("divmod() requires two numeric arguments.");
-        return NONE_VAL;
-    }
-    if (IS_INT(args[0]) && IS_INT(args[1])) {
-        int64_t a = AS_INT(args[0]);
-        int64_t b = AS_INT(args[1]);
-        if (b == 0) {
-            runtimeError("ZeroDivisionError: integer division or modulo by zero");
-            return NONE_VAL;
-        }
-        int64_t q = a / b;
-        int64_t r = a % b;
-        if ((r != 0) && ((r < 0) != (b < 0))) {
-            q--;
-            r += b;
-        }
-        ObjList* res = newList();
-        push(OBJ_VAL(res));
-        listAppend(res, INT_VAL(q));
-        listAppend(res, INT_VAL(r));
-        pop();
-        return OBJ_VAL(res);
-    } else {
-        double a = AS_NUMBER(args[0]);
-        double b = AS_NUMBER(args[1]);
-        if (b == 0.0) {
-            runtimeError("ZeroDivisionError: float division by zero");
-            return NONE_VAL;
-        }
-        double q = floor(a / b);
-        double r = a - (q * b);
-        ObjList* res = newList();
-        push(OBJ_VAL(res));
-        listAppend(res, FLOAT_VAL(q));
-        listAppend(res, FLOAT_VAL(r));
-        pop();
-        return OBJ_VAL(res);
-    }
-}
+/* Note: builtinDivmod is canonically implemented and registered in builtin_core.c (returning ObjTuple) */
 
 static Value builtinPow(int argCount, Value* args) {
     if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
@@ -807,7 +829,6 @@ void registerBuiltinReflect(void) {
     defineNative("bin", builtinBin, 1);
     defineNative("oct", builtinOct, 1);
     defineNative("hex", builtinHex, 1);
-    defineNative("divmod", builtinDivmod, 2);
     defineNative("pow", builtinPow, -1);
     defineNative("locals", builtinLocals, 0);
     defineNative("dir", builtinDirExt, -1);

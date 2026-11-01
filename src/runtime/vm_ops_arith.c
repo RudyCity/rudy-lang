@@ -65,10 +65,14 @@ bool vmExecuteGreater(void) {
             return true;
         }
     }
-    if (IS_INT(a) && IS_INT(b)) {
-        push(BOOL_VAL(AS_INT(a) > AS_INT(b)));
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-        push(BOOL_VAL(AS_NUMBER(a) > AS_NUMBER(b)));
+    if ((IS_INT(a) || IS_BOOL(a)) && (IS_INT(b) || IS_BOOL(b))) {
+        int64_t va = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
+        int64_t vb = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
+        push(BOOL_VAL(va > vb));
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b);
+        push(BOOL_VAL(da > db));
     } else if (IS_STRING(a) && IS_STRING(b)) {
         /* KI-13: Python compares strings lexicographically by code point;
          * UTF-8 byte order (strcmp) preserves code-point order. */
@@ -90,10 +94,14 @@ bool vmExecuteGreaterEqual(void) {
             return true;
         }
     }
-    if (IS_INT(a) && IS_INT(b)) {
-        push(BOOL_VAL(AS_INT(a) >= AS_INT(b)));
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-        push(BOOL_VAL(AS_NUMBER(a) >= AS_NUMBER(b)));
+    if ((IS_INT(a) || IS_BOOL(a)) && (IS_INT(b) || IS_BOOL(b))) {
+        int64_t va = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
+        int64_t vb = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
+        push(BOOL_VAL(va >= vb));
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b);
+        push(BOOL_VAL(da >= db));
     } else if (IS_STRING(a) && IS_STRING(b)) {
         /* KI-13: lexicographic <= */
         push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) >= 0));
@@ -114,10 +122,14 @@ bool vmExecuteLess(void) {
             return true;
         }
     }
-    if (IS_INT(a) && IS_INT(b)) {
-        push(BOOL_VAL(AS_INT(a) < AS_INT(b)));
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-        push(BOOL_VAL(AS_NUMBER(a) < AS_NUMBER(b)));
+    if ((IS_INT(a) || IS_BOOL(a)) && (IS_INT(b) || IS_BOOL(b))) {
+        int64_t va = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
+        int64_t vb = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
+        push(BOOL_VAL(va < vb));
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b);
+        push(BOOL_VAL(da < db));
     } else if (IS_STRING(a) && IS_STRING(b)) {
         /* KI-13: lexicographic < */
         push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) < 0));
@@ -138,10 +150,14 @@ bool vmExecuteLessEqual(void) {
             return true;
         }
     }
-    if (IS_INT(a) && IS_INT(b)) {
-        push(BOOL_VAL(AS_INT(a) <= AS_INT(b)));
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-        push(BOOL_VAL(AS_NUMBER(a) <= AS_NUMBER(b)));
+    if ((IS_INT(a) || IS_BOOL(a)) && (IS_INT(b) || IS_BOOL(b))) {
+        int64_t va = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
+        int64_t vb = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
+        push(BOOL_VAL(va <= vb));
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b);
+        push(BOOL_VAL(da <= db));
     } else if (IS_STRING(a) && IS_STRING(b)) {
         /* KI-13: lexicographic <= on the flipped pair */
         push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) <= 0));
@@ -214,9 +230,16 @@ bool vmExecuteAdd(void) {
         vm.stackTop[-2] = OBJ_VAL(allocateComplex(r1 + r2, i1 + i2));
         vm.stackTop--;
         return true;
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+    } else if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+        int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+        int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
         vm.stackTop--;
-        vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b));
+        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)va + (uint64_t)vb));
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (a.as.boolean ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (b.as.boolean ? 1.0 : 0.0) : AS_NUMBER(b);
+        vm.stackTop--;
+        vm.stackTop[-1] = FLOAT_VAL(da + db);
     } else if (IS_STRING(a) && IS_STRING(b)) {
         /* KI-3 (P1-7 full): small results materialize eagerly (flat, identical
            to the historical code); larger results become an immutable cons
@@ -321,13 +344,12 @@ bool vmExecuteSubtract(void) {
         }
     }
 
-    if (a.type == VAL_INT && b.type == VAL_INT) {
+    if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+        int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+        int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
         vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)a.as.integer - (uint64_t)b.as.integer)); /* KI-12: wrap */
+        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)va - (uint64_t)vb));
         return true;
-    } else if (IS_INT(a) && IS_INT(b)) {
-        vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)a.as.integer - (uint64_t)b.as.integer)); /* KI-12: wrap */
     } else if ((IS_COMPLEX(a) && isNumberOrComplex(b)) || (isNumberOrComplex(a) && IS_COMPLEX(b))) {
         double r1, i1, r2, i2;
         getComplex(a, &r1, &i1);
@@ -335,9 +357,11 @@ bool vmExecuteSubtract(void) {
         vm.stackTop[-2] = OBJ_VAL(allocateComplex(r1 - r2, i1 - i2));
         vm.stackTop--;
         return true;
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (a.as.boolean ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (b.as.boolean ? 1.0 : 0.0) : AS_NUMBER(b);
         vm.stackTop--;
-        vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b));
+        vm.stackTop[-1] = FLOAT_VAL(da - db);
     } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
         ObjTensor* res = autogradSub(AS_TENSOR(a), AS_TENSOR(b));
         if (res == NULL) return false;
@@ -388,16 +412,17 @@ bool vmExecuteMultiply(void) {
         }
     }
 
-    if (a.type == VAL_INT && b.type == VAL_INT) {
+    if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+        int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+        int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
         vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)a.as.integer * (uint64_t)b.as.integer)); /* KI-12: wrap */
+        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)va * (uint64_t)vb));
         return true;
-    } else if (IS_INT(a) && IS_INT(b)) {
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (a.as.boolean ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (b.as.boolean ? 1.0 : 0.0) : AS_NUMBER(b);
         vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL((int64_t)((uint64_t)a.as.integer * (uint64_t)b.as.integer)); /* KI-12: wrap */
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-        vm.stackTop--;
-        vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b));
+        vm.stackTop[-1] = FLOAT_VAL(da * db);
     } else if (IS_STRING(a) && IS_INT(b)) {
         ObjString* str = AS_STRING(a);
         int64_t count = AS_INT(b);
@@ -545,12 +570,15 @@ bool vmExecuteDivide(void) {
         return false;
     }
 
-    if (IS_INT(a) && IS_INT(b)) {
+    if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b);
+        if (db == 0.0) {
+            runtimeError("ZeroDivisionError: division by zero");
+            return false;
+        }
         vm.stackTop--;
-        vm.stackTop[-1] = FLOAT_VAL((double)AS_INT(a) / (double)AS_INT(b));
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-        vm.stackTop--;
-        vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) / AS_NUMBER(b));
+        vm.stackTop[-1] = FLOAT_VAL(da / db);
     } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
         ObjTensor* res = autogradDiv(AS_TENSOR(a), AS_TENSOR(b));
         if (res == NULL) return false;
@@ -577,18 +605,26 @@ bool vmExecuteDivide(void) {
 bool vmExecuteModulo(void) {
     Value b = pop();
     Value a = pop();
-    if (IS_INT(a) && IS_INT(b)) {
-        if (AS_INT(b) == 0) {
-            runtimeError("ZeroDivisionError: modulo by zero");
+    if ((IS_INT(a) || IS_BOOL(a)) && (IS_INT(b) || IS_BOOL(b))) {
+        int64_t av = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
+        int64_t bv = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
+        if (bv == 0) {
+            runtimeError("ZeroDivisionError: integer modulo by zero");
             return false;
         }
-        push(INT_VAL(AS_INT(a) % AS_INT(b)));
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-        if (AS_NUMBER(b) == 0) {
-            runtimeError("ZeroDivisionError: modulo by zero");
+        int64_t m = (av == INT64_MIN && bv == -1) ? 0 : av % bv;
+        if (m != 0 && ((m < 0) != (bv < 0))) m += bv;
+        push(INT_VAL(m));
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b);
+        if (db == 0.0) {
+            runtimeError("ZeroDivisionError: float modulo by zero");
             return false;
         }
-        push(FLOAT_VAL(fmod(AS_NUMBER(a), AS_NUMBER(b))));
+        double m = fmod(da, db);
+        if (m != 0.0 && ((m < 0.0) != (db < 0.0))) m += db;
+        push(FLOAT_VAL(m));
     } else {
         runtimeError("Operands must be numbers for %%.");
         return false;
@@ -599,18 +635,26 @@ bool vmExecuteModulo(void) {
 bool vmExecutePower(void) {
     Value b = pop();
     Value a = pop();
-    if (IS_INT(a) && IS_INT(b) && AS_INT(b) >= 0) {
-        int64_t base = AS_INT(a);
-        int64_t exp = AS_INT(b);
-        int64_t res = 1;
-        while (exp > 0) {
-            if (exp % 2 == 1) res = (int64_t)((uint64_t)res * (uint64_t)base); /* KI-12: wrap */
-            base = (int64_t)((uint64_t)base * (uint64_t)base); /* KI-12: wrap */
-            exp /= 2;
+    if ((IS_INT(a) || IS_BOOL(a)) && (IS_INT(b) || IS_BOOL(b))) {
+        int64_t base = IS_INT(a) ? AS_INT(a) : (int64_t)(AS_BOOL(a) ? 1 : 0);
+        int64_t exp = IS_INT(b) ? AS_INT(b) : (int64_t)(AS_BOOL(b) ? 1 : 0);
+        if (exp >= 0) {
+            int64_t res = 1;
+            while (exp > 0) {
+                if (exp % 2 == 1) res = (int64_t)((uint64_t)res * (uint64_t)base); /* KI-12: wrap */
+                base = (int64_t)((uint64_t)base * (uint64_t)base); /* KI-12: wrap */
+                exp /= 2;
+            }
+            push(INT_VAL(res));
+            return true;
+        } else {
+            push(FLOAT_VAL(pow((double)base, (double)exp)));
+            return true;
         }
-        push(INT_VAL(res));
-    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-        push(FLOAT_VAL(pow(AS_NUMBER(a), AS_NUMBER(b))));
+    } else if ((IS_NUMBER(a) || IS_BOOL(a)) && (IS_NUMBER(b) || IS_BOOL(b))) {
+        double da = IS_BOOL(a) ? (AS_BOOL(a) ? 1.0 : 0.0) : AS_NUMBER(a);
+        double db = IS_BOOL(b) ? (AS_BOOL(b) ? 1.0 : 0.0) : AS_NUMBER(b);
+        push(FLOAT_VAL(pow(da, db)));
     } else {
         runtimeError("Operands must be numbers for **.");
         return false;

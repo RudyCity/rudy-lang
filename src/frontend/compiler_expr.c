@@ -48,7 +48,21 @@ static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rh
                 }
                 break;
             case TOKEN_STAR_STAR:
-                if (r >= 0) { folded = INT_VAL((int64_t)pow((double)l, (double)r)); canFold = true; }
+                if (r >= 0) {
+                    if (l == 0 && r == 0) { folded = INT_VAL(1); canFold = true; }
+                    else if (l == 1 || r == 0) { folded = INT_VAL(1); canFold = true; }
+                    else if (l == -1) { folded = INT_VAL((r % 2 == 0) ? 1 : -1); canFold = true; }
+                    else if (r > 0 && r < 63) {
+                        double pw = pow((double)l, (double)r);
+                        if (pw >= (double)INT64_MIN && pw <= (double)INT64_MAX) {
+                            folded = INT_VAL((int64_t)pw);
+                            canFold = true;
+                        }
+                    }
+                } else if (l != 0) {
+                    folded = FLOAT_VAL(pow((double)l, (double)r));
+                    canFold = true;
+                }
                 break;
             case TOKEN_AMP:         folded = INT_VAL(l & r); canFold = true; break;
             case TOKEN_PIPE:        folded = INT_VAL(l | r); canFold = true; break;
@@ -1164,6 +1178,7 @@ static bool tryFoldUnary(TokenType op, Chunk* chunk, int operandStartOffset) {
         case TOKEN_MINUS:
             if (IS_INT(rVal)) { folded = INT_VAL(-AS_INT(rVal)); canFold = true; }
             else if (IS_FLOAT(rVal)) { folded = FLOAT_VAL(-AS_FLOAT(rVal)); canFold = true; }
+            else if (IS_BOOL(rVal)) { folded = INT_VAL(AS_BOOL(rVal) ? -1 : 0); canFold = true; }
             break;
         case TOKEN_NOT:
             folded = BOOL_VAL(!isTruthy(rVal));
@@ -1171,9 +1186,11 @@ static bool tryFoldUnary(TokenType op, Chunk* chunk, int operandStartOffset) {
             break;
         case TOKEN_TILDE:
             if (IS_INT(rVal)) { folded = INT_VAL(~AS_INT(rVal)); canFold = true; }
+            else if (IS_BOOL(rVal)) { folded = INT_VAL(~(int64_t)(AS_BOOL(rVal) ? 1 : 0)); canFold = true; }
             break;
         case TOKEN_PLUS:
             if (IS_NUMBER(rVal)) { folded = rVal; canFold = true; }
+            else if (IS_BOOL(rVal)) { folded = INT_VAL(AS_BOOL(rVal) ? 1 : 0); canFold = true; }
             break;
         default: break;
     }

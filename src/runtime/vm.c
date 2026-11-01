@@ -239,6 +239,13 @@ InterpretResult run(void) {
                 if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2].as.integer = (int64_t)((uint64_t)vm.stackTop[-2].as.integer + (uint64_t)b.as.integer); vm.stackTop--; break; } /* KI-12: wrap */
                 if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number + b.as.number); vm.stackTop--; break; }
                 if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b)); vm.stackTop--; break; }
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    vm.stackTop[-2] = INT_VAL((int64_t)((uint64_t)va + (uint64_t)vb));
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteAdd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
@@ -247,6 +254,13 @@ InterpretResult run(void) {
                 if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2].as.integer = (int64_t)((uint64_t)vm.stackTop[-2].as.integer - (uint64_t)b.as.integer); vm.stackTop--; break; } /* KI-12: wrap */
                 if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number - b.as.number); vm.stackTop--; break; }
                 if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b)); vm.stackTop--; break; }
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    vm.stackTop[-2] = INT_VAL((int64_t)((uint64_t)va - (uint64_t)vb));
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteSubtract()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
@@ -255,6 +269,13 @@ InterpretResult run(void) {
                 if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2] = INT_VAL((int64_t)((uint64_t)a.as.integer * (uint64_t)b.as.integer)); vm.stackTop--; break; } /* KI-12: wrap */
                 if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number * b.as.number); vm.stackTop--; break; }
                 if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b)); vm.stackTop--; break; }
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    vm.stackTop[-2] = INT_VAL((int64_t)((uint64_t)va * (uint64_t)vb));
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteMultiply()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
@@ -268,8 +289,13 @@ InterpretResult run(void) {
             case OP_MODULO: {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) {
-                    int64_t av = a.as.integer, bv = b.as.integer;
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t av = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t bv = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    if (bv == 0) {
+                        runtimeError("ZeroDivisionError: integer modulo by zero");
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start;
+                    }
                     /* KI-9: Python %% takes the divisor's sign; C %% truncates
                      * toward zero. INT64_MIN %% -1 is mathematically 0 (C UB),
                      * so special-case it. */
@@ -292,8 +318,13 @@ InterpretResult run(void) {
             }
             case OP_FLOOR_DIVIDE: {
                 Value b = vm.stackTop[-1]; Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) {
-                    int64_t av = a.as.integer, bv = b.as.integer;
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t av = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t bv = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    if (bv == 0) {
+                        runtimeError("ZeroDivisionError: integer division by zero");
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start;
+                    }
                     int64_t res, rem;
                     if (av == INT64_MIN && bv == -1) { res = INT64_MIN; rem = 0; } /* KI-12: 2^63 wraps */
                     else { res = av / bv; rem = av % bv; }
@@ -305,40 +336,61 @@ InterpretResult run(void) {
             }
             case OP_BIT_AND: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer & b.as.integer); vm.stackTop--; break; }
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    vm.stackTop[-2] = INT_VAL(va & vb); vm.stackTop--; break;
+                }
                 if (!vmExecuteBitAnd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_BIT_OR: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer | b.as.integer); vm.stackTop--; break; }
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    vm.stackTop[-2] = INT_VAL(va | vb); vm.stackTop--; break;
+                }
                 if (!vmExecuteBitOr()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_BIT_XOR: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer ^ b.as.integer); vm.stackTop--; break; }
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    vm.stackTop[-2] = INT_VAL(va ^ vb); vm.stackTop--; break;
+                }
                 if (!vmExecuteBitXor()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_BIT_NOT: {
                 Value a = vm.stackTop[-1];
                 if (IS_INT(a)) { vm.stackTop[-1] = INT_VAL(~a.as.integer); break; }
+                if (IS_BOOL(a)) { vm.stackTop[-1] = INT_VAL(~(int64_t)(a.as.boolean ? 1 : 0)); break; }
                 if (!vmExecuteBitNot()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SHIFT_LEFT: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b) && b.as.integer >= 0 && b.as.integer < 64) {
-                    vm.stackTop[-2] = INT_VAL(a.as.integer << b.as.integer); vm.stackTop--; break;
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    if (vb >= 0 && vb < 64) {
+                        vm.stackTop[-2] = INT_VAL(va << vb); vm.stackTop--; break;
+                    }
                 }
                 if (!vmExecuteShiftLeft()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SHIFT_RIGHT: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b) && b.as.integer >= 0 && b.as.integer < 64) {
-                    vm.stackTop[-2] = INT_VAL(a.as.integer >> b.as.integer); vm.stackTop--; break;
+                if ((a.type == VAL_INT || a.type == VAL_BOOL) && (b.type == VAL_INT || b.type == VAL_BOOL)) {
+                    int64_t va = (a.type == VAL_INT) ? a.as.integer : (int64_t)(a.as.boolean ? 1 : 0);
+                    int64_t vb = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
+                    if (vb >= 0 && vb < 64) {
+                        vm.stackTop[-2] = INT_VAL(va >> vb); vm.stackTop--; break;
+                    }
                 }
                 if (!vmExecuteShiftRight()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
@@ -353,6 +405,8 @@ InterpretResult run(void) {
                     top->as.integer = (int64_t)(0 - (uint64_t)top->as.integer); /* KI-12: wrap, INT64_MIN stays INT64_MIN */
                 } else if (IS_FLOAT(*top)) {
                     top->as.number = -top->as.number;
+                } else if (IS_BOOL(*top)) {
+                    *top = INT_VAL(top->as.boolean ? -1 : 0);
                 } else if (IS_TENSOR(*top)) {
                     *top = OBJ_VAL(autogradNeg(AS_TENSOR(*top)));
                 } else {
@@ -682,15 +736,18 @@ InterpretResult run(void) {
             }
             case OP_SUB_INT_1:
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer - (uint64_t)1); /* KI-12: wrap */
+                else if (vm.stackTop[-1].type == VAL_BOOL) vm.stackTop[-1] = INT_VAL(vm.stackTop[-1].as.boolean ? 0 : -1);
                 else if (IS_STRING(vm.stackTop[-1])) RUNTIME_ERROR("Unsupported operand type(s) for -: 'str' and 'int'.");
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 1.0);
                 break;
             case OP_SUB_INT_2:
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer - (uint64_t)2); /* KI-12: wrap */
+                else if (vm.stackTop[-1].type == VAL_BOOL) vm.stackTop[-1] = INT_VAL(vm.stackTop[-1].as.boolean ? -1 : -2);
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 2.0);
                 break;
             case OP_ADD_INT_1:
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer + (uint64_t)1); /* KI-12: wrap */
+                else if (vm.stackTop[-1].type == VAL_BOOL) vm.stackTop[-1] = INT_VAL(vm.stackTop[-1].as.boolean ? 2 : 1);
                 else if (IS_STRING(vm.stackTop[-1])) {
                     /* Align with vmExecuteAdd STRING+INT: "a" + 1 -> "a1". */
                     ObjString* s = AS_STRING(vm.stackTop[-1]);

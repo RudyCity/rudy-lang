@@ -502,8 +502,8 @@ static bool dictKeyMatches(DictEntry* entry, Value key, uint32_t hash) {
         if (objStringChars(s1)[0] != objStringChars(keyStr)[0]) return false;
         return memcmp(objStringChars(s1), objStringChars(keyStr), (size_t)s1->length) == 0;
     }
-    if (key.type == VAL_INT) {
-        return entry->key.type == VAL_INT && entry->key.as.integer == key.as.integer;
+    if (key.type == VAL_INT && entry->key.type == VAL_INT) {
+        return entry->key.as.integer == key.as.integer;
     }
     return valuesEqual(entry->key, key);
 }

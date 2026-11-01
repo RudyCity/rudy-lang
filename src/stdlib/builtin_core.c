@@ -1546,18 +1546,51 @@ static Value builtinExec(int argCount, Value* args) {
 
 static Value builtinDivmod(int argCount, Value* args) {
     if (argCount != 2) { runtimeError("divmod() takes exactly 2 arguments"); return NONE_VAL; }
-    if (!IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) { runtimeError("divmod() requires numbers"); return NONE_VAL; }
-    double a = AS_NUMBER(args[0]);
-    double b = AS_NUMBER(args[1]);
-    if (b == 0.0) { runtimeError("ZeroDivisionError: float divmod()"); return NONE_VAL; }
-    double q = floor(a / b);
-    double r = a - q * b;
-    ObjTuple* tuple = newTuple(2);
-    push(OBJ_VAL(tuple));
-    tuple->items.values[0] = IS_INT(args[0]) && IS_INT(args[1]) ? INT_VAL((int64_t)q) : NUMBER_VAL(q);
-    tuple->items.values[1] = IS_INT(args[0]) && IS_INT(args[1]) ? INT_VAL((int64_t)r) : NUMBER_VAL(r);
-    pop();
-    return OBJ_VAL(tuple);
+    if ((!IS_NUMBER(args[0]) && !IS_BOOL(args[0])) || (!IS_NUMBER(args[1]) && !IS_BOOL(args[1]))) {
+        runtimeError("TypeError: divmod() requires numeric arguments");
+        return NONE_VAL;
+    }
+    if ((IS_INT(args[0]) || IS_BOOL(args[0])) && (IS_INT(args[1]) || IS_BOOL(args[1]))) {
+        int64_t a = IS_INT(args[0]) ? AS_INT(args[0]) : (int64_t)(AS_BOOL(args[0]) ? 1 : 0);
+        int64_t b = IS_INT(args[1]) ? AS_INT(args[1]) : (int64_t)(AS_BOOL(args[1]) ? 1 : 0);
+        if (b == 0) {
+            runtimeError("ZeroDivisionError: integer division or modulo by zero");
+            return NONE_VAL;
+        }
+        int64_t q, r;
+        if (a == INT64_MIN && b == -1) {
+            q = INT64_MIN;
+            r = 0;
+        } else {
+            q = a / b;
+            r = a % b;
+            if ((r != 0) && ((r < 0) != (b < 0))) {
+                q--;
+                r += b;
+            }
+        }
+        ObjTuple* tuple = newTuple(2);
+        push(OBJ_VAL(tuple));
+        tuple->items.values[0] = INT_VAL(q);
+        tuple->items.values[1] = INT_VAL(r);
+        pop();
+        return OBJ_VAL(tuple);
+    } else {
+        double a = IS_BOOL(args[0]) ? (AS_BOOL(args[0]) ? 1.0 : 0.0) : AS_NUMBER(args[0]);
+        double b = IS_BOOL(args[1]) ? (AS_BOOL(args[1]) ? 1.0 : 0.0) : AS_NUMBER(args[1]);
+        if (b == 0.0) {
+            runtimeError("ZeroDivisionError: float divmod()");
+            return NONE_VAL;
+        }
+        double q = floor(a / b);
+        double r = a - q * b;
+        ObjTuple* tuple = newTuple(2);
+        push(OBJ_VAL(tuple));
+        tuple->items.values[0] = NUMBER_VAL(q);
+        tuple->items.values[1] = NUMBER_VAL(r);
+        pop();
+        return OBJ_VAL(tuple);
+    }
 }
 
 static Value builtinCompile(int argCount, Value* args) {

@@ -1,19 +1,32 @@
-# Rudy Native versus CPython 3.15.2 — M0 Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M2-A Discrepancy Ledger
 
-**Status: OPEN / M0 PARTIAL; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 131 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 100
-- **FAIL:** 31
+**Status: OPEN / M2-A PARTIAL; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 139 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 113
+- **FAIL:** 26
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 10 P0 blockers, 17 P1 major semantic gaps, 4 P2 diagnostic gaps.
+**Deficit Triage:** 7 P0 blockers, 15 P1 major semantic gaps, 4 P2 diagnostic gaps (26 total active gaps).
 
-## Remediated Discrepancies (This Batch)
+## Remediated Discrepancies (Milestones M1 and M2-A)
 
 | Case ID | Category | Status | Remediated Mechanism |
 |---|---|---|---|
+| `python_bool_int` | numbers | PASS | Boolean Python integer subtyping in arithmetic opcodes and AST folding (`True + 1 == 2`) |
+| `numeric_bool_subtraction` | numbers | PASS | Integer evaluation for boolean operands in subtraction (`True - True == 0`, `False - 1 == -1`) |
+| `bool_dict_key_equivalence` | objects | PASS | Dict key hashing equivalence (`hash(True) == hash(1) == hash(1.0)`) and slot coalescing |
+| `builtin_isinstance_subclass` | builtins | PASS | Native type reflection in `issubclass(bool, int)` and tuple-of-classes resolution |
+| `builtin_divmod` | builtins | PASS | Canonical tuple return `(q, r)`, sign-matching floor/mod, removed duplicate reflect collision |
+| `numeric_bool_arithmetic_combinations` | numbers | PASS | Full matrix of arithmetic, bitwise shifts, and bitwise logic on bool operands |
+| `numeric_bool_float_equality` | numbers | PASS | Cross-type numeric equality (`True == 1.0`, `False == 0.0`) in `valuesEqual` |
+| `numeric_hash_invariants` | numbers | PASS | Float whole-number normalized hashing invariant matching int and bool hashes |
+| `dict_key_coalesce_full` | objects | PASS | In-place key coalescing for `{True: 'a', 1: 'b', 1.0: 'c'}` yielding `len == 1` |
+| `divmod_extended_cases` | builtins | PASS | Negative integer floor division and modulo matching CPython 3.15.2 sign invariants |
+| `numeric_divmod_zero_division` | numbers | PASS | Explicit `ZeroDivisionError` on zero divisor in native `builtinDivmod` |
+| `issubclass_bool_int_tuple` | builtins | PASS | Recursive tuple-of-classes checking for `issubclass(bool, (int, str))` |
+| `negative_floor_modulo_extended` | numbers | PASS | Floor division and modulo with asymmetric signs (`-13 // 4 == -4`, `13 // -4 == -4`) |
 | `rudy_specific_nullish` | strict_dialect | PASS | Rejected as `SyntaxError` in `--python` / `.py` mode; Rudy `.rdy` behavior unchanged |
 | `rudy_specific_pipeline` | strict_dialect | PASS | Rejected as `SyntaxError` in `--python` / `.py` mode; Rudy `.rdy` behavior unchanged |
 | `rudy_specific_nullish_assign` | strict_dialect | PASS | Rejected as `SyntaxError` in `--python` / `.py` mode; Rudy `.rdy` behavior unchanged |
@@ -24,65 +37,62 @@
 | `grammar_negative_continue_outside_loop` | grammar | PASS | Compile-time `SyntaxError: 'continue' not properly in loop` |
 | `grammar_negative_return_outside_func` | grammar | PASS | Compile-time `SyntaxError: 'return' outside function` |
 
-## P0 Discrepancies — Core Language Blockers
+## P0 Discrepancies — Core Language Blockers (7 Remaining)
 
-P0 discrepancies directly violate fundamental Python language invariants (numeric range, bool arithmetic, unicode indexing, strict dialect syntax separation, and compiler stability).
-
-| Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
-|---|---|---|---|---|---|
-| `bigint_power_100` | numbers | `1267650600228229401496703205376` | `0` | M2 (Numeric/BigInt) | stdout_mismatch |
-| `bigint_decimal_literal` | numbers | `123456789012345678901234567890` | `9223372036854775807` | M2 (Numeric/BigInt) | stdout_mismatch |
-| `python_bool_int` | numbers | `2` | `1.0` | M2 (Numeric/BigInt) | stdout_mismatch |
-| `numeric_bool_subtraction` | numbers | `0 -1` | `TypeError (70)` | M2 (Numeric/BigInt) | rudy_raised_unexpected_TypeError |
-| `bool_dict_key_equivalence` | objects | `1` | `2` | M3 (Object Model/Hash) | stdout_mismatch |
-| `string_unicode_index` | unicode | `é` | `�` | M2 (Unicode/String) | stdout_mismatch |
-| `unicode_string_len` | unicode | `2` | `3` | M2 (Unicode/String) | stdout_mismatch |
-| `unicode_multi_byte_slice` | unicode | `fé` | `f�` | M2 (Unicode/String) | stdout_mismatch |
-| `unicode_identifier_variable` | unicode | `42` | `SyntaxError (65)` | M1 (Lexer/Unicode Identifiers) | rudy_raised_unexpected_SyntaxError |
-| `scope_negative_unbound_local` | scopes | `unbound` | `None` | M4 (Scopes/UnboundLocalError) | stdout_mismatch |
-
-## P1 Discrepancies — Major Standard Semantics
-
-P1 discrepancies involve missing builtin types, iterator protocols, object model dunders, set operators, and Python 3.15 additions.
+P0 discrepancies directly violate fundamental Python language invariants (arbitrary precision range, unicode indexing, and compiler stability).
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `grammar_set_comprehension` | grammar | `[0, 1, 2]` | `[]` | M1/M3 (Set Comprehensions) | stdout_mismatch |
-| `grammar_lambda_multi_args` | grammar | `6` | `SyntaxError (65)` | M1/M4 (Lambda Default Arguments) | rudy_raised_unexpected_SyntaxError |
-| `grammar_type_alias_stmt` | grammar | `MyInt` | `RuntimeError (70)` | M1/M9 (Type Alias Statements PEP 695) | rudy_raised_unexpected_RuntimeError |
-| `enumerate_type` | iteration | `enumerate` | `list` | M5 (Lazy Iterator Objects) | stdout_mismatch |
-| `zip_type` | iteration | `zip` | `list` | M5 (Lazy Iterator Objects) | stdout_mismatch |
-| `iterator_iter_next` | iteration | `10 20` | `UNKNOWN_FAILURE (70)` | M5 (Iterator Protocol iter/next) | rudy_raised_unexpected_UNKNOWN_FAILURE |
-| `iterator_stop_iteration` | iteration | `exhausted` | `UNKNOWN_FAILURE (70)` | M5 (StopIteration Exception) | rudy_raised_unexpected_UNKNOWN_FAILURE |
-| `iterator_map_filter` | iteration | `[4, 6]` | `SyntaxError (70)` | M5 (map/filter Builtins) | rudy_raised_unexpected_SyntaxError |
-| `builtin_isinstance_subclass` | builtins | `True True` | `RuntimeError (70)` | M3 (MRO/issubclass Builtin) | rudy_raised_unexpected_RuntimeError |
-| `builtin_divmod` | builtins | `(3, 2)` | `[3, 2]` | M2/Builtins (divmod Builtin) | stdout_mismatch |
-| `builtin_id_identity` | builtins | `True True` | `True False` | M3 (Object Identity) | stdout_mismatch |
-| `collections_set_ops` | collections | `[1, 2, 3] [2]` | `[] []` | M3 (Set Bitwise Operators | &) | stdout_mismatch |
-| `datamodel_dunder_str_repr` | datamodel | `str_p repr_p` | `str_p str_p` | M3 (Dunder __str__/__repr__) | stdout_mismatch |
-| `datamodel_mro_inheritance` | datamodel | `['B', 'A']` | `AttributeError (70)` | M3 (C3 MRO __mro__) | rudy_raised_unexpected_AttributeError |
-| `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | rudy_raised_unexpected_NameError |
-| `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | rudy_raised_unexpected_NameError |
-| `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | rudy_raised_unexpected_NameError |
+| `bigint_power_100` | numbers | `1267650600228229401496703205376` | `0` | M2-B (Arbitrary Precision BigInt) | 64-bit int overflow; requires heap `ObjBigInt` |
+| `bigint_decimal_literal` | numbers | `123456789012345678901234567890` | `9223372036854775807` | M2-B (Arbitrary Precision BigInt) | Literal parser clamps to `INT64_MAX` |
+| `string_unicode_index` | unicode | `é` | `` | M3 (Unicode/String) | Byte-indexed instead of UTF-8 codepoints |
+| `unicode_string_len` | unicode | `2` | `3` | M3 (Unicode/String) | Byte length instead of codepoints |
+| `unicode_multi_byte_slice` | unicode | `fé` | `f` | M3 (Unicode/String) | Slicing splits multi-byte UTF-8 sequences |
+| `unicode_identifier_variable` | unicode | `42` | `SyntaxError (65)` | M3 (Lexer/Unicode Identifiers) | Lexer non-ASCII identifier support |
+| `scope_negative_unbound_local` | scopes | `unbound` | `None` | M7 (Scopes/UnboundLocalError) | Reads before local assignment return None |
 
-## P2 Discrepancies — Diagnostic & Edge Semantics
+## P1 Discrepancies — Major Standard Semantics (15 Remaining)
 
-P2 discrepancies include exception subclassing nuances (IndentationError vs SyntaxError), casefold string algorithms, and unicode escapes.
+P1 discrepancies involve missing builtin types, lazy iterator protocols, object model dunders, set operators, and Python 3.15 additions.
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `grammar_negative_invalid_indent` | grammar | `IndentationError` | `SyntaxError (65)` | M1 (IndentationError Diagnostic) | exception_mismatch_IndentationError_vs_SyntaxError |
-| `unicode_escape_sequence` | unicode | `A😀` | `\u0041\U0001F600` | M2 (Unicode/String) | stdout_mismatch |
-| `unicode_casefold` | unicode | `ss` | `RuntimeError (70)` | M2 (Unicode/String) | rudy_raised_unexpected_RuntimeError |
-| `exception_negative_attribute_error` | exceptions | `caught_attr_error` | `RuntimeError (70)` | M4 (AttributeError Propagation) | rudy_raised_unexpected_RuntimeError |
+| `grammar_set_comprehension` | grammar | `[0, 1, 2]` | `[]` | M4 (Set Comprehensions) | Parser set comprehension lowering |
+| `grammar_lambda_multi_args` | grammar | `6` | `SyntaxError (65)` | M4 (Lambda Default Arguments) | Multiple default params in lambda |
+| `grammar_type_alias_stmt` | grammar | `MyInt` | `RuntimeError (70)` | M4 (PEP 695 Type Alias) | `type X = ...` statement parsing |
+| `enumerate_type` | iteration | `enumerate` | `list` | M5 (Lazy Iterator Objects) | Eagerly realized to list |
+| `zip_type` | iteration | `zip` | `list` | M5 (Lazy Iterator Objects) | Eagerly realized to list |
+| `iterator_iter_next` | iteration | `10 20` | `UNKNOWN_FAILURE (70)` | M5 (Iterator Protocol iter/next) | Missing `iter()`/`next()` builtins |
+| `iterator_stop_iteration` | iteration | `exhausted` | `UNKNOWN_FAILURE (70)` | M5 (StopIteration Exception) | `StopIteration` not catching generator end |
+| `iterator_map_filter` | iteration | `[4, 6]` | `SyntaxError (70)` | M5 (map/filter Builtins) | Builtin callable iteration |
+| `builtin_id_identity` | builtins | `True True` | `True False` | M6 (Object Identity) | Object address caching |
+| `collections_set_ops` | collections | `[1, 2, 3] [2]` | `[] []` | M6 (Set Bitwise Operators `\|`, `&`) | Set operator overloads |
+| `datamodel_dunder_str_repr` | datamodel | `str_p repr_p` | `str_p str_p` | M8 (Dunder `__str__`/`__repr__`) | Method fallback differentiation |
+| `datamodel_mro_inheritance` | datamodel | `['B', 'A']` | `AttributeError (70)` | M8 (C3 MRO `__mro__`) | Class method resolution order |
+| `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | Missing immutable dict type |
+| `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
+| `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | `import defer` syntax |
+
+## P2 Discrepancies — Diagnostic & Edge Semantics (4 Remaining)
+
+P2 discrepancies include exception subclassing nuances, casefold string algorithms, and unicode escapes.
+
+| Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
+|---|---|---|---|---|---|
+| `grammar_negative_invalid_indent` | grammar | `IndentationError` | `SyntaxError (65)` | M4 (IndentationError Diagnostic) | Exception subtype hierarchy |
+| `unicode_escape_sequence` | unicode | `A😀` | `\u0041\U0001F600` | M3 (Unicode String Escapes) | Parser `\u`/`\U` escape decoding |
+| `unicode_casefold` | unicode | `ss` | `RuntimeError (70)` | M3 (Unicode Casefold) | Full casefolding table |
+| `exception_negative_attribute_error` | exceptions | `caught_attr_error` | `RuntimeError (70)` | M7 (AttributeError Propagation) | Missing property error wrapping |
 
 ## Remediation Roadmaps by Milestone
 
-- **M1 (Strict Grammar & Diagnostics):** Enforce strict Python mode rejecting `??`, `|>`, `?.`, `??=`, `=>`; eliminate compiler crash on `yield` outside function; classify SyntaxError vs RuntimeError; reject invalid parameter ordering (`def f(a=1, b): pass`).
-- **M2 (BigInt, Numeric & Unicode):** Introduce arbitrary precision integer heap allocation; support Python bool-as-int; UTF-8 codepoint indexing and length; Unicode identifier parsing.
-- **M3 (Object Model & Dunders):** Dict key hashing equivalence (`hash(True) == hash(1)`); implement `__str__`, `__repr__`, `__mro__`; set bitwise operators (`|`, `&`).
-- **M4 (Scopes & Exceptions):** UnboundLocalError detection for local assignment after read; exception attribute propagation.
-- **M5 (Lazy Iterators):** Replace eager realization in `zip` and `enumerate` with true lazy iterator objects; implement `iter()` and `next()` builtins and `StopIteration` protocol.
-- **M9 (Python 3.15 Delta):** Add `frozendict` (PEP 814), `sentinel` (PEP 661), and `lazy import` (PEP 810) support.
+- **M2-B (Arbitrary Precision BigInt):** Introduce heap-allocated `ObjBigInt` (`OBJ_BIGINT`) dynamic promotion on int64 overflow; implement Karatsuba multiplication, division, string conversion, and binary exponentiation.
+- **M3 (Unicode & String Semantics):** UTF-8 codepoint indexing, slicing, length, unicode identifiers, escape sequences, and casefolding.
+- **M4 (Grammar & Syntax Expansion):** Set comprehensions, lambda multi-arguments, PEP 695 type alias statements, and IndentationError classification.
+- **M5 (Lazy Iteration & Protocols):** True lazy `zip` and `enumerate` iterators; `iter()` and `next()` builtins; `StopIteration` protocol.
+- **M6 (Collections & Builtins):** Set bitwise operations, `id()` object identity preservation.
+- **M7 (Scopes & Exceptions):** UnboundLocalError detection and AttributeError wrapping.
+- **M8 (Data Model & C3 MRO):** Complete `__str__` vs `__repr__` and C3 MRO linearization.
+- **M9 (Python 3.15 Delta):** `frozendict` (PEP 814), `sentinel` (PEP 661), `lazy import` (PEP 810).
 
-A PASS in this fixture suite is NOT a general compatibility certificate.
+A PASS in this fixture suite is NOT a general compatibility certificate. G0 decision remains strictly NO-GO.

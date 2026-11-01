@@ -496,8 +496,13 @@ static inline uint32_t hashValue(Value value) {
         return (uint32_t)(v ^ (v >> 32));
     }
     if (value.type == VAL_FLOAT) {
+        double d = value.as.number;
+        if (floor(d) == d && d >= (double)INT64_MIN && d <= (double)INT64_MAX) {
+            uint64_t v = (uint64_t)(int64_t)d;
+            return (uint32_t)(v ^ (v >> 32));
+        }
         union { double d; uint64_t u; } u;
-        u.d = value.as.number;
+        u.d = d;
         return (uint32_t)(u.u ^ (u.u >> 32));
     }
     if (value.type == VAL_BOOL) {

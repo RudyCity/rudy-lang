@@ -629,7 +629,7 @@
   {
     "id": "string_unicode_index",
     "category": "unicode",
-    "source": "print('café'[3])",
+    "source": "print('caf\u00e9'[3])",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -639,7 +639,7 @@
   {
     "id": "unicode_string_len",
     "category": "unicode",
-    "source": "print(len('🐍✨'))",
+    "source": "print(len('\ud83d\udc0d\u2728'))",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -649,7 +649,7 @@
   {
     "id": "unicode_multi_byte_slice",
     "category": "unicode",
-    "source": "print('café'[2:4])",
+    "source": "print('caf\u00e9'[2:4])",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -659,7 +659,7 @@
   {
     "id": "unicode_identifier_variable",
     "category": "unicode",
-    "source": "résultat = 42\nprint(résultat)",
+    "source": "r\u00e9sultat = 42\nprint(r\u00e9sultat)",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -679,7 +679,7 @@
   {
     "id": "unicode_casefold",
     "category": "unicode",
-    "source": "print('ß'.casefold())",
+    "source": "print('\u00df'.casefold())",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -1318,5 +1318,82 @@
     "mode": "negative",
     "expected_error": "SyntaxError",
     "source": "def f(a, b, c): pass\nf(a=1, *[2], 3)"
+  },
+  {
+    "id": "numeric_bool_arithmetic_combinations",
+    "category": "numbers",
+    "source": "print(True + True, False + False, True * 5, False * 10, True // 2, True % 2, True << 2, True & 1, True | 2, True ^ 1, ~True, -True)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "term"
+    ]
+  },
+  {
+    "id": "numeric_bool_float_equality",
+    "category": "numbers",
+    "source": "print(True == 1.0, False == 0.0, True != 0.0, False != 1.0, 1.0 == True, 0.0 == False)",
+    "mode": "positive",
+    "grammar_rules": [
+      "comparison"
+    ]
+  },
+  {
+    "id": "numeric_hash_invariants",
+    "category": "numbers",
+    "source": "print(hash(True) == hash(1) == hash(1.0), hash(False) == hash(0) == hash(0.0))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call",
+      "comparison"
+    ]
+  },
+  {
+    "id": "dict_key_coalesce_full",
+    "category": "objects",
+    "source": "d = {True: 'a', 1: 'b', 1.0: 'c'}\nprint(len(d), d[True], d[1], d[1.0])",
+    "mode": "positive",
+    "grammar_rules": [
+      "dict_literal",
+      "subscript"
+    ]
+  },
+  {
+    "id": "divmod_extended_cases",
+    "category": "builtins",
+    "source": "print(divmod(17, 5), divmod(-17, 5), divmod(17, -5), divmod(-17, -5), divmod(True, 1), divmod(10, True))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "numeric_divmod_zero_division",
+    "category": "numbers",
+    "source": "divmod(10, 0)",
+    "mode": "negative",
+    "expected_error": "ZeroDivisionError",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "issubclass_bool_int_tuple",
+    "category": "builtins",
+    "source": "print(issubclass(bool, int), issubclass(bool, (int, str)), issubclass(int, (bool, float)), isinstance(True, (str, int)))",
+    "mode": "positive",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "negative_floor_modulo_extended",
+    "category": "numbers",
+    "source": "print(-13 // 4, 13 // -4, -13 // -4, -13 % 4, 13 % -4, -13 % -4)",
+    "mode": "positive",
+    "grammar_rules": [
+      "arith_expr",
+      "term"
+    ]
   }
 ]
