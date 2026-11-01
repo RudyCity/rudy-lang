@@ -23,16 +23,19 @@ Read-only source: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, **1,0
 ## 3. Incremental implementation and gates
 
 ### R8-D0: Q4_K/Q6_K scalar bounded dequantization and row-dot
+**Implementation status (2026-11-02): scoped PASS.** Isolated kernels `d18755b`, bounded GGUF integration `2f95a6f`, 5 real packed Q4_K/Q6_K blocks and native embedding/tied-logit tests passed.
 Implement in new or existing **first-party native C** scalar/tensor code. Use bytes from validated `RudyNativeTensorView` with explicit `src_bytes`, `dst_capacity` and `elements`; never perform unchecked output indexing or unaligned casts. Avoid whole-model dequantization; stream one row/block at a time. Reject unsupported quant types, invalid 256-block alignment, overflow and truncated packed input.
 - Tests: all 5 real packed blocks vs independent GGUF F32 oracle arrays, row-dot vs deterministic Python oracle, bounds negatives including src_bytes=143/209, output_capacity=255, elements=255, overflow and corrupt views.
 - Acceptance: complete numerical parity of sampled quantized data; unchanged BitNet inference/tokenizer suite. Separate scoped commit, doc and independent reaudit.
 
 ### R8-D1: Single ShortConv block, actual GatedConv math
+**Implementation status (2026-11-02): scoped PASS.** Commit `5571354` implements width-7 gated ShortConv with state for 13 layers, verified real layer0 parity and BitNet regression as recorded in `docs/audits/2026-11-01-rudy-r8d1-shortconv-real-gguf-verification.md`.
 Match upstream LiquidAI model graph to exact tensor names from GGUF and verified reference tracing. Resolve which 6144 in-proj partitions correspond to B/C/gate and exact activation, convolution 7-tap causal ordering, RMS norms/residuals, post-FFW norms and initialization semantics before implementing. Do not guess from shape.
 - 13 ShortConv layer states hold seven 2048-element activation slots each; sequence-scoped, bounded, per-request ownership with rollback on failure.
 - Tests: controlled synthetic convolution + gate, first real layer position 0,1,7 and step vs prefill parity against a trusted reference activation dump; no silent fake pass.
 
 ### R8-D2: 16×(Q), 4×(KV) attention and SWA/global dual state
+**Implementation status (2026-11-02): core and two real attention block cases PASS; full 11-attention-layer certification pending.** `9f279fe` implements sequence-scoped native GQA, head gating, partial/full RoPE, bounded SWA ring and numerical Python oracle checks through token 257. `3742fae` binds actual GGUF Q/K/V, QK normalization, head gate, output projection, sandwich norm and residual; external GGUF+NumPy output parity for two tokens of global layer2 and SWA layer4 (8192 F32 values) passed. See `docs/audits/2026-11-02-rudy-r8d2b-real-gguf-global-swa-attention-verification.md`. No full-model forward or generation is claimed.
 Use actual attention Q/K rmsnorm (128); full RoPE for SWA but partial RoPE on the highest-frequency half in GLOBAL attention (the other half remains unrotated); 4-group GQA; SIGMOID per-head gate; Q/K/V and output projections, causal mask. Official upstream LFM3 architecture sources: https://www.liquid.ai/blog/lfm3 and https://huggingface.co/blog/LiquidAI/lfm3 . Validate tensor row orientation from immutable GGUF registry; do not assume PyTorch layout.
 - Separate five SWA ring buffers of width 256 from six global KV buffers; strict per-sequence memory quota, overflow checks, no unbounded 262144-token allocation. Guard rollback, reset, concurrent streams, prefill/decode consistency.
 - Tests: synthetic Q/K parity, RoPE even/odd layout agreement, sliding-boundary positions 255/256/257, GQA and attention output parity vs reference.
