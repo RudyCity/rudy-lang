@@ -228,6 +228,7 @@ void testVmRegistryLifecycleSuite(void); /* Task 51: cross-VM static registry li
 void testNativeInferenceSuite(void);
 void testNativeLFM3Suite(void);
 void testNativeLFM3TokenizerSuite(void);
+void testNativeLFM3ShortConvSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);
