@@ -1,5 +1,6 @@
 #include "rudy/ai/native/lfm3_attention.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -159,7 +160,7 @@ bool rudy_lfm3_attention_step(RudyLFM3AttentionState* state,
         const size_t kvh = (size_t)head / (c->query_heads / c->kv_heads);
         const float* qh = qrot + (size_t)head * c->head_dim;
         size_t count = 0;
-        double highest = -INFINITY;
+        double highest = -DBL_MAX;
         for (size_t t = 0; t < past && success; ++t) {
             const uint64_t pos = absolute_position - (uint64_t)past + (uint64_t)t;
             if (pos < earliest) continue;

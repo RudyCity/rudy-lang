@@ -264,6 +264,8 @@ set(RUDY_CORE_SOURCES
     src/ai/native/generation.c
     src/ai/native/lfm3.c
     src/ai/native/lfm3_shortconv.c
+    src/ai/native/lfm3_attention.c
+    src/ai/native/lfm3_attention_model.c
     src/ai/rudy_llama_prefetch_planner.c
     src/ai/rudy_llama_layer_cache.c
     src/ai/rudy_llama_layer_scheduler.c

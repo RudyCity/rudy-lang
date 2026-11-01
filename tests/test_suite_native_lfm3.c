@@ -710,6 +710,136 @@ static void test_lfm3_real_qk_tensor_view_integration(void) {
     printf("[PASS] test_lfm3_real_qk_tensor_view_integration (5 blocks, embedding + tied logits)\n");
 }
 
+#include "rudy/ai/native/lfm3_attention_model.h"
+#include "fixtures/lfm3_attention_real_layer2_reference.inc"
+#include "fixtures/lfm3_attention_real_layer2_token1_reference.inc"
+
+static void test_lfm3_real_attention_layer2_token0(void) {
+    printf("[RUN ] test_lfm3_real_attention_layer2_token0 (independent NumPy GGUF oracle)\n");
+    const char* path = get_real_lfm3_gguf_path();
+    if (access(path, 0) != 0) {
+        assert(!is_real_lfm3_fixture_required() && "Real GGUF fixture required");
+        printf("[SKIP] real LFM3 GGUF unavailable\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor desc;
+    rudy_lfm3_descriptor_init(&desc);
+    assert(rudy_lfm3_descriptor_load(path, &desc));
+
+    RudyLFM3AttentionConfig cfg = {16u, 4u, 128u, 8u, 0u,
+                                   RUDY_LFM3_ATTENTION_GLOBAL, 1000000.0f};
+    RudyLFM3AttentionState state = {0};
+    assert(rudy_lfm3_attention_state_init(&state, &cfg, 1024u * 1024u));
+    float embed[2048], output[2048];
+    assert(rudy_native_lookup_embedding(&desc.base, 0, embed, 2048));
+    assert(rudy_lfm3_attention_block_step(&desc.layers[2].attn, &state, 2u,
+                        desc.layer_norm_rms_epsilon, embed, output));
+    assert(state.next_position == 1u);
+    double max_delta = 0.0, mse = 0.0, expected_sq = 0.0;
+    for (size_t i = 0; i < 2048u; ++i) {
+        float expected;
+        uint32_t bits = k_lfm3_attn_layer2_token0_residual_bits[i];
+        memcpy(&expected, &bits, sizeof(expected));
+        double delta = fabs((double)output[i] - (double)expected);
+        if (delta > max_delta) max_delta = delta;
+        mse += delta * delta;
+        expected_sq += (double)expected * expected;
+        if (delta > 2e-4 * (1.0 + fabs((double)expected))) {
+            fprintf(stderr, "REAL LAYER2 ORACLE MISMATCH at %zu: got %.9g expected %.9g\n",
+                i, (double)output[i], (double)expected);
+            assert(0);
+        }
+    }
+    printf("       layer2 token0 2048-element real GGUF residual: max_abs=%g rms_err=%g expected_l2=%g\n",
+            max_delta, sqrt(mse / 2048.0), sqrt(expected_sq));
+    float previous[2048];
+    memcpy(previous, output, sizeof(previous));
+    /* Invalid layer / type leaves cache and output untouched. */
+    assert(!rudy_lfm3_attention_block_step(&desc.layers[2].attn, &state, 4u,
+                desc.layer_norm_rms_epsilon, embed, output));
+    assert(state.next_position == 1 && memcmp(previous, output, sizeof(output)) == 0);
+    /* Corrupted output tensor fails *after* attention; transactional rollback. */
+    RudyLFM3AttnLayerWeights invalid = desc.layers[2].attn;
+    invalid.attn_output.is_valid = false;
+    assert(!rudy_lfm3_attention_block_step(&invalid, &state, 2u,
+                desc.layer_norm_rms_epsilon, embed, output));
+    assert(state.next_position == 1 && memcmp(previous, output, sizeof(output)) == 0);
+    /* Correct next position can still advance after a failed step.
+     * Independent token-1 oracle uses embedding token ID 1, not token 0. */
+    float embed1[2048];
+    assert(rudy_native_lookup_embedding(&desc.base, 1, embed1, 2048));
+    assert(rudy_lfm3_attention_block_step(&desc.layers[2].attn, &state, 2u,
+                desc.layer_norm_rms_epsilon, embed1, output));
+    assert(state.next_position == 2);
+    double max_delta2 = 0.0;
+    for (size_t i = 0; i < 2048u; ++i) {
+        float expected;
+        uint32_t bits = k_lfm3_attn_layer2_token1_residual_bits[i];
+        memcpy(&expected, &bits, sizeof(expected));
+        double delta = fabs((double)output[i] - (double)expected);
+        if (delta > max_delta2) max_delta2 = delta;
+        if (delta > 2e-4 * (1.0 + fabs((double)expected))) {
+            fprintf(stderr, "REAL LAYER2 TOKEN1 MISMATCH at %zu: got %.9g expected %.9g\n",
+                i, (double)output[i], (double)expected);
+            assert(0);
+        }
+    }
+    printf("       layer2 token1 2048-element causal output: max_abs=%g\n", max_delta2);
+    rudy_lfm3_attention_state_free(&state);
+    rudy_lfm3_descriptor_free(&desc);
+    printf("[PASS] test_lfm3_real_attention_layer2_token0 (2048 output floats + rollback)\n");
+}
+
+#include "fixtures/lfm3_attention_real_layer4_swa_reference.inc"
+
+static void test_lfm3_real_swa_layer4_two_tokens(void) {
+    printf("[RUN ] test_lfm3_real_swa_layer4_two_tokens (full RoPE + real GGUF)\n");
+    const char* path = get_real_lfm3_gguf_path();
+    if (access(path, 0) != 0) {
+        assert(!is_real_lfm3_fixture_required() && "Required GGUF absent");
+        printf("[SKIP] real LFM3 GGUF unavailable\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor desc;
+    rudy_lfm3_descriptor_init(&desc);
+    assert(rudy_lfm3_descriptor_load(path, &desc));
+
+    RudyLFM3AttentionConfig cfg = {16u, 4u, 128u, 256u, 256u,
+                                   RUDY_LFM3_ATTENTION_SWA, 10000.0f};
+    RudyLFM3AttentionState state = {0};
+    assert(rudy_lfm3_attention_state_init(&state, &cfg, 2u * 1024u * 1024u));
+    const uint32_t* expected_vectors[2] = {
+        k_lfm3_attn_layer4_token0_residual_bits,
+        k_lfm3_attn_layer4_token1_residual_bits
+    };
+    float embedding[2048], residual[2048];
+    for (uint64_t t = 0; t < 2; ++t) {
+        assert(rudy_native_lookup_embedding(&desc.base, t, embedding, 2048));
+        assert(rudy_lfm3_attention_block_step(
+            &desc.layers[4].attn, &state, 4u, desc.layer_norm_rms_epsilon,
+            embedding, residual));
+        double max_delta = 0.0;
+        for (size_t i = 0; i < 2048u; ++i) {
+            float expected;
+            uint32_t bits = expected_vectors[t][i];
+            memcpy(&expected, &bits, sizeof(expected));
+            double delta = fabs((double)residual[i] - (double)expected);
+            if (delta > max_delta) max_delta = delta;
+            if (delta > 2e-4 * (1.0 + fabs((double)expected))) {
+                fprintf(stderr, "SWA layer4 token %llu mismatch at %zu: got %.9g expected %.9g\n",
+                        (unsigned long long)t, i, (double)residual[i], (double)expected);
+                assert(0);
+            }
+        }
+        printf("       layer4 SWA token %llu: 2048-F32 oracle max_abs=%g\n",
+               (unsigned long long)t, max_delta);
+    }
+    assert(state.next_position == 2u && state.cached_tokens == 2u);
+    rudy_lfm3_attention_state_free(&state);
+    rudy_lfm3_descriptor_free(&desc);
+    printf("[PASS] test_lfm3_real_swa_layer4_two_tokens (4096 F32 oracle values)\n");
+}
+
 void testNativeLFM3Suite(void) {
     printf("\n=== Running Native LFM3-1.7B Architecture Descriptor Suite (Phase R8-B) ===\n");
     test_lfm3_topology_helpers();
@@ -719,5 +849,7 @@ void testNativeLFM3Suite(void) {
     test_lfm3_lifecycle_and_reload();
     test_lfm3_real_model_admission();
     test_lfm3_real_qk_tensor_view_integration();
+    test_lfm3_real_attention_layer2_token0();
+    test_lfm3_real_swa_layer4_two_tokens();
     printf("=== Native LFM3-1.7B Architecture Descriptor Suite: ALL TESTS PASSED ===\n\n");
 }
