@@ -7501,7 +7501,7 @@
         {
           "name": "spec_from_file_location",
           "kind": "function",
-          "signature": "(name, location=None, *, loader=None, submodule_search_locations=<object object at 0x00000296503B01A0>)",
+          "signature": "(name, location=None, *, loader=None, submodule_search_locations=<object object at 0x00000217AE6901A0>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -10975,7 +10975,7 @@
         {
           "name": "timezone",
           "kind": "type",
-          "signature": "(offset, name=<object object at 0x00000296503B0F00>)",
+          "signature": "(offset, name=<object object at 0x00000217AE690F00>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -27846,7 +27846,7 @@
         {
           "name": "ConfigParser",
           "kind": "type",
-          "signature": "(defaults=None, dict_type=<class 'dict'>, allow_no_value=False, *, delimiters=('=', ':'), comment_prefixes=('#', ';'), inline_comment_prefixes=None, strict=True, empty_lines_in_values=True, default_section='DEFAULT', interpolation=<object object at 0x00000296503B0FB0>, converters=<object object at 0x00000296503B0FB0>, allow_unnamed_section=False)",
+          "signature": "(defaults=None, dict_type=<class 'dict'>, allow_no_value=False, *, delimiters=('=', ':'), comment_prefixes=('#', ';'), inline_comment_prefixes=None, strict=True, empty_lines_in_values=True, default_section='DEFAULT', interpolation=<object object at 0x00000217AE690FB0>, converters=<object object at 0x00000217AE690FB0>, allow_unnamed_section=False)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -28014,7 +28014,7 @@
         {
           "name": "RawConfigParser",
           "kind": "type",
-          "signature": "(defaults=None, dict_type=<class 'dict'>, allow_no_value=False, *, delimiters=('=', ':'), comment_prefixes=('#', ';'), inline_comment_prefixes=None, strict=True, empty_lines_in_values=True, default_section='DEFAULT', interpolation=<object object at 0x00000296503B0FB0>, converters=<object object at 0x00000296503B0FB0>, allow_unnamed_section=False)",
+          "signature": "(defaults=None, dict_type=<class 'dict'>, allow_no_value=False, *, delimiters=('=', ':'), comment_prefixes=('#', ';'), inline_comment_prefixes=None, strict=True, empty_lines_in_values=True, default_section='DEFAULT', interpolation=<object object at 0x00000217AE690FB0>, converters=<object object at 0x00000217AE690FB0>, allow_unnamed_section=False)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -29589,7 +29589,7 @@
         {
           "name": "make_dataclass",
           "kind": "function",
-          "signature": "(cls_name, fields, *, bases=(), namespace=None, init=True, repr=True, eq=True, order=False, unsafe_hash=False, frozen=False, match_args=True, kw_only=False, slots=False, weakref_slot=False, module=None, decorator=<function dataclass at 0x0000029652A82B90>)",
+          "signature": "(cls_name, fields, *, bases=(), namespace=None, init=True, repr=True, eq=True, order=False, unsafe_hash=False, frozen=False, match_args=True, kw_only=False, slots=False, weakref_slot=False, module=None, decorator=<function dataclass at 0x00000217AF722B90>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -30189,7 +30189,7 @@
         {
           "name": "HtmlDiff",
           "kind": "type",
-          "signature": "(tabsize=8, wrapcolumn=None, linejunk=None, charjunk=<function IS_CHARACTER_JUNK at 0x00000296535F5FE0>)",
+          "signature": "(tabsize=8, wrapcolumn=None, linejunk=None, charjunk=<function IS_CHARACTER_JUNK at 0x00000217B18E5FE0>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -30269,7 +30269,7 @@
         {
           "name": "ndiff",
           "kind": "function",
-          "signature": "(a, b, linejunk=None, charjunk=<function IS_CHARACTER_JUNK at 0x00000296535F5FE0>)",
+          "signature": "(a, b, linejunk=None, charjunk=<function IS_CHARACTER_JUNK at 0x00000217B18E5FE0>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -30945,7 +30945,7 @@
         {
           "name": "DocFileTest",
           "kind": "function",
-          "signature": "(path, module_relative=True, package=None, globs=None, parser=<doctest.DocTestParser object at 0x000002965383DF90>, encoding=None, **options)",
+          "signature": "(path, module_relative=True, package=None, globs=None, parser=<doctest.DocTestParser object at 0x00000217B1B2DF90>, encoding=None, **options)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -30977,7 +30977,7 @@
         {
           "name": "DocTestFinder",
           "kind": "type",
-          "signature": "(verbose=False, parser=<doctest.DocTestParser object at 0x00000296537D30E0>, recurse=True, exclude_empty=True)",
+          "signature": "(verbose=False, parser=<doctest.DocTestParser object at 0x00000217B1AC30E0>, recurse=True, exclude_empty=True)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -31305,7 +31305,7 @@
         {
           "name": "testfile",
           "kind": "function",
-          "signature": "(filename, module_relative=True, name=None, package=None, globs=None, verbose=None, report=True, optionflags=0, extraglobs=None, raise_on_error=False, parser=<doctest.DocTestParser object at 0x0000029653756C10>, encoding=None)",
+          "signature": "(filename, module_relative=True, name=None, package=None, globs=None, verbose=None, report=True, optionflags=0, extraglobs=None, raise_on_error=False, parser=<doctest.DocTestParser object at 0x00000217B1A46C10>, encoding=None)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -33487,7 +33487,7 @@
         {
           "name": "FTP",
           "kind": "type",
-          "signature": "(host='', user='', passwd='', acct='', timeout=<object object at 0x00000296503B0720>, source_address=None, *, encoding='utf-8')",
+          "signature": "(host='', user='', passwd='', acct='', timeout=<object object at 0x00000217AE690720>, source_address=None, *, encoding='utf-8')",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -33503,7 +33503,7 @@
         {
           "name": "FTP_TLS",
           "kind": "type",
-          "signature": "(host='', user='', passwd='', acct='', *, context=None, timeout=<object object at 0x00000296503B0720>, source_address=None, encoding='utf-8')",
+          "signature": "(host='', user='', passwd='', acct='', *, context=None, timeout=<object object at 0x00000217AE690720>, source_address=None, encoding='utf-8')",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -36371,7 +36371,7 @@
         {
           "name": "formatargvalues",
           "kind": "function",
-          "signature": "(args, varargs, varkw, locals, formatarg=<class 'str'>, formatvarargs=<function <lambda> at 0x0000029650E91BC0>, formatvarkw=<function <lambda> at 0x0000029650E91C70>, formatvalue=<function <lambda> at 0x0000029650E91D20>)",
+          "signature": "(args, varargs, varkw, locals, formatarg=<class 'str'>, formatvarargs=<function <lambda> at 0x00000217AED71BC0>, formatvarkw=<function <lambda> at 0x00000217AED71C70>, formatvalue=<function <lambda> at 0x00000217AED71D20>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -36435,7 +36435,7 @@
         {
           "name": "getattr_static",
           "kind": "function",
-          "signature": "(obj, attr, default=<object object at 0x00000296503B0570>)",
+          "signature": "(obj, attr, default=<object object at 0x00000217AE690570>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -38563,7 +38563,7 @@
         {
           "name": "shutdown",
           "kind": "function",
-          "signature": "(handlerList=[<weakref at 0x0000029651090680; to 'logging._StderrHandler' at 0x00000296510942F0>])",
+          "signature": "(handlerList=[<weakref at 0x00000217AF380680; to 'logging._StderrHandler' at 0x00000217AF3842F0>])",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -48327,7 +48327,7 @@
         {
           "name": "POP3",
           "kind": "type",
-          "signature": "(host, port=110, timeout=<object object at 0x00000296503B0720>)",
+          "signature": "(host, port=110, timeout=<object object at 0x00000217AE690720>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -48343,7 +48343,7 @@
         {
           "name": "POP3_SSL",
           "kind": "type",
-          "signature": "(host, port=995, *, timeout=<object object at 0x00000296503B0720>, context=None)",
+          "signature": "(host, port=995, *, timeout=<object object at 0x00000217AE690720>, context=None)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -49650,7 +49650,7 @@
         {
           "name": "help",
           "kind": "callable_object",
-          "signature": "(request=<object object at 0x00000296503B1800>)",
+          "signature": "(request=<object object at 0x00000217AE691800>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -51915,7 +51915,7 @@
         {
           "name": "copytree",
           "kind": "function",
-          "signature": "(src, dst, symlinks=False, ignore=None, copy_function=<function copy2 at 0x0000029653830930>, ignore_dangling_symlinks=False, dirs_exist_ok=False)",
+          "signature": "(src, dst, symlinks=False, ignore=None, copy_function=<function copy2 at 0x00000217B1B20930>, ignore_dangling_symlinks=False, dirs_exist_ok=False)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -51987,7 +51987,7 @@
         {
           "name": "move",
           "kind": "function",
-          "signature": "(src, dst, copy_function=<function copy2 at 0x0000029653830930>)",
+          "signature": "(src, dst, copy_function=<function copy2 at 0x00000217B1B20930>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -52609,7 +52609,7 @@
         {
           "name": "LMTP",
           "kind": "type",
-          "signature": "(host='', port=2003, local_hostname=None, source_address=None, timeout=<object object at 0x00000296503B0720>)",
+          "signature": "(host='', port=2003, local_hostname=None, source_address=None, timeout=<object object at 0x00000217AE690720>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -52633,7 +52633,7 @@
         {
           "name": "SMTP",
           "kind": "type",
-          "signature": "(host='', port=0, local_hostname=None, timeout=<object object at 0x00000296503B0720>, source_address=None)",
+          "signature": "(host='', port=0, local_hostname=None, timeout=<object object at 0x00000217AE690720>, source_address=None)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -52729,7 +52729,7 @@
         {
           "name": "SMTP_SSL",
           "kind": "type",
-          "signature": "(host='', port=0, local_hostname=None, *, timeout=<object object at 0x00000296503B0720>, source_address=None, context=None)",
+          "signature": "(host='', port=0, local_hostname=None, *, timeout=<object object at 0x00000217AE690720>, source_address=None, context=None)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -54451,7 +54451,7 @@
         {
           "name": "create_connection",
           "kind": "function",
-          "signature": "(address, timeout=<object object at 0x00000296503B0720>, source_address=None, *, all_errors=False)",
+          "signature": "(address, timeout=<object object at 0x00000217AE690720>, source_address=None, *, all_errors=False)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -57625,7 +57625,7 @@
         {
           "name": "create_connection",
           "kind": "function",
-          "signature": "(address, timeout=<object object at 0x00000296503B0720>, source_address=None, *, all_errors=False)",
+          "signature": "(address, timeout=<object object at 0x00000217AE690720>, source_address=None, *, all_errors=False)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -57681,7 +57681,7 @@
         {
           "name": "get_server_certificate",
           "kind": "function",
-          "signature": "(addr, ssl_version=<_SSLMethod.PROTOCOL_TLS_CLIENT: 16>, ca_certs=None, timeout=<object object at 0x00000296503B0720>)",
+          "signature": "(addr, ssl_version=<_SSLMethod.PROTOCOL_TLS_CLIENT: 16>, ca_certs=None, timeout=<object object at 0x00000217AE690720>)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -66756,7 +66756,7 @@
         {
           "name": "TestProgram",
           "kind": "type",
-          "signature": "(module='__main__', defaultTest=None, argv=None, testRunner=None, testLoader=<unittest.loader.TestLoader object at 0x00000296537D2F90>, exit=True, verbosity=1, failfast=None, catchbreak=None, buffer=None, warnings=None, *, tb_locals=False, durations=None)",
+          "signature": "(module='__main__', defaultTest=None, argv=None, testRunner=None, testLoader=<unittest.loader.TestLoader object at 0x00000217B1AC2F90>, exit=True, verbosity=1, failfast=None, catchbreak=None, buffer=None, warnings=None, *, tb_locals=False, durations=None)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"
@@ -66860,7 +66860,7 @@
         {
           "name": "main",
           "kind": "type",
-          "signature": "(module='__main__', defaultTest=None, argv=None, testRunner=None, testLoader=<unittest.loader.TestLoader object at 0x00000296537D2F90>, exit=True, verbosity=1, failfast=None, catchbreak=None, buffer=None, warnings=None, *, tb_locals=False, durations=None)",
+          "signature": "(module='__main__', defaultTest=None, argv=None, testRunner=None, testLoader=<unittest.loader.TestLoader object at 0x00000217B1AC2F90>, exit=True, verbosity=1, failfast=None, catchbreak=None, buffer=None, warnings=None, *, tb_locals=False, durations=None)",
           "signature_status": "inspectable",
           "limitation": null,
           "status": "UNVERIFIED"

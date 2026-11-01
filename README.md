@@ -8,7 +8,7 @@
 
 **RudyLang** is a Python-inspired, dynamically typed programming language with a C11-based bytecode compiler and virtual machine. It includes an x86-64 JIT, concurrency primitives, garbage collection, a tensor/autograd stack, and local GGUF model inference through llama.cpp. Platform-specific acceleration and integrations use optional native dependencies; not every feature is available on every OS or backend.
 
-**Project status:** The core compiler/runtime and AI components are under active development. Features such as experimental GPU/CPU token-boundary migration and tiered GGUF loading are documented separately and are **not** certified for 32B–70B inference on low-memory devices. See [Edge AI runtime notes](docs/EDGE_AI_RUNTIME.md), [build instructions](docs/build.md), and [support tiers](SUPPORT.md).
+**Project status:** The core compiler/runtime and AI components are under active development. Features such as experimental GPU/CPU token-boundary migration and tiered GGUF loading are documented separately and are **not** certified for 32B–70B inference on low-memory devices. See [Edge AI runtime notes](docs/EDGE_AI_RUNTIME.md), [build instructions](docs/build.md), [support tiers](SUPPORT.md), and [CPython 3.15.2 Compatibility Master Plan & M0 Audit](docs/plans/2026-11-01-rudy-python-3152-full-compatibility-master-plan.md).
 
 ## ✨ Key Features of Rudy v7.256.1
 

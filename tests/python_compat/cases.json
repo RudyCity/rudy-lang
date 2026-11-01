@@ -1211,5 +1211,72 @@
     "mode": "negative",
     "expected_error": "SyntaxError",
     "source": "assert"
+  },
+  {
+    "id": "grammar_param_with_default",
+    "category": "grammar",
+    "grammar_rules": [
+      "param_with_default",
+      "parameters",
+      "params"
+    ],
+    "mode": "positive",
+    "source": "def f(a=1, b=2):\n    return a + b\nprint(f())"
+  },
+  {
+    "id": "grammar_slash_with_default",
+    "category": "grammar",
+    "grammar_rules": [
+      "slash_with_default"
+    ],
+    "mode": "positive",
+    "source": "def f(a=1, /, b=2):\n    return a + b\nprint(f())"
+  },
+  {
+    "id": "grammar_slash_no_default",
+    "category": "grammar",
+    "grammar_rules": [
+      "slash_no_default"
+    ],
+    "mode": "positive",
+    "source": "def f(a, /, b):\n    return a + b\nprint(f(1, 2))"
+  },
+  {
+    "id": "grammar_kwds",
+    "category": "grammar",
+    "grammar_rules": [
+      "kwds"
+    ],
+    "mode": "positive",
+    "source": "def f(**kwargs):\n    return kwargs['k']\nprint(f(k=42))"
+  },
+  {
+    "id": "grammar_negative_invalid_kwds",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_kwds"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "def f(**kwargs, a): pass"
+  },
+  {
+    "id": "grammar_param_kwonly_with_default",
+    "category": "grammar",
+    "grammar_rules": [
+      "param_maybe_default"
+    ],
+    "mode": "positive",
+    "source": "def f(a=1, *, b=2):\n    return a + b\nprint(f())"
+  },
+  {
+    "id": "grammar_negative_invalid_parameters_slash",
+    "category": "grammar",
+    "grammar_rules": [
+      "invalid_parameters"
+    ],
+    "mode": "negative",
+    "expected_error": "SyntaxError",
+    "source": "def f(a=1, /, b): pass"
   }
 ]

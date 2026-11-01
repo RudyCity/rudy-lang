@@ -1,14 +1,14 @@
 # Rudy Native versus CPython 3.15.2 — M0 Discrepancy Ledger
 
 **Status: OPEN / M0 PARTIAL; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 120 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 78
-- **FAIL:** 42
+**Test Execution:** 127 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 87
+- **FAIL:** 40
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 17 P0 blockers, 21 P1 major semantic gaps, 4 P2 diagnostic gaps.
+**Deficit Triage:** 15 P0 blockers, 21 P1 major semantic gaps, 4 P2 diagnostic gaps.
 
 ## P0 Discrepancies — Core Language Blockers
 
@@ -21,7 +21,6 @@ P0 discrepancies directly violate fundamental Python language invariants (numeri
 | `python_bool_int` | numbers | `2` | `1.0` | M2 (Numeric/BigInt) | stdout_mismatch |
 | `numeric_bool_subtraction` | numbers | `0 -1` | `TypeError (70)` | M2 (Numeric/BigInt) | rudy_raised_unexpected_TypeError |
 | `bool_dict_key_equivalence` | objects | `1` | `2` | M3 (Object Model/Hash) | stdout_mismatch |
-| `grammar_negative_yield_outside_func` | grammar | `SyntaxError` | `CRASH (139)` | M1 (Parser/Semantic Error Checks) | interpreter_crash (cp=1, rd=139) |
 | `string_unicode_index` | unicode | `é` | `�` | M2 (Unicode/String) | stdout_mismatch |
 | `unicode_string_len` | unicode | `2` | `3` | M2 (Unicode/String) | stdout_mismatch |
 | `unicode_multi_byte_slice` | unicode | `fé` | `f�` | M2 (Unicode/String) | stdout_mismatch |
@@ -32,7 +31,6 @@ P0 discrepancies directly violate fundamental Python language invariants (numeri
 | `rudy_specific_nullish_assign` | strict_dialect | `SyntaxError` | `5` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
 | `rudy_specific_optional_chaining` | strict_dialect | `SyntaxError` | `None` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
 | `rudy_specific_arrow_func` | strict_dialect | `SyntaxError` | `10` | M1 (Strict Python Dialect) | rudy_failed_to_raise_SyntaxError |
-| `grammar_negative_invalid_parameters` | grammar | `SyntaxError` | `` | M1 (SyntaxError Diagnostics) | rudy_failed_to_raise_SyntaxError |
 
 ## P1 Discrepancies — Major Standard Semantics
 

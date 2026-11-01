@@ -94,32 +94,36 @@ At planning time, existing branch HEAD is 7ecf770; preserve unrelated src/stdlib
 
 **Deliverables & M0 Batch Status:**
 - `docs/python-compat/python-3152-compatibility-matrix.json` (149 CPython 3.15.2 builtins, 53 inspectable signatures, 91 non-introspectable with documented limitations; 296 stdlib modules, 268 importable, 7,854 public members, 3,309 inspectable signatures, 925 non-introspectable, import side effects safely isolated)
-- `docs/python-compat/python-3152-grammar-rule-inventory.json` (278 PEG rules, 686 production alternatives from official v3.15.2 python.gram, SHA256 `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`; explicit coverage metrics: 63/278 rules [22.66%] tested by manifest cases, 215 unverified rules)
-- `docs/python-compat/semantic-gap-ledger.md` (17 P0 blockers, 21 P1 gaps, 4 P2 gaps triaged with exact stdout/stderr differentials)
+- `docs/python-compat/python-3152-grammar-rule-inventory.json` (278 PEG rules, 663 production alternatives from official v3.15.2 python.gram, SHA256 `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`; explicit coverage metrics: 70/278 rules [25.18%] tested by manifest cases, 208 unverified rules)
+- `docs/python-compat/semantic-gap-ledger.md` (15 P0 blockers, 21 P1 gaps, 4 P2 gaps triaged with exact stdout/stderr differentials; 2 P0 blockers remediated)
 - `tools/python_compat/differential_runner.py` (hardened differential runner, comprehensive exception taxonomy, crash/assertion/signal detection, false-PASS defense on positive test cases, native-only backend verification, duration telemetry)
 - `tools/python_compat/compat_matrix.py` (official oracle probe for per-member callable signatures and stdlib exports with complete side-effect isolation and platform reporting)
 - `tools/python_compat/grammar_inventory.py` (production-level PEG grammar parser, rule-boundary validation, and explicit manifest coverage metrics)
-- `tests/python_compat/cases.json` (120 verified differential test cases across grammar, numeric, builtins, scopes, exceptions, datamodel, iteration, unicode, 3.15 features, and strict dialect with explicit mode and grammar rule linkage)
+- `tests/python_compat/cases.json` (127 verified differential test cases across grammar, numeric, builtins, scopes, exceptions, datamodel, iteration, unicode, 3.15 features, and strict dialect with explicit mode and grammar rule linkage)
 - `tests/python_compat/test_framework.py` (13 unit tests for differential runner, classifier, crash detection, false-PASS defense, output truncation, version gate, and evaluation matrix)
-- `docs/audits/2026-11-01-rudy-python-3152-m0-baseline-audit.md` (audit report with oracle SHA256 `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`, Rudy SHA256 `8717da4a6c236bb2cdc23ce8fe6bc8169f63fd04c17661fee14f5b19dfeeee22`)
-- `docs/audits/python-compat-m0-baseline.json` (machine-readable baseline evidence for all 120 cases)
+- `docs/audits/2026-11-01-rudy-python-3152-m0-baseline-audit.md` (audit report with oracle SHA256 `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`)
+- `docs/audits/python-compat-m0-baseline.json` (machine-readable baseline evidence for all 127 cases)
 
-**M0 Differential Test Results:**
-- Total cases executed: 120
-- PASS: 78
-- FAIL: 42
+**M0 Differential Test Results (Current Post-Remediation Checkpoint):**
+- Total cases executed: 127 (+7 grammar-rule mapped cases added in verified batch)
+- PASS: 87 (improved from 78 baseline)
+- FAIL: 40 (reduced from 42 baseline)
 - UNSUPPORTED: 0
 - TIMEOUT: 0
 - SKIPPED: 0
 - Bridge status: Disabled (native Rudy CLI only; bridge contamination actively guarded)
 
-**G0 Decision:** **G0 NO-GO / M0 PARTIAL**
-Oracle is reproducible and pinned; grammar production inventory is complete; builtin/stdlib signatures are inventoried across 7,854 public members; differential harness is hardened with false-PASS defense; 42 semantic discrepancies are triaged into an issue/priority table (17 P0, 21 P1, 4 P2). Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to M1 full certification until G0 blockers (compiler crash on orphan yield, strict Python mode boundary, invalid parameter ordering) are remediated.
+**Remediated P0 Blockers in this Batch:**
+1. **Top-level `yield` native crash (SIGSEGV / exit code 139):** Fixed in `src/frontend/compiler_expr.c` by rejecting `yield` expressions when `current->type == TYPE_SCRIPT`, emitting `SyntaxError: 'yield' outside function` (exit code 65) classified under `DIAG_CAT_SYNTAX` in `src/core/diagnostic.c`. Verified with positive/negative differential test case `grammar_negative_yield_outside_func` (PASS) and C unit regression in `test_suite_diagnostic.c`. Valid generator functions remain unaffected.
+2. **Invalid parameter ordering (`def f(a=1, b): pass`):** Fixed in `src/frontend/compiler_decl.c` by enforcing Python parameter ordering invariants (non-default positional parameters cannot follow default parameters; parameters cannot follow `**kwargs`), while preserving valid keyword-only parameter definitions following bare `*` or `*args`. Emits `SyntaxError: parameter without a default follows parameter with a default` classified under `DIAG_CAT_SYNTAX`. Verified with differential test cases `grammar_negative_invalid_parameters` (PASS), `grammar_negative_invalid_kwds` (PASS), `grammar_param_with_default` (PASS), `grammar_slash_with_default` (PASS), `grammar_slash_no_default` (PASS), and C unit regressions.
 
-**Next Immediate Batch:** Smallest blocker resolution:
-1. Fix compiler crash on top-level `yield` (`grammar_negative_yield_outside_func`).
-2. Implement strict dialect flag (`--python`) to reject Rudy-specific operators in Python mode.
-3. Reject invalid parameter ordering in function definitions (`grammar_negative_invalid_parameters`).
+**G0 Decision:** **G0 NO-GO / M0 PARTIAL (In Progress)**
+Oracle is reproducible and pinned; grammar production inventory is complete; builtin/stdlib signatures are inventoried across 7,854 public members; differential harness is hardened with false-PASS defense; 40 semantic discrepancies remain triaged (15 P0, 21 P1, 4 P2). Full Python 3.15.2 conformance is NOT certified. Do NOT proceed to broad M1 certification until remaining G0 blockers (e.g. strict `--python` dialect rejection of Rudy operators `??`, `??=`, `?.`, `|>`, `=>`, and call-site positional-after-keyword arguments) are remediated.
+
+**Next Immediate Batch:**
+1. Implement strict dialect flag (`--python`) to reject Rudy-specific operators in Python mode.
+2. Reject call-site invalid argument ordering `f(a=1, 2)` (`grammar_negative_invalid_arguments`) as `SyntaxError: positional argument follows keyword argument`.
+3. Remediate statement boundary syntax checks for loop control (`break` / `continue` / `return` outside function/loop as SyntaxError at compile-time rather than RuntimeError).
 
 ## 5. M1 — Strict Python 3.15.2 grammar and diagnostics (P0)
 

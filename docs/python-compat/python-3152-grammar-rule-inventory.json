@@ -8,14 +8,14 @@
   "coverage_metrics": {
     "rule_count": 278,
     "total_alternatives": 663,
-    "tested_rules_count": 62,
-    "untested_rules_count": 216,
-    "coverage_percentage": 22.3,
-    "positive_only_rules": 42,
-    "negative_only_rules": 15,
+    "tested_rules_count": 70,
+    "untested_rules_count": 208,
+    "coverage_percentage": 25.18,
+    "positive_only_rules": 49,
+    "negative_only_rules": 16,
     "both_tested_rules": 5,
-    "manifest_cases_total": 120,
-    "manifest_cases_linked": 120
+    "manifest_cases_total": 127,
+    "manifest_cases_linked": 127
   },
   "categories": {
     "general": 59,
@@ -27,7 +27,7 @@
     "literal": 19,
     "invalid_syntax": 69
   },
-  "warning": "Production-level inventory from official pinned PEG grammar. Only 62/278 (22.3%) rules have differential coverage. Remaining 216 rules are UNVERIFIED in native Rudy.",
+  "warning": "Production-level inventory from official pinned PEG grammar. Only 70/278 (25.18%) rules have differential coverage. Remaining 208 rules are UNVERIFIED in native Rudy.",
   "rules": [
     {
       "name": "file",
@@ -1147,9 +1147,11 @@
       "category": "parameter",
       "inline": "",
       "status": "UNVERIFIED",
-      "positive_tests": 0,
+      "positive_tests": 1,
       "negative_tests": 0,
-      "linked_case_ids": [],
+      "linked_case_ids": [
+        "grammar_param_with_default"
+      ],
       "alternatives": [
         "invalid_parameters",
         "parameters"
@@ -1159,7 +1161,7 @@
       "soft_keywords": [],
       "tokens": [],
       "raw_production": "params[arguments_ty]:\n    | invalid_parameters\n    | parameters",
-      "coverage_status": "UNTESTED"
+      "coverage_status": "COVERED_POSITIVE_ONLY"
     },
     {
       "name": "parameters",
@@ -1169,9 +1171,11 @@
       "category": "parameter",
       "inline": "",
       "status": "UNVERIFIED",
-      "positive_tests": 0,
+      "positive_tests": 1,
       "negative_tests": 0,
-      "linked_case_ids": [],
+      "linked_case_ids": [
+        "grammar_param_with_default"
+      ],
       "alternatives": [
         "a=slash_no_default b[asdl_arg_seq*]=param_no_default* c=param_with_default* d=[star_etc]",
         "a=slash_with_default b=param_with_default* c=[star_etc]",
@@ -1184,7 +1188,7 @@
       "soft_keywords": [],
       "tokens": [],
       "raw_production": "parameters[arguments_ty]:\n    | a=slash_no_default b[asdl_arg_seq*]=param_no_default* c=param_with_default* d=[star_etc] {\n        CHECK_VERSION(arguments_ty, 8, \"Positional-only parameters are\", _PyPegen_make_arguments(p, a, NULL, b, c, d)) }\n    | a=slash_with_default b=param_with_default* c=[star_etc] {\n        CHECK_VERSION(arguments_ty, 8, \"Positional-only parameters are\", _PyPegen_make_arguments(p, NULL, a, NULL, b, c)) }\n    | a[asdl_arg_seq*]=param_no_default+ b=param_with_default* c=[st...",
-      "coverage_status": "UNTESTED"
+      "coverage_status": "COVERED_POSITIVE_ONLY"
     },
     {
       "name": "slash_no_default",
@@ -1194,9 +1198,11 @@
       "category": "statement",
       "inline": "",
       "status": "UNVERIFIED",
-      "positive_tests": 0,
+      "positive_tests": 1,
       "negative_tests": 0,
-      "linked_case_ids": [],
+      "linked_case_ids": [
+        "grammar_slash_no_default"
+      ],
       "alternatives": [
         "a[asdl_arg_seq*]=param_no_default+ '/' ','",
         "a[asdl_arg_seq*]=param_no_default+ '/' &')'"
@@ -1210,7 +1216,7 @@
       "soft_keywords": [],
       "tokens": [],
       "raw_production": "slash_no_default[asdl_arg_seq*]:\n    | a[asdl_arg_seq*]=param_no_default+ '/' ',' { a }\n    | a[asdl_arg_seq*]=param_no_default+ '/' &')' { a }",
-      "coverage_status": "UNTESTED"
+      "coverage_status": "COVERED_POSITIVE_ONLY"
     },
     {
       "name": "slash_with_default",
@@ -1220,9 +1226,11 @@
       "category": "statement",
       "inline": "",
       "status": "UNVERIFIED",
-      "positive_tests": 0,
+      "positive_tests": 1,
       "negative_tests": 0,
-      "linked_case_ids": [],
+      "linked_case_ids": [
+        "grammar_slash_with_default"
+      ],
       "alternatives": [
         "a=param_no_default* b=param_with_default+ '/' ','",
         "a=param_no_default* b=param_with_default+ '/' &')'"
@@ -1236,7 +1244,7 @@
       "soft_keywords": [],
       "tokens": [],
       "raw_production": "slash_with_default[SlashWithDefault*]:\n    | a=param_no_default* b=param_with_default+ '/' ',' { _PyPegen_slash_with_default(p, (asdl_arg_seq *)a, b) }\n    | a=param_no_default* b=param_with_default+ '/' &')' { _PyPegen_slash_with_default(p, (asdl_arg_seq *)a, b) }",
-      "coverage_status": "UNTESTED"
+      "coverage_status": "COVERED_POSITIVE_ONLY"
     },
     {
       "name": "star_etc",
@@ -1276,9 +1284,11 @@
       "category": "general",
       "inline": "",
       "status": "UNVERIFIED",
-      "positive_tests": 0,
+      "positive_tests": 1,
       "negative_tests": 0,
-      "linked_case_ids": [],
+      "linked_case_ids": [
+        "grammar_kwds"
+      ],
       "alternatives": [
         "invalid_kwds",
         "'**' a=param_no_default"
@@ -1290,7 +1300,7 @@
       "soft_keywords": [],
       "tokens": [],
       "raw_production": "kwds[arg_ty]:\n    | invalid_kwds\n    | '**' a=param_no_default { a }",
-      "coverage_status": "UNTESTED"
+      "coverage_status": "COVERED_POSITIVE_ONLY"
     },
     {
       "name": "param_no_default",
@@ -1354,9 +1364,11 @@
       "category": "statement",
       "inline": "",
       "status": "UNVERIFIED",
-      "positive_tests": 0,
+      "positive_tests": 1,
       "negative_tests": 0,
-      "linked_case_ids": [],
+      "linked_case_ids": [
+        "grammar_param_with_default"
+      ],
       "alternatives": [
         "a=param c=default ',' tc=TYPE_COMMENT?",
         "a=param c=default tc=TYPE_COMMENT? &')'"
@@ -1371,7 +1383,7 @@
         "TYPE_COMMENT"
       ],
       "raw_production": "param_with_default[NameDefaultPair*]:\n    | a=param c=default ',' tc=TYPE_COMMENT? { _PyPegen_name_default_pair(p, a, c, tc) }\n    | a=param c=default tc=TYPE_COMMENT? &')' { _PyPegen_name_default_pair(p, a, c, tc) }",
-      "coverage_status": "UNTESTED"
+      "coverage_status": "COVERED_POSITIVE_ONLY"
     },
     {
       "name": "param_maybe_default",
@@ -1381,9 +1393,11 @@
       "category": "statement",
       "inline": "",
       "status": "UNVERIFIED",
-      "positive_tests": 0,
+      "positive_tests": 1,
       "negative_tests": 0,
-      "linked_case_ids": [],
+      "linked_case_ids": [
+        "grammar_param_kwonly_with_default"
+      ],
       "alternatives": [
         "a=param c=default? ',' tc=TYPE_COMMENT?",
         "a=param c=default? tc=TYPE_COMMENT? &')'"
@@ -1398,7 +1412,7 @@
         "TYPE_COMMENT"
       ],
       "raw_production": "param_maybe_default[NameDefaultPair*]:\n    | a=param c=default? ',' tc=TYPE_COMMENT? { _PyPegen_name_default_pair(p, a, c, tc) }\n    | a=param c=default? tc=TYPE_COMMENT? &')' { _PyPegen_name_default_pair(p, a, c, tc) }",
-      "coverage_status": "UNTESTED"
+      "coverage_status": "COVERED_POSITIVE_ONLY"
     },
     {
       "name": "param",
@@ -6014,9 +6028,10 @@
       "inline": "",
       "status": "UNVERIFIED",
       "positive_tests": 0,
-      "negative_tests": 1,
+      "negative_tests": 2,
       "linked_case_ids": [
-        "grammar_negative_invalid_parameters"
+        "grammar_negative_invalid_parameters",
+        "grammar_negative_invalid_parameters_slash"
       ],
       "alternatives": [
         "a=\"/\" ','",
@@ -6107,8 +6122,10 @@
       "inline": "",
       "status": "UNVERIFIED",
       "positive_tests": 0,
-      "negative_tests": 0,
-      "linked_case_ids": [],
+      "negative_tests": 1,
+      "linked_case_ids": [
+        "grammar_negative_invalid_kwds"
+      ],
       "alternatives": [
         "'**' param a='='",
         "'**' param ',' a=param",
@@ -6125,7 +6142,7 @@
       "soft_keywords": [],
       "tokens": [],
       "raw_production": "invalid_kwds:\n    | '**' param a='=' { RAISE_SYNTAX_ERROR_KNOWN_LOCATION(a, \"var-keyword parameter cannot have default value\") }\n    | '**' param ',' a=param { RAISE_SYNTAX_ERROR_KNOWN_LOCATION(a, \"parameters cannot follow var-keyword parameter\") }\n    | '**' param ',' a[Token*]=('*'|'**'|'/') { RAISE_SYNTAX_ERROR_KNOWN_LOCATION(a, \"parameters cannot follow var-keyword parameter\") }",
-      "coverage_status": "UNTESTED"
+      "coverage_status": "COVERED_NEGATIVE_ONLY"
     },
     {
       "name": "invalid_parameters_helper",

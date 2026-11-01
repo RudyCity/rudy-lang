@@ -1,16 +1,16 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M0 PARTIAL / G0 NO-GO (Full conformance not yet certified; 42 active semantic gaps).
+**Decision:** M0 PARTIAL / G0 NO-GO (Full conformance not yet certified; 40 active semantic gaps).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Rudy Native Binary SHA256:** `8717da4a6c236bb2cdc23ce8fe6bc8169f63fd04c17661fee14f5b19dfeeee22`
-- **Differential Cases Executed:** 120
-  - **PASS:** 78
-  - **FAIL:** 42
+- **Rudy Native Binary SHA256:** `7769530b7f27a94507f2a09a064f8ffac1137984ff83e340010364f12f46005e`
+- **Differential Cases Executed:** 127
+  - **PASS:** 87
+  - **FAIL:** 40
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -18,7 +18,7 @@
 ## Production & Inventory Scope
 
 - **CPython PEG Grammar Productions:** 278 rules, 663 production alternatives (Source SHA256: `36722c947a268326f585c12c1be2b7be62cb8034ad0ccebc85807b41795a30e6`)
-- **Grammar Rule Coverage:** 62/278 rules (22.3%) tested by differential manifest (216 unverified)
+- **Grammar Rule Coverage:** 70/278 rules (25.18%) tested by differential manifest (208 unverified)
 - **CPython Builtin API Signatures:** 149 builtins inventoried (53 inspectable callable signatures, 91 non-introspectable builtins/types with documented limitations)
 - **CPython Standard Library Modules:** 296 modules mapped (`268` importable in isolated embed, `7854` public members, `3309` inspectable signatures, `925` non-introspectable)
 - **Rudy Source Declarations:** 105 lexer tokens, 153 bytecode opcodes, 53 registered globals in `builtin_core.c`
@@ -47,7 +47,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (42 discrepancies remaining), M1 must NOT be certified prematurely. The smallest next blocker batch is:
+Since G0 certification is NO-GO (40 discrepancies remaining), M1 must NOT be certified prematurely. The smallest next blocker batch is:
 1. **Remediate compiler crash on orphan yield** (`grammar_negative_yield_outside_func`) to ensure compiler robustness.
 2. **Implement strict dialect flag** (`--python`) to reject Rudy-specific operators in Python mode.
 3. **Remediate invalid parameter order compilation** (`grammar_negative_invalid_parameters`).

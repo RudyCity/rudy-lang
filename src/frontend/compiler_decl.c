@@ -453,6 +453,7 @@ void function(FunctionType type) {
     if (!check(TOKEN_RPAREN)) {
         bool isFirst = true;
         bool hasBareStar = false;
+        bool hasSeenDefault = false;
         do {
             if (check(TOKEN_RPAREN)) break;
 
@@ -515,6 +516,12 @@ void function(FunctionType type) {
                 current->function->hasVarargs = true;
             }
 
+            if (current->function->hasKwargs && !isKwargs) {
+                errorAtCurrent("parameters cannot follow var-keyword parameter");
+                current = current->enclosing;
+                return;
+            }
+
             consume(TOKEN_IDENTIFIER, "Expected parameter name.");
             Token paramName = parser.previous;
 
@@ -531,7 +538,9 @@ void function(FunctionType type) {
             isFirst = false;
 
             // Optional default value: = 10, = "abc", = True, = None, = (0.9, 0.95), = [1, 2]
+            bool hasDefault = false;
             if (!isVarargs && !isKwargs && match(TOKEN_EQUAL)) {
+                hasDefault = true;
                 Value defaultVal = NONE_VAL;
                 if (!parseDefaultLiteral(&defaultVal)) {
                     current = current->enclosing;
@@ -541,6 +550,19 @@ void function(FunctionType type) {
                     current->function->defaults[current->function->defaultCount++] = defaultVal;
                 } else {
                     errorAtCurrent("Exceeded maximum parameter defaults limit (128).");
+                    current = current->enclosing;
+                    return;
+                }
+            }
+
+            // Parameter ordering rule:
+            // Positional parameters cannot follow a parameter with a default value.
+            // (Keyword-only parameters following bare '*' or '*args' are exempt).
+            if (!isVarargs && !isKwargs && !hasBareStar && !current->function->hasVarargs) {
+                if (hasDefault) {
+                    hasSeenDefault = true;
+                } else if (hasSeenDefault) {
+                    errorAt(&paramName, "parameter without a default follows parameter with a default");
                     current = current->enclosing;
                     return;
                 }

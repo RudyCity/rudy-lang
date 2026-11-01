@@ -1338,6 +1338,10 @@ void awaitExpression(bool canAssign) {
 }
 void yieldExpression(bool canAssign) {
     (void)canAssign;
+    if (current->type == TYPE_SCRIPT) {
+        error("'yield' outside function");
+        return;
+    }
     current->function->isGenerator = true;
 
     if (match(TOKEN_FROM)) {

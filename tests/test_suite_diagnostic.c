@@ -116,6 +116,23 @@ void testAiErrorDiagnosticsSuite(void) {
     InterpretResult resBadSetComp = interpret("x = {  for i in range(3)}\n");
     TEST_ASSERT(resBadSetComp == INTERPRET_COMPILE_ERROR, "empty set comprehension element reports a compile error");
 
+    /* M0 P0 regression: top-level yield must produce compile error, not crash */
+    InterpretResult resBadYield = interpret("yield 1\n");
+    TEST_ASSERT(resBadYield == INTERPRET_COMPILE_ERROR, "top-level yield outside function reports compile error");
+
+    /* M0 P0 regression: parameter ordering enforcement */
+    InterpretResult resBadParamOrder = interpret("def f(a=1, b):\n    pass\n");
+    TEST_ASSERT(resBadParamOrder == INTERPRET_COMPILE_ERROR, "non-default parameter following default parameter reports compile error");
+
+    InterpretResult resBadParamOrderSlash = interpret("def f(a=1, /, b):\n    pass\n");
+    TEST_ASSERT(resBadParamOrderSlash == INTERPRET_COMPILE_ERROR, "non-default parameter following default with pos-only reports compile error");
+
+    InterpretResult resBadKwargsOrder = interpret("def f(**kwargs, a):\n    pass\n");
+    TEST_ASSERT(resBadKwargsOrder == INTERPRET_COMPILE_ERROR, "parameters following var-keyword parameter report compile error");
+
+    InterpretResult resGoodParamOrder = interpret("def f(a, b=1, *, c, d=2):\n    return a + b + c + d\n");
+    TEST_ASSERT(resGoodParamOrder == INTERPRET_OK, "valid parameter ordering compiles and runs OK");
+
     /* Inline code must attribute errors to <script>, not to whatever file ran
      * before it: runFile() leaves the diagnostic file set, and bare interpret()
      * calls (tests, REPL blocks, synthetic runners) previously inherited that

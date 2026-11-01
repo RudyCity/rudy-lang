@@ -80,7 +80,10 @@ DiagnosticCategory diagnosticClassify(const char* rawMsg) {
     if (strstr(rawMsg, "SyntaxError") || strstr(rawMsg, "Expected ") ||
         strstr(rawMsg, "Unexpected ") || strstr(rawMsg, "Invalid assignment") ||
         strstr(rawMsg, "Multiple starred") || strstr(rawMsg, "Loop body too large") ||
-        strstr(rawMsg, "Too much code") || strstr(rawMsg, "Too many")) {
+        strstr(rawMsg, "Too much code") || strstr(rawMsg, "Too many") ||
+        strstr(rawMsg, "'yield' outside function") ||
+        strstr(rawMsg, "parameter without a default follows parameter with a default") ||
+        strstr(rawMsg, "parameters cannot follow var-keyword parameter")) {
         return DIAG_CAT_SYNTAX;
     }
     if (strstr(rawMsg, "Undefined variable") || strstr(rawMsg, "NameError") ||
@@ -410,6 +413,12 @@ static void buildAiContext(DiagnosticCategory cat, const char* rawMsg, const cha
             } else if (strstr(rawMsg, "Invalid assignment")) {
                 snprintf(noteBuf, noteSize, "Assignment target must be a variable, attribute, or subscriptable container.");
                 snprintf(aiRemBuf, aiRemSize, "If comparison was intended, use '==' instead of single '='.");
+            } else if (strstr(rawMsg, "parameter without a default")) {
+                snprintf(noteBuf, noteSize, "Non-default positional parameters cannot follow parameters with default values.");
+                snprintf(aiRemBuf, aiRemSize, "Move parameters without default values before any parameters with defaults, or make them keyword-only after '*'.");
+            } else if (strstr(rawMsg, "parameters cannot follow var-keyword")) {
+                snprintf(noteBuf, noteSize, "No parameters may appear after a '**kwargs' dictionary parameter.");
+                snprintf(aiRemBuf, aiRemSize, "Move '**kwargs' to be the last parameter in the function signature.");
             } else {
                 snprintf(noteBuf, noteSize, "The parser encountered an unexpected token structure.");
                 snprintf(aiRemBuf, aiRemSize, "Review token syntax and ensure matching delimiters and Python-style indentation.");
