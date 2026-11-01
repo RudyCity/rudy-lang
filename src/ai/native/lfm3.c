@@ -836,3 +836,169 @@ bool rudy_lfm3_descriptor_diagnostics(const RudyLFM3ModelDescriptor* desc, char*
 
     return written > 0 && (size_t)written < buf_size;
 }
+
+// =============================================================================
+// Phase R8-C: Native First-Party LFM3 Tokenizer & ChatML Implementation
+// =============================================================================
+
+bool rudy_lfm3_tokenizer_load(const char* gguf_path, RudyNativeTokenizer* out_tok) {
+    if (!gguf_path || !gguf_path[0] || !out_tok) return false;
+
+    if (!rudy_native_tokenizer_load_gguf(gguf_path, out_tok)) {
+        return false;
+    }
+
+    // Fail-closed validation against LFM3 canonical tokenizer contract
+    bool valid = true;
+    if (out_tok->model_type != RUDY_NATIVE_TOKENIZER_MODEL_GPT2) {
+        valid = false;
+    }
+    if (out_tok->pre_profile != RUDY_NATIVE_PRE_PROFILE_LFM2 &&
+        strcmp(out_tok->pre_name, "lfm2") != 0) {
+        valid = false;
+    }
+    if (out_tok->vocab_size != RUDY_LFM3_VOCAB_SIZE) {
+        valid = false;
+    }
+    if (out_tok->merges_count != 293320) {
+        valid = false;
+    }
+    if (out_tok->bos_token_id != RUDY_LFM3_BOS_TOKEN_ID) {
+        valid = false;
+    }
+    if (out_tok->eos_token_id != RUDY_LFM3_EOS_TOKEN_ID) {
+        valid = false;
+    }
+    if (out_tok->pad_token_id != RUDY_LFM3_PAD_TOKEN_ID) {
+        valid = false;
+    }
+    if (out_tok->add_bos) {
+        valid = false;
+    }
+    if (out_tok->add_eos) {
+        valid = false;
+    }
+
+    if (!valid) {
+        rudy_native_tokenizer_free(out_tok);
+        return false;
+    }
+
+    return true;
+}
+
+bool rudy_lfm3_tokenizer_load_descriptor(const RudyLFM3ModelDescriptor* desc, RudyNativeTokenizer* out_tok) {
+    if (!desc || !out_tok) return false;
+    if (desc->lifecycle_state != RUDY_LFM3_STATE_LOADED || !desc->base.mapped_file.open || !desc->base.model_path[0]) {
+        return false;
+    }
+    return rudy_lfm3_tokenizer_load(desc->base.model_path, out_tok);
+}
+
+bool rudy_lfm3_format_generation_prompt(char* out_buf,
+                                       size_t out_cap,
+                                       size_t* out_len,
+                                       bool enable_thinking) {
+    if (!out_buf || out_cap == 0) return false;
+
+    const char* prompt = enable_thinking
+        ? "<|im_start|>assistant\n<think>\n"
+        : "<|im_start|>assistant\n<think></think>";
+    size_t plen = strlen(prompt);
+    if (plen + 1 > out_cap) {
+        if (out_len) *out_len = 0;
+        out_buf[0] = '\0';
+        return false;
+    }
+
+    memcpy(out_buf, prompt, plen);
+    out_buf[plen] = '\0';
+    if (out_len) *out_len = plen;
+    return true;
+}
+
+bool rudy_lfm3_apply_chat_template(const RudyLFM3ChatMessage* messages,
+                                  size_t message_count,
+                                  bool add_generation_prompt,
+                                  bool enable_thinking,
+                                  char* out_buf,
+                                  size_t out_cap,
+                                  size_t* out_len) {
+    if (!messages && message_count > 0) return false;
+    if (!out_buf || out_cap == 0) return false;
+
+    size_t pos = 0;
+
+    #define CHAT_APPEND(s, slen) do { \
+        size_t _sl = (slen); \
+        if (pos + _sl + 1 > out_cap) { \
+            out_buf[0] = '\0'; \
+            if (out_len) *out_len = 0; \
+            return false; \
+        } \
+        memcpy(out_buf + pos, (s), _sl); \
+        pos += _sl; \
+    } while (0)
+
+    #define CHAT_APPEND_STR(str_literal) CHAT_APPEND(str_literal, strlen(str_literal))
+
+    // 1. Prepend BOS token (<|startoftext|>)
+    CHAT_APPEND_STR("<|startoftext|>");
+
+    // 2. Render each message
+    for (size_t i = 0; i < message_count; i++) {
+        const RudyLFM3ChatMessage* msg = &messages[i];
+        if (!msg->role || !msg->role[0]) {
+            out_buf[0] = '\0';
+            if (out_len) *out_len = 0;
+            return false;
+        }
+
+        // Header: <|im_start|>role\n
+        CHAT_APPEND_STR("<|im_start|>");
+        CHAT_APPEND(msg->role, strlen(msg->role));
+        CHAT_APPEND_STR("\n");
+
+        if (strcmp(msg->role, "assistant") == 0) {
+            // Assistant thinking tags
+            if (msg->thinking && msg->thinking[0] != '\0') {
+                CHAT_APPEND_STR("<think>");
+                CHAT_APPEND(msg->thinking, strlen(msg->thinking));
+                CHAT_APPEND_STR("</think>");
+            } else if (msg->content && strstr(msg->content, "</think>") != NULL) {
+                // Content already contains thinking tags, do not duplicate
+            } else {
+                CHAT_APPEND_STR("<think></think>");
+            }
+
+            if (msg->content && msg->content[0] != '\0') {
+                CHAT_APPEND(msg->content, strlen(msg->content));
+            }
+        } else {
+            // User or System or Tool
+            if (msg->content && msg->content[0] != '\0') {
+                CHAT_APPEND(msg->content, strlen(msg->content));
+            }
+        }
+
+        // Footer: <|im_end|>\n
+        CHAT_APPEND_STR("<|im_end|>\n");
+    }
+
+    // 3. Optional generation prompt
+    if (add_generation_prompt) {
+        CHAT_APPEND_STR("<|im_start|>assistant\n");
+        if (enable_thinking) {
+            CHAT_APPEND_STR("<think>\n");
+        } else {
+            CHAT_APPEND_STR("<think></think>");
+        }
+    }
+
+    #undef CHAT_APPEND
+    #undef CHAT_APPEND_STR
+
+    out_buf[pos] = '\0';
+    if (out_len) *out_len = pos;
+    return true;
+}

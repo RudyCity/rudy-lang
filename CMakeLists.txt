@@ -447,6 +447,7 @@ add_executable(rudy_test
     tests/test_suite_native_inference.c
     tests/test_native_bitnet_generation.c
     tests/test_suite_native_lfm3.c
+    tests/test_suite_native_lfm3_tokenizer.c
     tests/test_version_sync.c)
 
 if(WIN32)

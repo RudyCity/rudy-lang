@@ -352,6 +352,12 @@ static bool split_llama3(const char* text, size_t text_len,
     return true;
 }
 
+// Pre-Tokenizer Regex Splitter (LFM2 Profile: (?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+)
+static inline bool split_lfm2(const char* text, size_t text_len,
+                              PreTokenChunk** out_chunks, size_t* out_chunk_count) {
+    return split_llama3(text, text_len, out_chunks, out_chunk_count);
+}
+
 // =============================================================================
 // 5. Hash Table Lookups (Vocab & Merges)
 // =============================================================================
@@ -395,10 +401,11 @@ typedef struct BpeSymbol {
     uint32_t len;
 } BpeSymbol;
 
-static void bpe_encode_chunk(const RudyNativeTokenizer* tok,
+static bool bpe_encode_chunk(const RudyNativeTokenizer* tok,
                              const char* chunk, size_t chunk_len,
                              int32_t* out_tokens, size_t* out_count, size_t max_tokens) {
-    if (chunk_len == 0 || *out_count >= max_tokens) return;
+    if (chunk_len == 0) return true;
+    if (*out_count >= max_tokens) return false;
 
     // Convert raw UTF-8 bytes to ByteLevel unicode characters
     BpeSymbol local_symbols[512];
@@ -407,7 +414,7 @@ static void bpe_encode_chunk(const RudyNativeTokenizer* tok,
 
     if (num_symbols > 512) {
         symbols = (BpeSymbol*)malloc(num_symbols * sizeof(BpeSymbol));
-        if (!symbols) return;
+        if (!symbols) return false;
     }
 
     for (size_t i = 0; i < chunk_len; i++) {
@@ -418,6 +425,30 @@ static void bpe_encode_chunk(const RudyNativeTokenizer* tok,
         memcpy(symbols[i].str, ubuf, ulen);
         symbols[i].str[ulen] = '\0';
         symbols[i].len = (uint32_t)ulen;
+    }
+
+    if (tok->ignore_merges) {
+        char whole_chunk[1024];
+        size_t whole_len = 0;
+        bool fits = true;
+        for (size_t i = 0; i < num_symbols; i++) {
+            if (whole_len + symbols[i].len < sizeof(whole_chunk)) {
+                memcpy(whole_chunk + whole_len, symbols[i].str, symbols[i].len);
+                whole_len += symbols[i].len;
+            } else {
+                fits = false;
+                break;
+            }
+        }
+        if (fits) {
+            int32_t direct_id = vocab_lookup(tok, whole_chunk, (uint32_t)whole_len);
+            if (direct_id >= 0) {
+                if (symbols != local_symbols) free(symbols);
+                if (*out_count >= max_tokens) return false;
+                out_tokens[(*out_count)++] = direct_id;
+                return true;
+            }
+        }
     }
 
     // Repeatedly merge adjacent pair with lowest rank
@@ -450,7 +481,7 @@ static void bpe_encode_chunk(const RudyNativeTokenizer* tok,
         size_t combined_len = symbols[best_idx].len + symbols[best_idx + 1].len;
         if (combined_len < sizeof(symbols[best_idx].str)) {
             memcpy(symbols[best_idx].str + symbols[best_idx].len,
-                   symbols[best_idx + 1].str,
+                   symbols[best_idx + 1].len ? symbols[best_idx + 1].str : "",
                    symbols[best_idx + 1].len);
             symbols[best_idx].len = (uint32_t)combined_len;
             symbols[best_idx].str[combined_len] = '\0';
@@ -466,18 +497,26 @@ static void bpe_encode_chunk(const RudyNativeTokenizer* tok,
     }
 
     // Convert merged symbols to token IDs
-    for (size_t i = 0; i < num_symbols && *out_count < max_tokens; i++) {
+    for (size_t i = 0; i < num_symbols; i++) {
         int32_t id = vocab_lookup(tok, symbols[i].str, symbols[i].len);
         if (id >= 0) {
+            if (*out_count >= max_tokens) {
+                if (symbols != local_symbols) free(symbols);
+                return false;
+            }
             out_tokens[(*out_count)++] = id;
         } else {
             // Byte fallback: decode symbol characters back to bytes and lookup byte tokens
             size_t p = 0;
-            while (p < symbols[i].len && *out_count < max_tokens) {
+            while (p < symbols[i].len) {
                 size_t clen = 0;
                 uint32_t cp = utf8_next_codepoint(symbols[i].str, symbols[i].len, &p, &clen);
                 int b = gpt2_unicode_to_byte((int)cp);
                 if (b >= 0 && b < 256) {
+                    if (*out_count >= max_tokens) {
+                        if (symbols != local_symbols) free(symbols);
+                        return false;
+                    }
                     int32_t byte_id = tok->byte_to_token_id[b];
                     out_tokens[(*out_count)++] = (byte_id >= 0) ? byte_id : (int32_t)b;
                 }
@@ -488,6 +527,7 @@ static void bpe_encode_chunk(const RudyNativeTokenizer* tok,
     if (symbols != local_symbols) {
         free(symbols);
     }
+    return true;
 }
 
 // Scalar size for GGUF metadata value types
@@ -516,6 +556,44 @@ static unsigned gguf_scalar_size(uint32_t type) {
 // =============================================================================
 // 7. Public API: Load & Free
 // =============================================================================
+
+const char* rudy_native_pre_profile_name(RudyNativePreTokenizerProfile profile) {
+    switch (profile) {
+        case RUDY_NATIVE_PRE_PROFILE_LLAMA3: return "llama3";
+        case RUDY_NATIVE_PRE_PROFILE_GPT2: return "gpt2";
+        case RUDY_NATIVE_PRE_PROFILE_DEFAULT: return "default";
+        case RUDY_NATIVE_PRE_PROFILE_LFM2: return "lfm2";
+        default: return "unknown";
+    }
+}
+
+bool rudy_native_tokenizer_is_special_token(const RudyNativeTokenizer* tok, int32_t token_id) {
+    if (!tok || token_id < 0 || (uint32_t)token_id >= tok->vocab_size) return false;
+    if (tok->token_types != NULL) {
+        int32_t tt = tok->token_types[token_id];
+        return (tt == 3 || tt == 4);
+    }
+    const char* s = tok->id_to_token[token_id];
+    uint32_t slen = tok->token_lens[token_id];
+    return (s && slen >= 3 && s[0] == '<' && s[slen - 1] == '>');
+}
+
+int32_t rudy_native_tokenizer_token_type(const RudyNativeTokenizer* tok, int32_t token_id) {
+    if (!tok || token_id < 0 || (uint32_t)token_id >= tok->vocab_size) return -1;
+    if (tok->token_types != NULL) {
+        return tok->token_types[token_id];
+    }
+    return -1;
+}
+
+static int compare_special_tokens_len_desc(const void* a, const void* b) {
+    const RudyNativeSpecialToken* sa = (const RudyNativeSpecialToken*)a;
+    const RudyNativeSpecialToken* sb = (const RudyNativeSpecialToken*)b;
+    if (sb->len != sa->len) {
+        return (sb->len > sa->len) ? 1 : -1;
+    }
+    return (sa->id < sb->id) ? -1 : (sa->id > sb->id ? 1 : 0);
+}
 
 bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer* out_tok) {
     if (!gguf_path || !out_tok) return false;
@@ -621,21 +699,22 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
                 out_tok->vocab_table[idx].hash = h;
                 out_tok->vocab_table[idx].id = (int32_t)j;
 
-                // Track special tokens (<|...|>)
-                if (slen >= 3 && s[0] == '<' && s[1] == '|' && s[slen - 2] == '|' && s[slen - 1] == '>') {
-                    if (out_tok->special_tokens_count < RUDY_NATIVE_TOKENIZER_MAX_SPECIAL) {
-                        RudyNativeSpecialToken* sp = &out_tok->special_tokens[out_tok->special_tokens_count++];
-                        strncpy(sp->str, s, sizeof(sp->str) - 1);
-                        sp->len = (uint32_t)slen;
-                        sp->id = (int32_t)j;
-                    }
-                    if (strcmp(s, "<|begin_of_text|>") == 0 && out_tok->bos_token_id < 0) {
+                // Track fallback special token IDs
+                if (out_tok->bos_token_id < 0) {
+                    if (strcmp(s, "<|begin_of_text|>") == 0 || strcmp(s, "<|startoftext|>") == 0) {
                         out_tok->bos_token_id = (int32_t)j;
-                    } else if (strcmp(s, "<|end_of_text|>") == 0 && out_tok->eos_token_id < 0) {
-                        out_tok->eos_token_id = (int32_t)j;
-                    } else if (strcmp(s, "<|eot_id|>") == 0) {
-                        out_tok->eot_token_id = (int32_t)j;
                     }
+                }
+                if (out_tok->eos_token_id < 0) {
+                    if (strcmp(s, "<|end_of_text|>") == 0 || strcmp(s, "<|im_end|>") == 0) {
+                        out_tok->eos_token_id = (int32_t)j;
+                    }
+                }
+                if (out_tok->pad_token_id < 0 && strcmp(s, "<|pad|>") == 0) {
+                    out_tok->pad_token_id = (int32_t)j;
+                }
+                if (out_tok->eot_token_id < 0 && strcmp(s, "<|eot_id|>") == 0) {
+                    out_tok->eot_token_id = (int32_t)j;
                 }
             }
             found_tokens = true;
@@ -686,47 +765,90 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
                 model_str[copy_len] = '\0';
                 if (strcmp(model_str, "gpt2") == 0) {
                     out_tok->model_type = RUDY_NATIVE_TOKENIZER_MODEL_GPT2;
-                    out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_LLAMA3;
+                    if (out_tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_DEFAULT ||
+                        out_tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_UNKNOWN) {
+                        out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_LLAMA3;
+                    }
                 } else {
                     out_tok->model_type = RUDY_NATIVE_TOKENIZER_MODEL_UNKNOWN;
                 }
+            } else if (strcmp(key_buf, "tokenizer.ggml.pre") == 0) {
+                size_t copy_len = slen < sizeof(out_tok->pre_name) - 1 ? (size_t)slen : sizeof(out_tok->pre_name) - 1;
+                memcpy(out_tok->pre_name, data + offset, copy_len);
+                out_tok->pre_name[copy_len] = '\0';
+                if (strcmp(out_tok->pre_name, "lfm2") == 0) {
+                    out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_LFM2;
+                } else if (strcmp(out_tok->pre_name, "llama3") == 0 || strcmp(out_tok->pre_name, "llama-3") == 0) {
+                    out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_LLAMA3;
+                } else if (strcmp(out_tok->pre_name, "gpt2") == 0) {
+                    out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_GPT2;
+                } else if (strcmp(out_tok->pre_name, "default") == 0) {
+                    out_tok->pre_profile = RUDY_NATIVE_PRE_PROFILE_DEFAULT;
+                }
+            } else if (strcmp(key_buf, "tokenizer.chat_template") == 0) {
+                size_t copy_len = slen < sizeof(out_tok->chat_template) - 1 ? (size_t)slen : sizeof(out_tok->chat_template) - 1;
+                memcpy(out_tok->chat_template, data + offset, copy_len);
+                out_tok->chat_template[copy_len] = '\0';
             }
             offset += slen;
         } else if (vtype == 9) { // ARRAY (scores, token_type, etc.)
             if (offset + 12 > file_size) break;
             uint32_t etype = *(const uint32_t*)(data + offset); offset += 4;
             uint64_t count = *(const uint64_t*)(data + offset); offset += 8;
-            unsigned each = gguf_scalar_size(etype);
-            if (each > 0) {
-                if (offset + count * each > file_size) break;
-                offset += count * each;
-            } else if (etype == 8) { // array of strings
-                for (uint64_t j = 0; j < count && offset + 8 <= file_size; j++) {
-                    uint64_t slen = *(const uint64_t*)(data + offset); offset += 8;
-                    if (offset + slen > file_size) break;
-                    offset += slen;
+            if (strcmp(key_buf, "tokenizer.ggml.token_type") == 0 && (etype == 4 || etype == 5)) {
+                if (offset + count * 4 > file_size) break;
+                if (count > 0 && count <= 1000000) {
+                    out_tok->token_types = (int32_t*)malloc(count * sizeof(int32_t));
+                    if (out_tok->token_types) {
+                        memcpy(out_tok->token_types, data + offset, count * sizeof(int32_t));
+                        out_tok->memory_allocated += count * sizeof(int32_t);
+                    }
                 }
+                offset += count * 4;
             } else {
-                break;
+                unsigned each = gguf_scalar_size(etype);
+                if (each > 0) {
+                    if (offset + count * each > file_size) break;
+                    offset += count * each;
+                } else if (etype == 8) { // array of strings
+                    for (uint64_t j = 0; j < count && offset + 8 <= file_size; j++) {
+                        uint64_t slen = *(const uint64_t*)(data + offset); offset += 8;
+                        if (offset + slen > file_size) break;
+                        offset += slen;
+                    }
+                } else {
+                    break;
+                }
             }
         } else {
             // Scalar types (UINT8, UINT16, UINT32, UINT64, INT8, INT16, INT32, INT64, FLOAT32, FLOAT64, BOOL)
             unsigned sz = gguf_scalar_size(vtype);
             if (sz > 0) {
                 if (offset + sz > file_size) break;
-                if (vtype == 4) { // UINT32
-                    uint32_t uval = *(const uint32_t*)(data + offset);
+                if (vtype == 4 || vtype == 5) { // UINT32 or INT32
+                    int32_t ival = *(const int32_t*)(data + offset);
                     if (strcmp(key_buf, "tokenizer.ggml.bos_token_id") == 0) {
-                        out_tok->bos_token_id = (int32_t)uval;
+                        out_tok->bos_token_id = ival;
                     } else if (strcmp(key_buf, "tokenizer.ggml.eos_token_id") == 0) {
-                        out_tok->eos_token_id = (int32_t)uval;
+                        out_tok->eos_token_id = ival;
                     } else if (strcmp(key_buf, "tokenizer.ggml.padding_token_id") == 0) {
-                        out_tok->pad_token_id = (int32_t)uval;
+                        out_tok->pad_token_id = ival;
+                    }
+                } else if (vtype == 10 || vtype == 11) { // UINT64 or INT64
+                    int64_t ival64 = *(const int64_t*)(data + offset);
+                    if (strcmp(key_buf, "tokenizer.ggml.bos_token_id") == 0) {
+                        out_tok->bos_token_id = (int32_t)ival64;
+                    } else if (strcmp(key_buf, "tokenizer.ggml.eos_token_id") == 0) {
+                        out_tok->eos_token_id = (int32_t)ival64;
+                    } else if (strcmp(key_buf, "tokenizer.ggml.padding_token_id") == 0) {
+                        out_tok->pad_token_id = (int32_t)ival64;
                     }
                 } else if (vtype == 7) { // BOOL
                     uint8_t bval = *(const uint8_t*)(data + offset);
                     if (strcmp(key_buf, "tokenizer.ggml.add_bos_token") == 0) {
                         out_tok->add_bos = (bval != 0);
+                    } else if (strcmp(key_buf, "tokenizer.ggml.add_eos_token") == 0) {
+                        out_tok->add_eos = (bval != 0);
                     }
                 }
                 offset += sz;
@@ -747,6 +869,48 @@ bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer*
     if (out_tok->model_type == RUDY_NATIVE_TOKENIZER_MODEL_UNKNOWN) {
         rudy_native_tokenizer_free(out_tok);
         return false;
+    }
+
+    if (out_tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_LFM2 ||
+        out_tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_LLAMA3) {
+        out_tok->ignore_merges = true;
+    }
+
+    // Populate special tokens table from vocabulary and token_types (fail-closed, bounded)
+    out_tok->special_tokens_count = 0;
+    for (uint32_t j = 0; j < out_tok->vocab_size; j++) {
+        const char* s = out_tok->id_to_token[j];
+        uint32_t slen = out_tok->token_lens[j];
+        if (!s || slen == 0) continue;
+
+        bool is_special = false;
+        if (out_tok->token_types != NULL) {
+            int32_t tt = out_tok->token_types[j];
+            if (tt == 3 || tt == 4) { // 3 = CONTROL, 4 = USER_DEFINED
+                is_special = true;
+            }
+        } else {
+            if (slen >= 3 && s[0] == '<' && s[slen - 1] == '>') {
+                is_special = true;
+            }
+        }
+
+        if (is_special) {
+            if (out_tok->special_tokens_count < RUDY_NATIVE_TOKENIZER_MAX_SPECIAL) {
+                RudyNativeSpecialToken* sp = &out_tok->special_tokens[out_tok->special_tokens_count++];
+                size_t copylen = slen < sizeof(sp->str) - 1 ? (size_t)slen : sizeof(sp->str) - 1;
+                memcpy(sp->str, s, copylen);
+                sp->str[copylen] = '\0';
+                sp->len = (uint32_t)copylen;
+                sp->id = (int32_t)j;
+            }
+        }
+    }
+
+    // Sort special tokens descending by length for maximal-munch prefix matching in encoder
+    if (out_tok->special_tokens_count > 1) {
+        qsort(out_tok->special_tokens, out_tok->special_tokens_count,
+              sizeof(RudyNativeSpecialToken), compare_special_tokens_len_desc);
     }
 
     // Populate direct single-byte tokens table (0..255)
@@ -796,6 +960,11 @@ void rudy_native_tokenizer_free(RudyNativeTokenizer* tok) {
         tok->merges_table = NULL;
     }
 
+    if (tok->token_types) {
+        free(tok->token_types);
+        tok->token_types = NULL;
+    }
+
     memset(tok, 0, sizeof(RudyNativeTokenizer));
 }
 
@@ -832,7 +1001,7 @@ bool rudy_native_tokenizer_encode(const RudyNativeTokenizer* tok,
 
     // Process text, separating special tokens if parse_special is enabled
     size_t cursor = 0;
-    while (cursor < in_len && *out_count < max_tokens) {
+    while (cursor < in_len) {
         bool matched_special = false;
 
         if (parse_special) {
@@ -872,17 +1041,26 @@ bool rudy_native_tokenizer_encode(const RudyNativeTokenizer* tok,
         size_t seg_len = cursor - seg_start;
         if (seg_len == 0) continue;
 
-        // Pre-tokenize segment with Llama-3 regex pattern
+        // Pre-tokenize segment with profile-specific regex pattern
         PreTokenChunk* chunks = NULL;
         size_t chunk_count = 0;
-        if (!split_llama3(text + seg_start, seg_len, &chunks, &chunk_count)) {
+        bool split_ok = false;
+        if (tok->pre_profile == RUDY_NATIVE_PRE_PROFILE_LFM2) {
+            split_ok = split_lfm2(text + seg_start, seg_len, &chunks, &chunk_count);
+        } else {
+            split_ok = split_llama3(text + seg_start, seg_len, &chunks, &chunk_count);
+        }
+        if (!split_ok) {
             return false;
         }
 
-        for (size_t c = 0; c < chunk_count && *out_count < max_tokens; c++) {
+        for (size_t c = 0; c < chunk_count; c++) {
             const char* chunk_ptr = (text + seg_start) + chunks[c].byte_offset;
             size_t chunk_len = chunks[c].byte_len;
-            bpe_encode_chunk(tok, chunk_ptr, chunk_len, out_tokens, out_count, max_tokens);
+            if (!bpe_encode_chunk(tok, chunk_ptr, chunk_len, out_tokens, out_count, max_tokens)) {
+                if (chunks) free(chunks);
+                return false;
+            }
         }
 
         if (chunks) free(chunks);
@@ -915,8 +1093,8 @@ char* rudy_native_tokenizer_decode(const RudyNativeTokenizer* tok,
         uint32_t slen = tok->token_lens[id];
         if (!s) continue;
 
-        // Check if special token (<|...|>)
-        if (slen >= 3 && s[0] == '<' && s[1] == '|' && s[slen - 2] == '|' && s[slen - 1] == '>') {
+        // Check if special token (e.g. <|startoftext|>, <think>, </think>, etc.)
+        if (rudy_native_tokenizer_is_special_token(tok, id)) {
             if (!skip_special) {
                 if (len + slen + 1 >= cap) {
                     cap = (cap + slen) * 2;
@@ -981,8 +1159,8 @@ bool rudy_native_streaming_detokenizer_feed(RudyNativeStreamingDetokenizer* sdet
     uint32_t slen = tok->token_lens[token_id];
     if (!s) return false;
 
-    // Special token
-    if (slen >= 3 && s[0] == '<' && s[1] == '|' && s[slen - 2] == '|' && s[slen - 1] == '>') {
+    // Special token (e.g. <|startoftext|>, <think>, </think>, etc.)
+    if (rudy_native_tokenizer_is_special_token(tok, token_id)) {
         if (!sdet->skip_special) {
             if (*out_emitted_bytes + slen > out_max_bytes) return false;
             memcpy(out_buf + *out_emitted_bytes, s, slen);

@@ -22,6 +22,7 @@ typedef enum RudyNativePreTokenizerProfile {
     RUDY_NATIVE_PRE_PROFILE_LLAMA3    = 0, // Canonical Llama-3 / BitNet regex profile
     RUDY_NATIVE_PRE_PROFILE_GPT2      = 1, // Standard GPT-2 regex profile
     RUDY_NATIVE_PRE_PROFILE_DEFAULT   = 2, // Basic whitespace profile
+    RUDY_NATIVE_PRE_PROFILE_LFM2      = 3, // Liquid LFM2/LFM3 regex profile (Phase R8-C)
     RUDY_NATIVE_PRE_PROFILE_UNKNOWN   = 99
 } RudyNativePreTokenizerProfile;
 
@@ -53,6 +54,7 @@ typedef struct RudyNativeTokenizer {
     char model_path[512];
     RudyNativeTokenizerModel model_type;
     RudyNativePreTokenizerProfile pre_profile;
+    char pre_name[32];
 
     int32_t bos_token_id;
     int32_t eos_token_id;
@@ -63,6 +65,7 @@ typedef struct RudyNativeTokenizer {
     uint32_t vocab_size;
     char** id_to_token;      // Array of token strings (size vocab_size)
     uint32_t* token_lens;    // Length of each token string
+    int32_t* token_types;    // GGUF token types array (size vocab_size, or NULL)
 
     // Fast open-addressing vocabulary hash table
     RudyNativeVocabEntry* vocab_table;
@@ -80,10 +83,14 @@ typedef struct RudyNativeTokenizer {
     // Direct byte-to-token-id table for ByteLevel single byte fallback (0..255)
     int32_t byte_to_token_id[256];
 
+    // Chat template parsed from GGUF (bounded string)
+    char chat_template[4096];
+
     // Status & bounds flags
     bool is_loaded;
     bool add_bos;
     bool add_eos;
+    bool ignore_merges;
     size_t memory_allocated;
 } RudyNativeTokenizer;
 
@@ -98,6 +105,15 @@ typedef struct RudyNativeStreamingDetokenizer {
 
 /* Load tokenizer directly from GGUF file. Fails closed on malformed input or unsupported profile. */
 bool rudy_native_tokenizer_load_gguf(const char* gguf_path, RudyNativeTokenizer* out_tok);
+
+/* Query whether token is special (control or user-defined) */
+bool rudy_native_tokenizer_is_special_token(const RudyNativeTokenizer* tok, int32_t token_id);
+
+/* Query token type (3=CONTROL, 4=USER_DEFINED, 1=NORMAL, or -1 if unknown) */
+int32_t rudy_native_tokenizer_token_type(const RudyNativeTokenizer* tok, int32_t token_id);
+
+/* Human-readable pre-tokenizer profile name */
+const char* rudy_native_pre_profile_name(RudyNativePreTokenizerProfile profile);
 
 /* Free all tokenizer memory */
 void rudy_native_tokenizer_free(RudyNativeTokenizer* tok);

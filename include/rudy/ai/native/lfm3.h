@@ -3,6 +3,7 @@
 
 #include "rudy/ai/native/model.h"
 #include "rudy/ai/native/tensor.h"
+#include "rudy/ai/native/tokenizer.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -207,6 +208,28 @@ bool rudy_lfm3_parse_metadata_buffer(const void* buf, size_t size, RudyLFM3Model
 
 /* Human-readable diagnostic dump */
 bool rudy_lfm3_descriptor_diagnostics(const RudyLFM3ModelDescriptor* desc, char* out_buf, size_t buf_size);
+
+/* ChatML message struct for LFM3 chat templating */
+typedef struct RudyLFM3ChatMessage {
+    const char* role;       /* "system", "user", "assistant" */
+    const char* content;    /* Main message content */
+    const char* thinking;   /* Optional thinking/reasoning content (or NULL) */
+} RudyLFM3ChatMessage;
+
+/* Phase R8-C Native First-Party LFM3 Tokenizer & ChatML API */
+bool rudy_lfm3_tokenizer_load(const char* gguf_path, RudyNativeTokenizer* out_tok);
+bool rudy_lfm3_tokenizer_load_descriptor(const RudyLFM3ModelDescriptor* desc, RudyNativeTokenizer* out_tok);
+bool rudy_lfm3_apply_chat_template(const RudyLFM3ChatMessage* messages,
+                                  size_t message_count,
+                                  bool add_generation_prompt,
+                                  bool enable_thinking,
+                                  char* out_buf,
+                                  size_t out_cap,
+                                  size_t* out_len);
+bool rudy_lfm3_format_generation_prompt(char* out_buf,
+                                       size_t out_cap,
+                                       size_t* out_len,
+                                       bool enable_thinking);
 
 #ifdef __cplusplus
 }
