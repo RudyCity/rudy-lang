@@ -5,7 +5,7 @@
 - **Target Repository**: `G:\project\rudy-lang`
 - **Target Branch**: `master` (in-place single-writer workspace, no worktree, no new branch)
 - **Audited Scope**: Remediation of findings `P0-B1`, `P1-B2`, `P1-B3`, `P1-B4`, `P2-B5`, `P2-B6` from `docs/audits/2026-11-01-rudy-r8b-independent-security-reaudit.md`
-- **Real Model Fixture**: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (1,102,866,336 bytes, SHA-256 verified)
+- **Real Model Fixture**: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (1,099,627,808 bytes, SHA-256 verified)
 
 ---
 
@@ -28,13 +28,18 @@ Before making assumptions, the real 1.1 GB Cika model (`G:\project\cika\build\lf
 
 | Field Key | GGUF Type ID | Type Name | Element Type ID | Element Type Name | Verified Value |
 |---|---|---|---|---|---|
-| `lfm3.attention.head_count_kv` | 9 | `ARRAY` | 5 | `INT32` | `[16, 16, 16, ...]` (len=16) |
-| `lfm3.attention.sliding_window_pattern` | 9 | `ARRAY` | 7 | `BOOL` | `[True, False, ...]` (len=16) |
+| `lfm3.block_count` | 4 | `UINT32` | - | - | `24` |
+| `lfm3.attention.head_count` | 4 | `UINT32` | - | - | `16` |
+| `lfm3.attention.head_count_kv` | 9 | `ARRAY` | 5 | `INT32` | 24 entries: `4` for 11 attention layers, `0` for 13 conv layers |
+| `lfm3.attention.sliding_window_pattern` | 9 | `ARRAY` | 7 | `BOOL` | 24 entries: `True` at indices 4, 8, 12, 16, 20 (5 SWA layers); `False` elsewhere |
+| `lfm3.attention.sliding_window` | 4 | `UINT32` | - | - | `256` |
+| `lfm3.shortconv.l_cache` | 4 | `UINT32` | - | - | `7` |
 | `lfm3.rope.dimension_count` | 4 | `UINT32` | - | - | `128` |
 | `lfm3.attention.key_length` | 4 | `UINT32` | - | - | `128` |
 | `lfm3.attention.value_length` | 4 | `UINT32` | - | - | `128` |
 | `lfm3.attention.layer_norm_rms_epsilon`| 6 | `FLOAT32` | - | - | `1e-05` |
 | `lfm3.rope.freq_base` | 6 | `FLOAT32` | - | - | `1000000.0` |
+| `lfm3.rope.freq_base_swa` | 6 | `FLOAT32` | - | - | `10000.0` |
 
 ---
 
@@ -125,18 +130,39 @@ Before making assumptions, the real 1.1 GB Cika model (`G:\project\cika\build\lf
 - **Exit Code**: `0`
 - **Output**:
   ```
-  === Native LFM3 Architecture Test Suite (R8-B Remediated) ===
-  [PASS] Minimal synthetic LFM3 GGUF architecture rejection test passed
-  [PASS] Layer mapping and type identification test passed
-  [PASS] Metadata security validation (NaN/Inf, array types, missing schema, bounds) passed
-  [PASS] Lifecycle state machine, repeat load, reload API, and leak defense passed
-  [REAL-MODEL] Loading real Cika LFM3-1.7B GGUF from: G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf
-  [REAL-MODEL] Model mapped successfully (size: 1102866336 bytes, 1051.77 MB)
-  [REAL-MODEL] Parsed architecture: lfm3, 16 layers, hidden_dim: 2048
-  [REAL-MODEL] Bound 287 tensors successfully
-  [PASS] Real Cika LFM3-1.7B model admission & full tensor binding passed
-  [PASS] Real Cika LFM3-1.7B layer-by-layer tensor topology verified (16 layers, 16 KV heads, sliding patterns)
-  All Native LFM3 tests passed!
+  === Running Native LFM3-1.7B Architecture Descriptor Suite (Phase R8-B) ===
+  [RUN ] test_lfm3_topology_helpers
+  [PASS] test_lfm3_topology_helpers (13 conv, 5 SWA, 6 global attn, exact boundaries)
+  [RUN ] test_lfm3_fail_closed_inputs
+  [PASS] test_lfm3_fail_closed_inputs (NULL pointers, non-existent files, uninitialized descriptors)
+  [RUN ] test_lfm3_corrupted_gguf_rejection
+  [PASS] test_lfm3_corrupted_gguf_rejection (bad magic, truncated headers fail closed)
+  [RUN ] test_lfm3_metadata_security_validation
+  [PASS] test_lfm3_metadata_security_validation (P0-B1 NaN/Inf, P1-B2 array types, P1-B4 fields & cast guards)
+  [RUN ] test_lfm3_lifecycle_and_reload
+  [PASS] test_lfm3_lifecycle_and_reload (P0-C1 0xA5-stack init, checked reload, explicit free, no leaks)
+  [RUN ] test_lfm3_real_model_admission
+    Loading & validating real LFM3-1.7B-Q4_K_M descriptor from disk (G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf)...
+  LFM3 Architecture Descriptor Diagnostics:
+    Model Architecture    : lfm3
+    Model Name            : LFM3 1.7B
+    Fully Validated       : YES (FAIL-CLOSED PASS)
+    Mapped Memory Size    : 1099627808 bytes
+    Total Tensors         : 287
+    Embedding Dimension   : 2048
+    Vocabulary Size       : 128000 (Tied LM Head: YES)
+    Total Layers          : 24
+      - Conv Blocks       : 13 (width=7, in_proj=6144, out_proj=2048)
+      - Attn Blocks       : 11 (Q_heads=16, KV_heads=4, head_dim=128)
+        - SWA Blocks      : 5 (window=256)
+        - Global Blocks   : 6
+    Context Length        : 262144
+    RoPE Base / SWA Base  : 1000000.0 / 10000.0
+    Tokenizer Model / Pre : gpt2 / lfm2 (BOS=124894, EOS=124900, PAD=124893)
+    Quantization Census   : Q4_K=136, Q6_K=18, F32=133
+
+  [PASS] test_lfm3_real_model_admission (All 287 tensors verified on actual 1.1GB GGUF)
+  === Native LFM3-1.7B Architecture Descriptor Suite: ALL TESTS PASSED ===
   ```
 
 ### 4.3. Fail-Closed Required Fixture Gate Verification

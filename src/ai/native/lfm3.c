@@ -53,16 +53,19 @@ const char* rudy_lfm3_layer_type_name(RudyLFM3LayerType type) {
 
 void rudy_lfm3_descriptor_init(RudyLFM3ModelDescriptor* desc) {
     if (!desc) return;
-    if (desc->lifecycle_state == RUDY_LFM3_STATE_LOADED) {
-        rudy_lfm3_descriptor_free(desc);
-    }
+    /* P0-C1: Safe on arbitrary uninitialized memory (stack/heap/garbage).
+     * Never inspect indeterminate fields before zeroing.
+     * Caller MUST explicitly call rudy_lfm3_descriptor_free prior to re-init if loaded. */
     memset(desc, 0, sizeof(*desc));
     desc->lifecycle_state = RUDY_LFM3_STATE_INITIALIZED;
 }
 
 void rudy_lfm3_descriptor_free(RudyLFM3ModelDescriptor* desc) {
     if (!desc) return;
-    if (desc->lifecycle_state == RUDY_LFM3_STATE_LOADED || desc->base.mapped_file.open) {
+    /* P0-C1: Only unbind if descriptor was legitimately in LOADED state or active during load */
+    if (desc->lifecycle_state == RUDY_LFM3_STATE_LOADED ||
+        ((desc->lifecycle_state == RUDY_LFM3_STATE_INITIALIZED || desc->lifecycle_state == RUDY_LFM3_STATE_FREED) &&
+         desc->base.mapped_file.open)) {
         rudy_native_model_unbind(&desc->base);
     }
     memset(desc, 0, sizeof(*desc));
@@ -474,14 +477,14 @@ static bool bind_tensor(const RudyNativeTensorRegistry* reg,
 bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc) {
     if (!path || !path[0] || !desc) return false;
 
-    /* P1-B3 checked lifecycle reload: safely clean up existing model if active */
+    /* P0-C1 lifecycle contract: caller must initialize descriptor prior to load.
+     * Checked reload: safely clean up existing model if currently active. */
     if (desc->lifecycle_state == RUDY_LFM3_STATE_LOADED) {
         rudy_lfm3_descriptor_free(desc);
     } else if (desc->lifecycle_state != RUDY_LFM3_STATE_INITIALIZED &&
                desc->lifecycle_state != RUDY_LFM3_STATE_FREED) {
-        /* Uninitialized memory: initialize safely without dereferencing random pointers */
-        memset(desc, 0, sizeof(*desc));
-        desc->lifecycle_state = RUDY_LFM3_STATE_INITIALIZED;
+        /* Reject uninitialized or corrupted descriptor (fail closed) */
+        return false;
     }
 
     /* 1. Bind canonical model base (mmap, embedding view, LM head) */

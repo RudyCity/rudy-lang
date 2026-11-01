@@ -172,7 +172,25 @@ bool rudy_lfm3_is_attn_layer(uint32_t layer_idx);
 bool rudy_lfm3_is_swa_layer(uint32_t layer_idx);
 const char* rudy_lfm3_layer_type_name(RudyLFM3LayerType type);
 
-/* Model Descriptor Lifecycle */
+/* Model Descriptor Lifecycle Contract:
+ * - rudy_lfm3_descriptor_init(desc):
+ *     Initializes an uninitialized descriptor (e.g. stack or heap allocated) to clean zero state.
+ *     Safe on arbitrary uninitialized memory; never reads fields before zeroing.
+ *     Sets lifecycle_state = RUDY_LFM3_STATE_INITIALIZED.
+ *     If desc was previously LOADED, caller MUST explicitly call rudy_lfm3_descriptor_free(desc)
+ *     prior to re-init to ensure previous memory mappings and OS handles are released.
+ * - rudy_lfm3_descriptor_load(path, desc):
+ *     Requires desc to be previously initialized via rudy_lfm3_descriptor_init (or FREED).
+ *     If desc is currently LOADED, performs a checked reload by safely freeing the previous
+ *     model resources first. If desc is uninitialized or in an invalid state, fails closed (returns false).
+ * - rudy_lfm3_descriptor_reload(path, desc):
+ *     Convenience wrapper for checked reload. Requires an initialized/loaded descriptor.
+ * - rudy_lfm3_descriptor_free(desc):
+ *     Releases mapped file and registry resources if in LOADED state (or open).
+ *     Zeroes the descriptor struct and transitions lifecycle_state to RUDY_LFM3_STATE_FREED.
+ *     Safe idempotent no-op on already-freed or initialized descriptors.
+ *     Calling free on uninitialized memory without prior init is invalid usage.
+ */
 void rudy_lfm3_descriptor_init(RudyLFM3ModelDescriptor* desc);
 bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc);
 bool rudy_lfm3_descriptor_reload(const char* path, RudyLFM3ModelDescriptor* desc);

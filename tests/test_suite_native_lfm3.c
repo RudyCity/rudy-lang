@@ -95,6 +95,11 @@ static void test_lfm3_fail_closed_inputs(void) {
     assert(!rudy_lfm3_descriptor_load("non_existent_file.gguf", &desc));
     assert(!desc.is_fully_validated);
 
+    /* Uninitialized / indeterminate descriptor load rejection (fails closed) */
+    uint8_t raw_uninit[sizeof(RudyLFM3ModelDescriptor)];
+    memset(raw_uninit, 0xCD, sizeof(raw_uninit));
+    assert(!rudy_lfm3_descriptor_load("non_existent_file.gguf", (RudyLFM3ModelDescriptor*)raw_uninit));
+
     /* Descriptor free on NULL is safe */
     rudy_lfm3_descriptor_free(NULL);
     rudy_lfm3_descriptor_free(&desc);
@@ -395,61 +400,84 @@ static void test_lfm3_lifecycle_and_reload(void) {
         }
     }
 
-    RudyLFM3ModelDescriptor desc;
+    /* P0-C1: Uninitialized safe init with 0xA5-filled stack memory */
+    uint8_t stack_mem[sizeof(RudyLFM3ModelDescriptor) + 64];
+    memset(stack_mem, 0xA5, sizeof(stack_mem));
+    RudyLFM3ModelDescriptor* desc = (RudyLFM3ModelDescriptor*)stack_mem;
 
-    /* 1. Uninitialized safe init */
-    rudy_lfm3_descriptor_init(&desc);
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_INITIALIZED);
-    assert(!desc.is_fully_validated);
-    assert(!desc.base.mapped_file.open);
+    /* 1. Direct load on uninitialized / indeterminate descriptor must fail closed */
+    assert(!rudy_lfm3_descriptor_load(path, desc));
 
-    /* 2. Initial load of real model */
-    assert(rudy_lfm3_descriptor_load(path, &desc));
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
-    assert(desc.is_fully_validated);
-    assert(desc.base.mapped_file.open);
+    /* 2. Uninitialized safe init: unconditionally zeroes memory, sets INITIALIZED */
+    rudy_lfm3_descriptor_init(desc);
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_INITIALIZED);
+    assert(!desc->is_fully_validated);
+    assert(!desc->base.mapped_file.open);
 
-    /* 3. P1-B3: Repeat load on live descriptor (safe reload without leaking previous mmap or registry) */
-    assert(rudy_lfm3_descriptor_load(path, &desc));
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
-    assert(desc.is_fully_validated);
-    assert(desc.base.mapped_file.open);
+    /* 3. Initial load of real model */
+    assert(rudy_lfm3_descriptor_load(path, desc));
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    assert(desc->is_fully_validated);
+    assert(desc->base.mapped_file.open);
 
-    /* 4. P1-B3: Dedicated reload API */
-    assert(rudy_lfm3_descriptor_reload(path, &desc));
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
-    assert(desc.is_fully_validated);
-    assert(desc.base.mapped_file.open);
+    /* 4. Repeat load on live descriptor (checked reload: safely releases previous mmap & registry) */
+    assert(rudy_lfm3_descriptor_load(path, desc));
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    assert(desc->is_fully_validated);
+    assert(desc->base.mapped_file.open);
 
-    /* 5. Safe re-init on loaded descriptor (cleans up prior mmap & registry, sets INITIALIZED) */
-    rudy_lfm3_descriptor_init(&desc);
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_INITIALIZED);
-    assert(!desc.is_fully_validated);
-    assert(!desc.base.mapped_file.open);
+    /* 5. Dedicated reload API */
+    assert(rudy_lfm3_descriptor_reload(path, desc));
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    assert(desc->is_fully_validated);
+    assert(desc->base.mapped_file.open);
 
-    /* 6. Reload from initialized state */
-    assert(rudy_lfm3_descriptor_load(path, &desc));
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    /* 6. Explicit free prior to re-init of loaded state */
+    rudy_lfm3_descriptor_free(desc);
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_FREED);
+    assert(!desc->is_fully_validated);
+    assert(!desc->base.mapped_file.open);
 
-    /* 7. Safe free on loaded descriptor */
-    rudy_lfm3_descriptor_free(&desc);
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_FREED);
-    assert(!desc.is_fully_validated);
-    assert(!desc.base.mapped_file.open);
+    rudy_lfm3_descriptor_init(desc);
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_INITIALIZED);
+    assert(!desc->is_fully_validated);
+    assert(!desc->base.mapped_file.open);
 
-    /* 8. Double free safe no-op */
-    rudy_lfm3_descriptor_free(&desc);
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_FREED);
+    /* 7. Reload from newly initialized state */
+    assert(rudy_lfm3_descriptor_load(path, desc));
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_LOADED);
 
-    /* 9. Load non-existent file on loaded descriptor: fails closed, leaves freed state */
-    assert(rudy_lfm3_descriptor_load(path, &desc));
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_LOADED);
-    assert(!rudy_lfm3_descriptor_load("non_existent_file_xyz.gguf", &desc));
-    assert(desc.lifecycle_state == RUDY_LFM3_STATE_FREED);
-    assert(!desc.is_fully_validated);
-    assert(!desc.base.mapped_file.open);
+    /* 8. Safe free on loaded descriptor */
+    rudy_lfm3_descriptor_free(desc);
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_FREED);
+    assert(!desc->is_fully_validated);
+    assert(!desc->base.mapped_file.open);
 
-    printf("[PASS] test_lfm3_lifecycle_and_reload (P1-B3 safe reload, reinit, free, no mmap/registry leak)\n");
+    /* 9. Double free safe no-op */
+    rudy_lfm3_descriptor_free(desc);
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_FREED);
+
+    /* 10. Load non-existent file on loaded descriptor: fails closed, leaves freed state */
+    assert(rudy_lfm3_descriptor_load(path, desc));
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_LOADED);
+    assert(!rudy_lfm3_descriptor_load("non_existent_file_xyz.gguf", desc));
+    assert(desc->lifecycle_state == RUDY_LFM3_STATE_FREED);
+    assert(!desc->is_fully_validated);
+    assert(!desc->base.mapped_file.open);
+
+    /* 11. Repeated valid load/reload/free cycles for stability verification */
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        rudy_lfm3_descriptor_init(desc);
+        assert(desc->lifecycle_state == RUDY_LFM3_STATE_INITIALIZED);
+        assert(rudy_lfm3_descriptor_load(path, desc));
+        assert(desc->lifecycle_state == RUDY_LFM3_STATE_LOADED);
+        assert(rudy_lfm3_descriptor_reload(path, desc));
+        assert(desc->lifecycle_state == RUDY_LFM3_STATE_LOADED);
+        rudy_lfm3_descriptor_free(desc);
+        assert(desc->lifecycle_state == RUDY_LFM3_STATE_FREED);
+    }
+
+    printf("[PASS] test_lfm3_lifecycle_and_reload (P0-C1 0xA5-stack init, checked reload, explicit free, no leaks)\n");
 }
 
 static void test_lfm3_real_model_admission(void) {
