@@ -1,0 +1,37 @@
+{
+  "scope": "official-source math in standalone PyTorch with original GGUF weights; NOT official BF16 PyTorch checkpoint",
+  "source_model": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "torch_version": "2.5.1+cu121",
+  "comparison": "Existing independent GGUF/NumPy real isolated attention layer2/global and layer4/SWA",
+  "records": [
+    {
+      "layer": 2,
+      "step": 0,
+      "max_abs_error": 4.842877388000488e-08,
+      "torch_residual_l2": 1.0310606080326357,
+      "reference_residual_l2": 1.0310606006300473
+    },
+    {
+      "layer": 2,
+      "step": 1,
+      "max_abs_error": 3.725290298461914e-08,
+      "torch_residual_l2": 1.0059984790590848,
+      "reference_residual_l2": 1.0059984865393745
+    },
+    {
+      "layer": 4,
+      "step": 0,
+      "max_abs_error": 3.5390257835388184e-08,
+      "torch_residual_l2": 1.1019485789669408,
+      "reference_residual_l2": 1.1019485968993186
+    },
+    {
+      "layer": 4,
+      "step": 1,
+      "max_abs_error": 4.0978193283081055e-08,
+      "torch_residual_l2": 1.0981163632284006,
+      "reference_residual_l2": 1.0981163523988693
+    }
+  ],
+  "all_pass": true
+}

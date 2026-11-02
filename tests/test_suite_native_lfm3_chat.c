@@ -17,6 +17,7 @@
 #endif
 
 #include "fixtures/lfm3_chat_hf_prompt_vectors.inc"
+#include "fixtures/lfm3_upstream_jinja_chat_reference.inc"
 
 static const char* lfm3_gguf_file(void) {
     const char* env=getenv("RUDY_LFM3_GGUF_PATH");
@@ -64,6 +65,20 @@ static void test_native_lfm3_chat_prompt_bridge(void) {
         k_chat_hf_math_id_no_think,
         sizeof(k_chat_hf_math_id_no_think)/sizeof(int32_t));
     printf("[PASS] three genuine official HF tokenizer prompt-ID vectors EXACT\n");
+    /* R8-E7: expected IDs from actually executing official LiquidAI Jinja template. */
+    assert_exact_hf(tok,NULL,"Hi",false,
+        k_lfm3_jinja_hi,sizeof(k_lfm3_jinja_hi)/sizeof(int32_t));
+    assert_exact_hf(tok,"You are helpful.","Halo!",true,
+        k_lfm3_jinja_system_halo,sizeof(k_lfm3_jinja_system_halo)/sizeof(int32_t));
+    assert_exact_hf(tok,NULL,"Berapa hasil 12 dikali 7?",false,
+        k_lfm3_jinja_math_id,sizeof(k_lfm3_jinja_math_id)/sizeof(int32_t));
+    assert_exact_hf(tok,"Jawab singkat, gunakan bahasa Indonesia.","Apa kabar? 😊",false,
+        k_lfm3_jinja_utf8_system,sizeof(k_lfm3_jinja_utf8_system)/sizeof(int32_t));
+    assert_exact_hf(tok,"Keep answers concise.","Line one.\nLine two.",true,
+        k_lfm3_jinja_multiline,sizeof(k_lfm3_jinja_multiline)/sizeof(int32_t));
+    assert_exact_hf(tok,"","Testing 123",false,
+        k_lfm3_jinja_empty_system,sizeof(k_lfm3_jinja_empty_system)/sizeof(int32_t));
+    printf("[PASS] six ACTUAL upstream LiquidAI Jinja2 + official tokenizer vectors EXACT\n");
 
     /* Body string resembling ChatML must never insert CONTROL token IDs.
      * Count structural occurrences of <|im_start|> = 2 for one user message. */
