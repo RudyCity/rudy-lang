@@ -75,6 +75,7 @@ bool valuesEqual(Value a, Value b) {
 
     switch (a.type) {
         case VAL_NONE: return true;
+        case VAL_UNBOUND: return false;
         case VAL_BOOL: return AS_BOOL(a) == AS_BOOL(b);
         case VAL_INT: return AS_INT(a) == AS_INT(b);
         case VAL_FLOAT: return AS_FLOAT(a) == AS_FLOAT(b);
@@ -190,6 +191,7 @@ bool valuesEqual(Value a, Value b) {
 bool isTruthy(Value value) {
     switch (value.type) {
         case VAL_NONE: return false;
+        case VAL_UNBOUND: return false;
         case VAL_BOOL: return AS_BOOL(value);
         case VAL_INT: return AS_INT(value) != 0;
         case VAL_FLOAT: return AS_FLOAT(value) != 0.0;
@@ -231,6 +233,9 @@ bool isTruthy(Value value) {
 
 void printValue(Value value) {
     switch (value.type) {
+        case VAL_UNBOUND:
+            printf("<unbound>");
+            break;
         case VAL_NONE:
             printf("None");
             break;
@@ -260,6 +265,11 @@ void printValue(Value value) {
 char* valueToStringAlloc(Value value) {
     char buffer[128];
     switch (value.type) {
+        case VAL_UNBOUND: {
+            char* str = (char*)malloc(10);
+            if (str) strcpy(str, "<unbound>");
+            return str;
+        }
         case VAL_NONE: {
             char* str = (char*)malloc(5);
             strcpy(str, "None");

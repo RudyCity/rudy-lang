@@ -189,6 +189,14 @@ bool vmExecuteGetProperty(ObjString* name) {
         push(result);
         return true;
     }
+    /* Method dispatchers for primitive receivers may return false without
+       raising. Python attribute reads must raise catchable AttributeError. */
+    /* Rudy's type() currently exposes __name__ through a synthetic
+       property fallback; preserve that existing path until type objects
+       are represented natively. All other missing attributes must raise. */
+    if (!vm.exceptionRaised && strcmp(objStringChars(name), "__name__") != 0) {
+        runtimeError("AttributeError: object has no attribute '%s'.", objStringChars(name));
+    }
     return false;
 }
 

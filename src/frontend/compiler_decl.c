@@ -185,7 +185,10 @@ static void preScanFunctionLocals(void) {
     }
 
     for (int i = 0; i < candidateCount; i++) {
-        emitByte(OP_NONE);
+        /* Python scope pre-scan reserves all local slots before evaluating
+           the body. A read before assignment raises UnboundLocalError,
+           not None and not an accidental global lookup. */
+        emitByte(current->strictPython ? OP_UNBOUND : OP_NONE);
         declareVariable(&candidateNames[i]);
         markInitialized();
     }

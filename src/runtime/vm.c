@@ -49,6 +49,7 @@ InterpretResult run(void) {
                 break;
             }
             case OP_NONE:  *vm.stackTop++ = NONE_VAL; break;
+            case OP_UNBOUND: *vm.stackTop++ = UNBOUND_VAL; break;
             case OP_TRUE:  *vm.stackTop++ = BOOL_VAL(true); break;
             case OP_FALSE: *vm.stackTop++ = BOOL_VAL(false); break;
             case OP_POP:   --vm.stackTop; break;
@@ -61,9 +62,15 @@ InterpretResult run(void) {
             }
             case OP_DUP2: vm.stackTop[0] = vm.stackTop[-2]; vm.stackTop[1] = vm.stackTop[-1]; vm.stackTop += 2; break;
 
-            case OP_GET_LOCAL: { uint8_t slot = READ_BYTE(); *vm.stackTop++ = frame->slots[slot]; break; }
-            case OP_GET_LOCAL_0: *vm.stackTop++ = frame->slots[0]; break; case OP_GET_LOCAL_1: *vm.stackTop++ = frame->slots[1]; break; case OP_GET_LOCAL_2: *vm.stackTop++ = frame->slots[2]; break; case OP_GET_LOCAL_3: *vm.stackTop++ = frame->slots[3]; break;
-            case OP_GET_LOCAL_4: *vm.stackTop++ = frame->slots[4]; break; case OP_GET_LOCAL_5: *vm.stackTop++ = frame->slots[5]; break; case OP_GET_LOCAL_6: *vm.stackTop++ = frame->slots[6]; break; case OP_GET_LOCAL_7: *vm.stackTop++ = frame->slots[7]; break;
+            case OP_GET_LOCAL: {
+                uint8_t slot = READ_BYTE();
+                Value value = frame->slots[slot];
+                if (UNLIKELY(IS_UNBOUND(value))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment");
+                *vm.stackTop++ = value;
+                break;
+            }
+            case OP_GET_LOCAL_0: if (UNLIKELY(IS_UNBOUND(frame->slots[0]))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment"); *vm.stackTop++ = frame->slots[0]; break; case OP_GET_LOCAL_1: if (UNLIKELY(IS_UNBOUND(frame->slots[1]))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment"); *vm.stackTop++ = frame->slots[1]; break; case OP_GET_LOCAL_2: if (UNLIKELY(IS_UNBOUND(frame->slots[2]))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment"); *vm.stackTop++ = frame->slots[2]; break; case OP_GET_LOCAL_3: if (UNLIKELY(IS_UNBOUND(frame->slots[3]))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment"); *vm.stackTop++ = frame->slots[3]; break;
+            case OP_GET_LOCAL_4: if (UNLIKELY(IS_UNBOUND(frame->slots[4]))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment"); *vm.stackTop++ = frame->slots[4]; break; case OP_GET_LOCAL_5: if (UNLIKELY(IS_UNBOUND(frame->slots[5]))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment"); *vm.stackTop++ = frame->slots[5]; break; case OP_GET_LOCAL_6: if (UNLIKELY(IS_UNBOUND(frame->slots[6]))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment"); *vm.stackTop++ = frame->slots[6]; break; case OP_GET_LOCAL_7: if (UNLIKELY(IS_UNBOUND(frame->slots[7]))) RUNTIME_ERROR("UnboundLocalError: local variable referenced before assignment"); *vm.stackTop++ = frame->slots[7]; break;
             case OP_SET_LOCAL: { uint8_t slot = READ_BYTE(); frame->slots[slot] = *(vm.stackTop - 1); break; }
             case OP_SET_LOCAL_0: frame->slots[0] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_1: frame->slots[1] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_2: frame->slots[2] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_3: frame->slots[3] = *(vm.stackTop - 1); break;
             case OP_SET_LOCAL_4: frame->slots[4] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_5: frame->slots[5] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_6: frame->slots[6] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_7: frame->slots[7] = *(vm.stackTop - 1); break;
@@ -165,7 +172,9 @@ InterpretResult run(void) {
             }
             case OP_GET_UPVALUE: {
                 uint8_t slot = READ_BYTE();
-                push(*frame->closure->upvalues[slot]->location);
+                Value value = *frame->closure->upvalues[slot]->location;
+                if (UNLIKELY(IS_UNBOUND(value))) RUNTIME_ERROR("NameError: free variable referenced before assignment");
+                push(value);
                 break;
             }
             case OP_SET_UPVALUE: {

@@ -11,7 +11,9 @@ typedef enum {
     VAL_BOOL,
     VAL_INT,
     VAL_FLOAT,
-    VAL_OBJ
+    VAL_OBJ,
+    /* Python function-local declared but not assigned (distinct from None). */
+    VAL_UNBOUND
 } ValueType;
 
 typedef struct {
@@ -25,6 +27,7 @@ typedef struct {
 } Value;
 
 #define IS_NONE(value)    ((value).type == VAL_NONE)
+#define IS_UNBOUND(value) ((value).type == VAL_UNBOUND)
 #define IS_BOOL(value)    ((value).type == VAL_BOOL)
 #define IS_INT(value)     ((value).type == VAL_INT)
 #define IS_FLOAT(value)   ((value).type == VAL_FLOAT)
@@ -38,6 +41,7 @@ typedef struct {
 #define AS_OBJ(value)     ((value).as.obj)
 
 #define NONE_VAL          ((Value){VAL_NONE, {.integer = 0}})
+#define UNBOUND_VAL       ((Value){VAL_UNBOUND, {.integer = 0}})
 #define NIL_VAL           NONE_VAL
 #define BOOL_VAL(val)     ((Value){VAL_BOOL, {.boolean = val}})
 #define TRUE_VAL          BOOL_VAL(true)

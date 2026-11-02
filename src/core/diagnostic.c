@@ -77,6 +77,7 @@ const char* diagnosticGetCurrentSource(void) {
 
 DiagnosticCategory diagnosticClassify(const char* rawMsg) {
     if (rawMsg == NULL) return DIAG_CAT_RUNTIME;
+    if (strstr(rawMsg, "UnboundLocalError")) return DIAG_CAT_UNBOUND_LOCAL;
     if (strstr(rawMsg, "IndentationError") ||
         strstr(rawMsg, "Expected indented block") ||
         strstr(rawMsg, "Unexpected indent") ||
@@ -104,7 +105,8 @@ DiagnosticCategory diagnosticClassify(const char* rawMsg) {
         return DIAG_CAT_NAME;
     }
     if (strstr(rawMsg, "Undefined property") || strstr(rawMsg, "AttributeError") ||
-        strstr(rawMsg, "has no attribute")) {
+        strstr(rawMsg, "has no attribute") ||
+        strstr(rawMsg, "has no method or attribute")) {
         return DIAG_CAT_ATTRIBUTE;
     }
     if (strstr(rawMsg, "ZeroDivisionError") || strstr(rawMsg, "division by zero") ||
@@ -144,6 +146,7 @@ const char* diagnosticCategoryName(DiagnosticCategory cat) {
         case DIAG_CAT_SYNTAX: return "SyntaxError";
         case DIAG_CAT_INDENTATION: return "IndentationError";
         case DIAG_CAT_NAME: return "NameError";
+        case DIAG_CAT_UNBOUND_LOCAL: return "UnboundLocalError";
         case DIAG_CAT_ATTRIBUTE: return "AttributeError";
         case DIAG_CAT_TYPE: return "TypeError";
         case DIAG_CAT_ARGUMENT: return "ArgumentError";
@@ -162,6 +165,7 @@ const char* diagnosticCategoryCode(DiagnosticCategory cat) {
         case DIAG_CAT_SYNTAX: return "E0001";
         case DIAG_CAT_INDENTATION: return "E0002";
         case DIAG_CAT_NAME: return "E0101";
+        case DIAG_CAT_UNBOUND_LOCAL: return "E0103";
         case DIAG_CAT_ATTRIBUTE: return "E0102";
         case DIAG_CAT_TYPE: return "E0201";
         case DIAG_CAT_ARGUMENT: return "E0301";

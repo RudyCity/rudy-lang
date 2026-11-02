@@ -358,6 +358,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_CONSTANT: return constantInstruction("OP_CONSTANT", chunk, offset);
         case OP_CONSTANT_16: return constant16Instruction("OP_CONSTANT_16", chunk, offset);
         case OP_NONE: return simpleInstruction("OP_NONE", offset);
+        case OP_UNBOUND: return simpleInstruction("OP_UNBOUND", offset);
         case OP_TRUE: return simpleInstruction("OP_TRUE", offset);
         case OP_FALSE: return simpleInstruction("OP_FALSE", offset);
         case OP_POP: return simpleInstruction("OP_POP", offset);

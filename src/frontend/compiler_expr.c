@@ -975,6 +975,7 @@ static int concatPartOpSize(uint8_t op, int* delta) {
         case OP_CONSTANT:        *delta = 1; return 2;
         case OP_CONSTANT_16:     *delta = 1; return 3;
         case OP_NONE:            *delta = 1; return 1;
+        case OP_UNBOUND:         *delta = 1; return 1;
         case OP_TRUE:            *delta = 1; return 1;
         case OP_FALSE:           *delta = 1; return 1;
         case OP_GET_LOCAL:       *delta = 1; return 2;

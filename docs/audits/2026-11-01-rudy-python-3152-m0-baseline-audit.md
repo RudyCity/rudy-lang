@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M4-A INDENTATION DIAGNOSTICS COMPLETED / G0 NO-GO (Full conformance not yet certified; 17 active semantic gaps remain).
+**Decision:** M7-A SCOPE AND ATTRIBUTE EXCEPTIONS COMPLETED / G0 NO-GO (Full conformance not certified; 15 active semantic fixture gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 179 (176 previous + 3 M4-A indentation fixtures)
-  - **PASS:** 162 (improved from 158)
-  - **FAIL:** 17 (reduced from 18)
+- **Differential Cases Executed:** 187 (179 previous + 5 scope + 3 missing-attribute fixtures)
+  - **PASS:** 172 (improved from 162)
+  - **FAIL:** 15 (reduced from 17)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (17 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (15 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -115,3 +115,12 @@ Next prioritized work:
 - Differential process exit 1 reflects 17 remaining mismatches, not build failure. Full 225-suite native regression was not run.
 - Remaining known P0 unbound-local scope; P1 15 grammar/iteration/object model; P2 1 AttributeError propagation. Full CPython compatibility G0 NO-GO.
 - Evidence: docs/audits/python-compat-m4a-direct-check.json.
+
+## M7-A Scope/Attribute Exception Implementation — 2026-11-02
+
+- Native Windows Release build exit 0; unittest 75/75 PASS; native CPython3.15.2 differential **172 PASS / 15 FAIL** of 187, zero skipped or timeout, Modern Expressions PASS.
+- Historical P0 scope_negative_unbound_local PASS, historical P2 exception_negative_attribute_error PASS. Eight additional regression fixtures PASS.
+- Implemented VAL_UNBOUND/OP_UNBOUND for Python locals and catchable UnboundLocalError on premature reads; NameError for unassigned closure captures. AttributeError missing primitive attribute detection, with synthetic type().__name__ fallback kept.
+- JIT/serialization paths, full 225 registered native suite, complex closures, cross-platform parity and wide grammar/stdlib coverage remain unverified.
+- 0 known P0 or P2 FAIL in this limited fixture suite; 15 P1 FAIL remain. G0 NO-GO.
+- Evidence: docs/audits/python-compat-m7a-direct-check.json.

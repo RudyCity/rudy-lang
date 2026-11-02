@@ -184,6 +184,8 @@ typedef enum {
        chains by the compiler peephole; falls back to exact OP_ADD
        semantics at runtime for anything but string concatenation. */
     OP_CONCAT_LOCAL,
+    /* Python-only predeclared local initialized with distinct unbound sentinel. */
+    OP_UNBOUND,
 } OpCode;
 
 #endif // RUDY_OPCODE_H

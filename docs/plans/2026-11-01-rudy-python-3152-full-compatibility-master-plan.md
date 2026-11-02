@@ -412,3 +412,10 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - Release build PASS; Python compatibility unit tests 73/73 PASS; CPython 3.15.2 strict differential **162 PASS / 17 FAIL** of 179 cases. No skips/timeouts.
 - 1 P0 remaining: unbound local assignment/reads; 15 P1 missing grammar, data model and iteration; 1 P2 exception AttributeError handling.
 - Next priority independently verify scope analysis for UnboundLocalError, then complete lazy iter/next/enumerate/zip and class protocol. Full G0 NO-GO.
+
+## M7-A direct implementation checkpoint — 2026-11-02
+
+- Implemented strict Python predeclared locals with UNBOUND sentinel and correct UnboundLocalError, preserving None and explicit globals. Missing attributes now raise catchable AttributeError in verified native paths.
+- Windows Release native build PASS; CPython3.15.2 differential 172/187 PASS (15 FAIL, zero skipped/timeout); 75/75 Python compatibility tests PASS; Modern Expressions PASS.
+- 0 P0/P2 failing fixtures in this LIMITED differential set, 15 P1 remain. G0 NO-GO pending broader runtime, JIT, full native test suite and Python 3.15 stdlib coverage.
+- Next priority M5 lazy iterator protocols: iter, next, zip, enumerate, map/filter, StopIteration.

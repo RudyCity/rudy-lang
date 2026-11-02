@@ -1773,5 +1773,85 @@
       "block",
       "statements"
     ]
+  },
+  {
+    "id": "scope_unbound_conditional",
+    "category": "scopes",
+    "source": "def f():\n    if False:\n        x = 3\n    return x\ntry:\n    f()\nexcept UnboundLocalError:\n    print('caught')",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "assignment"
+    ]
+  },
+  {
+    "id": "scope_unbound_subclass_nameerror",
+    "category": "scopes",
+    "source": "def f():\n    print(x)\n    x = 3\ntry:\n    f()\nexcept NameError:\n    print('name caught')",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "assignment"
+    ]
+  },
+  {
+    "id": "scope_assigned_none",
+    "category": "scopes",
+    "source": "def f():\n    x = None\n    return x\nprint(f())",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "assignment"
+    ]
+  },
+  {
+    "id": "scope_late_assign_global",
+    "category": "scopes",
+    "source": "x = 10\ndef f():\n    global x\n    print(x)\n    x = 20\nf()\nprint(x)",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "assignment"
+    ]
+  },
+  {
+    "id": "scope_closure_assigned",
+    "category": "scopes",
+    "source": "def outer():\n    x = 11\n    def inner():\n        return x\n    return inner()\nprint(outer())",
+    "mode": "positive",
+    "grammar_rules": [
+      "function_def",
+      "assignment"
+    ]
+  },
+  {
+    "id": "exception_attribute_string_caught",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n    'hi'.non_existent\nexcept AttributeError:\n    print('caught_str')",
+    "grammar_rules": [
+      "atom_expr",
+      "try_stmt"
+    ]
+  },
+  {
+    "id": "exception_attribute_list_caught",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n    [].non_existent\nexcept AttributeError:\n    print('caught_list')",
+    "grammar_rules": [
+      "atom_expr",
+      "try_stmt"
+    ]
+  },
+  {
+    "id": "exception_attribute_instance_caught",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "class A:\n    pass\ntry:\n    A().non_existent\nexcept AttributeError:\n    print('caught_instance')",
+    "grammar_rules": [
+      "atom_expr",
+      "try_stmt"
+    ]
   }
 ]

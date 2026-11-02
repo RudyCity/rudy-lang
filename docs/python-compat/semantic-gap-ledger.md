@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M4-A Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M7-A Discrepancy Ledger
 
-**Status: OPEN / M4-A INDENTATION DIAGNOSTICS COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 179 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 162
-- **FAIL:** 17
+**Status: OPEN / M7-A SCOPE/ATTRIBUTE EXCEPTION BATCH COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 187 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 172
+- **FAIL:** 15
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 1 P0 blocker, 15 P1 major semantic gaps, 1 P2 diagnostic gap (17 total active gaps).
+**Deficit Triage:** 0 P0, 15 P1, 0 P2 known fixture failures (15 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -52,13 +52,12 @@
 - Former Unicode casefold case: PASS via Unicode 17.0 full casefold mapping.
 - 23 new M3-B Unicode/NFKC fixtures added and verified; still 18 unrelated discrepancies.
 
-## P0 Discrepancies — Core Language Blockers (1 Remaining)
+## P0 Discrepancies — Core Language Blockers (0 Remaining in Fixture Suite)
 
 P0 discrepancies directly violate fundamental Python language invariants (arbitrary precision range, unicode indexing, and compiler stability).
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `scope_negative_unbound_local` | scopes | `unbound` | `None` | M7 (Scopes/UnboundLocalError) | Reads before local assignment return None |
 
 ## P1 Discrepancies — Major Standard Semantics (15 Remaining)
 
@@ -82,13 +81,12 @@ P1 discrepancies involve missing builtin types, lazy iterator protocols, object 
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
 | `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | `import defer` syntax |
 
-## P2 Discrepancies — Diagnostic & Edge Semantics (1 Remaining)
+## P2 Discrepancies — Diagnostic & Edge Semantics (0 Remaining in Fixture Suite)
 
 P2 discrepancies include exception subclassing and diagnostic category nuances.
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `exception_negative_attribute_error` | exceptions | `caught_attr_error` | `RuntimeError (70)` | M7 (AttributeError Propagation) | Missing property error wrapping |
 
 ## Remediation Roadmaps by Milestone
 
@@ -132,3 +130,13 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Windows Release build PASS, Python compatibility unittest **73/73 PASS**, diff check PASS.
 - Remaining 17 gaps: 1 P0 scope-before-assignment (UnboundLocalError), 15 P1 data model/iterator/parser, 1 P2 AttributeError propagation.
 - Evidence: docs/audits/python-compat-m4a-direct-check.json. G0 remains NO-GO; wider grammar and stdlib certification still required.
+
+## M7-A Scope and Attribute Exception Checkpoint — 2026-11-02
+
+- Pinned CPython 3.15.2 differential: **172 PASS / 15 FAIL** of 187, zero skipped, unsupported or timeout; 8 new scope/attribute cases PASS, two old failures fixed.
+- Native Python strict-mode predeclared locals now use VAL_UNBOUND via OP_UNBOUND instead of None. Reads raise catchable UnboundLocalError; upvalue free-variable reads raise NameError. Assigned None, explicit global declarations and closures tested.
+- Native AttributeError catchable for integer, string, list and class instance missing attributes, with existing synthetic type().__name__ behavior preserved. Existing raise-from fixture remains PASS.
+- Windows Release build PASS, Python compatibility unittests 75/75 PASS, Modern Expressions PASS, git diff check PASS.
+- Full native registered regression not completed owing to concurrently busy rudy_test.exe. JIT and serializer correctness for the new opcode, closure unbound edge cases, GC stress and broad CPython grammar/stdlib parity require independent validation.
+- 0 P0/P2 failures ONLY within the limited 187-case differential suite; 15 P1 gaps remain. Overall G0 NO-GO.
+- Per-case evidence: docs/audits/python-compat-m7a-direct-check.json.
