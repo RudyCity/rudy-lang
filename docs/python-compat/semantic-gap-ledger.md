@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M3-A Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M3-B Discrepancy Ledger
 
-**Status: OPEN / M3-A CODEPOINT SEMANTICS COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 153 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 132
-- **FAIL:** 21
+**Status: OPEN / M3-B UNICODE IDENTIFIERS + ESCAPES + CASEFOLD COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 176 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 158
+- **FAIL:** 18
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 2 P0 blockers, 15 P1 major semantic gaps, 4 P2 diagnostic gaps (21 total active gaps).
+**Deficit Triage:** 1 P0 blocker, 15 P1 major semantic gaps, 2 P2 diagnostic gaps (18 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -44,13 +44,20 @@
 | `bigint_negative_zero_div` | numbers | PASS | Milestone M2-B division and modulo by zero guard emitting ZeroDivisionError for BigInt operands |
 | `bigint_negative_shift` | numbers | PASS | Milestone M2-B negative shift count validation emitting ValueError for BigInt operands |
 
-## P0 Discrepancies — Core Language Blockers (2 Remaining)
+
+## M3-B remediated Unicode cases
+
+- Former failing Unicode identifier variable case: PASS via generated XID tables and NFKC normalization.
+- Former Unicode escape sequence case: PASS via fixed-width UTF-8 scalar escape encoding.
+- Former Unicode casefold case: PASS via Unicode 17.0 full casefold mapping.
+- 23 new M3-B Unicode/NFKC fixtures added and verified; still 18 unrelated discrepancies.
+
+## P0 Discrepancies — Core Language Blockers (1 Remaining)
 
 P0 discrepancies directly violate fundamental Python language invariants (arbitrary precision range, unicode indexing, and compiler stability).
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `unicode_identifier_variable` | unicode | `42` | `SyntaxError (65)` | M3 (Lexer/Unicode Identifiers) | Lexer non-ASCII identifier support |
 | `scope_negative_unbound_local` | scopes | `unbound` | `None` | M7 (Scopes/UnboundLocalError) | Reads before local assignment return None |
 
 ## P1 Discrepancies — Major Standard Semantics (15 Remaining)
@@ -75,15 +82,13 @@ P1 discrepancies involve missing builtin types, lazy iterator protocols, object 
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
 | `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | `import defer` syntax |
 
-## P2 Discrepancies — Diagnostic & Edge Semantics (4 Remaining)
+## P2 Discrepancies — Diagnostic & Edge Semantics (2 Remaining)
 
-P2 discrepancies include exception subclassing nuances, casefold string algorithms, and unicode escapes.
+P2 discrepancies include exception subclassing and diagnostic category nuances.
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 | `grammar_negative_invalid_indent` | grammar | `IndentationError` | `SyntaxError (65)` | M4 (IndentationError Diagnostic) | Exception subtype hierarchy |
-| `unicode_escape_sequence` | unicode | `A😀` | `\u0041\U0001F600` | M3 (Unicode String Escapes) | Parser `\u`/`\U` escape decoding |
-| `unicode_casefold` | unicode | `ss` | `RuntimeError (70)` | M3 (Unicode Casefold) | Full casefolding table |
 | `exception_negative_attribute_error` | exceptions | `caught_attr_error` | `RuntimeError (70)` | M7 (AttributeError Propagation) | Missing property error wrapping |
 
 ## Remediation Roadmaps by Milestone
@@ -109,3 +114,13 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Remaining P0: unicode_identifier_variable and scope_negative_unbound_local. P1 15, P2 4 still remain.
 - Unicode XID/NFKC identifiers, escape decoding, casefold, malformed source encoding, and Windows non-ASCII filesystem paths remain unverified.
 - Evidence: docs/audits/python-compat-m3a-direct-check.json. Full language conformance remains G0 NO-GO.
+
+## M3-B implementation checkpoint — 2026-11-02
+
+- 176 CPython 3.15.2 strict native differential cases: **158 PASS / 18 FAIL / 0 UNSUPPORTED / 0 TIMEOUT / 0 SKIPPED**.
+- Known gap triage: **1 P0** unbound local, **15 P1**, **2 P2** (IndentationError class and AttributeError handling).
+- Unicode XID and full casefold generated from pinned CPython 3.15.2 Unicode 17.0; NFKC from existing MIT-licensed QuickJS Unicode library.
+- Unicode string literals and raw/adjacent escape handling verified. Isolated UTF-16 surrogates remain outside native UTF-8 scalar representation.
+- Windows Release build exit 0, Python compatibility unittest 72/72 PASS, Modern Expressions PASS, diff check PASS.
+- Not certified: malformed UTF-8 file error handling, obscure QuickJS Unicode NFKC version differences, f-string escape behavior, Windows non-ASCII file paths, or full 225-suite native regression.
+- Per-case evidence: docs/audits/python-compat-m3b-direct-check.json. Full CPython compatibility still G0 NO-GO.

@@ -570,7 +570,7 @@ void function(FunctionType type) {
 
             if (current->function->paramNameCount < MAX_FUNCTION_PARAMS) {
                 current->function->paramNames[current->function->paramNameCount++] =
-                    copyString(paramName.start, paramName.length);
+                    compilerInternIdentifier(&paramName);
             } else {
                 errorAtCurrent("Exceeded maximum parameter limit (128).");
                 current = current->enclosing;

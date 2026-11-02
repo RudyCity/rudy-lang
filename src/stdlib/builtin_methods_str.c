@@ -1,4 +1,94 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/utf8.h"
+#include "rudy/core/unicode_casefold_data.h"
+#include <stdlib.h>
+#include <limits.h>
+
+static const RudyCasefoldEntry* rudyCasefoldLookup(uint32_t cp) {
+    int lo = 0, hi = RUDY_CASEFOLD_COUNT;
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (rudyCasefoldEntries[mid].source < cp) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo < RUDY_CASEFOLD_COUNT && rudyCasefoldEntries[lo].source == cp
+        ? &rudyCasefoldEntries[lo] : NULL;
+}
+
+static uint32_t rudyDecodeScalar(const unsigned char* data, int span) {
+    if (span == 1) return data[0];
+    if (span == 2) return ((uint32_t)(data[0] & 31) << 6) | (data[1] & 63);
+    if (span == 3) return ((uint32_t)(data[0] & 15) << 12) |
+                          ((uint32_t)(data[1] & 63) << 6) | (data[2] & 63);
+    return ((uint32_t)(data[0] & 7) << 18) |
+           ((uint32_t)(data[1] & 63) << 12) |
+           ((uint32_t)(data[2] & 63) << 6) | (data[3] & 63);
+}
+
+static int rudyEncodeScalar(uint32_t cp, char* dest) {
+    if (cp < 0x80u) { dest[0] = (char)cp; return 1; }
+    if (cp < 0x800u) {
+        dest[0] = (char)(0xc0u | (cp >> 6));
+        dest[1] = (char)(0x80u | (cp & 63u));
+        return 2;
+    }
+    if (cp < 0x10000u) {
+        dest[0] = (char)(0xe0u | (cp >> 12));
+        dest[1] = (char)(0x80u | ((cp >> 6) & 63u));
+        dest[2] = (char)(0x80u | (cp & 63u));
+        return 3;
+    }
+    dest[0] = (char)(0xf0u | (cp >> 18));
+    dest[1] = (char)(0x80u | ((cp >> 12) & 63u));
+    dest[2] = (char)(0x80u | ((cp >> 6) & 63u));
+    dest[3] = (char)(0x80u | (cp & 63u));
+    return 4;
+}
+
+static bool rudyStringCasefold(ObjString* s, Value* out) {
+    const char* input = objStringChars(s);
+    size_t cap = (size_t)s->length + 1;
+    char* bytes = (char*)malloc(cap);
+    if (!bytes) { runtimeError("Out of memory during Unicode casefold."); return false; }
+    size_t used = 0;
+    for (int offset = 0; offset < s->length;) {
+        int span = rudyUtf8Span(input + offset, s->length - offset);
+        uint32_t cp = rudyDecodeScalar((const unsigned char*)input + offset, span);
+        offset += span;
+        const RudyCasefoldEntry* e = rudyCasefoldLookup(cp);
+        uint32_t single[1] = {cp};
+        const uint32_t* mapped = e ? e->mapped : single;
+        uint32_t n = e ? e->count : 1u;
+        for (uint32_t j = 0; j < n; ++j) {
+            char buf[4];
+            int amount = rudyEncodeScalar(mapped[j], buf);
+            if (used > (size_t)INT_MAX - (size_t)amount) {
+                free(bytes);
+                runtimeError("Unicode casefold result too large.");
+                return false;
+            }
+            if (used + (size_t)amount + 1 > cap) {
+                size_t wanted = used + (size_t)amount + 1;
+                size_t next = cap + cap / 2 + 8;
+                if (next < wanted) next = wanted;
+                if (next > (size_t)INT_MAX + 1) next = (size_t)INT_MAX + 1;
+                char* larger = (char*)realloc(bytes, next);
+                if (!larger) {
+                    free(bytes);
+                    runtimeError("Out of memory during Unicode casefold.");
+                    return false;
+                }
+                bytes = larger; cap = next;
+            }
+            memcpy(bytes + used, buf, (size_t)amount);
+            used += (size_t)amount;
+        }
+    }
+    bytes[used] = '\0';
+    *out = OBJ_VAL(copyString(bytes, (int)used));
+    free(bytes);
+    return true;
+}
 
 bool callStringMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_STRING(receiver)) {
@@ -7,6 +97,14 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "len") == 0 || strcmp(methodName, "length") == 0) {
             *outResult = INT_VAL(str->length);
             return true;
+        }
+
+        if (strcmp(methodName, "casefold") == 0) {
+            if (argCount != 0) {
+                runtimeError("str.casefold() takes no arguments.");
+                return false;
+            }
+            return rudyStringCasefold(str, outResult);
         }
 
         if (strcmp(methodName, "upper") == 0) {

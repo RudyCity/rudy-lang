@@ -150,6 +150,7 @@ void emitConstOp(uint8_t op8, uint8_t op16, int constant);
 void initCompiler(Compiler* compiler, FunctionType type);
 void beginScope(void);
 void endScope(void);
+ObjString* compilerInternIdentifier(Token* name);
 int identifierConstant(Token* name);
 bool identifiersEqual(Token* a, Token* b);
 int resolveLocal(Compiler* compiler, Token* name);

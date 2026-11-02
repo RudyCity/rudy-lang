@@ -1,5 +1,7 @@
-﻿#include "rudy/frontend/lexer.h"
+#include "rudy/frontend/lexer.h"
 #include "rudy/frontend/token.h"
+#include "rudy/core/utf8.h"
+#include "rudy/frontend/unicode_xid_data.h"
 
 Lexer lexer;
 
@@ -195,6 +197,35 @@ static bool isAlpha(char c) {
 
 static bool isDigit(char c) {
     return c >= '0' && c <= '9';
+}
+
+/* Binary-search the CPython Unicode XID table; prevents symbols, surrogate
+ * sequences and invalid UTF-8 bytes from being accepted as identifiers. */
+static bool xidInRanges(uint32_t cp, const RudyXidRange* table, int count) {
+    int lo = 0, hi = count;
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (table[mid].last < cp) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo < count && table[lo].first <= cp;
+}
+
+static bool peekUnicodeId(const char* p, bool start, int* width) {
+    if ((unsigned char)p[0] < 0x80) return false;
+    int avail = 0;
+    while (avail < 4 && p[avail] != '\0') ++avail;
+    int n = rudyUtf8Span(p, avail);
+    if (n < 2) return false;
+    const unsigned char* b = (const unsigned char*)p;
+    uint32_t cp = (n == 2) ? (((uint32_t)(b[0] & 31) << 6) | (b[1] & 63)) :
+                  (n == 3) ? (((uint32_t)(b[0] & 15) << 12) | ((uint32_t)(b[1] & 63) << 6) | (b[2] & 63)) :
+                  (((uint32_t)(b[0] & 7) << 18) | ((uint32_t)(b[1] & 63) << 12) | ((uint32_t)(b[2] & 63) << 6) | (b[3] & 63));
+    bool good = start
+        ? xidInRanges(cp, rudyXidStart, RUDY_XID_START_COUNT)
+        : xidInRanges(cp, rudyXidContinue, RUDY_XID_CONTINUE_COUNT);
+    if (good) *width = n;
+    return good;
 }
 
 static TokenType checkKeyword(int start, int length, const char* rest, TokenType type) {
@@ -411,7 +442,12 @@ static Token identifier(void) {
         return stringToken(quote, false);
     }
 
-    while (isAlpha(peek()) || isDigit(peek())) advance();
+    for (;;) {
+        if (isAlpha(peek()) || isDigit(peek())) { advance(); continue; }
+        int width = 0;
+        if (!peekUnicodeId(lexer.current, false, &width)) break;
+        for (int k = 0; k < width; ++k) advance();
+    }
     TokenType type = identifierType();
 
     // Check for 2-word compound keywords: "is not" and "not in"
@@ -911,6 +947,14 @@ Token scanToken(void) {
             default:
                 if (isDigit(c)) return number();
                 if (isAlpha(c)) return identifier();
+                if ((unsigned char)c >= 0x80) {
+                    int width = 0;
+                    if (peekUnicodeId(lexer.start, true, &width)) {
+                        /* scanToken already advanced exactly one byte. */
+                        for (int k = 1; k < width; ++k) advance();
+                        return identifier();
+                    }
+                }
                 return errorToken("Unexpected character.");
         }
     }

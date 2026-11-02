@@ -397,3 +397,11 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - 2 P0, 15 P1, 4 P2 failures remain in this fixture suite, and untested grammar/API coverage remains extensive.
 - M3-B next: identifiers XID_Start/XID_Continue + NFKC, Unicode escape sequences, casefold, malformed source, and validation of non-ASCII file paths.
 - No bridge or simulator used. Full G0 compatibility certificate remains NO-GO.
+
+## M3-B direct implementation checkpoint — 2026-11-02
+
+- Implemented native Unicode XID_Start/XID_Continue, NFKC identifier normalization via existing QuickJS MIT Unicode library, Unicode string escapes, and full Unicode 17.0 casefold.
+- Windows Release build exit 0; Python compat unittest 72/72 PASS; CPython 3.15.2 differential 158 PASS / 18 FAIL of 176, zero skips/timeouts; Modern Expressions PASS.
+- Known remaining cases: 1 P0 unbound local, 15 P1 data model, grammar, and iteration, 2 P2 diagnostic and exception differences. Full CPython certification G0 NO-GO.
+- Follow-on: surrogate representation, f-string escapes, malformed Unicode source errors, Windows non-ASCII file paths, Unicode normalization version parity, plus full native 225-suite regression.
+- Next priority: scope UnboundLocalError, lazy iterator builtins, parser grammar and object model. Do not claim complete standard library parity from the small fixture suite.

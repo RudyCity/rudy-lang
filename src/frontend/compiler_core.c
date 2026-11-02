@@ -1,4 +1,7 @@
 #include "rudy/frontend/compiler_internal.h"
+#include "rudy/core/utf8.h"
+#include "../../third_party/quickjs/libunicode.h"
+#include <limits.h>
 
 Parser parser;
 Compiler* current = NULL;
@@ -219,7 +222,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     current = compiler;
 
     if (type != TYPE_SCRIPT) {
-        current->function->name = copyString(parser.previous.start, parser.previous.length);
+        current->function->name = compilerInternIdentifier(&parser.previous);
     }
 
     Local* local = &current->locals[current->localCount++];
@@ -268,13 +271,95 @@ void endScope(void) {
 
 
 
+/* CPython normalizes identifiers to NFKC. Reuse Rudy's already-linked
+ * vendored QuickJS Unicode normalization engine (MIT licensed).
+ * ASCII identifiers keep their allocation-free fast path. The token's
+ * original source span remains unchanged for diagnostics. */
+static char* normalizedIdentifierBytes(const Token* token, int* length) {
+    *length = token->length;
+    if (!current || !current->strictPython || token->length <= 0) return NULL;
+    bool hasUnicode = false;
+    for (int i = 0; i < token->length; ++i) {
+        if ((unsigned char)token->start[i] >= 0x80) { hasUnicode = true; break; }
+    }
+    if (!hasUnicode) return NULL;
+
+    uint32_t* input = (uint32_t*)malloc((size_t)token->length * sizeof(uint32_t));
+    if (!input) { error("Out of memory normalizing identifier."); return NULL; }
+    int count = 0;
+    for (int off = 0; off < token->length;) {
+        const unsigned char* c = (const unsigned char*)token->start + off;
+        int width = rudyUtf8Span(token->start + off, token->length - off);
+        uint32_t scalar = width == 1 ? c[0] :
+                          width == 2 ? (((uint32_t)(c[0] & 31) << 6) | (c[1] & 63)) :
+                          width == 3 ? (((uint32_t)(c[0] & 15) << 12) | ((uint32_t)(c[1] & 63) << 6) | (c[2] & 63)) :
+                                       (((uint32_t)(c[0] & 7) << 18) | ((uint32_t)(c[1] & 63) << 12) | ((uint32_t)(c[2] & 63) << 6) | (c[3] & 63));
+        input[count++] = scalar;
+        off += width;
+    }
+
+    uint32_t* normalized = NULL;
+    int normalizedCount = unicode_normalize(&normalized, input, count, UNICODE_NFKC, NULL, NULL);
+    free(input);
+    if (normalizedCount < 0 || normalizedCount > INT_MAX / 4) {
+        free(normalized);
+        error("Out of memory normalizing identifier.");
+        return NULL;
+    }
+    char* output = (char*)malloc((size_t)normalizedCount * 4 + 1);
+    if (!output) {
+        free(normalized);
+        error("Out of memory normalizing identifier.");
+        return NULL;
+    }
+    int used = 0;
+    for (int i = 0; i < normalizedCount; ++i) {
+        uint32_t cp = normalized[i];
+        if (cp <= 0x7fu) output[used++] = (char)cp;
+        else if (cp <= 0x7ffu) {
+            output[used++] = (char)(0xc0u | (cp >> 6));
+            output[used++] = (char)(0x80u | (cp & 63u));
+        } else if (cp <= 0xffffu) {
+            output[used++] = (char)(0xe0u | (cp >> 12));
+            output[used++] = (char)(0x80u | ((cp >> 6) & 63u));
+            output[used++] = (char)(0x80u | (cp & 63u));
+        } else {
+            output[used++] = (char)(0xf0u | (cp >> 18));
+            output[used++] = (char)(0x80u | ((cp >> 12) & 63u));
+            output[used++] = (char)(0x80u | ((cp >> 6) & 63u));
+            output[used++] = (char)(0x80u | (cp & 63u));
+        }
+    }
+    free(normalized);
+    output[used] = '\0';
+    *length = used;
+    return output;
+}
+
+ObjString* compilerInternIdentifier(Token* token) {
+    int length = 0;
+    char* normalized = normalizedIdentifierBytes(token, &length);
+    ObjString* result = copyString(normalized ? normalized : token->start, length);
+    free(normalized);
+    return result;
+}
+
 int identifierConstant(Token* name) {
-    return makeConstant(OBJ_VAL(copyString(name->start, name->length)));
+    return makeConstant(OBJ_VAL(compilerInternIdentifier(name)));
 }
 
 bool identifiersEqual(Token* a, Token* b) {
-    if (a->length != b->length) return false;
-    return memcmp(a->start, b->start, a->length) == 0;
+    if (a->length == b->length && memcmp(a->start, b->start, a->length) == 0) return true;
+    if (!current || !current->strictPython) return false;
+    int la = 0, lb = 0;
+    char* na = normalizedIdentifierBytes(a, &la);
+    char* nb = normalizedIdentifierBytes(b, &lb);
+    const char* pa = na ? na : a->start;
+    const char* pb = nb ? nb : b->start;
+    bool equal = la == lb && memcmp(pa, pb, (size_t)la) == 0;
+    free(na);
+    free(nb);
+    return equal;
 }
 
 int resolveLocal(Compiler* compiler, Token* name) {
@@ -484,11 +569,11 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
                     consume(TOKEN_EQUAL, "Expected '=' in keyword argument.");
                     if (hasDictOnStack) {
                         emitByte(OP_DUP);
-                        emitConstant(OBJ_VAL(copyString(kwTok.start, kwTok.length)));
+                        emitConstant(OBJ_VAL(compilerInternIdentifier(&kwTok)));
                         expression();
                         emitByte(OP_SET_INDEX_POP);
                     } else {
-                        emitConstant(OBJ_VAL(copyString(kwTok.start, kwTok.length)));
+                        emitConstant(OBJ_VAL(compilerInternIdentifier(&kwTok)));
                         expression();
                         kwCount++;
                     }

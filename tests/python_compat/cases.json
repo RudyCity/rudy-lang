@@ -1536,5 +1536,212 @@
       "slices",
       "primary"
     ]
+  },
+  {
+    "id": "unicode_xid_cafe",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "résultat = 42\nprint(résultat)",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_xid_cjk",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "变量 = 19\nprint(变量)",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_xid_greek",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "κόσμος = 5\nprint(κόσμος)",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_xid_combining",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "résult = 11\nprint(résult)",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_xid_invalid_symbol",
+    "category": "unicode",
+    "mode": "negative",
+    "source": "📦 = 5",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_xid_invalid_fullwidth_digit",
+    "category": "unicode",
+    "mode": "negative",
+    "source": "２abc = 1",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_escape_adjacent",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(\"\\u0041\" \"\\U0001F600\")",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_escape_raw",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(r\"\\u0041\\U0001F600\")",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_escape_mixedcase",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(\"\\u00e9\", \"\\u732b\", \"\\U0001f40d\")",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_escape_invalid_short",
+    "category": "unicode",
+    "mode": "negative",
+    "source": "print(\"\\u12\")",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_escape_invalid_hex",
+    "category": "unicode",
+    "mode": "negative",
+    "source": "print(\"\\uZZZZ\")",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_escape_out_of_range",
+    "category": "unicode",
+    "mode": "negative",
+    "source": "print(\"\\U00110000\")",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_casefold_german",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(\"Straße\".casefold())",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_casefold_turkish",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(\"İ\".casefold())",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_casefold_greek",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(\"ΣΣ\".casefold())",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_casefold_ligature",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(\"ﬃ\".casefold())",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_casefold_deseret",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(\"𐐀\".casefold())",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_nfkc_kelvin",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "K = 99\nprint(K)",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_nfkc_combining",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "Å = 7\nprint(Å)",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_nfkc_fullwidth",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "ｘ = 8\nprint(x)",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_nfkc_param",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "def f(K): return K\nprint(f(19))",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_nfkc_local",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "def f():\n    K = 7\n    return K\nprint(f())",
+    "grammar_rules": [
+      "atom"
+    ]
+  },
+  {
+    "id": "unicode_nfkc_aliasing",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "K = 4\nK = 5\nprint(K, K)",
+    "grammar_rules": [
+      "atom"
+    ]
   }
 ]

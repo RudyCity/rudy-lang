@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M3-A UNICODE CODEPOINT BATCH COMPLETED / G0 NO-GO (Full conformance not yet certified; 21 active semantic gaps remaining).
+**Decision:** M3-B UNICODE IDENTIFIERS/ESCAPES/CASEFOLD COMPLETED / G0 NO-GO (Full conformance not yet certified; 18 active semantic gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 153 (144 previous + 9 new M3-A Unicode fixtures)
-  - **PASS:** 132 (improved from 120)
-  - **FAIL:** 21 (reduced from 24)
+- **Differential Cases Executed:** 176 (153 previous + 23 M3-B Unicode/NFKC fixtures)
+  - **PASS:** 158 (improved from 132)
+  - **FAIL:** 18 (reduced from 21)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (21 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (18 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -95,3 +95,14 @@ Next prioritized work:
 - M3-B work remains: Unicode identifiers with XID+NFKC, Unicode escapes and full casefold; malformed UTF-8 validation and non-ASCII Windows file paths are not certified.
 - Per-case evidence: docs/audits/python-compat-m3a-direct-check.json.
 - G0 NO-GO remains.
+
+## M3-B direct implementation checkpoint — 2026-11-02
+
+- Native Windows Release build exit 0. Python compatibility unittest **72/72 PASS**. Modern Expressions PASS; diff check PASS.
+- CPython 3.15.2 pinned differential: **158 PASS / 18 FAIL** of 176, zero skipped/timeout/unsupported. Differential runner exit 1 because of 18 open mismatches.
+- Resolved former P0 Unicode identifier, former P2 Unicode escape and casefold; 23 new fixtures verified.
+- Added exact UTF-8 literal buffer allocation accounting fix for decoded escapes and concatenation.
+- Unicode 17.0 full casefold and XID tables generated from pinned CPython oracle; NFKC via existing MIT-licensed QuickJS.
+- Isolated surrogates, non-ASCII Windows filesystem paths, malformed UTF-8 source diagnostics, f-string escapes and obscure Unicode NFKC version drift remain unverified.
+- Full native 225-suite regression not rerun. Full Python conformance G0 NO-GO.
+- Evidence: docs/audits/python-compat-m3b-direct-check.json.

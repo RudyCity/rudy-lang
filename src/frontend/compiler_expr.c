@@ -523,6 +523,50 @@ void imaginary(bool canAssign) {
     emitConstant(OBJ_VAL(allocateComplex(0.0, value)));
 }
 
+/* Decode Python's fixed-width Unicode escape into UTF-8. Each escape
+ * occupies 6 or 10 source bytes, so its UTF-8 result fits the current
+ * string buffer without growing it. Return false on malformed escapes.
+ * CPython's internal surrogate representation is not implemented here. */
+static bool appendUnicodeEscape(const char* content, int contentLen, int* cursor,
+                                char* dest, int* outLen, int digits) {
+    uint32_t cp = 0;
+    if (*cursor + digits >= contentLen) {
+        error("SyntaxError: truncated Unicode escape sequence");
+        return false;
+    }
+    for (int j = 1; j <= digits; ++j) {
+        unsigned char c = (unsigned char)content[*cursor + j];
+        uint32_t hex = c >= '0' && c <= '9' ? (uint32_t)(c - '0') :
+                       c >= 'a' && c <= 'f' ? (uint32_t)(c - 'a' + 10) :
+                       c >= 'A' && c <= 'F' ? (uint32_t)(c - 'A' + 10) : 16u;
+        if (hex == 16u) {
+            error("SyntaxError: invalid hexadecimal digit in Unicode escape");
+            return false;
+        }
+        cp = (cp << 4) | hex;
+    }
+    if (cp > 0x10ffffu || (cp >= 0xd800u && cp <= 0xdfffu)) {
+        error("SyntaxError: Unicode escape is not a valid UTF-8 scalar");
+        return false;
+    }
+    *cursor += digits;
+    if (cp <= 0x7fu) dest[(*outLen)++] = (char)cp;
+    else if (cp <= 0x7ffu) {
+        dest[(*outLen)++] = (char)(0xc0u | (cp >> 6));
+        dest[(*outLen)++] = (char)(0x80u | (cp & 63u));
+    } else if (cp <= 0xffffu) {
+        dest[(*outLen)++] = (char)(0xe0u | (cp >> 12));
+        dest[(*outLen)++] = (char)(0x80u | ((cp >> 6) & 63u));
+        dest[(*outLen)++] = (char)(0x80u | (cp & 63u));
+    } else {
+        dest[(*outLen)++] = (char)(0xf0u | (cp >> 18));
+        dest[(*outLen)++] = (char)(0x80u | ((cp >> 12) & 63u));
+        dest[(*outLen)++] = (char)(0x80u | ((cp >> 6) & 63u));
+        dest[(*outLen)++] = (char)(0x80u | (cp & 63u));
+    }
+    return true;
+}
+
 void string(bool canAssign) {
     (void)canAssign;
     const char* raw = parser.previous.start;
@@ -554,7 +598,8 @@ void string(bool canAssign) {
     const char* content = raw + quoteLen;
     int contentLen = rawLen - 2 * quoteLen;
 
-    char* buffer = ALLOCATE(char, contentLen + 1);
+    int bufferCap = contentLen + 1;
+    char* buffer = ALLOCATE(char, bufferCap);
     int outLen = 0;
 
     for (int i = 0; i < contentLen; i++) {
@@ -572,6 +617,15 @@ void string(bool canAssign) {
                 case 'b': buffer[outLen++] = '\b'; break;
                 case 'f': buffer[outLen++] = '\f'; break;
                 case 'v': buffer[outLen++] = '\v'; break;
+                case 'u':
+                case 'U': {
+                    int digits = content[i] == 'u' ? 4 : 8;
+                    if (!appendUnicodeEscape(content, contentLen, &i, buffer, &outLen, digits)) {
+                        FREE_ARRAY(char, buffer, bufferCap);
+                        return;
+                    }
+                    break;
+                }
                 case 'x': {
                     if (i + 2 < contentLen) {
                         char h1 = content[i + 1];
@@ -636,8 +690,9 @@ void string(bool canAssign) {
         /* grow buffer to fit appended content */
         char* newBuf = ALLOCATE(char, outLen + contentLen2 + 1);
         memcpy(newBuf, buffer, outLen);
-        FREE_ARRAY(char, buffer, outLen + 1);
+        FREE_ARRAY(char, buffer, bufferCap);
         buffer = newBuf;
+        bufferCap = outLen + contentLen2 + 1;
 
         /* decode and append the second string */
         for (int i2 = 0; i2 < contentLen2; i2++) {
@@ -655,6 +710,15 @@ void string(bool canAssign) {
                     case 'b':  buffer[outLen++] = '\b'; break;
                     case 'f':  buffer[outLen++] = '\f'; break;
                     case 'v':  buffer[outLen++] = '\v'; break;
+                    case 'u':
+                    case 'U': {
+                        int digits = content2[i2] == 'u' ? 4 : 8;
+                        if (!appendUnicodeEscape(content2, contentLen2, &i2, buffer, &outLen, digits)) {
+                            FREE_ARRAY(char, buffer, bufferCap);
+                            return;
+                        }
+                        break;
+                    }
                     case 'x': {
                         if (i2 + 2 < contentLen2) {
                             char hh1 = content2[i2+1], hh2 = content2[i2+2];
@@ -678,7 +742,12 @@ void string(bool canAssign) {
         buffer[outLen] = '\0';
     }
 
-    emitConstant(OBJ_VAL(takeString(buffer, outLen)));
+    /* takeString owns a buffer of exactly outLen + 1 bytes; the decode
+     * workspace may be larger after escape processing/concatenation. */
+    char* exact = ALLOCATE(char, outLen + 1);
+    memcpy(exact, buffer, (size_t)outLen + 1);
+    FREE_ARRAY(char, buffer, bufferCap);
+    emitConstant(OBJ_VAL(takeString(exact, outLen)));
 }
 
 void bytesLiteral(bool canAssign) {
