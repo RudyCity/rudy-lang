@@ -219,6 +219,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->lastCmpOffset = -1;
     compiler->strictPython = (compiler->enclosing != NULL) ? compiler->enclosing->strictPython : false;
     compiler->function = newFunction();
+    compiler->function->isPythonDialect = compiler->strictPython;
     current = compiler;
 
     if (type != TYPE_SCRIPT) {

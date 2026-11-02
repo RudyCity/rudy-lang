@@ -2253,5 +2253,105 @@
     "grammar_rules": [
       "call"
     ]
+  },
+  {
+    "id": "m9_alias_type_name",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "type MyInt = int\nprint(type(MyInt).__name__,MyInt.__name__)",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_alias_forward",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "type Alias = Later\nLater = [7,8]\nprint(Alias.__name__,Alias.__value__)",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_alias_lazy",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "type T = 1 / 0\nprint(T.__name__)",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_alias_cached",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "type V = [1,2]\nprint(V.__value__ is V.__value__)",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_alias_params",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "type V = int\nprint(V.__type_params__)",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_alias_exception",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "type T = 1 / 0\ntry:\n    print(T.__value__)\nexcept ZeroDivisionError:\n    print('caught')",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_lazy_import_alias",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "lazy import math as m\nprint(m.sqrt(9))",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_lazy_import_deferred",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "lazy import imaginary_missing_module_983\nprint('not_loaded')",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_lazy_import_callable",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "lazy import math\ns=math.sqrt\nprint(s(25))",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
+  },
+  {
+    "id": "m9_lazy_import_type",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "lazy import math\nprint(type(math).__name__)",
+    "grammar_rules": [
+      "type_alias",
+      "lazy_import"
+    ]
   }
 ]

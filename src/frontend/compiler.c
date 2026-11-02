@@ -23,6 +23,7 @@ ObjFunction* compile(const char* source) {
     Compiler compiler;
     initCompiler(&compiler, TYPE_SCRIPT);
     compiler.strictPython = s_strictPythonMode || isPythonFileContext();
+    compiler.function->isPythonDialect = compiler.strictPython;
 
     parser.hadError = false;
     parser.panicMode = false;
@@ -58,6 +59,7 @@ ObjFunction* compileExpression(const char* source) {
     Compiler compiler;
     initCompiler(&compiler, TYPE_SCRIPT);
     compiler.strictPython = s_strictPythonMode || isPythonFileContext();
+    compiler.function->isPythonDialect = compiler.strictPython;
 
     parser.hadError = false;
     parser.panicMode = false;

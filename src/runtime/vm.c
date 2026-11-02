@@ -32,6 +32,12 @@ InterpretResult run(void) {
     for (;;) {
     loop_start: ;
         if (UNLIKELY(vm.exceptionRaised)) {
+            /* A nested native->VM call can throw into a handler belonging
+             * to its caller. Stop the *inner* run before executing the
+             * outer handler, otherwise vmInvokeCallable pops an already
+             * unwound stack and crashes. The caller's run will resume
+             * precisely at the catch IP with exceptionRaised still set. */
+            if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR;
             vm.exceptionRaised = false;
         }
         if (UNLIKELY(vm.stackTop >= vm.stack + STACK_MAX - 4)) {
@@ -1218,10 +1224,15 @@ InterpretResult run(void) {
                 break;
             }
             case OP_IMPORT:
-            case OP_IMPORT_16: {
-                ObjString* name = (instruction == OP_IMPORT_16) ? READ_SHORT_STRING() : READ_STRING();
-                ObjString* alias = (instruction == OP_IMPORT_16) ? READ_SHORT_STRING() : READ_STRING();
-                if (!vmExecuteImport(name, alias)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+            case OP_IMPORT_16:
+            case OP_LAZY_IMPORT:
+            case OP_LAZY_IMPORT_16: {
+                bool large = instruction == OP_IMPORT_16 || instruction == OP_LAZY_IMPORT_16;
+                bool lazy = instruction == OP_LAZY_IMPORT || instruction == OP_LAZY_IMPORT_16;
+                ObjString* name = large ? READ_SHORT_STRING() : READ_STRING();
+                ObjString* alias = large ? READ_SHORT_STRING() : READ_STRING();
+                bool ok = lazy ? vmExecuteLazyImport(name, alias) : vmExecuteImport(name, alias);
+                if (!ok) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_IMPORT_FROM: {

@@ -26,7 +26,7 @@ int parseDottedModuleName(void) {
     return makeConstant(OBJ_VAL(str));
 }
 
-void importStatement(void) {
+static void importStatementImpl(bool lazy) {
     consume(TOKEN_IMPORT, "Expected 'import'.");
     bool hasParen = match(TOKEN_LPAREN);
     do {
@@ -39,10 +39,10 @@ void importStatement(void) {
             aliasConst = identifierConstant(&aliasName);
         }
         if (nameConst <= UINT8_MAX && aliasConst <= UINT8_MAX) {
-            emitBytes(OP_IMPORT, (uint8_t)nameConst);
+            emitBytes(lazy ? OP_LAZY_IMPORT : OP_IMPORT, (uint8_t)nameConst);
             emitByte((uint8_t)aliasConst);
         } else {
-            emitByte(OP_IMPORT_16);
+            emitByte(lazy ? OP_LAZY_IMPORT_16 : OP_IMPORT_16);
             emitByte((uint8_t)((nameConst >> 8) & 0xff));
             emitByte((uint8_t)(nameConst & 0xff));
             emitByte((uint8_t)((aliasConst >> 8) & 0xff));
@@ -56,6 +56,14 @@ void importStatement(void) {
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
         if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
+}
+
+void importStatement(void) {
+    importStatementImpl(false);
+}
+
+void lazyImportStatement(void) {
+    importStatementImpl(true);
 }
 
 void fromStatement(void) {

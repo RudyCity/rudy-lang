@@ -98,6 +98,8 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount);
 bool vmExecuteInvokeVarargs(ObjString* method, int argCount);
 
 bool vmExecuteImport(ObjString* name, ObjString* alias);
+bool vmExecuteLazyImport(ObjString* name, ObjString* alias);
+ObjModule* vmResolveLazyModule(ObjLazyModule* deferred);
 bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* aliasName);
 ObjModule* vmGetOrLoadModule(ObjString* name);
 void vmExecutePrint(uint8_t count);

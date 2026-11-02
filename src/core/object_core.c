@@ -825,6 +825,7 @@ ObjFunction* newFunction(void) {
     function->upvalueCount = 0;
     function->name = NULL;
     function->isGenerator = false;
+    function->isPythonDialect = false;
     function->includesSelf = true; /* KI-19: plain-function default */
     function->hasVarargs = false;
     function->hasKwargs = false;
@@ -965,6 +966,24 @@ ObjModule* newModule(ObjString* name) {
     module->name = name;
     initTable(&module->globals);
     return module;
+}
+
+ObjLazyModule* newLazyModule(ObjString* name) {
+    ObjLazyModule* lazy = ALLOCATE_OBJ(ObjLazyModule, OBJ_LAZY_MODULE);
+    lazy->name = name;
+    lazy->loaded = NULL;
+    lazy->loading = false;
+    return lazy;
+}
+
+ObjTypeAlias* newTypeAlias(ObjString* name, Value resolver) {
+    ObjTypeAlias* result = ALLOCATE_OBJ(ObjTypeAlias, OBJ_TYPE_ALIAS);
+    result->name = name;
+    result->resolver = resolver;
+    result->cached = NONE_VAL;
+    result->evaluated = false;
+    result->evaluating = false;
+    return result;
 }
 
 ObjSentinel* newSentinel(ObjString* name) {

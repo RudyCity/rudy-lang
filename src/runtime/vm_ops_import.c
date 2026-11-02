@@ -329,6 +329,36 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
     return NULL;
 }
 
+ObjModule* vmResolveLazyModule(ObjLazyModule* deferred) {
+    if (deferred->loaded) return deferred->loaded;
+    if (deferred->loading) {
+        runtimeError("ImportError: circular lazy module evaluation");
+        return NULL;
+    }
+    deferred->loading = true;
+    ObjModule* resolved = vmGetOrLoadModule(deferred->name);
+    deferred->loading = false;
+    if (resolved == NULL) return NULL;
+    deferred->loaded = resolved;
+    gcWriteBarrier((Obj*)deferred, OBJ_VAL(resolved));
+    return resolved;
+}
+
+bool vmExecuteLazyImport(ObjString* name, ObjString* alias) {
+    /* Import is intentionally deferred: bind a proxy without loading.
+       Loaded on first attribute read, while the proxy stays GC-rooted
+       through its binding and VM stack. */
+    Table* globals = (vm.frameCount > 0 && vm.frames[vm.frameCount - 1].globals != NULL)
+                   ? vm.frames[vm.frameCount - 1].globals : &vm.globals;
+    ObjLazyModule* deferred = newLazyModule(name);
+    push(OBJ_VAL(deferred));
+    ObjString* binding = alias != NULL ? alias : name;
+    tableSet(globals, binding, OBJ_VAL(deferred));
+    vm.globalsVersion++;
+    pop();
+    return true;
+}
+
 bool vmExecuteImport(ObjString* name, ObjString* alias) {
     ObjModule* module = vmGetOrLoadModule(name);
     if (module == NULL) return false;

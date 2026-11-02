@@ -737,6 +737,85 @@ void synchronize(void) {
 }
 
 
+/* Python 3.12+ PEP 695 soft keyword: type is only special for
+ * a type Identifier = expression declaration. */
+static bool lazyImportAhead(void) {
+    if (!current->strictPython || !check(TOKEN_IDENTIFIER) ||
+        parser.current.length != 4 ||
+        memcmp(parser.current.start, "lazy", 4) != 0) return false;
+    Lexer saved = lexer;
+    Token next = scanToken();
+    lexer = saved;
+    return next.type == TOKEN_IMPORT;
+}
+
+static bool typeAliasAhead(void) {
+    if (!current->strictPython || !check(TOKEN_IDENTIFIER) ||
+        parser.current.length != 4 ||
+        memcmp(parser.current.start, "type", 4) != 0) return false;
+    Lexer saved = lexer;
+    Token ident = scanToken();
+    Token equal = scanToken();
+    lexer = saved;
+    return ident.type == TOKEN_IDENTIFIER && equal.type == TOKEN_EQUAL;
+}
+
+static void typeAliasStatement(void) {
+    advance(); /* contextual soft keyword type */
+    consume(TOKEN_IDENTIFIER, "Expected alias name after 'type'.");
+    Token aliasName = parser.previous;
+    int index = 0;
+    bool isLocal = false;
+    bool predeclared = false;
+    /* Strict Python pre-scans function locals, so the alias name may
+       already have an OP_UNBOUND slot. Reuse that exact slot instead of
+       accidentally keeping the result above it on the VM operand stack. */
+    int existing = current->scopeDepth > 0 ? resolveLocal(current, &aliasName) : -1;
+    if (existing >= 0) {
+        index = existing;
+        isLocal = true;
+        predeclared = true;
+    } else {
+        parseVariable(&aliasName, &index, &isLocal);
+        if (isLocal) markInitialized();
+    }
+    consume(TOKEN_EQUAL, "Expected '=' after type alias name.");
+
+    /* Build an unevaluated, zero-parameter function which retains the
+     * alias expression in bytecode. TypeAliasType.__value__ invokes and
+     * caches it only upon first access (including forward references). */
+    Token factory = {.start = "__rudy_make_type_alias__", .length = 24,
+                     .line = aliasName.line, .column = aliasName.column};
+    namedVariable(factory, false);
+    emitConstant(OBJ_VAL(compilerInternIdentifier(&aliasName)));
+
+    Compiler thunk;
+    initCompiler(&thunk, TYPE_FUNCTION);
+    beginScope();
+    expression();
+    emitByte(OP_RETURN);
+    ObjFunction* fn = endCompiler();
+    push(OBJ_VAL(fn));
+    int constant = makeConstant(OBJ_VAL(fn));
+    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, constant);
+    for (int i = 0; i < fn->upvalueCount; ++i) {
+        emitByte(thunk.upvalues[i].isLocal ? 1 : 0);
+        emitByte(thunk.upvalues[i].index);
+    }
+    pop();
+    emitBytes(OP_CALL, 2);
+
+    if (predeclared) {
+        emitBytes(OP_SET_LOCAL, (uint8_t)index);
+        emitByte(OP_POP);
+    } else if (!isLocal) {
+        emitConstOp(OP_DEFINE_GLOBAL, OP_DEFINE_GLOBAL_16, index);
+    }
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        if (!match(TOKEN_SEMICOLON)) match(TOKEN_NEWLINE);
+    }
+}
+
 void statement(void) {
     while (match(TOKEN_NEWLINE) || match(TOKEN_SEMICOLON));
     if (check(TOKEN_EOF) || check(TOKEN_DEDENT)) {
@@ -785,6 +864,11 @@ void statement(void) {
         nonlocalStatement();
     } else if (match(TOKEN_WITH)) {
         withStatement();
+    } else if (lazyImportAhead()) {
+        advance(); /* contextual soft keyword lazy */
+        lazyImportStatement();
+    } else if (typeAliasAhead()) {
+        typeAliasStatement();
     } else if (isMultiAssignment()) {
         multiAssignment();
     } else if (match(TOKEN_CLASS)) {

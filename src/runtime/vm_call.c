@@ -513,8 +513,11 @@ bool invoke(ObjString* name, int argCount) {
         vm.stackTop -= 2;
         push(NONE_VAL);
         return true;
-    } else if (IS_MODULE(receiver)) {
-        ObjModule* module = AS_MODULE(receiver);
+    } else if (IS_MODULE(receiver) || IS_LAZY_MODULE(receiver)) {
+        ObjModule* module = IS_LAZY_MODULE(receiver)
+            ? vmResolveLazyModule(AS_LAZY_MODULE(receiver)) : AS_MODULE(receiver);
+        if (!module) return false;
+        /* VM receiver slot must represent the real resolved callable. */
         Value value;
         if (tableGet(&module->globals, name, &value)) {
             vm.stackTop[-argCount - 1] = value;

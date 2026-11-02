@@ -137,6 +137,15 @@ static Value builtinRange(int argCount, Value* args) {
     return OBJ_VAL(list);
 }
 
+static Value builtinMakeTypeAlias(int argCount, Value* args) {
+    if (argCount != 2 || !IS_STRING(args[0]) ||
+        (!IS_CLOSURE(args[1]) && !IS_FUNCTION(args[1]))) {
+        runtimeError("TypeError: internal type alias factory requires name and resolver.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(newTypeAlias(AS_STRING(args[0]), args[1]));
+}
+
 static Value builtinSentinel(int argCount, Value* args) {
     if (argCount != 1 || !IS_STRING(args[0])) {
         runtimeError("TypeError: sentinel() requires a string name.");
@@ -163,6 +172,8 @@ static Value builtinType(int argCount, Value* args) {
             switch (OBJ_TYPE(val)) {
                 case OBJ_BIGINT:       typeName = "int"; break;
                 case OBJ_SENTINEL:     typeName = "sentinel"; break;
+                case OBJ_TYPE_ALIAS:   typeName = "TypeAliasType"; break;
+                case OBJ_LAZY_MODULE:  typeName = "module"; break;
                 case OBJ_STRING:       typeName = "str"; break;
                 case OBJ_LIST:         typeName = "list"; break;
                 case OBJ_TUPLE:        typeName = "tuple"; break;
@@ -1222,6 +1233,35 @@ static Value builtinSet(int argCount, Value* args) {
     return OBJ_VAL(set);
 }
 
+/* Preserve the public Rudy .rdy API: historically enumerate/zip produce
+ * lists of list rows. Strict Python (.py/--python) gets a stateful iterator. */
+static bool builtinStrictPython(void) {
+    return vm.frameCount > 0 && vm.frames[vm.frameCount - 1].closure != NULL &&
+           vm.frames[vm.frameCount - 1].closure->function->isPythonDialect;
+}
+
+static Value legacyPairIteratorToList(Value iteratorValue) {
+    gcProtectTemp(iteratorValue);
+    ObjList* result = newList();
+    push(OBJ_VAL(result));
+    Value element;
+    while (nativeIteratorRead(AS_ITERATOR(iteratorValue), &element)) {
+        gcProtectTemp(element);
+        ObjTuple* tuple = AS_TUPLE(element);
+        ObjList* row = newList();
+        push(OBJ_VAL(row));
+        for (int i = 0; i < tuple->items.count; ++i) {
+            listAppend(row, tuple->items.values[i]);
+        }
+        listAppend(result, OBJ_VAL(row));
+        pop();
+        gcPopTemps(1);
+    }
+    pop();
+    gcPopTemps(1);
+    return vm.exceptionRaised ? NONE_VAL : OBJ_VAL(result);
+}
+
 static Value builtinEnumerate(int argCount, Value* args) {
     if (argCount < 1 || argCount > 2 ||
         (argCount == 2 && !IS_INT(args[1]))) {
@@ -1237,7 +1277,8 @@ static Value builtinEnumerate(int argCount, Value* args) {
     result->ordinal = argCount == 2 ? AS_INT(args[1]) : 0;
     pop();
     gcPopTemps(1);
-    return OBJ_VAL(result);
+    Value value = OBJ_VAL(result);
+    return builtinStrictPython() ? value : legacyPairIteratorToList(value);
 }
 
 static Value builtinZip(int argCount, Value* args) {
@@ -1256,7 +1297,8 @@ static Value builtinZip(int argCount, Value* args) {
         writeValueArray(&result->sources, source);
     }
     pop();
-    return OBJ_VAL(result);
+    Value value = OBJ_VAL(result);
+    return builtinStrictPython() ? value : legacyPairIteratorToList(value);
 }
 
 static Value builtinAny(int argCount, Value* args) {
@@ -1533,7 +1575,12 @@ static Value nativeMapFilter(int argc, Value* args, RudyIteratorKind kind) {
     writeValueArray(&iterator->sources, source);
     pop();
     gcPopTemps(1);
-    return OBJ_VAL(iterator);
+    Value value = OBJ_VAL(iterator);
+    if (builtinStrictPython()) return value;
+    gcProtectTemp(value);
+    Value materialized = builtinList(1, &value);
+    gcPopTemps(1);
+    return materialized;
 }
 
 static Value builtinMap(int argCount, Value* args) {
@@ -1845,6 +1892,7 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "range", builtinRange, -1);
     defineNativeInTable(&vm.globals, "type", builtinType, 1);
     defineNativeInTable(&vm.globals, "sentinel", builtinSentinel, 1);
+    defineNativeInTable(&vm.globals, "__rudy_make_type_alias__", builtinMakeTypeAlias, 2);
     defineNativeInTable(&vm.globals, "str", builtinStr, 1);
     defineNativeInTable(&vm.globals, "int", builtinInt, 1);
     defineNativeInTable(&vm.globals, "float", builtinFloat, 1);

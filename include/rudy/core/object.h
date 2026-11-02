@@ -52,7 +52,9 @@ typedef enum {
     OBJ_ARG_PARSER,
     OBJ_BIGINT,
     OBJ_ITERATOR,
-    OBJ_SENTINEL
+    OBJ_SENTINEL,
+    OBJ_TYPE_ALIAS,
+    OBJ_LAZY_MODULE
 } ObjType;
 
 typedef struct ObjBigInt ObjBigInt;
@@ -169,6 +171,8 @@ typedef struct {
     Chunk chunk;
     ObjString* name;
     bool isGenerator;
+    /* Builtin dispatch must distinguish .py semantics from legacy .rdy. */
+    bool isPythonDialect;
     /* KI-19: false = class-body method (self arrives via slots[0]);
      * true = plain function whose arity includes an explicit self.
      * Dispatch sites prepend the receiver for true when called as
@@ -257,6 +261,15 @@ struct ObjModule {
     ObjString* name;
     Table globals;
 };
+
+/* PEP 810: the import statement binds a deferred proxy.
+ * Actual loading is triggered on first attribute access. */
+typedef struct {
+    Obj obj;
+    ObjString* name;
+    ObjModule* loaded;
+    bool loading;
+} ObjLazyModule;
 
 typedef enum {
     AUTOGRAD_NONE,
@@ -359,6 +372,18 @@ typedef struct {
     ObjString* name;
 } ObjSentinel;
 
+/* PEP 695 type alias: value is resolved lazily on __value__ access.
+ * This subset does not yet support generic type parameters or annotation
+ * scopes, but forward refs and once-only thunk caching are native. */
+typedef struct {
+    Obj obj;
+    ObjString* name;
+    Value resolver;
+    Value cached;
+    bool evaluated;
+    bool evaluating;
+} ObjTypeAlias;
+
 typedef struct {
     Obj obj;
     void* handle;
@@ -428,6 +453,8 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_GENERATOR(value)      isObjType(value, OBJ_GENERATOR)
 #define IS_ITERATOR(value)       isObjType(value, OBJ_ITERATOR)
 #define IS_SENTINEL(value)       isObjType(value, OBJ_SENTINEL)
+#define IS_TYPE_ALIAS(value)     isObjType(value, OBJ_TYPE_ALIAS)
+#define IS_LAZY_MODULE(value)    isObjType(value, OBJ_LAZY_MODULE)
 #define IS_FFI_LIB(value)        isObjType(value, OBJ_FFI_LIB)
 #define IS_FFI_FUNC(value)       isObjType(value, OBJ_FFI_FUNC)
 #define IS_SQLITE_DB(value)      isObjType(value, OBJ_SQLITE_DB)
@@ -471,6 +498,8 @@ static inline char* objStringChars(ObjString* string) {
 #define AS_GENERATOR(value)      ((ObjGenerator*)AS_OBJ(value))
 #define AS_ITERATOR(value)       ((ObjIterator*)AS_OBJ(value))
 #define AS_SENTINEL(value)       ((ObjSentinel*)AS_OBJ(value))
+#define AS_TYPE_ALIAS(value)     ((ObjTypeAlias*)AS_OBJ(value))
+#define AS_LAZY_MODULE(value)    ((ObjLazyModule*)AS_OBJ(value))
 #define AS_FFI_LIB(value)        ((ObjFfiLib*)AS_OBJ(value))
 #define AS_FFI_FUNC(value)       ((ObjFfiFunc*)AS_OBJ(value))
 #define AS_SQLITE_DB(value)      ((ObjSqliteDb*)AS_OBJ(value))
@@ -628,6 +657,8 @@ double tensorNorm(ObjTensor* a, double p);
 ObjGenerator* newGenerator(ObjClosure* closure);
 ObjIterator* newIterator(RudyIteratorKind kind);
 ObjSentinel* newSentinel(ObjString* name);
+ObjTypeAlias* newTypeAlias(ObjString* name, Value resolver);
+ObjLazyModule* newLazyModule(ObjString* name);
 ObjFfiLib* newFfiLib(void* handle, const char* path);
 ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, ObjList* argTypes);
 

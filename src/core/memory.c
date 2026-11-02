@@ -412,6 +412,19 @@ static void blackenObject(Obj* object) {
             if (lc->model != NULL) markObject((Obj*)lc->model);
             break;
         }
+        case OBJ_LAZY_MODULE: {
+            ObjLazyModule* lazy = (ObjLazyModule*)object;
+            markObject((Obj*)lazy->name);
+            markObject((Obj*)lazy->loaded);
+            break;
+        }
+        case OBJ_TYPE_ALIAS: {
+            ObjTypeAlias* alias = (ObjTypeAlias*)object;
+            markObject((Obj*)alias->name);
+            markValue(alias->resolver);
+            markValue(alias->cached);
+            break;
+        }
         case OBJ_SENTINEL: {
             markObject((Obj*)(((ObjSentinel*)object)->name));
             break;
@@ -888,6 +901,12 @@ static void freeObject(Obj* object) {
             FREE(ObjTensor, object);
             break;
         }
+        case OBJ_LAZY_MODULE:
+            FREE(ObjLazyModule, object);
+            break;
+        case OBJ_TYPE_ALIAS:
+            FREE(ObjTypeAlias, object);
+            break;
         case OBJ_SENTINEL:
             FREE(ObjSentinel, object);
             break;
@@ -1171,7 +1190,7 @@ void freeObjects(void) {
         int prevType = (int)object->type;
         void* prevPtr = (void*)object;
         freeObject(object);
-        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_SENTINEL)) {
+        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_LAZY_MODULE)) {
             printf("CORRUPTED immediately after freeing obj %p (type %d)! next=%p (type %d)\n",
                    prevPtr, prevType, (void*)next, (int)next->type);
             fflush(stdout);
@@ -1196,7 +1215,7 @@ void validateObjects(const char* label) {
     Obj* o = vm.objects;
     int count = 0;
     while (o) {
-        if ((int)o->type < 0 || (int)o->type > (int)OBJ_SENTINEL) {
+        if ((int)o->type < 0 || (int)o->type > (int)OBJ_LAZY_MODULE) {
             printf("HEAP CORRUPTED at [%s]! obj=%p idx=%d type=%d next=%p\n",
                    label, (void*)o, count, (int)o->type, (void*)o->next);
             fflush(stdout);

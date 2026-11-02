@@ -213,6 +213,7 @@ void nonlocalStatement(void);
 void asyncWithStatement(void);
 void asyncForStatement(void);
 void importStatement(void);
+void lazyImportStatement(void);
 void fromStatement(void);
 int parseDottedModuleName(void);
 void raiseStatement(void);

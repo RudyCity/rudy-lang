@@ -4,6 +4,60 @@
 bool vmExecuteGetProperty(ObjString* name) {
     Value receiver = peek(0);
 
+    if (IS_LAZY_MODULE(receiver)) {
+        ObjLazyModule* deferred = AS_LAZY_MODULE(receiver);
+        if (vmResolveLazyModule(deferred) == NULL) return false;
+        Value value;
+        if (tableGet(&deferred->loaded->globals, name, &value)) {
+            vm.stackTop[-1] = value;
+            return true;
+        }
+        value = pyModuleResolveAttr(deferred->loaded, name);
+        if (!IS_NONE(value)) {
+            vm.stackTop[-1] = value;
+            return true;
+        }
+        runtimeError("AttributeError: module '%s' has no attribute '%s'.",
+                     objStringChars(deferred->name), objStringChars(name));
+        return false;
+    }
+
+    if (IS_TYPE_ALIAS(receiver)) {
+        ObjTypeAlias* alias = AS_TYPE_ALIAS(receiver);
+        const char* property = objStringChars(name);
+        if (strcmp(property, "__name__") == 0) {
+            vm.stackTop[-1] = OBJ_VAL(alias->name);
+            return true;
+        }
+        if (strcmp(property, "__type_params__") == 0) {
+            ObjTuple* empty = newTuple(0);
+            vm.stackTop[-1] = OBJ_VAL(empty);
+            return true;
+        }
+        if (strcmp(property, "__value__") == 0) {
+            if (!alias->evaluated) {
+                if (alias->evaluating) {
+                    runtimeError("RecursionError: recursive type alias evaluation.");
+                    return false;
+                }
+                alias->evaluating = true;
+                Value result = vmInvokeCallable(alias->resolver, 0, NULL);
+                if (vm.exceptionRaised) {
+                    alias->evaluating = false;
+                    return false;
+                }
+                alias->cached = result;
+                gcWriteBarrier((Obj*)alias, result);
+                alias->evaluated = true;
+                alias->evaluating = false;
+            }
+            vm.stackTop[-1] = alias->cached;
+            return true;
+        }
+        runtimeError("AttributeError: TypeAliasType object has no attribute '%s'.", property);
+        return false;
+    }
+
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
         ObjClass* _mstart_curKlass = instance->klass;

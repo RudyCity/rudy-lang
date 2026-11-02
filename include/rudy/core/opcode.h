@@ -189,6 +189,8 @@ typedef enum {
     /* Python identity comparisons, distinct from value equality. */
     OP_IS,
     OP_IS_NOT,
+    OP_LAZY_IMPORT,
+    OP_LAZY_IMPORT_16,
 } OpCode;
 
 #endif // RUDY_OPCODE_H

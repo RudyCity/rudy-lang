@@ -294,6 +294,12 @@ void printObject(Value value) {
             }
             break;
         }
+        case OBJ_LAZY_MODULE:
+            printf("<module '%s'>", objStringChars(AS_LAZY_MODULE(value)->name));
+            break;
+        case OBJ_TYPE_ALIAS:
+            fputs(objStringChars(AS_TYPE_ALIAS(value)->name), stdout);
+            break;
         case OBJ_SENTINEL:
             fputs(objStringChars(AS_SENTINEL(value)->name), stdout);
             break;
@@ -758,6 +764,18 @@ char* objectToStringAlloc(Value value) {
         case OBJ_TENSOR: {
             /* KI-4 (P2-11): str() must agree with print() - same renderer. */
             return tensorToStringAlloc(AS_TENSOR(value));
+        }
+        case OBJ_LAZY_MODULE: {
+            ObjString* name = AS_LAZY_MODULE(value)->name;
+            char* buffer = (char*)malloc((size_t)name->length + 16);
+            if (buffer) snprintf(buffer, (size_t)name->length + 16, "<module '%s'>", objStringChars(name));
+            return buffer;
+        }
+        case OBJ_TYPE_ALIAS: {
+            ObjString* name = AS_TYPE_ALIAS(value)->name;
+            char* result = (char*)malloc((size_t)name->length + 1);
+            if (result) memcpy(result, objStringChars(name), (size_t)name->length + 1);
+            return result;
         }
         case OBJ_SENTINEL: {
             ObjString* name = AS_SENTINEL(value)->name;

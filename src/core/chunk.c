@@ -498,6 +498,12 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_END_EXCEPT: return simpleInstruction("OP_END_EXCEPT", offset);
         case OP_IN: return simpleInstruction("OP_IN", offset);
         case OP_PRINT: return simpleInstruction("OP_PRINT", offset);
+        case OP_LAZY_IMPORT: {
+            uint8_t nameConst = chunk->code[offset + 1];
+            uint8_t aliasConst = chunk->code[offset + 2];
+            printf("%-16s %4d %4d\n", "OP_LAZY_IMPORT", nameConst, aliasConst);
+            return offset + 3;
+        }
         case OP_IMPORT: {
             uint8_t nameConst = chunk->code[offset + 1];
             uint8_t aliasConst = chunk->code[offset + 2];
@@ -527,6 +533,12 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_INVOKE_KW_16: return constant16Instruction("OP_INVOKE_KW_16", chunk, offset);
         case OP_INVOKE_VARARGS_16: return constant16Instruction("OP_INVOKE_VARARGS_16", chunk, offset);
         case OP_IMPORT_16: return constant16Instruction("OP_IMPORT_16", chunk, offset);
+        case OP_LAZY_IMPORT_16: {
+            int idx = (chunk->code[offset + 1] << 8) | chunk->code[offset + 2];
+            int alias = (chunk->code[offset + 3] << 8) | chunk->code[offset + 4];
+            printf("%-16s %4d %4d\n", "OP_LAZY_IMPORT_16", idx, alias);
+            return offset + 5;
+        }
         case OP_CLOSURE_16: return constant16Instruction("OP_CLOSURE_16", chunk, offset);
         case OP_CLASS_16: return constant16Instruction("OP_CLASS_16", chunk, offset);
         case OP_METHOD_16: return constant16Instruction("OP_METHOD_16", chunk, offset);
