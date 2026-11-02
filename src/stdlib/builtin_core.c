@@ -72,32 +72,36 @@ static Value builtinLen(int argCount, Value* args) {
     return NONE_VAL;
 }
 
+/* BigInt-backed Python ints must still satisfy integer-index protocols. */
+static bool rangeIndexInt64(Value val, int64_t* out) {
+    if (IS_BIGINT(val)) return bigIntToInt64(AS_BIGINT(val), out);
+    if (IS_INT(val) || IS_FLOAT(val)) {
+        *out = (int64_t)AS_NUMBER(val);
+        return true;
+    }
+    return false;
+}
+
 static Value builtinRange(int argCount, Value* args) {
     int64_t start = 0;
     int64_t stop = 0;
     int64_t step = 1;
 
     if (argCount == 1) {
-        if (!IS_NUMBER(args[0])) {
-            runtimeError("range() stop argument must be an integer.");
+        if (!rangeIndexInt64(args[0], &stop)) {
+            runtimeError("range() stop argument must be a supported integer.");
             return NONE_VAL;
         }
-        stop = (int64_t)AS_NUMBER(args[0]);
     } else if (argCount == 2) {
-        if (!IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
-            runtimeError("range() arguments must be integers.");
+        if (!rangeIndexInt64(args[0], &start) || !rangeIndexInt64(args[1], &stop)) {
+            runtimeError("range() arguments must be supported integers.");
             return NONE_VAL;
         }
-        start = (int64_t)AS_NUMBER(args[0]);
-        stop = (int64_t)AS_NUMBER(args[1]);
     } else if (argCount == 3) {
-        if (!IS_NUMBER(args[0]) || !IS_NUMBER(args[1]) || !IS_NUMBER(args[2])) {
-            runtimeError("range() arguments must be integers.");
+        if (!rangeIndexInt64(args[0], &start) || !rangeIndexInt64(args[1], &stop) || !rangeIndexInt64(args[2], &step)) {
+            runtimeError("range() arguments must be supported integers.");
             return NONE_VAL;
         }
-        start = (int64_t)AS_NUMBER(args[0]);
-        stop = (int64_t)AS_NUMBER(args[1]);
-        step = (int64_t)AS_NUMBER(args[2]);
         if (step == 0) {
             runtimeError("range() step must not be zero.");
             return NONE_VAL;
@@ -262,16 +266,35 @@ static Value builtinStr(int argCount, Value* args) {
     return OBJ_VAL(objStr);
 }
 
+/* Defined below for the pair-iterator API; also needed to preserve
+ * CPython identity of freshly created, non-cached Python integer objects. */
+static bool builtinStrictPython(void);
+
+static Value pythonIntObjectFromBigInt(ObjBigInt* bi) {
+    if (!builtinStrictPython()) return bigIntToCanonicalValue(bi);
+    int64_t n;
+    /* Pinned CPython 3.15.2 caches singleton integers -5 through
+       1024 (confirmed experimentally against the official oracle). Other int(str) allocations remain distinct objects even when
+       numerically equal. The BigInt object's value semantics, hash, and
+       numeric operators are already implemented for any signed int64. */
+    if (bigIntToInt64(bi, &n) && n >= -5 && n <= 1024) return INT_VAL(n);
+    return OBJ_VAL(bi);
+}
+
 static Value builtinInt(int argCount, Value* args) {
     if (argCount != 1) { runtimeError("int() takes exactly 1 argument."); return NONE_VAL; }
     Value val = args[0];
     if (IS_INT(val)) return val;
     if (IS_BIGINT(val)) return val;
-    if (IS_FLOAT(val)) return INT_VAL((int64_t)AS_FLOAT(val));
+    if (IS_FLOAT(val)) {
+        int64_t value = (int64_t)AS_FLOAT(val);
+        if (!builtinStrictPython() || (value >= -5 && value <= 1024)) return INT_VAL(value);
+        return OBJ_VAL(bigIntFromInt64(value));
+    }
     if (IS_BOOL(val)) return INT_VAL(AS_BOOL(val) ? 1 : 0);
     if (IS_STRING(val)) {
         ObjBigInt* bi = bigIntFromString(AS_CSTRING(val), -1, 0);
-        return bigIntToCanonicalValue(bi);
+        return pythonIntObjectFromBigInt(bi);
     }
     runtimeError("Cannot convert object to int.");
     return NONE_VAL;

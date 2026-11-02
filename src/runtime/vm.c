@@ -820,17 +820,44 @@ InterpretResult run(void) {
                 break;
             }
             case OP_SUB_INT_1:
+                if (IS_BIGINT(vm.stackTop[-1])) {
+                    push(INT_VAL(1));
+                    if (!vmExecuteSubtract()) {
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
+                    }
+                    break;
+                }
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer - (uint64_t)1); /* KI-12: wrap */
                 else if (vm.stackTop[-1].type == VAL_BOOL) vm.stackTop[-1] = INT_VAL(vm.stackTop[-1].as.boolean ? 0 : -1);
                 else if (IS_STRING(vm.stackTop[-1])) RUNTIME_ERROR("Unsupported operand type(s) for -: 'str' and 'int'.");
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 1.0);
                 break;
             case OP_SUB_INT_2:
+                if (IS_BIGINT(vm.stackTop[-1])) {
+                    push(INT_VAL(2));
+                    if (!vmExecuteSubtract()) {
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
+                    }
+                    break;
+                }
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer - (uint64_t)2); /* KI-12: wrap */
                 else if (vm.stackTop[-1].type == VAL_BOOL) vm.stackTop[-1] = INT_VAL(vm.stackTop[-1].as.boolean ? -1 : -2);
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 2.0);
                 break;
             case OP_ADD_INT_1:
+                if (IS_BIGINT(vm.stackTop[-1])) {
+                    push(INT_VAL(1));
+                    if (!vmExecuteAdd()) {
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
+                    }
+                    break;
+                }
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer = (int64_t)((uint64_t)vm.stackTop[-1].as.integer + (uint64_t)1); /* KI-12: wrap */
                 else if (vm.stackTop[-1].type == VAL_BOOL) vm.stackTop[-1] = INT_VAL(vm.stackTop[-1].as.boolean ? 2 : 1);
                 else if (IS_STRING(vm.stackTop[-1])) {
@@ -861,6 +888,15 @@ InterpretResult run(void) {
                 else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) + 1.0);
                 break;
             case OP_LESS_INT_2:
+                if (IS_BIGINT(vm.stackTop[-1])) {
+                    push(INT_VAL(2));
+                    if (!vmExecuteLess()) {
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
+                    }
+                    break;
+                }
                 if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1] = BOOL_VAL(vm.stackTop[-1].as.integer < 2);
                 else vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(vm.stackTop[-1]) < 2.0);
                 break;

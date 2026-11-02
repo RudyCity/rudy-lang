@@ -2763,5 +2763,265 @@
       "iter",
       "call"
     ]
+  },
+  {
+    "id": "m13_identity_fresh",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');b=int('999');c=a;print(a is b,a is c)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_identity_small_cache",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('255');b=int('255');print(a is b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_identity_small_limit",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('256');b=int('256');print(a is b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_identity_over_cache",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('257');b=int('257');print(a is b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_identity_neg_cache",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('-5');b=int('-5');print(a is b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_identity_neg_over_cache",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('-6');b=int('-6');print(a is b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_identity_float_input",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int(999.0);b=int(999.0);print(a is b,a==b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_add_sub_mul",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');print(a+1,a-1,a-2,a*2,a+3)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_div_mod",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');print(a//2,a%2,a/2)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_compare",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');print(a==999,a>998,a<1000,a<=999,a>=999,a!=998)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_hash",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');print(hash(a)==hash(999))",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_dict_key",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "d={int('999'):'yes'};print(d[999])",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_set_membership",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "s={int('999')};print(999 in s)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_list_index",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('2');print([10,20,30][a])",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_list_index_257",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('257');print(list(range(260))[a])",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_range",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "print(list(range(int('258')))[-1])",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_slice",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('258');print(list(range(260))[a:a+2])",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_str_repr_type",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');print(str(a),repr(a),type(a).__name__)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_int_conversion",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');b=int(a);print(a is b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_large",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999999999999999999999999');b=int('999999999999999999999999');print(a==b,a is b,a+1)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_bool",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');print(bool(a),bool(int('0')))",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_float_mix",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');print(a+1.5,a*1.5)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_bitwise",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('999');print(a&7,a|1,a^2,a<<1,a>>1)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_numbers_abs_neg",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('-999');print(abs(a),-a)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_identity_1024_cache",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('1024');b=int('1024');print(a is b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
+  },
+  {
+    "id": "m13_identity_1025_fresh",
+    "category": "runtime",
+    "mode": "positive",
+    "source": "a=int('1025');b=int('1025');print(a is b)",
+    "grammar_rules": [
+      "identity",
+      "int"
+    ]
   }
 ]

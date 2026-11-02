@@ -3,6 +3,7 @@
 #include "rudy/polyglot/python_bridge.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/core/utf8.h"
+#include "rudy/core/bigint.h"
 #include <stdlib.h>
 
 /* P1-7: memoized deque-view check. The old code probed dict["_type"] on
@@ -119,6 +120,13 @@ static void appendFormattedType(char* buf, size_t bufSize, size_t* pos, Value va
     }
 }
 
+/* Python int objects are inline or BigInt-backed for allocation identity. */
+static bool pythonSequenceIndex(Value val, int64_t* out) {
+    if (IS_INT(val)) { *out = AS_INT(val); return true; }
+    if (IS_BIGINT(val)) return bigIntToInt64(AS_BIGINT(val), out);
+    return false;
+}
+
 bool vmExecuteGetIndex(void) {
     Value indexVal = peek(0);
     Value receiver = peek(1);
@@ -134,8 +142,8 @@ bool vmExecuteGetIndex(void) {
 
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
-        if (IS_INT(indexVal)) {
-            int64_t index = AS_INT(indexVal);
+        int64_t index = 0;
+        if (pythonSequenceIndex(indexVal, &index)) {
             if ((uint64_t)index < (uint64_t)list->items.count) {
                 vm.stackTop -= 2;
                 push(list->items.values[index]);
@@ -150,19 +158,19 @@ bool vmExecuteGetIndex(void) {
             push(list->items.values[index]);
             return true;
         } else if (IS_FLOAT(indexVal) && floor(AS_FLOAT(indexVal)) == AS_FLOAT(indexVal)) {
-            int64_t index = (int64_t)AS_FLOAT(indexVal);
-            if ((uint64_t)index < (uint64_t)list->items.count) {
+            int64_t floatIndex = (int64_t)AS_FLOAT(indexVal);
+            if ((uint64_t)floatIndex < (uint64_t)list->items.count) {
                 vm.stackTop -= 2;
-                push(list->items.values[index]);
+                push(list->items.values[floatIndex]);
                 return true;
             }
-            if (index < 0) index += list->items.count;
-            if ((uint64_t)index >= (uint64_t)list->items.count) {
-                runtimeError("List index out of range (index %lld, len %d).", (long long)index, list->items.count);
+            if (floatIndex < 0) floatIndex += list->items.count;
+            if ((uint64_t)floatIndex >= (uint64_t)list->items.count) {
+                runtimeError("List index out of range (index %lld, len %d).", (long long)floatIndex, list->items.count);
                 return false;
             }
             vm.stackTop -= 2;
-            push(list->items.values[index]);
+            push(list->items.values[floatIndex]);
             return true;
         } else {
             char* s = valueToStringAlloc(indexVal);
@@ -172,8 +180,8 @@ bool vmExecuteGetIndex(void) {
         }
     } else if (IS_TUPLE(receiver)) {
         ObjTuple* tuple = AS_TUPLE(receiver);
-        if (IS_INT(indexVal)) {
-            int64_t index = AS_INT(indexVal);
+        int64_t index = 0;
+        if (pythonSequenceIndex(indexVal, &index)) {
             if ((uint64_t)index < (uint64_t)tuple->items.count) {
                 vm.stackTop -= 2;
                 push(tuple->items.values[index]);
@@ -472,14 +480,17 @@ bool vmExecuteSlice(void) {
     Value stopVal = pop();
     Value startVal = pop();
     Value receiver = pop();
+    int64_t indexStep = 1, indexStart = 0, indexStop = 0;
+    bool hasStart = pythonSequenceIndex(startVal, &indexStart);
+    bool hasStop = pythonSequenceIndex(stopVal, &indexStop);
 
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
         int64_t len = list->items.count;
-        int64_t step = IS_INT(stepVal) ? AS_INT(stepVal) : 1;
+        int64_t step = pythonSequenceIndex(stepVal, &indexStep) ? indexStep : 1;
         if (step == 0) { runtimeError("slice step cannot be zero"); return false; }
-        int64_t start = IS_INT(startVal) ? AS_INT(startVal) : (step > 0 ? 0 : len - 1);
-        int64_t stop = IS_INT(stopVal) ? AS_INT(stopVal) : (step > 0 ? len : -1 - len);
+        int64_t start = hasStart ? indexStart : (step > 0 ? 0 : len - 1);
+        int64_t stop = hasStop ? indexStop : (step > 0 ? len : -1 - len);
 
         if (start < 0) start += len;
         if (stop < 0 && !IS_NONE(stopVal)) stop += len;
@@ -505,17 +516,17 @@ bool vmExecuteSlice(void) {
     } else if (IS_TUPLE(receiver)) {
         ObjTuple* source = AS_TUPLE(receiver);
         int64_t len = source->items.count;
-        int64_t step = IS_INT(stepVal) ? AS_INT(stepVal) : 1;
+        int64_t step = pythonSequenceIndex(stepVal, &indexStep) ? indexStep : 1;
         if (step == 0) {
             runtimeError("ValueError: slice step cannot be zero");
             return false;
         }
-        int64_t start = IS_INT(startVal) ? AS_INT(startVal) : (step > 0 ? 0 : len - 1);
-        int64_t stop = IS_INT(stopVal) ? AS_INT(stopVal) : (step > 0 ? len : -1);
-        if (start < 0 && IS_INT(startVal)) {
+        int64_t start = hasStart ? indexStart : (step > 0 ? 0 : len - 1);
+        int64_t stop = hasStop ? indexStop : (step > 0 ? len : -1);
+        if (start < 0 && hasStart) {
             start = start < -len ? 0 : start + len;
         }
-        if (stop < 0 && IS_INT(stopVal)) {
+        if (stop < 0 && hasStop) {
             stop = stop < -len ? -1 : stop + len;
         }
         if (step > 0) {
@@ -555,15 +566,15 @@ bool vmExecuteSlice(void) {
         const char* bytes = objStringChars(str);
         int byteLen = str->length;
         int64_t len = rudyUtf8Count(bytes, byteLen);
-        int64_t step = IS_INT(stepVal) ? AS_INT(stepVal) : 1;
+        int64_t step = pythonSequenceIndex(stepVal, &indexStep) ? indexStep : 1;
         if (step == 0) { runtimeError("slice step cannot be zero"); return false; }
 
         /* Python slice.indices() clamps endpoints in codepoint space. A missing
            stop with negative step is the sentinel -1, not len-1. */
-        int64_t start = IS_INT(startVal) ? AS_INT(startVal) : (step > 0 ? 0 : len - 1);
-        int64_t stop = IS_INT(stopVal) ? AS_INT(stopVal) : (step > 0 ? len : -1);
-        if (start < 0 && IS_INT(startVal)) start += len;
-        if (stop < 0 && IS_INT(stopVal)) stop += len;
+        int64_t start = hasStart ? indexStart : (step > 0 ? 0 : len - 1);
+        int64_t stop = hasStop ? indexStop : (step > 0 ? len : -1);
+        if (start < 0 && hasStart) start += len;
+        if (stop < 0 && hasStop) stop += len;
         if (step > 0) {
             if (start < 0) start = 0;
             if (start > len) start = len;

@@ -1,6 +1,10 @@
 """Independent broader native-vs-CPython adversarial smoke, not part of 239 baseline."""
-import pathlib,subprocess,sys,json
+import pathlib,subprocess,sys,json,argparse
 ROOT=pathlib.Path(__file__).resolve().parents[2]
+cli=argparse.ArgumentParser()
+cli.add_argument("--cpython",default=sys.executable)
+cli.add_argument("--report",default=str(ROOT/"docs/audits/python-compat-expanded-smoke-20261102.json"))
+opts=cli.parse_args()
 RUDY=ROOT/"build"/"Release"/"rudy.exe"
 samples={
 "iter_zip_partial_exhaustion":"a=iter([1,2]);z=zip(a,[3]);print(next(z));print(next(a,'done'))",
@@ -28,11 +32,11 @@ for name,code in samples.items():
             return {"exit":p.returncode,"stdout":p.stdout,"stderr":p.stderr[-450:]}
         except subprocess.TimeoutExpired:
             return {"exit":"TIMEOUT","stdout":"","stderr":""}
-    cp=run([sys.executable])
+    cp=run([opts.cpython])
     rd=run([str(RUDY),"--python"])
     ok=(cp["exit"]==rd["exit"] and cp["stdout"]==rd["stdout"])
     out.append({"case":name,"match":ok,"cpython":cp,"rudy":rd})
     print(("PASS " if ok else "FAIL "),name, "Rudy:", repr(rd["stdout"][:90]),rd["exit"])
-p=ROOT/"docs/audits/python-compat-expanded-smoke-20261102.json"
+p=pathlib.Path(opts.report)
 p.write_text(json.dumps(out,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
 print("RESULT",sum(x["match"] for x in out),"/",len(out),"JSON",p)
