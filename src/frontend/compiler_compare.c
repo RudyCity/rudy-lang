@@ -53,8 +53,8 @@ static void emitComparisonOp(TokenType type) {
         case TOKEN_GREATER_EQUAL: emitByte(OP_GREATER_EQUAL); break;
         case TOKEN_EQUAL_EQUAL:   emitByte(OP_EQUAL); break;
         case TOKEN_BANG_EQUAL:    emitByte(OP_NOT_EQUAL); break;
-        case TOKEN_IS:            emitByte(OP_EQUAL); break;
-        case TOKEN_IS_NOT:        emitByte(OP_NOT_EQUAL); break;
+        case TOKEN_IS:            emitByte(OP_IS); break;
+        case TOKEN_IS_NOT:        emitByte(OP_IS_NOT); break;
         case TOKEN_IN:            emitByte(OP_IN); break;
         case TOKEN_NOT_IN:        emitBytes(OP_IN, OP_NOT); break;
         default: break;
@@ -82,18 +82,16 @@ static bool tryFoldComparison(TokenType op, Chunk* chunk, int lhsStartOffset, in
             case TOKEN_LESS_EQUAL:    result = (l <= r); canFold = true; break;
             case TOKEN_GREATER:       result = (l > r);  canFold = true; break;
             case TOKEN_GREATER_EQUAL: result = (l >= r); canFold = true; break;
-            case TOKEN_EQUAL_EQUAL:
-            case TOKEN_IS:            result = (l == r); canFold = true; break;
-            case TOKEN_BANG_EQUAL:
-            case TOKEN_IS_NOT:        result = (l != r); canFold = true; break;
+            case TOKEN_EQUAL_EQUAL: result = (l == r); canFold = true; break;
+            case TOKEN_BANG_EQUAL:  result = (l != r); canFold = true; break;
             default: break;
         }
     } else {
         switch (op) {
-            case TOKEN_EQUAL_EQUAL:
-            case TOKEN_IS:            result = valuesEqual(lVal, rVal);  canFold = true; break;
-            case TOKEN_BANG_EQUAL:
-            case TOKEN_IS_NOT:        result = !valuesEqual(lVal, rVal); canFold = true; break;
+            case TOKEN_EQUAL_EQUAL: result = valuesEqual(lVal, rVal); canFold = true; break;
+            case TOKEN_BANG_EQUAL: result = !valuesEqual(lVal, rVal); canFold = true; break;
+            /* Identity is never derived from value equality in folding;
+               object identity must be observed at runtime. */
             default: break;
         }
     }

@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M6/M8 SET ITERATION AND REPR FIXES COMPLETED / G0 NO-GO (Full conformance not certified; 12 active semantic fixture gaps remain).
+**Decision:** M6-B OBJECT IDENTITY OPERATORS COMPLETED / G0 NO-GO (Full conformance not certified; 11 active semantic fixture gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 191 (187 previous + 4 set/repr fixtures)
-  - **PASS:** 179 (improved from 172)
-  - **FAIL:** 12 (reduced from 15)
+- **Differential Cases Executed:** 195 (191 previous + 4 M6-B identity fixtures)
+  - **PASS:** 184 (improved from 179)
+  - **FAIL:** 11 (reduced from 12)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (12 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (11 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -133,3 +133,12 @@ Next prioritized work:
 - Three old P1 fixture failures resolved, four new edge fixtures all PASS. No P0 or P2 FAIL within this limited test corpus.
 - Native full-suite, JIT and cross-OS parity not certified; 12 P1 fixture mismatches remain, plus extensive unverified grammar/stdlib support. G0 NO-GO.
 - Evidence docs/audits/python-compat-m6m8-direct-check.json.
+
+## M6-B Identity Operator Implementation — 2026-11-02
+
+- Native OP_IS/OP_IS_NOT distinct from OP_EQUAL/OP_NOT_EQUAL, preventing list/dict structural equality from incorrectly implying identity.
+- Old builtin_id_identity PASS; added 4 strict Python identity fixtures PASS.
+- Windows Release native build exit 0, CPython 3.15.2 differential **184 PASS / 11 FAIL** of 195, 0 skips/timeouts; Python compatibility unittest 77/77 PASS, Modern Expressions PASS.
+- Unboxed numeric PyObject allocation identity not reproduced: integer identity value-equivalent approximation, floating values not guaranteed. Full JIT, serialized bytecode ABI and 225-suite regression not certified.
+- 11 remaining P1 fixture mismatches; full Python 3.15.2 G0 remains NO-GO.
+- Evidence docs/audits/python-compat-m6b-direct-check.json.

@@ -1889,5 +1889,41 @@
     "grammar_rules": [
       "atom_expr"
     ]
+  },
+  {
+    "id": "identity_mutable_alias",
+    "category": "builtins",
+    "mode": "positive",
+    "source": "a=[1];b=a;c=[1];print(a is b,a is c,a is not c,a==c)",
+    "grammar_rules": [
+      "comparison"
+    ]
+  },
+  {
+    "id": "identity_dict_alias",
+    "category": "builtins",
+    "mode": "positive",
+    "source": "a={1:2};b=a;c={1:2};print(a is b,a is not c,a==c)",
+    "grammar_rules": [
+      "comparison"
+    ]
+  },
+  {
+    "id": "identity_chain",
+    "category": "builtins",
+    "mode": "positive",
+    "source": "a=[1];b=a;c=[1];print(a is b is not c)",
+    "grammar_rules": [
+      "comparison"
+    ]
+  },
+  {
+    "id": "identity_singletons",
+    "category": "builtins",
+    "mode": "positive",
+    "source": "print(True is True,False is None,None is None)",
+    "grammar_rules": [
+      "comparison"
+    ]
   }
 ]

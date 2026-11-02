@@ -1002,7 +1002,8 @@ static int concatPartOpSize(uint8_t op, int* delta) {
         case OP_SUBTRACT: case OP_MULTIPLY: case OP_DIVIDE:
         case OP_FLOOR_DIVIDE: case OP_MODULO: case OP_POWER:
         case OP_BIT_AND:
-        case OP_EQUAL: case OP_NOT_EQUAL: case OP_LESS: case OP_LESS_EQUAL:
+        case OP_EQUAL: case OP_NOT_EQUAL: case OP_IS: case OP_IS_NOT:
+        case OP_LESS: case OP_LESS_EQUAL:
         case OP_GREATER: case OP_GREATER_EQUAL:
         case OP_IN:
                                  *delta = -1; return 1;

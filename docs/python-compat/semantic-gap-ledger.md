@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M6-M8 Data Model and Set Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M6-B Python Identity Discrepancy Ledger
 
-**Status: OPEN / M6-M8 SET ITERATION AND REPR BATCH COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 191 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 179
-- **FAIL:** 12
+**Status: OPEN / M6-B OBJECT IDENTITY BATCH COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 195 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 184
+- **FAIL:** 11
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 0 P0, 12 P1, 0 P2 known fixture failures (12 total active gaps).
+**Deficit Triage:** 0 P0, 11 P1, 0 P2 known fixture failures (11 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -59,7 +59,7 @@ P0 discrepancies directly violate fundamental Python language invariants (arbitr
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 
-## P1 Discrepancies — Major Standard Semantics (12 Remaining)
+## P1 Discrepancies — Major Standard Semantics (11 Remaining)
 
 P1 discrepancies involve missing builtin types, lazy iterator protocols, object model dunders, set operators, and Python 3.15 additions.
 
@@ -72,7 +72,6 @@ P1 discrepancies involve missing builtin types, lazy iterator protocols, object 
 | `iterator_iter_next` | iteration | `10 20` | `UNKNOWN_FAILURE (70)` | M5 (Iterator Protocol iter/next) | Missing `iter()`/`next()` builtins |
 | `iterator_stop_iteration` | iteration | `exhausted` | `UNKNOWN_FAILURE (70)` | M5 (StopIteration Exception) | `StopIteration` not catching generator end |
 | `iterator_map_filter` | iteration | `[4, 6]` | `SyntaxError (70)` | M5 (map/filter Builtins) | Builtin callable iteration |
-| `builtin_id_identity` | builtins | `True True` | `True False` | M6 (Object Identity) | Object address caching |
 | `datamodel_mro_inheritance` | datamodel | `['B', 'A']` | `AttributeError (70)` | M8 (C3 MRO `__mro__`) | Class method resolution order |
 | `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | Missing immutable dict type |
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
@@ -147,3 +146,12 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Pinned CPython3.15.2 differential **179 PASS / 12 FAIL of 191**, 0 skipped, timeout or unsupported. Python compatibility unittest **76/76 PASS**, Windows Release build PASS, Rudy Modern Expressions PASS.
 - 12 P1 cases remain: 2 grammar, 5 iteration, 1 identity, 1 class MRO and 3 Python 3.15 feature cases. No P0/P2 failure in the limited manifest. Full native 225-suite regression, fuzzing and broader API compatibility remain uncertified. G0 NO-GO.
 - Evidence docs/audits/python-compat-m6m8-direct-check.json.
+
+## M6-B Native Object Identity Checkpoint — 2026-11-02
+
+- Added bytecode OP_IS and OP_IS_NOT, preserving object reference identity distinct from structural or numeric equality. Chained comparisons support identity expressions without lowering to equality or calling __eq__.
+- CPython 3.15.2 differential: **184 PASS / 11 FAIL of 195 cases**, 0 skipped, unsupported or timeout. One old builtin_id_identity P1 mismatch fixed; four additional aliasing, singleton and chained-identity fixtures PASS.
+- Windows Release rudy native build PASS, Python compat unittest **77/77 PASS**, Rudy Modern Expressions PASS, git diff check PASS.
+- Limitation: Rudy currently represents most ints/floats as unboxed Value numbers, so exact CPython PyObject allocation identity for non-singleton numeric objects is **NOT** guaranteed. Current integer identity uses value equality as a documented approximation; floats default non-identical. Boxed numeric identity or materialized object handles required before certification.
+- Existing Ruby/Rudy .rdy identity behavior for values may change to reference identity; regression smoke exercised, full native 225-suite and JIT specialization unverified. Full G0 NO-GO.
+- Evidence docs/audits/python-compat-m6b-direct-check.json. Remaining 11 fixture mismatches: grammar, iterators, class MRO, and Python 3.15 feature deltas.

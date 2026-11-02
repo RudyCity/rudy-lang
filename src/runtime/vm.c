@@ -185,6 +185,26 @@ InterpretResult run(void) {
                 break;
             }
 
+            case OP_IS:
+            case OP_IS_NOT: {
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                bool same = false;
+                if (a.type == b.type) {
+                    switch (a.type) {
+                        case VAL_NONE: same = true; break;
+                        case VAL_BOOL: same = AS_BOOL(a) == AS_BOOL(b); break;
+                        case VAL_OBJ: same = AS_OBJ(a) == AS_OBJ(b); break;
+                        /* Rudy's unboxed ints do not retain CPython PyObject
+                           allocation identity. This is an approximation for
+                           immutable int values until boxed numeric identity. */
+                        case VAL_INT: same = AS_INT(a) == AS_INT(b); break;
+                        default: break;
+                    }
+                }
+                vm.stackTop[-2] = BOOL_VAL(instruction == OP_IS ? same : !same);
+                vm.stackTop--;
+                break;
+            }
             case OP_EQUAL: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
                 if (IS_INSTANCE(a) || IS_INSTANCE(b)) {

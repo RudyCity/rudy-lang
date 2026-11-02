@@ -426,3 +426,10 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - Pinned CPython 3.15.2 differential **179 PASS / 12 FAIL of 191 cases**; Python compatibility unittest 76/76 PASS; Windows Release build and Modern Expressions PASS.
 - 12 remaining test discrepancies are P1: grammar, lazy iterators, identity, class MRO, and Python 3.15 features; wider coverage unverified. Full G0 NO-GO.
 - Next relevant milestones M5 lazy iterables, iter/next, enumerate/zip and M8 MRO; no worktree or push.
+
+## M6-B native object identity checkpoint — 2026-11-02
+
+- Implemented native OP_IS/OP_IS_NOT distinct from equality for object references and singleton values. Chained identity comparisons verified against CPython 3.15.2.
+- Windows Release build PASS, CPython native differential **184 PASS / 11 FAIL** of 195, Python compatibility unittest 77/77 PASS, Modern Expressions PASS.
+- Exact CPython allocation identity for unboxed numeric values is still unsupported and not certified, despite the current mutable-object identity fixtures passing.
+- Remaining 11 P1 gaps in current manifest center on grammar, iterators, class MRO and Python 3.15 delta. Full G0 NO-GO.

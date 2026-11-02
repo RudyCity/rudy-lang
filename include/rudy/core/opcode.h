@@ -186,6 +186,9 @@ typedef enum {
     OP_CONCAT_LOCAL,
     /* Python-only predeclared local initialized with distinct unbound sentinel. */
     OP_UNBOUND,
+    /* Python identity comparisons, distinct from value equality. */
+    OP_IS,
+    OP_IS_NOT,
 } OpCode;
 
 #endif // RUDY_OPCODE_H
