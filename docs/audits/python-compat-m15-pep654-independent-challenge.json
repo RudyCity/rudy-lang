@@ -15,16 +15,16 @@
   },
   {
     "case": "subgroup_predicate",
-    "match": false,
+    "match": true,
     "cpython315": {
       "exit": 0,
       "stdout": "1\n",
       "stderr_excerpt": ""
     },
     "rudy": {
-      "exit": 70,
-      "stdout": "",
-      "stderr_excerpt": "\nUnhandled Exception[E0201]: TypeError: TypeError: exception selector must be an exception class\n  --> <script>:1 (in script)\n   |\n   1 | e=ExceptionGroup('x',[ValueError('v'),TypeError('t')]);print(len(e.subgroup(lambda x:isinstance(x,ValueError)).exceptions))\n   |\n   = Note: Operation not supporte"
+      "exit": 0,
+      "stdout": "1\n",
+      "stderr_excerpt": ""
     }
   },
   {

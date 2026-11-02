@@ -3361,5 +3361,75 @@
       "exception-group",
       "except-star"
     ]
+  },
+  {
+    "id": "m16_predicate_subgroup",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v'),TypeError('t')]);print(len(e.subgroup(lambda x:isinstance(x,ValueError)).exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "predicate"
+    ]
+  },
+  {
+    "id": "m16_predicate_split",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v'),TypeError('t')]);a,b=e.split(lambda x:isinstance(x,ValueError));print(len(a.exceptions),len(b.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "predicate"
+    ]
+  },
+  {
+    "id": "m16_predicate_nested",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ExceptionGroup('inner',[ValueError('v'),TypeError('t')])]);a,b=e.split(lambda x:isinstance(x,ValueError));print(len(a.exceptions[0].exceptions),len(b.exceptions[0].exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "predicate"
+    ]
+  },
+  {
+    "id": "m16_predicate_none",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v')]);print(e.subgroup(lambda x:False) is None)",
+    "grammar_rules": [
+      "exception-group",
+      "predicate"
+    ]
+  },
+  {
+    "id": "m16_predicate_whole",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v')]);print(e.subgroup(lambda x:isinstance(x,ExceptionGroup)) is e)",
+    "grammar_rules": [
+      "exception-group",
+      "predicate"
+    ]
+  },
+  {
+    "id": "m16_predicate_truthy",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v'),TypeError('t')]);print(len(e.subgroup(lambda x:1 if isinstance(x,ValueError) else 0).exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "predicate"
+    ]
+  },
+  {
+    "id": "m16_predicate_exception",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v')])\ndef bad(x):\n raise RuntimeError('predicate')\ntry:\n e.subgroup(bad)\nexcept RuntimeError:\n print('caught')",
+    "grammar_rules": [
+      "exception-group",
+      "predicate"
+    ]
   }
 ]

@@ -406,8 +406,20 @@ static Value cloneExceptionGroup(Value original) {
  * The handler receives a real ExceptionGroup matched subgroup; remainder
  * is rethrown after all except-star handlers. Nested groups are preserved as
  * children until recursive split support is certified. */
-bool vmSplitExceptionStar(Value exception, const char* typePattern,
-                          Value* matched, Value* remainder) {
+static bool matchExceptionStarSelector(Value exception, const char* pattern,
+                                       Value predicate, bool* matched) {
+    if (!IS_NONE(predicate)) {
+        Value result = vmInvokeCallable(predicate, 1, &exception);
+        if (vm.exceptionRaised) return false;
+        *matched = isTruthy(result);
+        return true;
+    }
+    *matched = vmExceptionMatches(exception, pattern);
+    return true;
+}
+
+static bool splitExceptionStarImpl(Value exception, const char* typePattern,
+                                   Value predicate, Value* matched, Value* remainder) {
     *matched = NONE_VAL;
     *remainder = NONE_VAL;
     if (IS_NONE(exception)) return true;
@@ -423,13 +435,16 @@ bool vmSplitExceptionStar(Value exception, const char* typePattern,
             }
         }
     }
-    if (isGroup && vmExceptionMatches(exception, typePattern)) {
-        /* Match the group directly for selectors such as Exception. */
+    bool wholeMatches = false;
+    if (!matchExceptionStarSelector(exception, typePattern, predicate, &wholeMatches))
+        return false;
+    if (isGroup && wholeMatches) {
+        /* Predicate is evaluated on group nodes as well as leaf exceptions. */
         *matched = exception;
         return true;
     }
     if (!isGroup) {
-        if (!vmExceptionMatches(exception, typePattern)) {
+        if (!wholeMatches) {
             *remainder = exception;
             return true;
         }
@@ -477,7 +492,7 @@ bool vmSplitExceptionStar(Value exception, const char* typePattern,
             /* Recursively preserve the original ExceptionGroup tree, including
                its subgroup message, and partition each nested child. */
             Value nestedMatch = NONE_VAL, nestedRest = NONE_VAL;
-            if (!vmSplitExceptionStar(child, typePattern, &nestedMatch, &nestedRest)) {
+            if (!splitExceptionStarImpl(child, typePattern, predicate, &nestedMatch, &nestedRest)) {
                 return false;
             }
             gcProtectTemp(nestedMatch);
@@ -487,7 +502,10 @@ bool vmSplitExceptionStar(Value exception, const char* typePattern,
             gcPopTemps(2);
             continue;
         }
-        if (vmExceptionMatches(child, typePattern)) listAppend(matches, child);
+        bool childMatches = false;
+        if (!matchExceptionStarSelector(child, typePattern, predicate, &childMatches))
+            return false;
+        if (childMatches) listAppend(matches, child);
         else listAppend(rest, child);
     }
     if (matches->items.count == 0) {
@@ -531,8 +549,21 @@ bool vmSplitExceptionStar(Value exception, const char* typePattern,
 /* Build a safe subclass-name selector from the supplied exception type or
  * tuple of exception types; reject other values rather than interpreting
  * them as wildcard matchers. Predicate callback selectors remain TODO. */
+bool vmSplitExceptionStar(Value exception, const char* typePattern,
+                          Value* matched, Value* remainder) {
+    return splitExceptionStarImpl(exception, typePattern, NONE_VAL, matched, remainder);
+}
+
+static bool exceptionPredicateCallable(Value value) {
+    return IS_CLOSURE(value) || IS_NATIVE(value) || IS_BOUND_METHOD(value);
+}
+
 static bool exceptionGroupSelector(Value selector, char* out, size_t capacity) {
     size_t len = 0;
+    if (exceptionPredicateCallable(selector)) {
+        out[0] = '\0';
+        return true;
+    }
     int count = IS_TUPLE(selector) ? AS_TUPLE(selector)->items.count : 1;
     if (count == 0) {
         runtimeError("TypeError: empty exception matching tuple");
@@ -579,7 +610,8 @@ static Value exceptionGroupSubgroup(int argCount, Value* args) {
     char selector[1024];
     if (!exceptionGroupMethodArgs(argCount, args, selector, sizeof(selector))) return NONE_VAL;
     Value match = NONE_VAL, rest = NONE_VAL;
-    if (!vmSplitExceptionStar(args[0], selector, &match, &rest)) return NONE_VAL;
+    Value predicate = exceptionPredicateCallable(args[1]) ? args[1] : NONE_VAL;
+    if (!splitExceptionStarImpl(args[0], selector, predicate, &match, &rest)) return NONE_VAL;
     return match;
 }
 
@@ -587,7 +619,8 @@ static Value exceptionGroupSplit(int argCount, Value* args) {
     char selector[1024];
     if (!exceptionGroupMethodArgs(argCount, args, selector, sizeof(selector))) return NONE_VAL;
     Value match = NONE_VAL, rest = NONE_VAL;
-    if (!vmSplitExceptionStar(args[0], selector, &match, &rest)) return NONE_VAL;
+    Value predicate = exceptionPredicateCallable(args[1]) ? args[1] : NONE_VAL;
+    if (!splitExceptionStarImpl(args[0], selector, predicate, &match, &rest)) return NONE_VAL;
     gcProtectTemp(match);
     gcProtectTemp(rest);
     ObjTuple* pair = newTuple(2);
