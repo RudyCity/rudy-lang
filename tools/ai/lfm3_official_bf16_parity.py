@@ -56,6 +56,8 @@ def main():
     ap.add_argument("--tokens",type=int,choices=[1,8,32],default=8)
     ap.add_argument("--case",choices=["hi","math_id","utf8_system","system_halo"],
                     default="hi")
+    ap.add_argument("--layer-vectors-file",type=Path,default=None,
+                    help="Binary 24x2048 little-endian F32 last prompt-token activations, build/ only")
     ap.add_argument("--layer-trace",action="store_true",
                     help="Capture last-prompt-token L2 after each official decoder layer")
     ap.add_argument("--stop-on-eos",action="store_true",
@@ -89,7 +91,12 @@ def main():
         str(MODEL_DIR),trust_remote_code=True,local_files_only=True,
         dtype=torch.bfloat16,device_map="cuda:0",attn_implementation="eager")
     model.eval()
+    if opts.layer_vectors_file and not opts.layer_trace:
+        raise ValueError("Full layer vectors require --layer-trace")
+    if opts.layer_vectors_file and "build" not in opts.layer_vectors_file.parts:
+        raise ValueError("Refuse writing full vectors outside build/")
     layer_l2=[None]*24
+    layer_vectors=[None]*24
     hook_handles=[]
     if opts.layer_trace:
         def make_hook(index):
@@ -99,6 +106,8 @@ def main():
                     raise RuntimeError(f"Unexpected official decoder output at layer {index}")
                 last=hidden[0,-1].detach().float()
                 layer_l2[index]=float(last.double().norm().item())
+                if opts.layer_vectors_file is not None:
+                    layer_vectors[index]=last.cpu().numpy().copy()
             return observe
         for i,layer in enumerate(model.model.layers):
             hook_handles.append(layer.register_forward_hook(make_hook(i)))
@@ -118,6 +127,16 @@ def main():
                 if len(layer_l2)!=24 or any(v is None for v in layer_l2):
                     raise RuntimeError("Incomplete official decoder hook capture")
                 print("BF16_PROMPT_LAST_TOKEN_LAYER_L2",layer_l2,flush=True)
+                if opts.layer_vectors_file is not None:
+                    import numpy as np
+                    if any(x is None for x in layer_vectors):
+                        raise RuntimeError("Missing BF16 layer vector")
+                    stack=np.stack(layer_vectors).astype("<f4")
+                    if stack.shape!=(24,2048) or not np.isfinite(stack).all():
+                        raise RuntimeError("Invalid 24x2048 BF16 tensor")
+                    opts.layer_vectors_file.parent.mkdir(parents=True,exist_ok=True)
+                    stack.tofile(opts.layer_vectors_file)
+                    print("BF16_LAYER_VECTOR_FILE",opts.layer_vectors_file,flush=True)
             logits=out.logits[0,-1].float()
             if logits.numel()!=128000 or not torch.isfinite(logits).all():
                 raise RuntimeError("Invalid official vocabulary logits")

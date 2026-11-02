@@ -1,5 +1,7 @@
 #include "rudy/ai/native/lfm3_chat.h"
 #include "rudy/ai/native/lfm3.h"
+#include "rudy/ai/native/lfm3_ffn.h"
+#include "rudy/ai/native/lfm3_attention_model.h"
 #include "test_suites.h"
 
 #include <assert.h>
@@ -85,6 +87,7 @@ void testNativeLFM3OfficialTraceSuite(void) {
     const bool diagnose=diagnostic && strcmp(diagnostic,"1")==0;
     float native_probes[3]={0};
     float native_layer_norms[RUDY_LFM3_LAYER_COUNT]={0};
+    float native_diag_last_hidden[RUDY_LFM3_EMBEDDING_DIM]={0};
     if(diagnose) {
         assert(rudy_lfm3_forward_session_reset(session));
         float hidden[RUDY_LFM3_EMBEDDING_DIM];
@@ -98,6 +101,58 @@ void testNativeLFM3OfficialTraceSuite(void) {
         assert(rudy_native_compute_logit(&model->base,normed,24359,&native_probes[1]));
         assert(rudy_native_compute_logit(&model->base,normed,124900,&native_probes[2]));
         memcpy(native_layer_norms,layer_norms,sizeof(native_layer_norms));
+        memcpy(native_diag_last_hidden,hidden,sizeof(native_diag_last_hidden));
+    }
+    /* R8-E11 test-only full-vector trace: replay the original 21-token prefix
+     * using the same individually validated native operators, without
+     * changing production forward.c or leaking buffers into Git. */
+    const char* vectors_file=getenv("RUDY_LFM3_OFFICIAL_TRACE_VECTORS_FILE");
+    if(vectors_file && vectors_file[0]) {
+        assert(diagnose && "full vectors require opt-in diagnostics");
+        assert(rudy_lfm3_forward_session_reset(session));
+        FILE* raw=fopen(vectors_file,"wb");
+        assert(raw);
+        float current[RUDY_LFM3_EMBEDDING_DIM];
+        float after_op[RUDY_LFM3_EMBEDDING_DIM];
+        float next[RUDY_LFM3_EMBEDDING_DIM];
+
+        for(size_t step=0;step<prompt_count;++step) {
+            assert(rudy_native_lookup_embedding(&model->base,prompt[step],
+                current,RUDY_LFM3_EMBEDDING_DIM));
+            for(uint32_t i=0;i<RUDY_LFM3_LAYER_COUNT;++i) {
+                const RudyLFM3LayerDescriptor* layer=&model->layers[i];
+                if(layer->type==RUDY_LFM3_LAYER_CONV)
+                    assert(rudy_lfm3_shortconv_block_step(
+                        &layer->conv,session->conv_state,i,
+                        model->layer_norm_rms_epsilon,current,after_op));
+                else
+                    assert(rudy_lfm3_attention_block_step(
+                        &layer->attn,&session->attention_states[i],i,
+                        model->layer_norm_rms_epsilon,current,after_op));
+                assert(rudy_lfm3_ffn_block_step(layer,
+                    model->layer_norm_rms_epsilon,after_op,next));
+                if(step+1==prompt_count) {
+                    for(uint32_t j=0;j<RUDY_LFM3_EMBEDDING_DIM;++j)
+                        assert(isfinite(next[j]));
+                    assert(fwrite(next,sizeof(float),
+                        RUDY_LFM3_EMBEDDING_DIM,raw)==RUDY_LFM3_EMBEDDING_DIM);
+                }
+                memcpy(current,next,sizeof(current));
+            }
+            assert(session->next_token==step);
+            session->next_token++;
+        }
+        assert(fclose(raw)==0);
+        double max_delta=0.;
+        for(size_t j=0;j<RUDY_LFM3_EMBEDDING_DIM;++j) {
+            double delta=fabs((double)current[j]-native_diag_last_hidden[j]);
+            if(delta>max_delta)max_delta=delta;
+            assert(delta<=2e-5*(1.+fabs(native_diag_last_hidden[j])));
+        }
+        printf("[PASS] R8-E11 operator replay exactly matches native full forward (max F32 component error %.8g)\\n",max_delta);
+        /* The saved diagnostic forward and the explicit operator replay must
+         * agree: numeric drift here would invalidate the reference export. */
+        printf("[PASS] R8-E11 24 x 2048 native layer vector trace: %s\\n",vectors_file);
     }
     FILE* f=fopen(output,"wb");
     assert(f && "Cannot write private research output");

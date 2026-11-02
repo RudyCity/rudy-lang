@@ -1,0 +1,139 @@
+{
+  "source": "Independent GGUF+NumPy batch-prefill F64 GEMV, original GGUF",
+  "model_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "model_size": 1099627808,
+  "case": "math_id",
+  "tokens": 21,
+  "token_ids_sha256": "ffca5c05c614af7dec78c5aaf062b1ba4b1e729a34916a556dabce4e18bd8f0d",
+  "layer_outputs": [
+    {
+      "layer": 0,
+      "l2": 0.837384303433832,
+      "last_sha256": "3aee53df936da2c54d440c8a029b06ac5a0bcdf1d9d373c4a956232e6492268b"
+    },
+    {
+      "layer": 1,
+      "l2": 0.8958220403114109,
+      "last_sha256": "45d94f01ebc8969f6687de38c6c1736532371af81d68205e4a3e1a2b242132af"
+    },
+    {
+      "layer": 2,
+      "l2": 1.0103030773690096,
+      "last_sha256": "4bf7ee5d87bf120efb54c806a26afb1052eab6af28fd4a3fc9d2f907141a94ce"
+    },
+    {
+      "layer": 3,
+      "l2": 1.1070101432651664,
+      "last_sha256": "329143d59e9229b4583eec382920c2631ba452b32b0af31c2b7b30c9a48a66fb"
+    },
+    {
+      "layer": 4,
+      "l2": 0.9881856331144694,
+      "last_sha256": "e7c053ffa3ad4ec51df664c745346e0987c954057230b8541e30090834ce134e"
+    },
+    {
+      "layer": 5,
+      "l2": 1.1843143661108018,
+      "last_sha256": "6ff12cf7f03b05fa7d97fe6a3f92c4f9bcbb71f424afccf09efddbff6d8299a9"
+    },
+    {
+      "layer": 6,
+      "l2": 1.5703648482409411,
+      "last_sha256": "befc4210ffd69a1b3873737a1670226e2b43c57d7f982e14c751e1bc2d12d2b8"
+    },
+    {
+      "layer": 7,
+      "l2": 1.603417661064533,
+      "last_sha256": "18998cff8c4b1b4767fa8e1b89f82161a56f445331be09ed82448ef184fb0d04"
+    },
+    {
+      "layer": 8,
+      "l2": 1.715882002080971,
+      "last_sha256": "312e91404de6577472788b69141e30b69aa6da3660440a9ae4c9253be729fe07"
+    },
+    {
+      "layer": 9,
+      "l2": 1.9659462610066631,
+      "last_sha256": "ccc91ee8f7741d95555b0b9f730aaeec9dd24a9ed7009119eb5c38f1ffac6d10"
+    },
+    {
+      "layer": 10,
+      "l2": 2.3264148141380576,
+      "last_sha256": "3f116823e52a9686d898883c10bb74cca5916755cca4dabc3a8bdbdbeb413066"
+    },
+    {
+      "layer": 11,
+      "l2": 2.3877404434284872,
+      "last_sha256": "b1291156718922a51273b55d2875cd441ea77b468aa96895822b3860bac6af69"
+    },
+    {
+      "layer": 12,
+      "l2": 2.592506348876734,
+      "last_sha256": "e43ff70911b153bb709771bc5af8be2e724c497179382d866a2ab8e09a1684b5"
+    },
+    {
+      "layer": 13,
+      "l2": 2.7337160800595726,
+      "last_sha256": "0f934bdc2db4800baffac563ea668fa79d6be27cf2c87ceae42520210a56c2bc"
+    },
+    {
+      "layer": 14,
+      "l2": 3.7401010898169234,
+      "last_sha256": "91527c69e8ff760ccf3da83bc0b928a152d1f3b94c16f36fbd4a452a72033978"
+    },
+    {
+      "layer": 15,
+      "l2": 3.973982229002947,
+      "last_sha256": "10253b085951f010832d67ac75bea0dfad9f011eb311ad2bd2d42b41197b56aa"
+    },
+    {
+      "layer": 16,
+      "l2": 4.171014784453655,
+      "last_sha256": "5b2d8a093b398263278014de2b9ccb0d96c7346ff7c857fcc7aa94dba7dcbce0"
+    },
+    {
+      "layer": 17,
+      "l2": 4.375567751389524,
+      "last_sha256": "59abe54489eced7f2fad4de065d21729af6e4e13cead8fc5f3b12c8f3965a5aa"
+    },
+    {
+      "layer": 18,
+      "l2": 4.660603629280797,
+      "last_sha256": "8ba1752b60044e9014192561b196b724aa3fe581c720df80544f2f438b853b2d"
+    },
+    {
+      "layer": 19,
+      "l2": 5.217096398990517,
+      "last_sha256": "1dccfa773747683e7a898cccf119ad1397a06d49948446a88fe97b8cd0e61095"
+    },
+    {
+      "layer": 20,
+      "l2": 5.986672765702779,
+      "last_sha256": "7ebe5d342ff8785b55a12ddd3efde9c82e19342ad52d8651f7243ec126d2c9d5"
+    },
+    {
+      "layer": 21,
+      "l2": 8.572783617793482,
+      "last_sha256": "2ffcd2e8f77448ffcdda4ada14979a594047fb1a1292167e8ceecfa709457b41"
+    },
+    {
+      "layer": 22,
+      "l2": 10.392480607730684,
+      "last_sha256": "ba8734e9ff6282646915ef351a919519d735f7480ccc6a82fb16c49248790151"
+    },
+    {
+      "layer": 23,
+      "l2": 12.060787005294003,
+      "last_sha256": "88f5fff67b0aff43f23d2bc0950bb24fa199e521d953efbe92bf84e40b200e75"
+    }
+  ],
+  "logits_gguf_candidates": {
+    "873": 16.6290340423584,
+    "24359": 16.373703002929688,
+    "124900": 6.132213592529297
+  },
+  "last_prompt_layer_vectors_sha256": "b790fc5846aa98e1f7708db8055e398cfe7a5f4aa75fd7383899b7048f0b819e",
+  "elapsed_seconds": 69.79700000002049,
+  "vector_binary": "build\\lfm3_r8e11_math_gguf_numpy_24x2048.f32",
+  "limits": "This is independent NumPy GGUF math, not upstream LiquidAI BF16 model. Raw F32 vectors are only under ignored build."
+}
