@@ -1,5 +1,6 @@
 #include "rudy/ai/native/lfm3_ffn.h"
 #include "rudy/ai/native/cpu/scalar.h"
+#include "rudy/ai/native/cpu/lfm3_matvec.h"
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -22,11 +23,7 @@ static bool checked_project(const RudyNativeTensorView* weight,
     if (!weight || !x || !dst || !weight->is_valid || !weight->desc ||
         weight->desc->n_dims != 2 || weight->desc->dims[0] != cols ||
         weight->desc->dims[1] != rows) return false;
-    for (size_t r = 0; r < rows; ++r) {
-        if (!rudy_native_tensor_view_row_dot_f32(weight, r, x, cols, &dst[r]) ||
-            !isfinite(dst[r])) return false;
-    }
-    return true;
+    return rudy_lfm3_matvec_f32_default(weight, x, cols, dst, rows);
 }
 
 bool rudy_lfm3_ffn_block_step(const RudyLFM3LayerDescriptor* layer,

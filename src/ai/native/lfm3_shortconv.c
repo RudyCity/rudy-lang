@@ -1,4 +1,5 @@
 #include "rudy/ai/native/lfm3_shortconv.h"
+#include "rudy/ai/native/cpu/lfm3_matvec.h"
 #include "rudy/ai/native/cpu/scalar.h"
 
 #include <math.h>
@@ -320,11 +321,11 @@ bool rudy_lfm3_shortconv_forward_step(const RudyLFM3ConvLayerWeights* weights,
 
     /* 1. in_proj: project 2048 -> 6144 */
     float bcx[RUDY_LFM3_SHORTCONV_IN_PROJ_DIM];
-    for (uint64_t r = 0; r < RUDY_LFM3_SHORTCONV_IN_PROJ_DIM; ++r) {
-        if (!rudy_native_tensor_view_row_dot_f32(in_proj, r, x_in, RUDY_LFM3_SHORTCONV_CHANNELS, &bcx[r])) {
-            if (state) state->layers[slot] = backup_layer;
-            return false;
-        }
+    if (!rudy_lfm3_matvec_f32_default(
+            in_proj, x_in, RUDY_LFM3_SHORTCONV_CHANNELS,
+            bcx, RUDY_LFM3_SHORTCONV_IN_PROJ_DIM)) {
+        if (state) state->layers[slot] = backup_layer;
+        return false;
     }
 
     /* 2. 3-way partition: B=[0..2047], C=[2048..4095], x=[4096..6143] */
@@ -353,11 +354,11 @@ bool rudy_lfm3_shortconv_forward_step(const RudyLFM3ConvLayerWeights* weights,
     }
 
     /* 6. out_proj: project 2048 -> 2048 */
-    for (uint64_t r = 0; r < RUDY_LFM3_SHORTCONV_OUT_PROJ_DIM; ++r) {
-        if (!rudy_native_tensor_view_row_dot_f32(out_proj, r, y_gated, RUDY_LFM3_SHORTCONV_CHANNELS, &x_out[r])) {
-            if (state) state->layers[slot] = backup_layer;
-            return false;
-        }
+    if (!rudy_lfm3_matvec_f32_default(
+            out_proj, y_gated, RUDY_LFM3_SHORTCONV_CHANNELS,
+            x_out, RUDY_LFM3_SHORTCONV_OUT_PROJ_DIM)) {
+        if (state) state->layers[slot] = backup_layer;
+        return false;
     }
 
     if (!floats_are_finite(x_out, RUDY_LFM3_SHORTCONV_OUT_PROJ_DIM)) {

@@ -8,6 +8,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+static double wall_clock_ms(void) {
+#ifdef _WIN32
+    LARGE_INTEGER frequency, counter;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&counter);
+    return 1000.0 * (double)counter.QuadPart / (double)frequency.QuadPart;
+#else
+    return 1000.0 * (double)clock() / (double)CLOCKS_PER_SEC;
+#endif
+}
 
 #ifdef _WIN32
 #include <io.h>
@@ -55,11 +71,36 @@ static void test_128k_tied_head_greedy(void) {
     norm[0]=original;
     assert(tok==UINT64_MAX && score==12345.f);
 
+    /* Compare serial reference against 2/4/8 disjoint-range workers. All
+     * paths must evaluate the same full 128k entries and pick identical top1. */
+    uint64_t serial_id = UINT64_MAX;
+    float serial_score = -1.f;
+    assert(rudy_lfm3_greedy_top1_workers(desc,norm,&serial_id,&serial_score,1));
+    assert(serial_id==k_lfm3_top1_token_id);
+    uint64_t parallel_id=UINT64_MAX;
+    float parallel_score=-1.f;
+    for(uint32_t workers=1;workers<=8;workers*=2) {
+        const double t0 = wall_clock_ms();
+        for (uint32_t repeat=0;repeat<3;repeat++) {
+            assert(rudy_lfm3_greedy_top1_workers(desc,norm,
+                                                 &parallel_id,&parallel_score,workers));
+            assert(parallel_id==serial_id && parallel_score==serial_score);
+        }
+        const double elapsed_ms=(wall_clock_ms()-t0)/3.0;
+        printf("       greedy CPU workers=%u, avg_warm_wall_ms=%.3f (3 runs)\n",
+               workers,elapsed_ms);
+    }
+    uint64_t old_id=tok;
+    float old_score=score;
+    assert(!rudy_lfm3_greedy_top1_workers(desc,norm,&tok,&score,0));
+    assert(!rudy_lfm3_greedy_top1_workers(desc,norm,&tok,&score,9));
+    assert(tok==old_id && score==old_score);
     assert(rudy_lfm3_greedy_top1(desc,norm,&tok,&score));
+    assert(tok==serial_id && score==serial_score);
     assert(tok==k_lfm3_top1_token_id);
     assert(fabs((double)score-k_lfm3_top1_logit) <=
            2e-4*(1.0+fabs(k_lfm3_top1_logit)));
-    printf("[PASS] Q6_K 128k/128k candidates: top1 token=%llu logit=%.8g (independent NumPy parity)\n",
+    printf("[PASS] Q6_K 128k/128k candidates: top1 token=%llu logit=%.8g (serial=2=4=8 workers exact, independent NumPy parity)\n",
            (unsigned long long)tok, (double)score);
     rudy_lfm3_descriptor_free(desc);
     free(desc);

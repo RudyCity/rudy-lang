@@ -261,6 +261,7 @@ set(RUDY_CORE_SOURCES
     src/ai/native/tokenizer.c
     src/ai/native/cpu/scalar.c
     src/ai/native/cpu/lfm3_qk.c
+    src/ai/native/cpu/lfm3_matvec.c
     src/ai/native/bitnet.c
     src/ai/native/generation.c
     src/ai/native/lfm3.c

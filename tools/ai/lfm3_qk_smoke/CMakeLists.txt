@@ -12,5 +12,10 @@ set_property(TARGET rudy_lfm3_qk_test PROPERTY C_STANDARD 11)
 if(MSVC)
     target_compile_options(rudy_lfm3_qk_test PRIVATE /W4)
 endif()
+add_executable(rudy_lfm3_qk_bench
+    "${ROOT}/src/ai/native/cpu/lfm3_qk.c"
+    "${ROOT}/tools/ai/lfm3_qk_benchmark.c")
+target_include_directories(rudy_lfm3_qk_bench PRIVATE "${ROOT}/include" "${ROOT}/tests")
+set_property(TARGET rudy_lfm3_qk_bench PROPERTY C_STANDARD 11)
 enable_testing()
 add_test(NAME rudy_lfm3_qk_real_oracle COMMAND rudy_lfm3_qk_test)

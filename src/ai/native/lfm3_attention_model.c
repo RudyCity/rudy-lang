@@ -1,5 +1,6 @@
 #include "rudy/ai/native/lfm3_attention_model.h"
 #include "rudy/ai/native/cpu/scalar.h"
+#include "rudy/ai/native/cpu/lfm3_matvec.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -25,12 +26,8 @@ static bool project(const RudyNativeTensorView* view,
     if (!view || !view->is_valid || !view->desc || !input || !output ||
         view->desc->n_dims != 2 || view->desc->dims[0] != columns ||
         view->desc->dims[1] != rows) return false;
-    for (size_t r = 0; r < rows; ++r) {
-        if (!rudy_native_tensor_view_row_dot_f32(view, r, input, columns,
-                                                  &output[r]) ||
-            !isfinite(output[r])) return false;
-    }
-    return true;
+    return rudy_lfm3_matvec_f32_default(
+        view, input, columns, output, rows);
 }
 
 static bool valid_config(const RudyLFM3AttnLayerWeights* w,

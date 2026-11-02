@@ -1,4 +1,5 @@
 #include "rudy/ai/native/lfm3.h"
+#include "rudy/ai/native/cpu/lfm3_matvec.h"
 #include "test_suites.h"
 
 #include <assert.h>
@@ -897,6 +898,46 @@ static void test_lfm3_real_ffn_gguf_oracle(void) {
     printf("[PASS] test_lfm3_real_ffn_gguf_oracle (8192-F32 + fail-closed)\n");
 }
 
+static void test_lfm3_parallel_matvec_real_gguf(void) {
+    printf("[RUN ] test_lfm3_parallel_matvec_real_gguf (1/2/4/8 workers, all 7680 rows)\n");
+    const char* path = get_real_lfm3_gguf_path();
+    if (access(path, 0) != 0) {
+        assert(!is_real_lfm3_fixture_required());
+        printf("[SKIP] real model absent\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor* desc=calloc(1,sizeof(*desc));
+    assert(desc);
+    rudy_lfm3_descriptor_init(desc);
+    assert(rudy_lfm3_descriptor_load(path,desc));
+    const RudyNativeTensorView* weight=&desc->layers[0].conv.ffn_gate;
+    float input[2048];
+    assert(rudy_native_lookup_embedding(&desc->base,0,input,2048));
+    float *serial=calloc(7680,sizeof(float));
+    float *parallel=calloc(7680,sizeof(float));
+    assert(serial && parallel);
+    assert(rudy_lfm3_matvec_f32_checked(weight,input,2048,serial,7680,1));
+    for (uint32_t workers=2; workers<=8; workers*=2) {
+        memset(parallel,0,7680*sizeof(float));
+        assert(rudy_lfm3_matvec_f32_checked(
+            weight,input,2048,parallel,7680,workers));
+        assert(memcmp(serial,parallel,7680*sizeof(float))==0);
+    }
+    for(size_t i=0;i<7680;++i) parallel[i]=12345.f;
+    assert(!rudy_lfm3_matvec_f32_checked(weight,input,2048,parallel,7680,0));
+    assert(!rudy_lfm3_matvec_f32_checked(weight,input,2048,parallel,7680,9));
+    assert(!rudy_lfm3_matvec_f32_checked(weight,input,2047,parallel,7680,4));
+    RudyNativeTensorView broken=*weight;
+    broken.byte_length=1152u*100u; /* truncated real 2048-wide Q4_K weights */
+    assert(!rudy_lfm3_matvec_f32_checked(&broken,input,2048,parallel,7680,4));
+    for(size_t i=0;i<7680;++i)
+        assert(parallel[i]==12345.f);
+    printf("[PASS] 7680 native real Q4_K rows exact across serial / 2 / 4 / 8 workers, failure atomic\n");
+    free(serial);free(parallel);
+    rudy_lfm3_descriptor_free(desc);
+    free(desc);
+}
+
 void testNativeLFM3Suite(void) {
     printf("\n=== Running Native LFM3-1.7B Architecture Descriptor Suite (Phase R8-B) ===\n");
     test_lfm3_topology_helpers();
@@ -909,5 +950,6 @@ void testNativeLFM3Suite(void) {
     test_lfm3_real_attention_layer2_token0();
     test_lfm3_real_swa_layer4_two_tokens();
     test_lfm3_real_ffn_gguf_oracle();
+    test_lfm3_parallel_matvec_real_gguf();
     printf("=== Native LFM3-1.7B Architecture Descriptor Suite: ALL TESTS PASSED ===\n\n");
 }
