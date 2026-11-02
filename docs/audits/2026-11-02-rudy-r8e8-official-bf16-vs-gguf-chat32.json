@@ -1,0 +1,375 @@
+{
+  "reference": "ACTUAL pretrained LiquidAI/LFM3-1.7B BF16 safetensors via official source code",
+  "checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "checkpoint_bytes": 3457635448,
+  "transformers": "5.22.1",
+  "torch": "2.6.0+cu124",
+  "gpu": "NVIDIA GeForce RTX 3070 Ti Laptop GPU",
+  "prompt": "Hi",
+  "thinking": false,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    41619,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    124902
+  ],
+  "generations": [
+    {
+      "step": 0,
+      "token_id": 35808,
+      "best_logit": 21.125,
+      "logit_0": -0.000789642333984375,
+      "logit_1": -0.765625,
+      "logit_EOS": 6.96875
+    },
+    {
+      "step": 1,
+      "token_id": 9,
+      "best_logit": 24.375,
+      "logit_0": -5.46875,
+      "logit_1": -6.4375,
+      "logit_EOS": 7.5625
+    },
+    {
+      "step": 2,
+      "token_id": 1712,
+      "best_logit": 25.875,
+      "logit_0": -1.953125,
+      "logit_1": -4.0625,
+      "logit_EOS": 7.65625
+    },
+    {
+      "step": 3,
+      "token_id": 510,
+      "best_logit": 25.25,
+      "logit_0": 0.345703125,
+      "logit_1": -1.90625,
+      "logit_EOS": 8.5625
+    },
+    {
+      "step": 4,
+      "token_id": 358,
+      "best_logit": 30.125,
+      "logit_0": -2.296875,
+      "logit_1": -1.6484375,
+      "logit_EOS": 4.21875
+    },
+    {
+      "step": 5,
+      "token_id": 1300,
+      "best_logit": 25.875,
+      "logit_0": -1.8671875,
+      "logit_1": -3.84375,
+      "logit_EOS": 1.7109375
+    },
+    {
+      "step": 6,
+      "token_id": 509,
+      "best_logit": 30.75,
+      "logit_0": -2.6875,
+      "logit_1": -3.84375,
+      "logit_EOS": 7.59375
+    },
+    {
+      "step": 7,
+      "token_id": 3507,
+      "best_logit": 29.75,
+      "logit_0": -3.15625,
+      "logit_1": -4.15625,
+      "logit_EOS": 10.4375
+    },
+    {
+      "step": 8,
+      "token_id": 39,
+      "best_logit": 27.625,
+      "logit_0": -2.75,
+      "logit_1": -3.8125,
+      "logit_EOS": 9.9375
+    },
+    {
+      "step": 9,
+      "token_id": 124900,
+      "best_logit": 23.75,
+      "logit_0": 3.078125,
+      "logit_1": 0.62109375,
+      "logit_EOS": 23.75
+    },
+    {
+      "step": 10,
+      "token_id": 207,
+      "best_logit": 25.125,
+      "logit_0": 3.796875,
+      "logit_1": 2.390625,
+      "logit_EOS": 2.328125
+    },
+    {
+      "step": 11,
+      "token_id": 124895,
+      "best_logit": 12.0,
+      "logit_0": 1.78125,
+      "logit_1": -1.703125,
+      "logit_EOS": 10.375
+    },
+    {
+      "step": 12,
+      "token_id": 23,
+      "best_logit": 13.25,
+      "logit_0": 4.1875,
+      "logit_1": 2.8125,
+      "logit_EOS": 5.625
+    },
+    {
+      "step": 13,
+      "token_id": 8914,
+      "best_logit": 16.125,
+      "logit_0": 4.875,
+      "logit_1": 2.375,
+      "logit_EOS": 10.3125
+    },
+    {
+      "step": 14,
+      "token_id": 34,
+      "best_logit": 19.875,
+      "logit_0": 1.3046875,
+      "logit_1": -1.4140625,
+      "logit_EOS": 5.46875
+    },
+    {
+      "step": 15,
+      "token_id": 30189,
+      "best_logit": 19.375,
+      "logit_0": 3.546875,
+      "logit_1": 0.470703125,
+      "logit_EOS": 6.875
+    },
+    {
+      "step": 16,
+      "token_id": 8,
+      "best_logit": 18.5,
+      "logit_0": 2.078125,
+      "logit_1": 1.71875,
+      "logit_EOS": 8.8125
+    },
+    {
+      "step": 17,
+      "token_id": 23,
+      "best_logit": 15.0625,
+      "logit_0": -1.46875,
+      "logit_1": -3.171875,
+      "logit_EOS": 3.8125
+    },
+    {
+      "step": 18,
+      "token_id": 9385,
+      "best_logit": 15.625,
+      "logit_0": 3.234375,
+      "logit_1": 1.7109375,
+      "logit_EOS": 6.09375
+    },
+    {
+      "step": 19,
+      "token_id": 13374,
+      "best_logit": 25.625,
+      "logit_0": 0.3515625,
+      "logit_1": -1.453125,
+      "logit_EOS": 1.765625
+    },
+    {
+      "step": 20,
+      "token_id": 34,
+      "best_logit": 23.375,
+      "logit_0": 2.59375,
+      "logit_1": 1.6328125,
+      "logit_EOS": 8.1875
+    },
+    {
+      "step": 21,
+      "token_id": 59959,
+      "best_logit": 19.125,
+      "logit_0": 1.921875,
+      "logit_1": -0.416015625,
+      "logit_EOS": 11.1875
+    },
+    {
+      "step": 22,
+      "token_id": 9,
+      "best_logit": 21.75,
+      "logit_0": -2.984375,
+      "logit_1": -4.75,
+      "logit_EOS": 7.09375
+    },
+    {
+      "step": 23,
+      "token_id": 1712,
+      "best_logit": 22.875,
+      "logit_0": 2.578125,
+      "logit_1": -0.287109375,
+      "logit_EOS": 11.125
+    },
+    {
+      "step": 24,
+      "token_id": 510,
+      "best_logit": 22.5,
+      "logit_0": 0.62109375,
+      "logit_1": -1.4296875,
+      "logit_EOS": 7.4375
+    },
+    {
+      "step": 25,
+      "token_id": 358,
+      "best_logit": 27.25,
+      "logit_0": 0.059814453125,
+      "logit_1": -0.10888671875,
+      "logit_EOS": 6.5
+    },
+    {
+      "step": 26,
+      "token_id": 6226,
+      "best_logit": 26.25,
+      "logit_0": 0.1416015625,
+      "logit_1": -1.8125,
+      "logit_EOS": 4.90625
+    },
+    {
+      "step": 27,
+      "token_id": 509,
+      "best_logit": 28.125,
+      "logit_0": 2.15625,
+      "logit_1": -0.2314453125,
+      "logit_EOS": 10.8125
+    },
+    {
+      "step": 28,
+      "token_id": 3507,
+      "best_logit": 23.625,
+      "logit_0": 1.9921875,
+      "logit_1": 0.84375,
+      "logit_EOS": 13.0625
+    },
+    {
+      "step": 29,
+      "token_id": 39,
+      "best_logit": 28.125,
+      "logit_0": 2.546875,
+      "logit_1": 0.94140625,
+      "logit_EOS": 12.5
+    },
+    {
+      "step": 30,
+      "token_id": 124900,
+      "best_logit": 23.125,
+      "logit_0": 8.5625,
+      "logit_1": 5.8125,
+      "logit_EOS": 23.125
+    },
+    {
+      "step": 31,
+      "token_id": 207,
+      "best_logit": 25.625,
+      "logit_0": 4.59375,
+      "logit_1": 2.46875,
+      "logit_EOS": 8.0625
+    }
+  ],
+  "elapsed_seconds": 10.202999999979511,
+  "gpu_peak_allocated_mib": 3308.43,
+  "limitations": [
+    "BF16 vs GGUF Q4_K_M quantization may alter token ranking",
+    "Models compared only on same prefix until the first token mismatch",
+    "Single prompt is not complete production/generation certification"
+  ],
+  "native_comparison": {
+    "native_source": "build\\lfm3_r8e8_native_trace32.json",
+    "native_generated_token_ids": [
+      35808,
+      9,
+      1712,
+      510,
+      358,
+      1300,
+      509,
+      3507,
+      39,
+      124900,
+      124895,
+      25797,
+      19585,
+      207,
+      2718,
+      229,
+      496,
+      13794,
+      6380,
+      496,
+      35808,
+      9,
+      1712,
+      510,
+      358,
+      6226,
+      509,
+      3507,
+      39,
+      18492,
+      509,
+      551
+    ],
+    "official_generated_token_ids": [
+      35808,
+      9,
+      1712,
+      510,
+      358,
+      1300,
+      509,
+      3507,
+      39,
+      124900,
+      207,
+      124895,
+      23,
+      8914,
+      34,
+      30189,
+      8,
+      23,
+      9385,
+      13374,
+      34,
+      59959,
+      9,
+      1712,
+      510,
+      358,
+      6226,
+      509,
+      3507,
+      39,
+      124900,
+      207
+    ],
+    "common_prefix_token_count": 10,
+    "full_id_match": false,
+    "logit_diff_same_context": [
+      0.7970809999999986,
+      0.9158401000000005,
+      0.000415799999998967,
+      0.11551860000000147,
+      0.2130699000000007,
+      1.158849700000001,
+      0.5543784999999986,
+      0.36127850000000095,
+      0.3508014999999993,
+      0.9887543000000001
+    ],
+    "note": "Logits at divergence are not comparable after token contexts diverge; BF16 vs Q4 differences are expected."
+  }
+}

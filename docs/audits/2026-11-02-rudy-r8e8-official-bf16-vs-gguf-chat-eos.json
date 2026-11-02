@@ -1,0 +1,156 @@
+{
+  "reference": "ACTUAL pretrained LiquidAI/LFM3-1.7B BF16 safetensors via official source code",
+  "checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "checkpoint_bytes": 3457635448,
+  "transformers": "5.22.1",
+  "torch": "2.6.0+cu124",
+  "gpu": "NVIDIA GeForce RTX 3070 Ti Laptop GPU",
+  "prompt": "Hi",
+  "thinking": false,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    41619,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    124902
+  ],
+  "stop_on_eos": true,
+  "generations": [
+    {
+      "step": 0,
+      "token_id": 35808,
+      "best_logit": 21.125,
+      "logit_0": -0.000789642333984375,
+      "logit_1": -0.765625,
+      "logit_EOS": 6.96875
+    },
+    {
+      "step": 1,
+      "token_id": 9,
+      "best_logit": 24.375,
+      "logit_0": -5.46875,
+      "logit_1": -6.4375,
+      "logit_EOS": 7.5625
+    },
+    {
+      "step": 2,
+      "token_id": 1712,
+      "best_logit": 25.875,
+      "logit_0": -1.953125,
+      "logit_1": -4.0625,
+      "logit_EOS": 7.65625
+    },
+    {
+      "step": 3,
+      "token_id": 510,
+      "best_logit": 25.25,
+      "logit_0": 0.345703125,
+      "logit_1": -1.90625,
+      "logit_EOS": 8.5625
+    },
+    {
+      "step": 4,
+      "token_id": 358,
+      "best_logit": 30.125,
+      "logit_0": -2.296875,
+      "logit_1": -1.6484375,
+      "logit_EOS": 4.21875
+    },
+    {
+      "step": 5,
+      "token_id": 1300,
+      "best_logit": 25.875,
+      "logit_0": -1.8671875,
+      "logit_1": -3.84375,
+      "logit_EOS": 1.7109375
+    },
+    {
+      "step": 6,
+      "token_id": 509,
+      "best_logit": 30.75,
+      "logit_0": -2.6875,
+      "logit_1": -3.84375,
+      "logit_EOS": 7.59375
+    },
+    {
+      "step": 7,
+      "token_id": 3507,
+      "best_logit": 29.75,
+      "logit_0": -3.15625,
+      "logit_1": -4.15625,
+      "logit_EOS": 10.4375
+    },
+    {
+      "step": 8,
+      "token_id": 39,
+      "best_logit": 27.625,
+      "logit_0": -2.75,
+      "logit_1": -3.8125,
+      "logit_EOS": 9.9375
+    },
+    {
+      "step": 9,
+      "token_id": 124900,
+      "best_logit": 23.75,
+      "logit_0": 3.078125,
+      "logit_1": 0.62109375,
+      "logit_EOS": 23.75
+    }
+  ],
+  "elapsed_seconds": 9.922000000020489,
+  "gpu_peak_allocated_mib": 3307.96,
+  "limitations": [
+    "BF16 vs GGUF Q4_K_M quantization may alter token ranking",
+    "Models compared only on same prefix until the first token mismatch",
+    "Single prompt is not complete production/generation certification"
+  ],
+  "native_comparison": {
+    "native_source": "build\\lfm3_r8e8_native_trace_eos.json",
+    "native_generated_token_ids": [
+      35808,
+      9,
+      1712,
+      510,
+      358,
+      1300,
+      509,
+      3507,
+      39,
+      124900
+    ],
+    "official_generated_token_ids": [
+      35808,
+      9,
+      1712,
+      510,
+      358,
+      1300,
+      509,
+      3507,
+      39,
+      124900
+    ],
+    "common_prefix_token_count": 10,
+    "full_id_match": true,
+    "logit_diff_same_context": [
+      0.7970809999999986,
+      0.9158401000000005,
+      0.000415799999998967,
+      0.11551860000000147,
+      0.2130699000000007,
+      1.158849700000001,
+      0.5543784999999986,
+      0.36127850000000095,
+      0.3508014999999993,
+      0.9887543000000001
+    ],
+    "note": "Logits at divergence are not comparable after token contexts diverge; BF16 vs Q4 differences are expected."
+  }
+}

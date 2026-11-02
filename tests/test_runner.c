@@ -266,6 +266,7 @@ static const TestCase testCases[] = {
     {"testNativeLFM3SamplingSuite", testNativeLFM3SamplingSuite},
     {"testNativeLFM3GenerateSuite", testNativeLFM3GenerateSuite},
     {"testNativeLFM3ChatSuite", testNativeLFM3ChatSuite},
+    {"testNativeLFM3OfficialTraceSuite", testNativeLFM3OfficialTraceSuite},
     {"testVersionSync", testVersionSync},
 };
 

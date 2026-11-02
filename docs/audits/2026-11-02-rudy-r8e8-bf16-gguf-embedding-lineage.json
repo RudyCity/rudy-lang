@@ -1,0 +1,56 @@
+{
+  "official_model": "LiquidAI/LFM3-1.7B",
+  "official_checkpoint_bytes": 3457635448,
+  "verified_lfs_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "source": "HuggingFace model tree lfs.oid, not xetHash/ETag",
+  "gguf_bytes": 1099627808,
+  "bf16_tensor_count": 286,
+  "gguf_tensor_count": 287,
+  "bf16_24_layers_present": true,
+  "rows": [
+    {
+      "token_id": 0,
+      "cosine_similarity": 0.9998378753662109,
+      "rmse_f32": 0.0003524878982151313,
+      "max_abs_error_f32": 0.0008933544158935547
+    },
+    {
+      "token_id": 1,
+      "cosine_similarity": 0.9998310208320618,
+      "rmse_f32": 0.0003645138251621447,
+      "max_abs_error_f32": 0.001220703125
+    },
+    {
+      "token_id": 5922,
+      "cosine_similarity": 0.9998441934585571,
+      "rmse_f32": 0.00039948197328742335,
+      "max_abs_error_f32": 0.00125885009765625
+    },
+    {
+      "token_id": 41619,
+      "cosine_similarity": 0.9998481869697571,
+      "rmse_f32": 0.0003831018188542185,
+      "max_abs_error_f32": 0.00112152099609375
+    },
+    {
+      "token_id": 35808,
+      "cosine_similarity": 0.9998480677604675,
+      "rmse_f32": 0.0003764666886225789,
+      "max_abs_error_f32": 0.001251220703125
+    },
+    {
+      "token_id": 124900,
+      "cosine_similarity": 0.9998372793197632,
+      "rmse_f32": 0.00043125180600213755,
+      "max_abs_error_f32": 0.001312255859375
+    },
+    {
+      "token_id": 124899,
+      "cosine_similarity": 0.9998076558113098,
+      "rmse_f32": 0.00020656630971835845,
+      "max_abs_error_f32": 0.0008544921875
+    }
+  ],
+  "all_lineage_checks_pass": true,
+  "scope_note": "BF16 checkpoint and Q4_K_M GGUF numerical lineage only, NOT official output-logit parity or commercial approval"
+}
