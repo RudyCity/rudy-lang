@@ -1,0 +1,98 @@
+{
+  "reference": "ACTUAL pretrained LiquidAI/LFM3-1.7B BF16 safetensors via official source code",
+  "checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "checkpoint_bytes": 3457635448,
+  "transformers": "5.22.1",
+  "torch": "2.6.0+cu124",
+  "gpu": "NVIDIA GeForce RTX 3070 Ti Laptop GPU",
+  "case": "utf8_system",
+  "prompt": "Apa kabar? \ud83d\ude0a",
+  "thinking": false,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    23630,
+    207,
+    50,
+    1233,
+    396,
+    2116,
+    47054,
+    20,
+    81143,
+    80653,
+    20148,
+    22,
+    124900,
+    207,
+    124899,
+    5922,
+    207,
+    41,
+    3291,
+    442,
+    55419,
+    39,
+    53841,
+    241,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    124902
+  ],
+  "stop_on_eos": false,
+  "generations": [
+    {
+      "step": 0,
+      "token_id": 41,
+      "best_logit": 17.625,
+      "logit_0": -1.9296875,
+      "logit_1": -2.671875,
+      "logit_EOS": 2.28125,
+      "top5_ids": [
+        41,
+        48,
+        51,
+        42,
+        49970
+      ],
+      "top5_logits": [
+        17.625,
+        17.25,
+        13.375,
+        12.5,
+        12.4375
+      ],
+      "candidate_logits": {
+        "873": 4.21875,
+        "24359": 7.5625,
+        "124900": 2.28125
+      }
+    }
+  ],
+  "elapsed_seconds": 119.875,
+  "gpu_peak_allocated_mib": 3308.64,
+  "limitations": [
+    "BF16 vs GGUF Q4_K_M quantization may alter token ranking",
+    "Models compared only on same prefix until the first token mismatch",
+    "Single prompt is not complete production/generation certification"
+  ],
+  "native_comparison": {
+    "native_source": "build\\lfm3_r8e9_utf8_native_first.json",
+    "native_generated_token_ids": [
+      41
+    ],
+    "official_generated_token_ids": [
+      41
+    ],
+    "common_prefix_token_count": 1,
+    "full_id_match": true,
+    "logit_diff_same_context": [
+      0.4280204999999988
+    ],
+    "note": "Logits at divergence are not comparable after token contexts diverge; BF16 vs Q4 differences are expected."
+  }
+}

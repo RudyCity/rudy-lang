@@ -1,0 +1,84 @@
+{
+  "reference": "ACTUAL pretrained LiquidAI/LFM3-1.7B BF16 safetensors via official source code",
+  "checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "checkpoint_bytes": 3457635448,
+  "transformers": "5.22.1",
+  "torch": "2.6.0+cu124",
+  "gpu": "NVIDIA GeForce RTX 3070 Ti Laptop GPU",
+  "case": "math_id",
+  "prompt": "Berapa hasil 12 dikali 7?",
+  "thinking": false,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    21865,
+    15308,
+    78729,
+    229,
+    873,
+    78115,
+    4677,
+    229,
+    31,
+    39,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    124902
+  ],
+  "stop_on_eos": false,
+  "generations": [
+    {
+      "step": 0,
+      "token_id": 24359,
+      "best_logit": 17.5,
+      "logit_0": -1.390625,
+      "logit_1": -2.25,
+      "logit_EOS": 5.3125,
+      "top5_ids": [
+        24359,
+        873,
+        21865,
+        48,
+        962
+      ],
+      "top5_logits": [
+        17.5,
+        16.5,
+        13.9375,
+        13.5625,
+        13.4375
+      ],
+      "candidate_logits": {
+        "873": 16.5,
+        "24359": 17.5,
+        "124900": 5.3125
+      }
+    }
+  ],
+  "elapsed_seconds": 16.20299999997951,
+  "gpu_peak_allocated_mib": 3307.96,
+  "limitations": [
+    "BF16 vs GGUF Q4_K_M quantization may alter token ranking",
+    "Models compared only on same prefix until the first token mismatch",
+    "Single prompt is not complete production/generation certification"
+  ],
+  "native_comparison": {
+    "native_source": "build\\lfm3_r8e9_math_native_firstlogits.json",
+    "native_generated_token_ids": [
+      873
+    ],
+    "official_generated_token_ids": [
+      24359
+    ],
+    "common_prefix_token_count": 0,
+    "full_id_match": false,
+    "logit_diff_same_context": [],
+    "note": "Logits at divergence are not comparable after token contexts diverge; BF16 vs Q4 differences are expected."
+  }
+}

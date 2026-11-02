@@ -58,7 +58,8 @@ def main():
                     default="hi")
     ap.add_argument("--stop-on-eos",action="store_true",
                     help="Stop after token 124900, inclusive; model's chat EOS")
-    ap.add_argument("--native-trace",type=Path,default=Path("build/lfm3_r8e8_native_trace.json"))
+    ap.add_argument("--native-trace",type=Path,default=None,
+                    help="If supplied, a missing native trace is an error, never silently ignored")
     ap.add_argument("--output",type=Path,
         default=Path("docs/audits/2026-11-02-rudy-r8e8-official-bf16-vs-gguf-chat8.json"))
     opts=ap.parse_args()
@@ -77,7 +78,7 @@ def main():
     official=json.loads(ORACLE.read_text(encoding="utf-8"))
     case=next(x for x in official["cases"] if x["name"]==opts.case)
     prompt_ids=case["token_ids"]
-    if not (0<len(prompt_ids]<=512) or (opts.case=="hi" and len(prompt_ids)!=12):
+    if not (0<len(prompt_ids)<=512) or (opts.case=="hi" and len(prompt_ids)!=12):
         raise ValueError("Official Jinja prompt changed; refuse to compare")
     torch.set_num_threads(4)
     began=time.monotonic()
@@ -100,12 +101,17 @@ def main():
                 raise RuntimeError("Invalid official vocabulary logits")
             score,token=logits.max(dim=-1)
             next_id=int(token.item())
+            top_scores,top_ids=torch.topk(logits,min(5,logits.numel()))
             record.append({
                 "step":step,"token_id":next_id,
                 "best_logit":float(score.item()),
                 "logit_0":float(logits[0].item()),
                 "logit_1":float(logits[1].item()),
                 "logit_EOS":float(logits[124900].item()),
+                "top5_ids":[int(v) for v in top_ids.tolist()],
+                "top5_logits":[float(v) for v in top_scores.tolist()],
+                "candidate_logits":{
+                    str(i):float(logits[i].item()) for i in (873,24359,124900)},
             })
             print(f"step={step} official_token_id={next_id} logit={float(score.item()):.7f}",flush=True)
             cache=out.past_key_values
@@ -128,7 +134,9 @@ def main():
                        "Models compared only on same prefix until the first token mismatch",
                        "Single prompt is not complete production/generation certification"],
     }
-    if opts.native_trace.is_file():
+    if opts.native_trace is not None:
+        if not opts.native_trace.is_file():
+            raise FileNotFoundError(f"Required native trace absent: {opts.native_trace}")
         nat=json.loads(opts.native_trace.read_text(encoding="utf-8"))
         if nat["prompt_token_ids"]!=prompt_ids:
             raise ValueError("Native prompt tokenizer does not exactly match official Jinja IDs")
@@ -148,6 +156,22 @@ def main():
                 abs(float(nd[i])-float(record[i]["best_logit"])) for i in range(common)],
             "note":"Logits at divergence are not comparable after token contexts diverge; BF16 vs Q4 differences are expected.",
         }
+        probe=nat.get("native_first_step_probe")
+        if probe and record:
+            official_first=record[0].get("candidate_logits",{})
+            if all(k in probe and k in official_first for k in ("873","24359")):
+                official_margin=float(official_first["24359"])-float(official_first["873"])
+                native_margin=float(probe["24359"])-float(probe["873"])
+                output["native_comparison"]["first_step_candidate_ranking"]={
+                    "ids":[873,24359],
+                    "official_logits":{k:official_first[k] for k in ("873","24359")},
+                    "native_logits":{k:probe[k] for k in ("873","24359")},
+                    "bf16_margin_24359_minus_873":official_margin,
+                    "native_margin_24359_minus_873":native_margin,
+                    "margin_shift":native_margin-official_margin,
+                    "rank_flip":(official_margin*native_margin<0),
+                    "interpretation":"Rank reversal is consistent with GGUF quantization, not proof of sole cause.",
+                }
         print("COMMON_PREFIX",common,"of",len(record),flush=True)
     opts.output.parent.mkdir(parents=True,exist_ok=True)
     opts.output.write_text(json.dumps(output,indent=2)+"\n",encoding="utf-8")

@@ -27,12 +27,30 @@ void testNativeLFM3OfficialTraceSuite(void) {
     if (!output || !output[0])
         output="build/lfm3_r8e8_native_trace.json";
 
+    const char* case_name=getenv("RUDY_LFM3_OFFICIAL_TRACE_CASE");
+    if (!case_name || !case_name[0]) case_name="hi";
+    const char* system_text=NULL;
+    const char* user_text="Hi";
+    bool thinking=false;
+    if(strcmp(case_name,"math_id")==0)
+        user_text="Berapa hasil 12 dikali 7?";
+    else if(strcmp(case_name,"utf8_system")==0) {
+        system_text="Jawab singkat, gunakan bahasa Indonesia.";
+        user_text="Apa kabar? 😊";
+    } else if(strcmp(case_name,"system_halo")==0) {
+        system_text="You are helpful.";
+        user_text="Halo!";
+        thinking=true;
+    } else
+        assert(strcmp(case_name,"hi")==0 && "Unknown reference Jinja case");
     const char* count_env=getenv("RUDY_LFM3_OFFICIAL_TRACE_TOKENS");
-    const uint32_t max_new=count_env && strcmp(count_env,"32")==0 ? 32u : 8u;
+    const uint32_t max_new=count_env && strcmp(count_env,"32")==0 ? 32u :
+        count_env && strcmp(count_env,"1")==0 ? 1u : 8u;
     const char* eos_env=getenv("RUDY_LFM3_OFFICIAL_TRACE_STOP_ON_EOS");
     const bool stop_eos=eos_env && strcmp(eos_env,"1")==0;
-    if (count_env && strcmp(count_env,"8")!=0 && strcmp(count_env,"32")!=0) {
-        fprintf(stderr,"invalid token-count (8 or 32 only)\n");
+    if (count_env && strcmp(count_env,"1")!=0 &&
+        strcmp(count_env,"8")!=0 && strcmp(count_env,"32")!=0) {
+        fprintf(stderr,"invalid token-count (1, 8 or 32 only)\n");
         assert(0);
     }
     assert(access(model_path,0)==0 && "True source GGUF required for parity");
@@ -48,8 +66,9 @@ void testNativeLFM3OfficialTraceSuite(void) {
     uint64_t prompt[512]={0};
     size_t prompt_count=0;
     assert(rudy_lfm3_chat_encode_user_prompt(
-        tokenizer,NULL,"Hi",false,prompt,512,&prompt_count));
-    assert(prompt_count==12);
+        tokenizer,system_text,user_text,thinking,prompt,512,&prompt_count));
+    assert(prompt_count>0 && prompt_count<64);
+    if(strcmp(case_name,"hi")==0) assert(prompt_count==12);
     uint64_t token_ids[32]={0};
     float logits[32]={0};
     size_t count=0;
@@ -59,11 +78,27 @@ void testNativeLFM3OfficialTraceSuite(void) {
     assert(count>=1 && count<=max_new);
     if(!stop_eos) assert(count==max_new);
     if(stop_eos && count<max_new) assert(token_ids[count-1]==124900);
+    /* Optional exact same-prefix logit comparison to upstream BF16:
+     * re-evaluate prompt without generated tokens. Quantization may change
+     * argmax, but candidate scores must refer to the identical context. */
+    const char* diagnostic=getenv("RUDY_LFM3_OFFICIAL_TRACE_DIAGNOSE");
+    const bool diagnose=diagnostic && strcmp(diagnostic,"1")==0;
+    float native_probes[3]={0};
+    if(diagnose) {
+        assert(rudy_lfm3_forward_session_reset(session));
+        float hidden[RUDY_LFM3_EMBEDDING_DIM];
+        float normed[RUDY_LFM3_EMBEDDING_DIM];
+        for(size_t i=0;i<prompt_count;++i)
+            assert(rudy_lfm3_forward_token(session,prompt[i],hidden,normed,NULL));
+        assert(rudy_native_compute_logit(&model->base,normed,873,&native_probes[0]));
+        assert(rudy_native_compute_logit(&model->base,normed,24359,&native_probes[1]));
+        assert(rudy_native_compute_logit(&model->base,normed,124900,&native_probes[2]));
+    }
     FILE* f=fopen(output,"wb");
     assert(f && "Cannot write private research output");
     fprintf(f,"{\n  \"engine\":\"Rudy native GGUF Q4_K_M\",\n");
-    fprintf(f,"  \"case\":\"hi\",\n  \"thinking\":false,\n  \"stop_on_eos\":%s,\n  \"prompt_token_ids\":[",
-            stop_eos?"true":"false");
+    fprintf(f,"  \"case\":\"%s\",\n  \"thinking\":%s,\n  \"stop_on_eos\":%s,\n  \"prompt_token_ids\":[",
+            case_name,thinking?"true":"false",stop_eos?"true":"false");
     for(size_t i=0;i<prompt_count;++i)
         fprintf(f,"%s%llu",i?",":"",(unsigned long long)prompt[i]);
     fprintf(f,"],\n  \"generated_token_ids\":[");
@@ -74,7 +109,11 @@ void testNativeLFM3OfficialTraceSuite(void) {
         assert(isfinite(logits[i]));
         fprintf(f,"%s%.9g",i?",":"",(double)logits[i]);
     }
-    fprintf(f,"],\n  \"num_generated\":%zu\n}\n",count);
+    fprintf(f,"],\n  \"num_generated\":%zu",count);
+    if(diagnose) fprintf(f,
+        ",\n  \"native_first_step_probe\":{\"873\":%.9g,\"24359\":%.9g,\"124900\":%.9g}",
+        (double)native_probes[0],(double)native_probes[1],(double)native_probes[2]);
+    fprintf(f,"\n}\n");
     assert(!ferror(f));
     assert(fclose(f)==0);
     printf("[PASS] native GGUF full 24-layer %zu-token trace saved: %s\n",count,output);

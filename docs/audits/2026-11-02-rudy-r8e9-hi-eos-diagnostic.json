@@ -1,0 +1,47 @@
+{
+  "source": "R8-E9 comparison of previously recorded actual LiquidAI BF16 and native Rudy GGUF traces",
+  "case": "hi",
+  "prompt_ids_identical": true,
+  "prompt_token_count": 12,
+  "official_token_ids": [
+    35808,
+    9,
+    1712,
+    510,
+    358,
+    1300,
+    509,
+    3507,
+    39,
+    124900
+  ],
+  "native_token_ids": [
+    35808,
+    9,
+    1712,
+    510,
+    358,
+    1300,
+    509,
+    3507,
+    39,
+    124900
+  ],
+  "common_prefix_token_count": 10,
+  "full_token_id_match": true,
+  "same_context_best_logit_absolute_differences": [
+    0.7970809999999986,
+    0.9158401000000005,
+    0.000415799999998967,
+    0.11551860000000147,
+    0.2130699000000007,
+    1.158849700000001,
+    0.5543784999999986,
+    0.36127850000000095,
+    0.3508014999999993,
+    0.9887543000000001
+  ],
+  "different_precision_not_equivalent_logits": true,
+  "official_checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "limits": "A rank reversal is consistent with quantization; do not attribute sole cause without independent full-layer BF16/GGUF activation audit."
+}
