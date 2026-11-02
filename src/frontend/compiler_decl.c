@@ -687,6 +687,13 @@ void classDeclaration(void) {
         }
     }
 
+    /* The class object is already at the top of the VM stack. Unlike Rudy
+       .rdy classes, Python classes without an explicit base must inherit
+       from the real builtin object root, including in __mro__. */
+    if (baseCount == 0 && current->strictPython) {
+        emitBytes(OP_INHERIT, 0);
+    }
+
     namedVariable(className, false);
     consume(TOKEN_COLON, "Expected ':' after class declaration.");
 

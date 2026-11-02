@@ -636,6 +636,26 @@ bool vmExecuteCallVarargs(int posArgCount) {
 static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount) {
     const char* fnName = nat->name ? objStringChars(nat->name) : "";
 
+    if (strcmp(fnName, "zip") == 0) {
+        /* CPython zip() accepts only one keyword: strict. Do not flatten
+           arbitrary kw values into unnamed positional iterables. */
+        bool strict = false;
+        for (int i = 0; i < kwDict->capacity; ++i) {
+            DictEntry* e = &kwDict->entries[i];
+            if (!e->isOccupied || e->isTombstone) continue;
+            if (!IS_STRING(e->key) || strcmp(AS_CSTRING(e->key), "strict") != 0) {
+                runtimeError("TypeError: zip() got an unexpected keyword argument");
+                return false;
+            }
+            strict = isTruthy(e->value);
+        }
+        if (!callValue(OBJ_VAL(nat), posArgCount)) return false;
+        if (!vm.exceptionRaised && IS_ITERATOR(peek(0))) {
+            AS_ITERATOR(peek(0))->ordinal = strict ? 1 : 0;
+        }
+        return true;
+    }
+
     if (strcmp(fnName, "sorted") == 0) {
         Value slots[3]={NONE_VAL,NONE_VAL,BOOL_VAL(false)};
         bool filled[3]={false,false,false};

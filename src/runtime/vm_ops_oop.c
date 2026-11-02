@@ -559,10 +559,31 @@ bool vmExecuteInherit(uint8_t baseCount) {
         subclass->baseCount = baseCount;
         subclass->superclass = newBases[0];
     } else {
-        // Inherit from Object implicitly if needed, but currently Ruby doesn't force an Object base class
-        subclass->baseCount = 0;
-        subclass->bases = NULL;
-        subclass->superclass = NULL;
+        /* Strict Python classes inherit the stable root object by default.
+           Preserve legacy .rdy classes' no-implicit-base behavior. */
+        bool pythonMode = vm.frameCount > 0 &&
+            vm.frames[vm.frameCount - 1].closure != NULL &&
+            vm.frames[vm.frameCount - 1].closure->function->isPythonDialect;
+        if (pythonMode) {
+            ObjString* rootName = copyString("object", 6);
+            push(OBJ_VAL(rootName));
+            Value root = NONE_VAL;
+            bool found = tableGet(&vm.globals, rootName, &root);
+            pop();
+            if (!found || !IS_CLASS(root)) {
+                runtimeError("RuntimeError: Python base class object is unavailable.");
+                return false;
+            }
+            ObjClass** newBases = ALLOCATE(ObjClass*, 1);
+            newBases[0] = AS_CLASS(root);
+            subclass->bases = newBases;
+            subclass->baseCount = 1;
+            subclass->superclass = AS_CLASS(root);
+        } else {
+            subclass->baseCount = 0;
+            subclass->bases = NULL;
+            subclass->superclass = NULL;
+        }
     }
     
     if (!calculateMRO(subclass)) return false;

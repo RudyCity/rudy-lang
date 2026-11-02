@@ -394,6 +394,33 @@ static bool nativeIteratorRead(ObjIterator* iterator, Value* out) {
         for (int i = 0; i < n; ++i) {
             Value value;
             if (!nativeIteratorReadValue(iterator->sources.values[i], &value)) {
+                if (vm.exceptionRaised) {
+                    /* An exception may already have unwound the VM operand
+                       stack into the caller's try handler. Do not pop a
+                       stale rooted tuple after this point. */
+                    return false;
+                }
+                if (iterator->ordinal != 0) {
+                    if (i != 0) {
+                        pop();
+                        runtimeError("ValueError: zip() argument %d is shorter than argument 1", i + 1);
+                        return false;
+                    }
+                    /* zip(strict=True) tests remaining sources when the
+                       first one is exhausted. Detect longer iterables, while
+                       propagating errors thrown by any source iterator. */
+                    for (int j = 1; j < n; ++j) {
+                        Value surplus;
+                        if (nativeIteratorReadValue(iterator->sources.values[j], &surplus)) {
+                            pop();
+                            runtimeError("ValueError: zip() argument %d is longer than argument 1", j + 1);
+                            return false;
+                        }
+                        if (vm.exceptionRaised) {
+                            return false;
+                        }
+                    }
+                }
                 iterator->completed = true;
                 pop();
                 return false;
@@ -422,6 +449,12 @@ static bool nativeIteratorRead(ObjIterator* iterator, Value* out) {
     }
     if (IS_DICT(source)) {
         ObjDict* dict = AS_DICT(source);
+        /* CPython dict iterators capture the initial dictionary size. A
+           changed size is a RuntimeError, not exhaustion or another key. */
+        if ((int64_t)dict->count != iterator->ordinal) {
+            runtimeError("RuntimeError: dictionary changed size during iteration");
+            return false;
+        }
         while (iterator->cursor < dict->capacity) {
             int idx = (int)iterator->cursor++;
             if (dict->entries[idx].isOccupied && !dict->entries[idx].isTombstone) {
@@ -433,6 +466,10 @@ static bool nativeIteratorRead(ObjIterator* iterator, Value* out) {
     }
     if (IS_SET(source)) {
         ObjSet* set = AS_SET(source);
+        if ((int64_t)set->count != iterator->ordinal) {
+            runtimeError("RuntimeError: Set changed size during iteration");
+            return false;
+        }
         while (iterator->cursor < set->capacity) {
             int idx = (int)iterator->cursor++;
             if (set->entries[idx].isOccupied && !set->entries[idx].isTombstone) {
@@ -929,6 +966,10 @@ static Value builtinIter(int argc, Value* args) {
         ObjIterator* it = newIterator(RUDY_ITER_COLLECTION);
         push(OBJ_VAL(it));
         writeValueArray(&it->sources, v);
+        /* ordinal is only used by RUDY_ITER_ENUMERATE outside collection
+           mode, so reuse it to capture the expected collection size. */
+        if (IS_DICT(v)) it->ordinal = AS_DICT(v)->count;
+        else if (IS_SET(v)) it->ordinal = AS_SET(v)->count;
         pop();
         return OBJ_VAL(it);
     }
@@ -1056,6 +1097,11 @@ Value builtinList(int argCount, Value* args) {
                 gcProtectTemp(item);
                 listAppend(list, item);
                 gcPopTemps(1);
+            }
+            if (vm.exceptionRaised) {
+                /* The error handler has already restored the operand stack;
+                   do not pop the previously rooted output list. */
+                return NONE_VAL;
             }
         } else if (IS_GENERATOR(v)) {
             ObjGenerator* gen = AS_GENERATOR(v);
@@ -1886,6 +1932,16 @@ static Value builtinMemoryview(int argCount, Value* args) {
 }
 
 void registerBuiltinCore(void) {
+    /* Stable root class required for Python MRO and explicit inheritance.
+       Keep it in globals so GC traces it through the VM lifetime.
+       Rudy .rdy subclasses retain their historical default behavior. */
+    ObjString* rootName = copyString("object", 6);
+    push(OBJ_VAL(rootName));
+    ObjClass* root = newClass(rootName);
+    push(OBJ_VAL(root));
+    tableSet(&vm.globals, rootName, OBJ_VAL(root));
+    pop();
+    pop();
     defineNativeInTable(&vm.globals, "print", builtinPrint, -1);
     defineNativeInTable(&vm.globals, "input", builtinInput, -1);
     defineNativeInTable(&vm.globals, "len", builtinLen, 1);
