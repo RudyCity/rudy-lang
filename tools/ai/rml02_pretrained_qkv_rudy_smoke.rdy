@@ -1,0 +1,32 @@
+# RML-02 REAL Q15 Wqkv pretrained F32 projection loaded by Native Rudy.
+# Tiny numerical-training fixture only, NOT 22-layer ModernBERT training.
+import torch
+import safetensors
+nn = torch.nn
+data = safetensors.load("build/rudy_mmbert_lora/rml02_pretrained_qkv_fixture.local.safetensors")
+x = data["rml02.synthetic.x"]
+oracle = data["rml02.synthetic.pytorch_forward"]
+target = data["rml02.synthetic.target"]
+layer = nn.LoRALinear(384, 1152, 8, 16.0, False)
+layer["weight"] = data["rml02.pretrained.Wqkv_transposed"]
+mse = nn.MSELoss()
+out = layer(x)
+reference_error = mse(out, oracle).item()
+print("RML02_NATIVE_PRETRAINED_ORACLE_MSE", reference_error)
+assert reference_error < 0.00000001, "Rudy real pretrained tensor load/linear parity failed"
+opt = torch.optim.AdamW(layer["parameters"], 0.01, 0.0)
+initial = mse(out, target).item()
+for step in range(6):
+    opt.zero_grad()
+    prediction = layer(x)
+    loss = mse(prediction, target)
+    loss.backward()
+    assert layer["lora_B"].grad() != None, "No gradient for pretrained LoRA B"
+    opt.step()
+final_prediction = layer(x)
+final_loss = mse(final_prediction, target).item()
+print("RML02_NATIVE_QKV_LOSS_INITIAL",initial)
+print("RML02_NATIVE_QKV_LOSS_FINAL",final_loss)
+assert final_loss < initial, "Native pretrained LoRA optimizer did not decrease loss"
+assert mse(layer["weight"],data["rml02.pretrained.Wqkv_transposed"]).item() == 0.0, "Frozen pretrained weights mutated"
+print("RML02_NATIVE_PRETRAINED_QKV_TRAIN_PASS")

@@ -1,0 +1,345 @@
+# RML02 1-token native Rudy 22-layer checkpoint-matched forward.
+# Exactly ONE token; no real multi-token attention, no training, no model quality claims.
+import torch
+import safetensors
+nn = torch.nn
+d = safetensors.load('build/rudy_mmbert_lora/rml02_one_token_22layers.local.safetensors')
+h = d['forward.embeddings']
+gelu = nn.GELU()
+mse = nn.MSELoss()
+print('RML02_NATIVE_22_LAYER_ONE_TOKEN_BEGIN')
+normed = h
+v = normed @ d["layer0.Wv"]
+attout = v @ d["layer0.Wattout"]
+h = h + attout
+mlpnorm0 = nn.LayerNorm(384, 0.00001)
+mlpnorm0["weight"] = d["layer0.mlpnorm"]
+mn = mlpnorm0(h)
+ip = mn @ d["layer0.Win"]
+gate = mn @ d["layer0.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer0.Wmlpout"])
+err = mse(h,d["forward.layer0"]).item()
+print("RML02_1TOKEN_LAYER_0_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 0 mismatch"
+attnorm1 = nn.LayerNorm(384, 0.00001)
+attnorm1["weight"] = d["layer1.attnorm"]
+normed = attnorm1(h)
+v = normed @ d["layer1.Wv"]
+attout = v @ d["layer1.Wattout"]
+h = h + attout
+mlpnorm1 = nn.LayerNorm(384, 0.00001)
+mlpnorm1["weight"] = d["layer1.mlpnorm"]
+mn = mlpnorm1(h)
+ip = mn @ d["layer1.Win"]
+gate = mn @ d["layer1.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer1.Wmlpout"])
+err = mse(h,d["forward.layer1"]).item()
+print("RML02_1TOKEN_LAYER_1_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 1 mismatch"
+attnorm2 = nn.LayerNorm(384, 0.00001)
+attnorm2["weight"] = d["layer2.attnorm"]
+normed = attnorm2(h)
+v = normed @ d["layer2.Wv"]
+attout = v @ d["layer2.Wattout"]
+h = h + attout
+mlpnorm2 = nn.LayerNorm(384, 0.00001)
+mlpnorm2["weight"] = d["layer2.mlpnorm"]
+mn = mlpnorm2(h)
+ip = mn @ d["layer2.Win"]
+gate = mn @ d["layer2.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer2.Wmlpout"])
+err = mse(h,d["forward.layer2"]).item()
+print("RML02_1TOKEN_LAYER_2_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 2 mismatch"
+attnorm3 = nn.LayerNorm(384, 0.00001)
+attnorm3["weight"] = d["layer3.attnorm"]
+normed = attnorm3(h)
+v = normed @ d["layer3.Wv"]
+attout = v @ d["layer3.Wattout"]
+h = h + attout
+mlpnorm3 = nn.LayerNorm(384, 0.00001)
+mlpnorm3["weight"] = d["layer3.mlpnorm"]
+mn = mlpnorm3(h)
+ip = mn @ d["layer3.Win"]
+gate = mn @ d["layer3.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer3.Wmlpout"])
+err = mse(h,d["forward.layer3"]).item()
+print("RML02_1TOKEN_LAYER_3_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 3 mismatch"
+attnorm4 = nn.LayerNorm(384, 0.00001)
+attnorm4["weight"] = d["layer4.attnorm"]
+normed = attnorm4(h)
+v = normed @ d["layer4.Wv"]
+attout = v @ d["layer4.Wattout"]
+h = h + attout
+mlpnorm4 = nn.LayerNorm(384, 0.00001)
+mlpnorm4["weight"] = d["layer4.mlpnorm"]
+mn = mlpnorm4(h)
+ip = mn @ d["layer4.Win"]
+gate = mn @ d["layer4.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer4.Wmlpout"])
+err = mse(h,d["forward.layer4"]).item()
+print("RML02_1TOKEN_LAYER_4_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 4 mismatch"
+attnorm5 = nn.LayerNorm(384, 0.00001)
+attnorm5["weight"] = d["layer5.attnorm"]
+normed = attnorm5(h)
+v = normed @ d["layer5.Wv"]
+attout = v @ d["layer5.Wattout"]
+h = h + attout
+mlpnorm5 = nn.LayerNorm(384, 0.00001)
+mlpnorm5["weight"] = d["layer5.mlpnorm"]
+mn = mlpnorm5(h)
+ip = mn @ d["layer5.Win"]
+gate = mn @ d["layer5.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer5.Wmlpout"])
+err = mse(h,d["forward.layer5"]).item()
+print("RML02_1TOKEN_LAYER_5_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 5 mismatch"
+attnorm6 = nn.LayerNorm(384, 0.00001)
+attnorm6["weight"] = d["layer6.attnorm"]
+normed = attnorm6(h)
+v = normed @ d["layer6.Wv"]
+attout = v @ d["layer6.Wattout"]
+h = h + attout
+mlpnorm6 = nn.LayerNorm(384, 0.00001)
+mlpnorm6["weight"] = d["layer6.mlpnorm"]
+mn = mlpnorm6(h)
+ip = mn @ d["layer6.Win"]
+gate = mn @ d["layer6.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer6.Wmlpout"])
+err = mse(h,d["forward.layer6"]).item()
+print("RML02_1TOKEN_LAYER_6_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 6 mismatch"
+attnorm7 = nn.LayerNorm(384, 0.00001)
+attnorm7["weight"] = d["layer7.attnorm"]
+normed = attnorm7(h)
+v = normed @ d["layer7.Wv"]
+attout = v @ d["layer7.Wattout"]
+h = h + attout
+mlpnorm7 = nn.LayerNorm(384, 0.00001)
+mlpnorm7["weight"] = d["layer7.mlpnorm"]
+mn = mlpnorm7(h)
+ip = mn @ d["layer7.Win"]
+gate = mn @ d["layer7.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer7.Wmlpout"])
+err = mse(h,d["forward.layer7"]).item()
+print("RML02_1TOKEN_LAYER_7_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 7 mismatch"
+attnorm8 = nn.LayerNorm(384, 0.00001)
+attnorm8["weight"] = d["layer8.attnorm"]
+normed = attnorm8(h)
+v = normed @ d["layer8.Wv"]
+attout = v @ d["layer8.Wattout"]
+h = h + attout
+mlpnorm8 = nn.LayerNorm(384, 0.00001)
+mlpnorm8["weight"] = d["layer8.mlpnorm"]
+mn = mlpnorm8(h)
+ip = mn @ d["layer8.Win"]
+gate = mn @ d["layer8.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer8.Wmlpout"])
+err = mse(h,d["forward.layer8"]).item()
+print("RML02_1TOKEN_LAYER_8_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 8 mismatch"
+attnorm9 = nn.LayerNorm(384, 0.00001)
+attnorm9["weight"] = d["layer9.attnorm"]
+normed = attnorm9(h)
+v = normed @ d["layer9.Wv"]
+attout = v @ d["layer9.Wattout"]
+h = h + attout
+mlpnorm9 = nn.LayerNorm(384, 0.00001)
+mlpnorm9["weight"] = d["layer9.mlpnorm"]
+mn = mlpnorm9(h)
+ip = mn @ d["layer9.Win"]
+gate = mn @ d["layer9.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer9.Wmlpout"])
+err = mse(h,d["forward.layer9"]).item()
+print("RML02_1TOKEN_LAYER_9_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 9 mismatch"
+attnorm10 = nn.LayerNorm(384, 0.00001)
+attnorm10["weight"] = d["layer10.attnorm"]
+normed = attnorm10(h)
+v = normed @ d["layer10.Wv"]
+attout = v @ d["layer10.Wattout"]
+h = h + attout
+mlpnorm10 = nn.LayerNorm(384, 0.00001)
+mlpnorm10["weight"] = d["layer10.mlpnorm"]
+mn = mlpnorm10(h)
+ip = mn @ d["layer10.Win"]
+gate = mn @ d["layer10.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer10.Wmlpout"])
+err = mse(h,d["forward.layer10"]).item()
+print("RML02_1TOKEN_LAYER_10_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 10 mismatch"
+attnorm11 = nn.LayerNorm(384, 0.00001)
+attnorm11["weight"] = d["layer11.attnorm"]
+normed = attnorm11(h)
+v = normed @ d["layer11.Wv"]
+attout = v @ d["layer11.Wattout"]
+h = h + attout
+mlpnorm11 = nn.LayerNorm(384, 0.00001)
+mlpnorm11["weight"] = d["layer11.mlpnorm"]
+mn = mlpnorm11(h)
+ip = mn @ d["layer11.Win"]
+gate = mn @ d["layer11.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer11.Wmlpout"])
+err = mse(h,d["forward.layer11"]).item()
+print("RML02_1TOKEN_LAYER_11_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 11 mismatch"
+attnorm12 = nn.LayerNorm(384, 0.00001)
+attnorm12["weight"] = d["layer12.attnorm"]
+normed = attnorm12(h)
+v = normed @ d["layer12.Wv"]
+attout = v @ d["layer12.Wattout"]
+h = h + attout
+mlpnorm12 = nn.LayerNorm(384, 0.00001)
+mlpnorm12["weight"] = d["layer12.mlpnorm"]
+mn = mlpnorm12(h)
+ip = mn @ d["layer12.Win"]
+gate = mn @ d["layer12.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer12.Wmlpout"])
+err = mse(h,d["forward.layer12"]).item()
+print("RML02_1TOKEN_LAYER_12_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 12 mismatch"
+attnorm13 = nn.LayerNorm(384, 0.00001)
+attnorm13["weight"] = d["layer13.attnorm"]
+normed = attnorm13(h)
+v = normed @ d["layer13.Wv"]
+attout = v @ d["layer13.Wattout"]
+h = h + attout
+mlpnorm13 = nn.LayerNorm(384, 0.00001)
+mlpnorm13["weight"] = d["layer13.mlpnorm"]
+mn = mlpnorm13(h)
+ip = mn @ d["layer13.Win"]
+gate = mn @ d["layer13.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer13.Wmlpout"])
+err = mse(h,d["forward.layer13"]).item()
+print("RML02_1TOKEN_LAYER_13_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 13 mismatch"
+attnorm14 = nn.LayerNorm(384, 0.00001)
+attnorm14["weight"] = d["layer14.attnorm"]
+normed = attnorm14(h)
+v = normed @ d["layer14.Wv"]
+attout = v @ d["layer14.Wattout"]
+h = h + attout
+mlpnorm14 = nn.LayerNorm(384, 0.00001)
+mlpnorm14["weight"] = d["layer14.mlpnorm"]
+mn = mlpnorm14(h)
+ip = mn @ d["layer14.Win"]
+gate = mn @ d["layer14.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer14.Wmlpout"])
+err = mse(h,d["forward.layer14"]).item()
+print("RML02_1TOKEN_LAYER_14_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 14 mismatch"
+attnorm15 = nn.LayerNorm(384, 0.00001)
+attnorm15["weight"] = d["layer15.attnorm"]
+normed = attnorm15(h)
+v = normed @ d["layer15.Wv"]
+attout = v @ d["layer15.Wattout"]
+h = h + attout
+mlpnorm15 = nn.LayerNorm(384, 0.00001)
+mlpnorm15["weight"] = d["layer15.mlpnorm"]
+mn = mlpnorm15(h)
+ip = mn @ d["layer15.Win"]
+gate = mn @ d["layer15.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer15.Wmlpout"])
+err = mse(h,d["forward.layer15"]).item()
+print("RML02_1TOKEN_LAYER_15_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 15 mismatch"
+attnorm16 = nn.LayerNorm(384, 0.00001)
+attnorm16["weight"] = d["layer16.attnorm"]
+normed = attnorm16(h)
+v = normed @ d["layer16.Wv"]
+attout = v @ d["layer16.Wattout"]
+h = h + attout
+mlpnorm16 = nn.LayerNorm(384, 0.00001)
+mlpnorm16["weight"] = d["layer16.mlpnorm"]
+mn = mlpnorm16(h)
+ip = mn @ d["layer16.Win"]
+gate = mn @ d["layer16.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer16.Wmlpout"])
+err = mse(h,d["forward.layer16"]).item()
+print("RML02_1TOKEN_LAYER_16_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 16 mismatch"
+attnorm17 = nn.LayerNorm(384, 0.00001)
+attnorm17["weight"] = d["layer17.attnorm"]
+normed = attnorm17(h)
+v = normed @ d["layer17.Wv"]
+attout = v @ d["layer17.Wattout"]
+h = h + attout
+mlpnorm17 = nn.LayerNorm(384, 0.00001)
+mlpnorm17["weight"] = d["layer17.mlpnorm"]
+mn = mlpnorm17(h)
+ip = mn @ d["layer17.Win"]
+gate = mn @ d["layer17.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer17.Wmlpout"])
+err = mse(h,d["forward.layer17"]).item()
+print("RML02_1TOKEN_LAYER_17_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 17 mismatch"
+attnorm18 = nn.LayerNorm(384, 0.00001)
+attnorm18["weight"] = d["layer18.attnorm"]
+normed = attnorm18(h)
+v = normed @ d["layer18.Wv"]
+attout = v @ d["layer18.Wattout"]
+h = h + attout
+mlpnorm18 = nn.LayerNorm(384, 0.00001)
+mlpnorm18["weight"] = d["layer18.mlpnorm"]
+mn = mlpnorm18(h)
+ip = mn @ d["layer18.Win"]
+gate = mn @ d["layer18.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer18.Wmlpout"])
+err = mse(h,d["forward.layer18"]).item()
+print("RML02_1TOKEN_LAYER_18_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 18 mismatch"
+attnorm19 = nn.LayerNorm(384, 0.00001)
+attnorm19["weight"] = d["layer19.attnorm"]
+normed = attnorm19(h)
+v = normed @ d["layer19.Wv"]
+attout = v @ d["layer19.Wattout"]
+h = h + attout
+mlpnorm19 = nn.LayerNorm(384, 0.00001)
+mlpnorm19["weight"] = d["layer19.mlpnorm"]
+mn = mlpnorm19(h)
+ip = mn @ d["layer19.Win"]
+gate = mn @ d["layer19.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer19.Wmlpout"])
+err = mse(h,d["forward.layer19"]).item()
+print("RML02_1TOKEN_LAYER_19_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 19 mismatch"
+attnorm20 = nn.LayerNorm(384, 0.00001)
+attnorm20["weight"] = d["layer20.attnorm"]
+normed = attnorm20(h)
+v = normed @ d["layer20.Wv"]
+attout = v @ d["layer20.Wattout"]
+h = h + attout
+mlpnorm20 = nn.LayerNorm(384, 0.00001)
+mlpnorm20["weight"] = d["layer20.mlpnorm"]
+mn = mlpnorm20(h)
+ip = mn @ d["layer20.Win"]
+gate = mn @ d["layer20.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer20.Wmlpout"])
+err = mse(h,d["forward.layer20"]).item()
+print("RML02_1TOKEN_LAYER_20_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 20 mismatch"
+attnorm21 = nn.LayerNorm(384, 0.00001)
+attnorm21["weight"] = d["layer21.attnorm"]
+normed = attnorm21(h)
+v = normed @ d["layer21.Wv"]
+attout = v @ d["layer21.Wattout"]
+h = h + attout
+mlpnorm21 = nn.LayerNorm(384, 0.00001)
+mlpnorm21["weight"] = d["layer21.mlpnorm"]
+mn = mlpnorm21(h)
+ip = mn @ d["layer21.Win"]
+gate = mn @ d["layer21.Wgate"]
+h = h + ((gelu(ip) * gate) @ d["layer21.Wmlpout"])
+err = mse(h,d["forward.layer21"]).item()
+print("RML02_1TOKEN_LAYER_21_MSE",err)
+assert err < 0.001, "Rudy original mmBERT 1token layer 21 mismatch"
+finalnorm = nn.LayerNorm(384,0.00001)
+finalnorm['weight'] = d['forward.final_norm_weight']
+h = finalnorm(h)
+finalerr=mse(h,d['forward.final']).item()
+print('RML02_1TOKEN_FINAL_MSE',finalerr)
+assert finalerr<0.001, 'Final 22-layer pretrained state parity failed'
+print('RML02_NATIVE_22_LAYER_1TOKEN_FORWARD_PASS')

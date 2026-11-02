@@ -1,0 +1,31 @@
+# RML-02 Native Rudy LoRALinear autograd shape and optimizer smoke
+# IMPORTANT: this runs random-shaped projections in Rudy C11 runtime;
+# it does NOT load the pretrained mmBERT encoder or claim quality parity.
+import torch
+
+nn = torch.nn
+optim = torch.optim
+r = 8
+alpha = 16.0
+h = 384
+qkv = nn.LoRALinear(h, h * 3, r, alpha, False)
+wo = nn.LoRALinear(h, h, r, alpha, False)
+x = torch.randn([2, h])
+target_qkv = torch.randn([2, h * 3])
+target_wo = torch.randn([2, h])
+mse = nn.MSELoss()
+params = qkv["parameters"] + wo["parameters"]
+optimizer = optim.AdamW(params, 0.0001, 0.01)
+print("RML02_NATIVE_RUDY_BEGIN")
+a = qkv(x)
+b = wo(x)
+assert a.shape[0] == 2 and a.shape[1] == 1152, "QKV wrong dimensions"
+assert b.shape[0] == 2 and b.shape[1] == 384, "Wo wrong dimensions"
+loss = mse(a, target_qkv) + mse(b, target_wo)
+assert loss.item() > 0, "nonpositive smoke loss"
+optimizer.zero_grad()
+loss.backward()
+assert qkv["lora_B"].grad() != None, "No gradient to QKV LoRA B"
+assert wo["lora_B"].grad() != None, "No gradient to Wo LoRA B"
+optimizer.step()
+print("RML02_NATIVE_RUDY_SHAPE_AND_BACKWARD_PASS")

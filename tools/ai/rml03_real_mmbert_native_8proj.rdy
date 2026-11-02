@@ -1,0 +1,82 @@
+# RML-03 FULL 8 genuine pretrained mmBERT attention LoRA projections.
+# Native Rudy only. This does NOT run the full 22-layer encoder.
+import torch
+import safetensors
+import random
+random.seed(2011)
+nn = torch.nn
+data = safetensors.load('build/rudy_mmbert_lora/rml03_real_8proj.local.safetensors')
+x = data['probe.x']
+mse = nn.MSELoss()
+l18wqkv = nn.LoRALinear(384, 1152, 8, 16.0, False)
+l18wqkv["weight"] = data["layer18.Wqkv.weight"]
+assert mse(l18wqkv(x), data["layer18.Wqkv.oracle"]).item() < 0.00000001, "oracle parity layer18.Wqkv failed"
+l18wo = nn.LoRALinear(384, 384, 8, 16.0, False)
+l18wo["weight"] = data["layer18.Wo.weight"]
+assert mse(l18wo(x), data["layer18.Wo.oracle"]).item() < 0.00000001, "oracle parity layer18.Wo failed"
+l19wqkv = nn.LoRALinear(384, 1152, 8, 16.0, False)
+l19wqkv["weight"] = data["layer19.Wqkv.weight"]
+assert mse(l19wqkv(x), data["layer19.Wqkv.oracle"]).item() < 0.00000001, "oracle parity layer19.Wqkv failed"
+l19wo = nn.LoRALinear(384, 384, 8, 16.0, False)
+l19wo["weight"] = data["layer19.Wo.weight"]
+assert mse(l19wo(x), data["layer19.Wo.oracle"]).item() < 0.00000001, "oracle parity layer19.Wo failed"
+l20wqkv = nn.LoRALinear(384, 1152, 8, 16.0, False)
+l20wqkv["weight"] = data["layer20.Wqkv.weight"]
+assert mse(l20wqkv(x), data["layer20.Wqkv.oracle"]).item() < 0.00000001, "oracle parity layer20.Wqkv failed"
+l20wo = nn.LoRALinear(384, 384, 8, 16.0, False)
+l20wo["weight"] = data["layer20.Wo.weight"]
+assert mse(l20wo(x), data["layer20.Wo.oracle"]).item() < 0.00000001, "oracle parity layer20.Wo failed"
+l21wqkv = nn.LoRALinear(384, 1152, 8, 16.0, False)
+l21wqkv["weight"] = data["layer21.Wqkv.weight"]
+assert mse(l21wqkv(x), data["layer21.Wqkv.oracle"]).item() < 0.00000001, "oracle parity layer21.Wqkv failed"
+l21wo = nn.LoRALinear(384, 384, 8, 16.0, False)
+l21wo["weight"] = data["layer21.Wo.weight"]
+assert mse(l21wo(x), data["layer21.Wo.oracle"]).item() < 0.00000001, "oracle parity layer21.Wo failed"
+print('RML03_PRETRAINED_8_OF_8_FORWARD_PARITY_PASS')
+parameters = l18wqkv["parameters"] + l18wo["parameters"] + l19wqkv["parameters"] + l19wo["parameters"] + l20wqkv["parameters"] + l20wo["parameters"] + l21wqkv["parameters"] + l21wo["parameters"]
+optimizer = torch.optim.AdamW(parameters, 0.003, 0.0)
+initial = (mse(l18wqkv(x), data["layer18.Wqkv.target"]) + mse(l18wo(x), data["layer18.Wo.target"]) + mse(l19wqkv(x), data["layer19.Wqkv.target"]) + mse(l19wo(x), data["layer19.Wo.target"]) + mse(l20wqkv(x), data["layer20.Wqkv.target"]) + mse(l20wo(x), data["layer20.Wo.target"]) + mse(l21wqkv(x), data["layer21.Wqkv.target"]) + mse(l21wo(x), data["layer21.Wo.target"])).item()
+for step in range(3):
+    optimizer.zero_grad()
+    loss = mse(l18wqkv(x), data["layer18.Wqkv.target"]) + mse(l18wo(x), data["layer18.Wo.target"]) + mse(l19wqkv(x), data["layer19.Wqkv.target"]) + mse(l19wo(x), data["layer19.Wo.target"]) + mse(l20wqkv(x), data["layer20.Wqkv.target"]) + mse(l20wo(x), data["layer20.Wo.target"]) + mse(l21wqkv(x), data["layer21.Wqkv.target"]) + mse(l21wo(x), data["layer21.Wo.target"])
+    loss.backward()
+    assert l18wqkv["lora_B"].grad() != None, "no gradient layer18.Wqkv"
+    assert l18wo["lora_B"].grad() != None, "no gradient layer18.Wo"
+    assert l19wqkv["lora_B"].grad() != None, "no gradient layer19.Wqkv"
+    assert l19wo["lora_B"].grad() != None, "no gradient layer19.Wo"
+    assert l20wqkv["lora_B"].grad() != None, "no gradient layer20.Wqkv"
+    assert l20wo["lora_B"].grad() != None, "no gradient layer20.Wo"
+    assert l21wqkv["lora_B"].grad() != None, "no gradient layer21.Wqkv"
+    assert l21wo["lora_B"].grad() != None, "no gradient layer21.Wo"
+    optimizer.step()
+after = (mse(l18wqkv(x), data["layer18.Wqkv.target"]) + mse(l18wo(x), data["layer18.Wo.target"]) + mse(l19wqkv(x), data["layer19.Wqkv.target"]) + mse(l19wo(x), data["layer19.Wo.target"]) + mse(l20wqkv(x), data["layer20.Wqkv.target"]) + mse(l20wo(x), data["layer20.Wo.target"]) + mse(l21wqkv(x), data["layer21.Wqkv.target"]) + mse(l21wo(x), data["layer21.Wo.target"])).item()
+print('RML03_8PROJ_LOSS_BEFORE',initial)
+print('RML03_8PROJ_LOSS_AFTER',after)
+assert after < initial, 'no improvement in native 8-projection LoRA'
+assert mse(l18wqkv["weight"],data["layer18.Wqkv.weight"]).item() == 0.0, "base drift layer18.Wqkv"
+assert mse(l18wo["weight"],data["layer18.Wo.weight"]).item() == 0.0, "base drift layer18.Wo"
+assert mse(l19wqkv["weight"],data["layer19.Wqkv.weight"]).item() == 0.0, "base drift layer19.Wqkv"
+assert mse(l19wo["weight"],data["layer19.Wo.weight"]).item() == 0.0, "base drift layer19.Wo"
+assert mse(l20wqkv["weight"],data["layer20.Wqkv.weight"]).item() == 0.0, "base drift layer20.Wqkv"
+assert mse(l20wo["weight"],data["layer20.Wo.weight"]).item() == 0.0, "base drift layer20.Wo"
+assert mse(l21wqkv["weight"],data["layer21.Wqkv.weight"]).item() == 0.0, "base drift layer21.Wqkv"
+assert mse(l21wo["weight"],data["layer21.Wo.weight"]).item() == 0.0, "base drift layer21.Wo"
+adapter={}
+adapter["base_model.model.layers.18.attn.Wqkv.lora_A.weight"] = l18wqkv["lora_A"].transpose()
+adapter["base_model.model.layers.18.attn.Wqkv.lora_B.weight"] = l18wqkv["lora_B"].transpose()
+adapter["base_model.model.layers.18.attn.Wo.lora_A.weight"] = l18wo["lora_A"].transpose()
+adapter["base_model.model.layers.18.attn.Wo.lora_B.weight"] = l18wo["lora_B"].transpose()
+adapter["base_model.model.layers.19.attn.Wqkv.lora_A.weight"] = l19wqkv["lora_A"].transpose()
+adapter["base_model.model.layers.19.attn.Wqkv.lora_B.weight"] = l19wqkv["lora_B"].transpose()
+adapter["base_model.model.layers.19.attn.Wo.lora_A.weight"] = l19wo["lora_A"].transpose()
+adapter["base_model.model.layers.19.attn.Wo.lora_B.weight"] = l19wo["lora_B"].transpose()
+adapter["base_model.model.layers.20.attn.Wqkv.lora_A.weight"] = l20wqkv["lora_A"].transpose()
+adapter["base_model.model.layers.20.attn.Wqkv.lora_B.weight"] = l20wqkv["lora_B"].transpose()
+adapter["base_model.model.layers.20.attn.Wo.lora_A.weight"] = l20wo["lora_A"].transpose()
+adapter["base_model.model.layers.20.attn.Wo.lora_B.weight"] = l20wo["lora_B"].transpose()
+adapter["base_model.model.layers.21.attn.Wqkv.lora_A.weight"] = l21wqkv["lora_A"].transpose()
+adapter["base_model.model.layers.21.attn.Wqkv.lora_B.weight"] = l21wqkv["lora_B"].transpose()
+adapter["base_model.model.layers.21.attn.Wo.lora_A.weight"] = l21wo["lora_A"].transpose()
+adapter["base_model.model.layers.21.attn.Wo.lora_B.weight"] = l21wo["lora_B"].transpose()
+safetensors.save(adapter, 'build/rudy_mmbert_lora/rml03_native_peft_seed2011.local.safetensors')
+print('RML03_8_PRETRAINED_PROJECTIONS_NATIVE_TRAIN_AND_PEFT_EXPORT_PASS')
