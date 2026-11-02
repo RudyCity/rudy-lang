@@ -474,6 +474,20 @@ static Value builtinRepr(int argCount, Value* args) {
         free(buf);
         return OBJ_VAL(res);
     }
+    /* repr(instance) MUST use __repr__ before any __str__ fallback.
+       valueToStringAlloc() is intentionally str-oriented for other APIs. */
+    if (IS_INSTANCE(v)) {
+        Value reprValue = NONE_VAL;
+        if (vmInvokeDunder0(v, "__repr__", &reprValue)) {
+            if (vm.exceptionRaised) return NONE_VAL;
+            if (!IS_STRING(reprValue)) {
+                runtimeError("TypeError: __repr__ returned non-string");
+                return NONE_VAL;
+            }
+            return reprValue;
+        }
+        if (vm.exceptionRaised) return NONE_VAL;
+    }
     char* str = valueToStringAlloc(v);
     ObjString* res = copyString(str, (int)strlen(str));
     free(str);

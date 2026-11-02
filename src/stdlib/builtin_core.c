@@ -840,6 +840,15 @@ Value builtinList(int argCount, Value* args) {
             for (int i = 0; i < d->capacity; i++) {
                 if (d->entries[i].isOccupied && !d->entries[i].isTombstone) listAppend(list, d->entries[i].key);
             }
+        } else if (IS_SET(v)) {
+            /* Set bitwise operators already yield proper sets; list(set)
+               must iterate occupied keys instead of returning []. */
+            ObjSet* source = AS_SET(v);
+            for (int i = 0; i < source->capacity; ++i) {
+                if (source->entries[i].isOccupied && !source->entries[i].isTombstone) {
+                    listAppend(list, source->entries[i].key);
+                }
+            }
         } else if (IS_GENERATOR(v)) {
             ObjGenerator* gen = AS_GENERATOR(v);
             while (!gen->isCompleted) {

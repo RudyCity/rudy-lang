@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M7-A SCOPE AND ATTRIBUTE EXCEPTIONS COMPLETED / G0 NO-GO (Full conformance not certified; 15 active semantic fixture gaps remain).
+**Decision:** M6/M8 SET ITERATION AND REPR FIXES COMPLETED / G0 NO-GO (Full conformance not certified; 12 active semantic fixture gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 187 (179 previous + 5 scope + 3 missing-attribute fixtures)
-  - **PASS:** 172 (improved from 162)
-  - **FAIL:** 15 (reduced from 17)
+- **Differential Cases Executed:** 191 (187 previous + 4 set/repr fixtures)
+  - **PASS:** 179 (improved from 172)
+  - **FAIL:** 12 (reduced from 15)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (15 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (12 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -124,3 +124,12 @@ Next prioritized work:
 - JIT/serialization paths, full 225 registered native suite, complex closures, cross-platform parity and wide grammar/stdlib coverage remain unverified.
 - 0 known P0 or P2 FAIL in this limited fixture suite; 15 P1 FAIL remain. G0 NO-GO.
 - Evidence: docs/audits/python-compat-m7a-direct-check.json.
+
+## M6/M8 Native Repr Dispatch and Set-to-List Iteration — 2026-11-02
+
+- Windows Release native build exit 0; CPython 3.15.2 native differential 191 total, **179 PASS / 12 FAIL**, no skips or timeouts; Python compatibility unittest **76/76 PASS**, Modern Expressions PASS.
+- Fixed repr(instance) dispatch to honor __repr__ ahead of __str__, including TypeError when __repr__ does not return a string.
+- Implemented list(set) conversion in core builtins; set union/intersection operators were already correct, their list output path was the actual mismatch. Existing set-comprehension fixture now PASS.
+- Three old P1 fixture failures resolved, four new edge fixtures all PASS. No P0 or P2 FAIL within this limited test corpus.
+- Native full-suite, JIT and cross-OS parity not certified; 12 P1 fixture mismatches remain, plus extensive unverified grammar/stdlib support. G0 NO-GO.
+- Evidence docs/audits/python-compat-m6m8-direct-check.json.

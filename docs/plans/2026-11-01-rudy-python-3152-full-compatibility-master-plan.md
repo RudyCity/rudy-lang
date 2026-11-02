@@ -419,3 +419,10 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - Windows Release native build PASS; CPython3.15.2 differential 172/187 PASS (15 FAIL, zero skipped/timeout); 75/75 Python compatibility tests PASS; Modern Expressions PASS.
 - 0 P0/P2 failing fixtures in this LIMITED differential set, 15 P1 remain. G0 NO-GO pending broader runtime, JIT, full native test suite and Python 3.15 stdlib coverage.
 - Next priority M5 lazy iterator protocols: iter, next, zip, enumerate, map/filter, StopIteration.
+
+## M6/M8 Native repr and set-list checkpoint — 2026-11-02
+
+- Fixed str vs repr dunder method routing for native instances and native set->list conversion, which also restored set comprehension output.
+- Pinned CPython 3.15.2 differential **179 PASS / 12 FAIL of 191 cases**; Python compatibility unittest 76/76 PASS; Windows Release build and Modern Expressions PASS.
+- 12 remaining test discrepancies are P1: grammar, lazy iterators, identity, class MRO, and Python 3.15 features; wider coverage unverified. Full G0 NO-GO.
+- Next relevant milestones M5 lazy iterables, iter/next, enumerate/zip and M8 MRO; no worktree or push.

@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M7-A Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M6-M8 Data Model and Set Discrepancy Ledger
 
-**Status: OPEN / M7-A SCOPE/ATTRIBUTE EXCEPTION BATCH COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 187 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 172
-- **FAIL:** 15
+**Status: OPEN / M6-M8 SET ITERATION AND REPR BATCH COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 191 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 179
+- **FAIL:** 12
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 0 P0, 15 P1, 0 P2 known fixture failures (15 total active gaps).
+**Deficit Triage:** 0 P0, 12 P1, 0 P2 known fixture failures (12 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -59,13 +59,12 @@ P0 discrepancies directly violate fundamental Python language invariants (arbitr
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 
-## P1 Discrepancies — Major Standard Semantics (15 Remaining)
+## P1 Discrepancies — Major Standard Semantics (12 Remaining)
 
 P1 discrepancies involve missing builtin types, lazy iterator protocols, object model dunders, set operators, and Python 3.15 additions.
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `grammar_set_comprehension` | grammar | `[0, 1, 2]` | `[]` | M4 (Set Comprehensions) | Parser set comprehension lowering |
 | `grammar_lambda_multi_args` | grammar | `6` | `SyntaxError (65)` | M4 (Lambda Default Arguments) | Multiple default params in lambda |
 | `grammar_type_alias_stmt` | grammar | `MyInt` | `RuntimeError (70)` | M4 (PEP 695 Type Alias) | `type X = ...` statement parsing |
 | `enumerate_type` | iteration | `enumerate` | `list` | M5 (Lazy Iterator Objects) | Eagerly realized to list |
@@ -74,8 +73,6 @@ P1 discrepancies involve missing builtin types, lazy iterator protocols, object 
 | `iterator_stop_iteration` | iteration | `exhausted` | `UNKNOWN_FAILURE (70)` | M5 (StopIteration Exception) | `StopIteration` not catching generator end |
 | `iterator_map_filter` | iteration | `[4, 6]` | `SyntaxError (70)` | M5 (map/filter Builtins) | Builtin callable iteration |
 | `builtin_id_identity` | builtins | `True True` | `True False` | M6 (Object Identity) | Object address caching |
-| `collections_set_ops` | collections | `[1, 2, 3] [2]` | `[] []` | M6 (Set Bitwise Operators `\|`, `&`) | Set operator overloads |
-| `datamodel_dunder_str_repr` | datamodel | `str_p repr_p` | `str_p str_p` | M8 (Dunder `__str__`/`__repr__`) | Method fallback differentiation |
 | `datamodel_mro_inheritance` | datamodel | `['B', 'A']` | `AttributeError (70)` | M8 (C3 MRO `__mro__`) | Class method resolution order |
 | `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | Missing immutable dict type |
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
@@ -140,3 +137,13 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Full native registered regression not completed owing to concurrently busy rudy_test.exe. JIT and serializer correctness for the new opcode, closure unbound edge cases, GC stress and broad CPython grammar/stdlib parity require independent validation.
 - 0 P0/P2 failures ONLY within the limited 187-case differential suite; 15 P1 gaps remain. Overall G0 NO-GO.
 - Per-case evidence: docs/audits/python-compat-m7a-direct-check.json.
+
+## M6/M8 Native Set Iteration and Repr Checkpoint — 2026-11-02
+
+- Fixed builtin list(set) collection conversion by iterating occupied set entries. Existing set union and intersection VM operators were already correct, but list(set) silently yielded empty, which also caused the old set-comprehension fixture to fail.
+- Native repr(instance) now calls the instance __repr__ method ahead of __str__; validates a string return, throws TypeError for invalid return type, preserves existing string repr quoting.
+- Historic P1 cases now PASS: collections_set_ops, grammar_set_comprehension, datamodel_dunder_str_repr.
+- 4 new strict CPython parity fixtures added, all PASS, including repr-only, invalid repr return, empty set and set->list conversion.
+- Pinned CPython3.15.2 differential **179 PASS / 12 FAIL of 191**, 0 skipped, timeout or unsupported. Python compatibility unittest **76/76 PASS**, Windows Release build PASS, Rudy Modern Expressions PASS.
+- 12 P1 cases remain: 2 grammar, 5 iteration, 1 identity, 1 class MRO and 3 Python 3.15 feature cases. No P0/P2 failure in the limited manifest. Full native 225-suite regression, fuzzing and broader API compatibility remain uncertified. G0 NO-GO.
+- Evidence docs/audits/python-compat-m6m8-direct-check.json.

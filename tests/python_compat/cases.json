@@ -1853,5 +1853,41 @@
       "atom_expr",
       "try_stmt"
     ]
+  },
+  {
+    "id": "datamodel_repr_only",
+    "category": "datamodel",
+    "mode": "positive",
+    "source": "class P:\n    def __repr__(self): return 'R'\np=P()\nprint(str(p),repr(p))",
+    "grammar_rules": [
+      "atom_expr"
+    ]
+  },
+  {
+    "id": "datamodel_repr_invalid_return",
+    "category": "datamodel",
+    "mode": "positive",
+    "source": "class P:\n    def __repr__(self): return 1\ntry:\n    repr(P())\nexcept TypeError:\n    print('type')",
+    "grammar_rules": [
+      "atom_expr"
+    ]
+  },
+  {
+    "id": "collections_set_list_conversion",
+    "category": "collections",
+    "mode": "positive",
+    "source": "print(sorted(list({3,1,2})),sorted(list(set())))",
+    "grammar_rules": [
+      "atom_expr"
+    ]
+  },
+  {
+    "id": "collections_set_empty_intersection",
+    "category": "collections",
+    "mode": "positive",
+    "source": "print(sorted(list({1,2}&{3})))",
+    "grammar_rules": [
+      "atom_expr"
+    ]
   }
 ]
