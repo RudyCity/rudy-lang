@@ -1,3 +1,8 @@
+#ifndef _WIN32
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#endif
 #include "rudy/ai/native/cpu/scalar.h"
 
 #include <float.h>
@@ -5,6 +10,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <stdatomic.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
+#endif
 
 /* ========================================================================
  * 1. Half-Precision (FP16) & Brain-Float (BF16) Conversion Kernels
@@ -341,6 +359,587 @@ bool rudy_native_scalar_row_dot_i2_s(const void* row_packed,
     return true;
 }
 
+/* Experimental BitNet F32 hot loop for complete 128-element I2_S blocks.
+ * Preserve the original four additions per packed byte in their exact
+ * chronological order; only remove the redundant tail/bounds decisions.
+ * No change to scalar/reference default, exceptional-value handling or ABI. */
+static bool rudy_native_row_dot_i2_s_fullblocks(
+        const uint8_t* row, const float* hidden, uint64_t elements,
+        float scale, float* out_score) {
+    if (!row || !hidden || !out_score || !elements ||
+        elements % 128u != 0u || !isfinite(scale) || scale <= 0.0f)
+        return false;
+    double sum = 0.0;
+    for (uint64_t block = 0; block < elements / 128u; ++block) {
+        const uint8_t* packed = row + block * 32u;
+        const float* x = hidden + block * 128u;
+        for (uint64_t i = 0; i < 32u; ++i) {
+            const uint8_t byte = packed[i];
+            sum += (double)k_map2bit[(byte >> 6) & 3u] * (double)x[i];
+            sum += (double)k_map2bit[(byte >> 4) & 3u] * (double)x[i + 32u];
+            sum += (double)k_map2bit[(byte >> 2) & 3u] * (double)x[i + 64u];
+            sum += (double)k_map2bit[byte & 3u] * (double)x[i + 96u];
+        }
+    }
+    *out_score = (float)(sum * (double)scale);
+    return true;
+}
+
+#ifdef _WIN32
+/* E27 process-wide admission for supplemental Windows pool workers.
+ * Each independent calling thread still performs its own share of work.
+ * A finite helper budget prevents N concurrent callers from creating
+ * N*(requested-1) additional runnable workers.
+ * This is NOT a general scheduler for the caller threads themselves. */
+static volatile LONG g_bitnet_parallel_helpers_in_use = 0;
+#ifdef RUDY_BITNET_E27_FAULT_TEST
+static volatile LONG g_bitnet_e27_peak_helpers = 0;
+static volatile LONG g_bitnet_e27_serial_fallbacks = 0;
+
+long rudy_bitnet_e27_test_active_helpers(void) {
+    return InterlockedCompareExchange(&g_bitnet_parallel_helpers_in_use, 0, 0);
+}
+long rudy_bitnet_e27_test_peak_helpers(void) {
+    return InterlockedCompareExchange(&g_bitnet_e27_peak_helpers, 0, 0);
+}
+long rudy_bitnet_e27_test_serial_fallbacks(void) {
+    return InterlockedCompareExchange(&g_bitnet_e27_serial_fallbacks, 0, 0);
+}
+void rudy_bitnet_e27_test_reset_metrics(void) {
+    /* Tests reset counters only after every caller thread has joined. */
+    InterlockedExchange(&g_bitnet_e27_peak_helpers, 0);
+    InterlockedExchange(&g_bitnet_e27_serial_fallbacks, 0);
+}
+#endif
+
+/* CPU_BUDGET is the ceiling on total (one caller + helpers) per projection.
+ * The default is bounded by active logical processors and by the E26
+ * maximum of 4. Explicit smaller settings support CPU-constrained hosts. */
+static uint32_t bitnet_parallel_cpu_budget(void) {
+    const char* env = getenv("RUDY_BITNET_PARALLEL_CPU_BUDGET");
+    if (env) {
+        if (env[0] >= '1' && env[0] <= '4' && env[1] == '\0')
+            return (uint32_t)(env[0] - '0');
+        /* An invalid explicitly provided CPU ceiling must never silently
+         * restore a larger host default. Fail closed to caller-only work. */
+        return 1u;
+    }
+    DWORD cores = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    if (!cores) return 1u;
+    return cores < 4u ? (uint32_t)cores : 4u;
+}
+
+/* Best-effort, nonblocking reservation: reduce a 4-worker request to 2/3
+ * workers when contention leaves fewer helpers, or return 0 for serial.
+ * A successful reservation is released exactly once by the caller. */
+static uint32_t bitnet_parallel_reserve_helpers(uint32_t desired_workers) {
+    const uint32_t cpu_budget = bitnet_parallel_cpu_budget();
+    if (cpu_budget < 2u) return 0u;
+    const LONG capacity = (LONG)(cpu_budget - 1u);
+    const LONG desired = (LONG)(desired_workers - 1u);
+    for (;;) {
+        const LONG in_use = InterlockedCompareExchange(
+            &g_bitnet_parallel_helpers_in_use, 0, 0);
+        if (in_use >= capacity) return 0u;
+        LONG grant = capacity - in_use;
+        if (grant > desired) grant = desired;
+        if (InterlockedCompareExchange(
+                &g_bitnet_parallel_helpers_in_use, in_use + grant,
+                in_use) == in_use) {
+#ifdef RUDY_BITNET_E27_FAULT_TEST
+            /* Test-only high watermark, with a correct monotonic CAS. */
+            const LONG active = in_use + grant;
+            LONG observed = InterlockedCompareExchange(
+                &g_bitnet_e27_peak_helpers, 0, 0);
+            while (active > observed) {
+                const LONG prior = InterlockedCompareExchange(
+                    &g_bitnet_e27_peak_helpers, active, observed);
+                if (prior == observed) break;
+                observed = prior;
+            }
+#endif
+            return (uint32_t)grant;
+        }
+    }
+}
+
+static void bitnet_parallel_release_helpers(uint32_t count) {
+    if (count) InterlockedExchangeAdd(
+        &g_bitnet_parallel_helpers_in_use, -(LONG)count);
+}
+
+/* E26 opt-in: Windows system-managed pool for independent I2_S output rows.
+ * The caller retains every task and staging buffer until all callbacks join.
+ * Only complete successful projections are copied into the public output.
+ * This avoids global mutable scratch and cross-session ownership hazards. */
+typedef struct RudyBitNetParallelF32Task {
+    const uint8_t* base;
+    const float* input;
+    const float* bias;
+    float* staged;
+    uint64_t first_row;
+    uint64_t last_row;
+    uint64_t row_bytes;
+    uint64_t columns;
+    float scale;
+    bool use_fullblocks;
+    bool ok;
+} RudyBitNetParallelF32Task;
+
+static void bitnet_parallel_f32_execute(RudyBitNetParallelF32Task* task) {
+    task->ok = false;
+    for (uint64_t row = task->first_row; row < task->last_row; ++row) {
+        float dot = 0.0f;
+        const uint8_t* packed = task->base + row * task->row_bytes;
+        const bool ok = task->use_fullblocks
+            ? rudy_native_row_dot_i2_s_fullblocks(
+                packed, task->input, task->columns, task->scale, &dot)
+            : rudy_native_scalar_row_dot_i2_s(
+                packed, task->input, task->columns, task->scale, &dot);
+        if (!ok) return;
+        task->staged[row] = dot + (task->bias ? task->bias[row] : 0.0f);
+    }
+    task->ok = true;
+}
+
+static void CALLBACK bitnet_parallel_f32_callback(
+        PTP_CALLBACK_INSTANCE callback, void* context, PTP_WORK work) {
+    (void)callback; (void)work;
+    bitnet_parallel_f32_execute((RudyBitNetParallelF32Task*)context);
+}
+
+static bool bitnet_parallel_f32_checked(
+        const uint8_t* base, const float* input, const float* bias,
+        float* output, uint64_t rows, uint64_t cols, uint64_t row_bytes,
+        float scale, bool use_fullblocks, uint32_t workers) {
+    if (workers < 2u || workers > 4u || rows < workers ||
+        rows > SIZE_MAX / sizeof(float)) return false;
+#ifdef RUDY_BITNET_E27_FAULT_TEST
+    /* Standalone-only allocation failure injection, absent in Rudy binary. */
+    const char* fail_alloc = getenv("RUDY_BITNET_E27_TEST_FAIL_ALLOC");
+    if (fail_alloc && strcmp(fail_alloc,"1") == 0) return false;
+#endif
+    float* staged = (float*)malloc((size_t)rows * sizeof(float));
+    if (!staged) return false;
+    RudyBitNetParallelF32Task tasks[4] = {0};
+    PTP_WORK jobs[3] = {0};
+    bool created = true;
+    for (uint32_t i = 0; i < workers; ++i) {
+        tasks[i].base = base;
+        tasks[i].input = input;
+        tasks[i].bias = bias;
+        tasks[i].staged = staged;
+        tasks[i].first_row = rows * i / workers;
+        tasks[i].last_row = rows * (i + 1u) / workers;
+        tasks[i].row_bytes = row_bytes;
+        tasks[i].columns = cols;
+        tasks[i].scale = scale;
+        tasks[i].use_fullblocks = use_fullblocks;
+        if (i > 0) {
+#ifdef RUDY_BITNET_E27_FAULT_TEST
+            /* Compiled exclusively into the standalone probe, never into
+             * the Rudy production binary. Exercise fail-atomic cleanup. */
+            const char* fail_at = getenv("RUDY_BITNET_E27_TEST_FAIL_WORK_AT");
+            if (fail_at && fail_at[0] == (char)('0' + i) &&
+                fail_at[1] == '\0') { created = false; break; }
+#endif
+            jobs[i-1u] = CreateThreadpoolWork(
+                bitnet_parallel_f32_callback, &tasks[i], NULL);
+            if (!jobs[i-1u]) { created = false; break; }
+        }
+    }
+    /* Stage ALL work handles before submission. On creation failure,
+     * there are no active callbacks and caller output remains unchanged. */
+    if (!created) {
+        for (uint32_t i = 1; i < workers; ++i)
+            if (jobs[i-1u]) CloseThreadpoolWork(jobs[i-1u]);
+        free(staged);
+        return false;
+    }
+    for (uint32_t i = 1; i < workers; ++i)
+        SubmitThreadpoolWork(jobs[i-1u]);
+    bitnet_parallel_f32_execute(&tasks[0]);
+    for (uint32_t i = 1; i < workers; ++i) {
+        WaitForThreadpoolWorkCallbacks(jobs[i-1u], FALSE);
+        CloseThreadpoolWork(jobs[i-1u]);
+    }
+    bool ok = true;
+    for (uint32_t i = 0; i < workers; ++i)
+        if (!tasks[i].ok) { ok = false; break; }
+    if (ok) memcpy(output, staged, (size_t)rows * sizeof(float));
+    free(staged);
+    return ok;
+}
+#else /* POSIX E28: pthreads, bounded process-wide helper admission. */
+/* Each caller always runs its own share; this is not a tenant scheduler or a
+ * hard limit on the total number of concurrent calling threads. */
+static atomic_int g_bitnet_posix_helpers = ATOMIC_VAR_INIT(0);
+#ifdef RUDY_BITNET_E28_FAULT_TEST
+static atomic_int g_bitnet_posix_peak = ATOMIC_VAR_INIT(0);
+static atomic_int g_bitnet_posix_fallbacks = ATOMIC_VAR_INIT(0);
+int rudy_bitnet_e28_test_active_helpers(void) {
+    return atomic_load_explicit(&g_bitnet_posix_helpers, memory_order_acquire);
+}
+int rudy_bitnet_e28_test_peak_helpers(void) {
+    return atomic_load_explicit(&g_bitnet_posix_peak, memory_order_acquire);
+}
+int rudy_bitnet_e28_test_serial_fallbacks(void) {
+    return atomic_load_explicit(&g_bitnet_posix_fallbacks, memory_order_relaxed);
+}
+void rudy_bitnet_e28_test_reset_metrics(void) {
+    atomic_store_explicit(&g_bitnet_posix_peak,0,memory_order_release);
+    atomic_store_explicit(&g_bitnet_posix_fallbacks,0,memory_order_release);
+}
+#endif
+
+#ifdef __linux__
+/* Linux quota source is the process' real cgroup, not always the filesystem
+ * root. The mountinfo root may already be a remapped container subtree.
+ * Read every visible ancestor to honor tighter parent quotas. All paths
+ * are local kernel metadata; reject traversal-like cgroup names anyway. */
+static bool bitnet_linux_csv_has(const char* csv, const char* needle) {
+    if (!csv || !needle) return false;
+    const size_t n = strlen(needle);
+    for (const char* token=csv;*token;) {
+        const char* end=strchr(token,',');
+        if (!end) end=token+strlen(token);
+        if ((size_t)(end-token)==n && strncmp(token,needle,n)==0)
+            return true;
+        token=*end ? end+1 : end;
+    }
+    return false;
+}
+
+static bool bitnet_linux_cgroup_name_ok(const char* name) {
+    if (!name || name[0]!='/') return false;
+    for (const char* p=name;*p;++p) {
+        if ((p==name || p[-1]=='/') && p[0]=='.' && p[1]=='.' &&
+            (p[2]=='/' || p[2]=='\0')) return false;
+        if (*p=='\\' || *p=='\n' || *p=='\r') return false;
+    }
+    return true;
+}
+
+static bool bitnet_linux_find_group(const char* file, bool unified,
+                                    char* out, size_t capacity) {
+    FILE* f=fopen(file,"r");
+    if (!f) return false;
+    char line[1024];
+    bool found=false;
+    while (fgets(line,sizeof(line),f)) {
+        char* first=strchr(line,':');
+        if (!first) continue;
+        char* second=strchr(first+1,':');
+        if (!second) continue;
+        *second='\0';
+        if ((unified && second==first+1) ||
+            (!unified && bitnet_linux_csv_has(first+1,"cpu"))) {
+            char* path=second+1;
+            path[strcspn(path,"\r\n")]='\0';
+            if (bitnet_linux_cgroup_name_ok(path) &&
+                strlen(path)<capacity) {
+                memcpy(out,path,strlen(path)+1);
+                found=true;
+                break;
+            }
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+/* Return a real cgroup mount's directory for the process. Root and
+ * mountpoint are separate fields in /proc/self/mountinfo; never append a
+ * full /proc/self/cgroup path to an already-remapped root. */
+static bool bitnet_linux_find_mount(const char* mount_file,
+                                    bool unified, const char* group,
+                                    char* dir, size_t capacity,
+                                    char* bound, size_t bound_capacity) {
+    FILE* f=fopen(mount_file,"r");
+    if (!f) return false;
+    char line[2048];
+    bool found=false;
+    size_t best=0;
+    while (fgets(line,sizeof(line),f)) {
+        char* separator=strstr(line," - ");
+        if (!separator) continue;
+        char fs[32]={0}, mountroot[512]={0}, mountpoint[512]={0};
+        char super[512]={0};
+        if (sscanf(line,"%*s %*s %*s %511s %511s",mountroot,mountpoint)!=2 ||
+            sscanf(separator+3,"%31s %*s %511s",fs,super)!=2) continue;
+        if (unified ? strcmp(fs,"cgroup2")!=0 :
+            (strcmp(fs,"cgroup")!=0 ||
+             !bitnet_linux_csv_has(super,"cpu"))) continue;
+        if (!bitnet_linux_cgroup_name_ok(mountroot) ||
+            !bitnet_linux_cgroup_name_ok(mountpoint)) continue;
+        const size_t prefix=strlen(mountroot);
+        if (strncmp(group,mountroot,prefix)!=0) continue;
+        if (prefix>1 && group[prefix]!='/' && group[prefix]!='\0')
+            continue;
+        const char* suffix=group+(prefix==1 ? 0 : prefix);
+        if (prefix==1 && group[0]=='/') suffix=group+1;
+        char candidate[1024];
+        const int written=snprintf(candidate,sizeof(candidate),
+            "%s%s%s",mountpoint,
+            suffix[0] && suffix[0]!='/' ? "/" : "",suffix);
+        if (written<0 || (size_t)written>=sizeof(candidate)) continue;
+        if (strlen(candidate)>=capacity || strlen(mountpoint)>=bound_capacity)
+            continue;
+        if (!found || prefix>best) {
+            strcpy(dir,candidate);
+            strcpy(bound,mountpoint);
+            best=prefix;
+            found=true;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static unsigned bitnet_linux_apply_quota(const char* dir,
+                                         const char* bound,
+                                         bool unified, unsigned budget) {
+    char current[1024];
+    if (strlen(dir)>=sizeof(current)) return budget;
+    strcpy(current,dir);
+    const size_t root_len=strlen(bound);
+    if (strncmp(current,bound,root_len)!=0 ||
+        (current[root_len]!='/' && current[root_len]!='\0'))
+        return budget;
+    while (strlen(current)>=root_len) {
+        char path[1152];
+        if (unified) {
+            if (snprintf(path,sizeof(path),"%s/cpu.max",current) <
+                (int)sizeof(path)) {
+                FILE* f=fopen(path,"r");
+                if (f) {
+                    char quota[32]={0};
+                    unsigned long long period=0;
+                    if (fscanf(f,"%31s %llu",quota,&period)==2 &&
+                        strcmp(quota,"max")!=0 && period) {
+                        char* end=NULL;
+                        const unsigned long long q=strtoull(quota,&end,10);
+                        if (end && *end=='\0' && q>0) {
+                            unsigned long long cap=q/period;
+                            if (cap<1) cap=1;
+                            if (cap<budget) budget=(unsigned)cap;
+                        }
+                    }
+                    fclose(f);
+                }
+            }
+        } else {
+            char quota_path[1152];
+            if (snprintf(path,sizeof(path),
+                         "%s/cpu.cfs_period_us",current)<(int)sizeof(path) &&
+                snprintf(quota_path,sizeof(quota_path),
+                         "%s/cpu.cfs_quota_us",current)<(int)sizeof(quota_path)) {
+                FILE* pf=fopen(path,"r");
+                FILE* qf=fopen(quota_path,"r");
+                unsigned long long period=0;
+                long long quota=-1;
+                if (pf && qf && fscanf(pf,"%llu",&period)==1 &&
+                    fscanf(qf,"%lld",&quota)==1 && period && quota>0) {
+                    unsigned long long cap=(unsigned long long)quota/period;
+                    if (cap<1) cap=1;
+                    if (cap<budget) budget=(unsigned)cap;
+                }
+                if (pf) fclose(pf);
+                if (qf) fclose(qf);
+            }
+        }
+        if (strlen(current)==root_len) break;
+        char* slash=strrchr(current,'/');
+        if (!slash || (size_t)(slash-current)<root_len) break;
+        if ((size_t)(slash-current)==root_len) current[root_len]='\0';
+        else *slash='\0';
+    }
+    return budget;
+}
+
+static unsigned bitnet_linux_cgroup_budget_from(
+        const char* group_file,const char* mount_file,unsigned max_budget) {
+    unsigned budget=max_budget;
+    /* v2 and v1 can both be mounted; honoring the minimum of any visible
+     * parent quotas is safe, and supports v1 WSL as well as pure v2 hosts. */
+    for (unsigned kind=0;kind<2u;++kind) {
+        const bool unified=kind==0;
+        char group[512],dir[1024],bound[512];
+        if (bitnet_linux_find_group(group_file,unified,group,sizeof(group)) &&
+            bitnet_linux_find_mount(mount_file,unified,group,
+                                    dir,sizeof(dir),bound,sizeof(bound)))
+            budget=bitnet_linux_apply_quota(dir,bound,unified,budget);
+    }
+    return budget;
+}
+#ifdef RUDY_BITNET_E28_FAULT_TEST
+unsigned rudy_bitnet_e29_test_budget_from(const char* group_file,
+        const char* mount_file,unsigned max_budget) {
+    return bitnet_linux_cgroup_budget_from(group_file,mount_file,max_budget);
+}
+#endif
+#endif
+
+/* Worker request is a ceiling, never permission to exceed online CPUs,
+ * affinity/cpuset or readable nested cgroup v1/v2 quota. */
+static unsigned bitnet_posix_cpu_budget(void) {
+    const char* option = getenv("RUDY_BITNET_PARALLEL_CPU_BUDGET");
+    /* An explicit setting is a cap, never permission to exceed a detected
+     * container quota or the number of online processors. */
+    unsigned requested = 4u;
+    if (option) {
+        if (option[0] >= '1' && option[0] <= '4' && option[1] == '\0')
+            requested = (unsigned)(option[0] - '0');
+        else
+            return 1u;
+    }
+    const long online = sysconf(_SC_NPROCESSORS_ONLN);
+    unsigned budget = online > 0 ? (online < 4 ? (unsigned)online : 4u) : 1u;
+#ifdef __linux__
+    /* sched_getaffinity includes effective cpuset restriction and taskset.
+     * This can be smaller than sysconf(_SC_NPROCESSORS_ONLN). */
+    cpu_set_t affinity;
+    CPU_ZERO(&affinity);
+    if (sched_getaffinity(0,sizeof(affinity),&affinity)==0) {
+        const int effective=CPU_COUNT(&affinity);
+        if (effective>0 && (unsigned)effective<budget)
+            budget=(unsigned)effective;
+    }
+    budget=bitnet_linux_cgroup_budget_from(
+        "/proc/self/cgroup","/proc/self/mountinfo",budget);
+#endif
+    return requested < budget ? requested : budget;
+}
+
+#if defined(__linux__) && defined(RUDY_BITNET_E28_FAULT_TEST)
+unsigned rudy_bitnet_e29_test_effective_budget(void) {
+    return bitnet_posix_cpu_budget();
+}
+#endif
+
+static unsigned bitnet_posix_reserve_helpers(unsigned requested_workers) {
+    const unsigned budget = bitnet_posix_cpu_budget();
+    if (budget < 2u || requested_workers < 2u) return 0u;
+    const int max_extra = (int)(budget-1u);
+    const int want = (int)(requested_workers-1u);
+    int prior = atomic_load_explicit(&g_bitnet_posix_helpers,memory_order_relaxed);
+    for (;;) {
+        if (prior >= max_extra) return 0u;
+        const int room = max_extra - prior;
+        const int grant = want < room ? want : room;
+        if (atomic_compare_exchange_weak_explicit(
+                &g_bitnet_posix_helpers, &prior, prior+grant,
+                memory_order_acq_rel, memory_order_relaxed)) {
+#ifdef RUDY_BITNET_E28_FAULT_TEST
+            const int active = prior + grant;
+            int prev = atomic_load_explicit(&g_bitnet_posix_peak,memory_order_relaxed);
+            while (active > prev &&
+                   !atomic_compare_exchange_weak_explicit(
+                       &g_bitnet_posix_peak,&prev,active,
+                       memory_order_relaxed,memory_order_relaxed)) {}
+#endif
+            return (unsigned)grant;
+        }
+    }
+}
+
+static void bitnet_posix_release_helpers(unsigned count) {
+    if (count) atomic_fetch_sub_explicit(
+        &g_bitnet_posix_helpers,(int)count,memory_order_release);
+}
+
+typedef struct RudyBitNetPosixTask {
+    const uint8_t* packed;
+    const float* input;
+    const float* bias;
+    float* staged;
+    uint64_t begin;
+    uint64_t end;
+    uint64_t row_bytes;
+    uint64_t cols;
+    float scale;
+    bool fullblocks;
+    bool ok;
+} RudyBitNetPosixTask;
+
+static void bitnet_posix_compute(RudyBitNetPosixTask* task) {
+    task->ok = false;
+    for (uint64_t r=task->begin;r<task->end;++r) {
+        float dot=0.0f;
+        const uint8_t* row=task->packed+r*task->row_bytes;
+        const bool valid=task->fullblocks
+            ? rudy_native_row_dot_i2_s_fullblocks(
+                row,task->input,task->cols,task->scale,&dot)
+            : rudy_native_scalar_row_dot_i2_s(
+                row,task->input,task->cols,task->scale,&dot);
+        if (!valid) return;
+        task->staged[r]=dot+(task->bias ? task->bias[r] : 0.0f);
+    }
+    task->ok=true;
+}
+static void* bitnet_posix_worker(void* ctx) {
+    bitnet_posix_compute((RudyBitNetPosixTask*)ctx);
+    return NULL;
+}
+static bool bitnet_posix_parallel_checked(
+        const uint8_t* packed,const float* input,const float* bias,
+        float* output,uint64_t rows,uint64_t cols,uint64_t row_bytes,
+        float scale,bool fullblocks,unsigned workers) {
+    if (workers<2u || workers>4u || rows<workers ||
+        rows>SIZE_MAX/sizeof(float)) return false;
+#ifdef RUDY_BITNET_E28_FAULT_TEST
+    const char* inject_alloc=getenv("RUDY_BITNET_E28_TEST_FAIL_ALLOC");
+    if (inject_alloc && strcmp(inject_alloc,"1")==0) return false;
+#endif
+    float* staged=(float*)malloc((size_t)rows*sizeof(float));
+    if (!staged) return false;
+    RudyBitNetPosixTask tasks[4] = {0};
+    pthread_t threads[3];
+    unsigned started=0u;
+    bool created=true;
+    for (unsigned i=0;i<workers;++i) {
+        tasks[i].packed=packed;
+        tasks[i].input=input;
+        tasks[i].bias=bias;
+        tasks[i].staged=staged;
+        tasks[i].begin=rows*i/workers;
+        tasks[i].end=rows*(i+1u)/workers;
+        tasks[i].row_bytes=row_bytes;
+        tasks[i].cols=cols;
+        tasks[i].scale=scale;
+        tasks[i].fullblocks=fullblocks;
+        if (i>0) {
+#ifdef RUDY_BITNET_E28_FAULT_TEST
+            const char* inject_thread=getenv("RUDY_BITNET_E28_TEST_FAIL_THREAD_AT");
+            if (inject_thread && inject_thread[0]==(char)('0'+i) &&
+                inject_thread[1]=='\0') { created=false; break; }
+#endif
+            if (pthread_create(&threads[i-1u],NULL,
+                               bitnet_posix_worker,&tasks[i]) != 0) {
+                created=false;
+                break;
+            }
+            ++started;
+        }
+    }
+    if (created) bitnet_posix_compute(&tasks[0]);
+    bool joined=true;
+    for (unsigned i=0;i<started;++i)
+        if (pthread_join(threads[i],NULL)!=0) joined=false;
+    /* On a valid joinable pthread created by this function, join cannot
+     * fail except runtime corruption. Do not release shared memory while
+     * task ownership is uncertain. Such a case is unrecoverable and aborts. */
+    if (!joined) abort();
+    bool ok=created;
+    if (ok)
+        for (unsigned i=0;i<workers;++i)
+            if (!tasks[i].ok) { ok=false; break; }
+    if (ok) memcpy(output,staged,(size_t)rows*sizeof(float));
+    free(staged);
+    return ok;
+}
+#endif /* _WIN32 */
+
 bool rudy_native_scalar_matvec_i2_s_scale(const void* weight_i2_s,
                                                 const float* input,
                                                 const float* bias,
@@ -357,12 +956,54 @@ bool rudy_native_scalar_matvec_i2_s_scale(const void* weight_i2_s,
     if (!i2_s_span_params(m_rows, k_cols, &row_bytes, &packed_bytes) ||
         !isfinite(scale) || scale <= 0.0f) return false;
 
+    const char* option = getenv("RUDY_BITNET_EXPERIMENTAL_FULLBLOCK_F32");
+    const bool use_fullblocks = k_cols % 128u == 0u && option &&
+                                 strcmp(option, "1") == 0;
+#ifdef _WIN32
+    const char* parallel = getenv("RUDY_BITNET_EXPERIMENTAL_PARALLEL_F32");
+    if (parallel && k_cols % 128u == 0u && m_rows >= 1024u &&
+        (strcmp(parallel, "2") == 0 || strcmp(parallel, "4") == 0)) {
+        const uint32_t reserved = bitnet_parallel_reserve_helpers(
+            (uint32_t)(parallel[0] - '0'));
+        if (reserved) {
+            const bool ok = bitnet_parallel_f32_checked(
+                base,input,bias,output,m_rows,k_cols,row_bytes,
+                scale,use_fullblocks,reserved + 1u);
+            bitnet_parallel_release_helpers(reserved);
+            return ok;
+        }
+        /* Budget exhausted: compute on caller, without queuing more pool
+         * tasks or touching the global reservation counter. */
+#ifdef RUDY_BITNET_E27_FAULT_TEST
+        InterlockedIncrement(&g_bitnet_e27_serial_fallbacks);
+#endif
+    }
+#else
+    const char* parallel = getenv("RUDY_BITNET_EXPERIMENTAL_PARALLEL_F32");
+    if (parallel && k_cols % 128u == 0u && m_rows >= 1024u &&
+        (strcmp(parallel,"2")==0 || strcmp(parallel,"4")==0)) {
+        const unsigned reserved=bitnet_posix_reserve_helpers(
+            (unsigned)(parallel[0]-'0'));
+        if (reserved) {
+            const bool ok=bitnet_posix_parallel_checked(
+                base,input,bias,output,m_rows,k_cols,row_bytes,scale,
+                use_fullblocks,reserved+1u);
+            bitnet_posix_release_helpers(reserved);
+            return ok;
+        }
+#ifdef RUDY_BITNET_E28_FAULT_TEST
+        atomic_fetch_add_explicit(&g_bitnet_posix_fallbacks,1,
+                                  memory_order_relaxed);
+#endif
+    }
+#endif
     for (uint64_t r = 0; r < m_rows; ++r) {
         const uint8_t* row_ptr = base + r * row_bytes;
         float dot = 0.0f;
-        if (!rudy_native_scalar_row_dot_i2_s(row_ptr, input, k_cols, scale, &dot)) {
-            return false;
-        }
+        const bool ok = use_fullblocks
+            ? rudy_native_row_dot_i2_s_fullblocks(row_ptr,input,k_cols,scale,&dot)
+            : rudy_native_scalar_row_dot_i2_s(row_ptr,input,k_cols,scale,&dot);
+        if (!ok) return false;
         output[r] = dot + (bias ? bias[r] : 0.0f);
     }
     return true;

@@ -4,6 +4,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+/* E25 opt-in diagnostic only: wall-clock phase timestamps from the native
+ * C11 time API. No timer calls in production unless an explicit layer is
+ * selected. This measures phases, not model-level p95 or throughput. */
+static double bitnet_layer_profile_ms(void) {
+    struct timespec now;
+    if (timespec_get(&now, TIME_UTC) != TIME_UTC) return 0.0;
+    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
+}
 
 /* Helper to compute Euclidean norm of float array */
 static float vector_norm(const float* vec, uint64_t n) {
@@ -1257,6 +1267,18 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
         }
     }
 
+    /* Select one layer to avoid massive trace logs over 30-layer prefill.
+     * Off by default. Example: RUDY_BITNET_PROFILE_LAYER=0. */
+    const char* profile_layer = getenv("RUDY_BITNET_PROFILE_LAYER");
+    char* profile_end = NULL;
+    unsigned long selected_layer = profile_layer && *profile_layer
+        ? strtoul(profile_layer, &profile_end, 10) : 0;
+    const bool profile = profile_layer && *profile_layer &&
+        profile_end && *profile_end == '\0' &&
+        selected_layer == layer_idx;
+    double profile_t0 = profile ? bitnet_layer_profile_ms() : 0.0;
+    double profile_t1 = 0.0, profile_t2 = 0.0, profile_t3 = 0.0;
+
     bool success = false;
     do {
         // 1. Attention Pre-Norm
@@ -1330,6 +1352,8 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
             }
         }
 
+        if (profile) profile_t1 = bitnet_layer_profile_ms();
+
         // 5. Attention Sub-Norm
         if (!rudy_native_scalar_rmsnorm(scratch->attn_ctx,
                                         (const float*)layer->attn_sub_norm.data_ptr,
@@ -1363,6 +1387,8 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
             break;
         }
 
+        if (profile) profile_t2 = bitnet_layer_profile_ms();
+
         // 9. FFN Gate & Up Projections
         if (!rudy_bitnet_bitlinear_checked(&layer->ffn_gate, layer->scale_gate, scratch->norm_ffn,
                                            RUDY_BITNET_EMBEDDING_DIM, scratch->gate, RUDY_BITNET_FFN_DIM,
@@ -1376,6 +1402,8 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
                                            mode, scratch->q_act_2560, RUDY_BITNET_EMBEDDING_DIM)) {
             break;
         }
+
+        if (profile) profile_t3 = bitnet_layer_profile_ms();
 
         // 10. ReLU² Gating: ffn_act = (max(0, gate))^2 * up
         if (!rudy_native_scalar_ffn_relu2_gate(scratch->gate, scratch->up,
@@ -1429,6 +1457,21 @@ bool rudy_bitnet_forward_layer(const RudyBitNetModel* model,
 
         success = true;
     } while(0);
+
+    if (profile) {
+        const double end = bitnet_layer_profile_ms();
+        fprintf(stderr,
+                "[RUDY_BITNET_LAYER_PROFILE] layer=%u pos=%llu mode=%u success=%d "
+                "qkv_attention_ms=%.3f attn_out_ms=%.3f "
+                "ffn_up_gate_ms=%.3f ffn_down_ms=%.3f total_ms=%.3f\n",
+                layer_idx, (unsigned long long)pos, (unsigned)mode,
+                success ? 1 : 0,
+                profile_t1 > profile_t0 ? profile_t1-profile_t0 : 0.0,
+                profile_t2 > profile_t1 ? profile_t2-profile_t1 : 0.0,
+                profile_t3 > profile_t2 ? profile_t3-profile_t2 : 0.0,
+                end > profile_t3 ? end-profile_t3 : 0.0,
+                end > profile_t0 ? end-profile_t0 : 0.0);
+    }
 
     if (kv) {
         kv_cache_end_op(kv);

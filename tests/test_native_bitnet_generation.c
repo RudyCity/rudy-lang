@@ -5,6 +5,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+static void r8e23_generation_mark(const char* stage) {
+    const char* enabled=getenv("RUDY_NATIVE_R8E23_TRACE");
+    if(!enabled || strcmp(enabled,"1")!=0) return;
+    fprintf(stderr,"[R8-E23] BitNet R5 stage=%s cpu_seconds=%.3f\n",
+            stage,(double)clock()/CLOCKS_PER_SEC);
+    fflush(stderr);
+}
 
 typedef struct {
     char text[128];
@@ -50,6 +59,28 @@ static bool test_abort_cb(const char* piece, size_t piece_len, int32_t token_id,
 
 /* R5: first-party native greedy decode, tested with real BitNet GGUF weights. */
 void testBitNetNativeGeneration(void) {
+    /* Independently bounded E25 R5 diagnostic partitions. Full behavior
+     * remains unchanged when unset; every partition advertises that it is
+     * not a substitute for complete suite #223 certification. */
+    const char* r5_part = getenv("RUDY_BITNET_R5_PART");
+    const bool r5_greedy = r5_part && strcmp(r5_part,"greedy")==0;
+    const bool r5_text = r5_part && strcmp(r5_part,"text")==0;
+    const bool r5_failures = r5_part && strcmp(r5_part,"failures")==0;
+    if (r5_part && *r5_part && !r5_greedy && !r5_text && !r5_failures) {
+        fprintf(stderr,"Invalid RUDY_BITNET_R5_PART\n");
+        abort();
+    }
+    if (r5_part && *r5_part)
+        fprintf(stderr,"[R8-E25] R5 diagnostic subset=%s (not full suite)\n",r5_part);
+    const char* fail_part=getenv("RUDY_BITNET_R5_FAILURE_PART");
+    const bool fail_tiny=fail_part && strcmp(fail_part,"tiny")==0;
+    const bool fail_detok=fail_part && strcmp(fail_part,"detok")==0;
+    const bool fail_abort=fail_part && strcmp(fail_part,"abort")==0;
+    if (fail_part && *fail_part &&
+        (!r5_failures || (!fail_tiny && !fail_detok && !fail_abort))) {
+        fprintf(stderr,"Invalid RUDY_BITNET_R5_FAILURE_PART\n");
+        abort();
+    }
     int32_t chosen = -1;
     uint32_t nan_bits = 0x7fc00000u;
     uint32_t inf_bits = 0x7f800000u;
@@ -63,6 +94,7 @@ void testBitNetNativeGeneration(void) {
     assert(!rudy_bitnet_greedy_sample(NULL, 0, &chosen));
     assert(!rudy_bitnet_greedy_sample(scores, 6, NULL));
 
+    r8e23_generation_mark("start");
     const char* model_path = "models/ggml-model-i2_s.gguf";
     FILE* f = fopen(model_path, "rb");
     if (!f) {
@@ -91,6 +123,19 @@ void testBitNetNativeGeneration(void) {
     int32_t generated[8] = {0};
     RudyBitNetGenerateResult result = {0};
     RudyBitNetGenerateOptions opts = {5, -1, -1, RUDY_BITLINEAR_F32, NULL, NULL, NULL};
+    StreamTestCollector collector = {0};
+    char out_text[128] = {0};
+    RudyBitNetGenerateResult text_res = {0};
+
+    if (r5_text || r5_failures) {
+        rudy_bitnet_kv_cache_free(&kv);
+        if (r5_failures) {
+            if (fail_detok) goto detokenizer_phase;
+            if (fail_abort) goto callback_abort_phase;
+            goto tiny_buffer_tests;
+        }
+        goto text_phase;
+    }
 
     /* Fail-closed guards never alter the cache. */
     assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch,
@@ -157,7 +202,6 @@ void testBitNetNativeGeneration(void) {
 
     /* Test streaming callback UTF-8 emission with rudy_bitnet_generate_greedy */
     assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
-    StreamTestCollector collector = {0};
     opts.max_new_tokens = 3;
     opts.eos_token_id = -1;
     opts.tokenizer = &tok;
@@ -171,10 +215,18 @@ void testBitNetNativeGeneration(void) {
     assert(strstr(collector.text, "Ham") != NULL);
     printf("  [PASS] R5 streaming detokenizer callback emitted: '%s'\n", collector.text);
     rudy_bitnet_kv_cache_free(&kv);
+    if (r5_greedy) {
+        rudy_native_tokenizer_free(&tok);
+        rudy_bitnet_model_free(&model);
+        free(logits);
+        free(scratch);
+        fprintf(stderr,"[R8-E25] PASS R5 subset=greedy real GGUF streaming + KV\n");
+        return;
+    }
 
+text_phase:
+    r8e23_generation_mark("high-level-text-start");
     /* Test high-level bounded text generation rudy_bitnet_generate_text */
-    char out_text[128] = {0};
-    RudyBitNetGenerateResult text_res = {0};
     assert(rudy_bitnet_generate_text(&model, &tok, prompt, 3, out_text, sizeof(out_text), NULL, NULL, &text_res));
     assert(text_res.generated_count == 3);
     assert(strstr(out_text, "Ham") != NULL);
@@ -219,7 +271,17 @@ void testBitNetNativeGeneration(void) {
     opts.max_new_tokens = 3;
     assert(!rudy_bitnet_generate_greedy(&model, ids, n_prompt, &kv, scratch, logits, RUDY_BITNET_VOCAB_SIZE, generated, 0, &opts, &result));
     printf("  [PASS] R5 P0-G1 max_new_tokens bounds, integer overflow & allocation fail-closed\n");
+    if (r5_text) {
+        rudy_native_tokenizer_free(&tok);
+        rudy_bitnet_model_free(&model);
+        free(logits);
+        free(scratch);
+        fprintf(stderr,"[R8-E25] PASS R5 subset=text+quota+input-bounds\n");
+        return;
+    }
 
+tiny_buffer_tests:
+    r8e23_generation_mark("tiny-buffer-tests-start");
     /* P1-G2: Silent output truncation prevention with boundary-exact & tiny capacities */
     char tiny1[1] = {0};
     memset(&text_res, 0xAA, sizeof(text_res));
@@ -244,7 +306,17 @@ void testBitNetNativeGeneration(void) {
     assert(rudy_bitnet_generate_text(&model, &tok, prompt, 3, exact8, sizeof(exact8), NULL, NULL, &text_res));
     assert(text_res.generated_count == 3 && strcmp(exact8, "\"Hamlet") == 0);
     printf("  [PASS] R5 P1-G2 truncation defense: tiny buffer fail-closed & exact-boundary validation\n");
+    if (fail_tiny) {
+        rudy_native_tokenizer_free(&tok);
+        rudy_bitnet_model_free(&model);
+        free(logits);
+        free(scratch);
+        fprintf(stderr,"[R8-E25] PASS R5 failure subset=tiny buffer\n");
+        return;
+    }
 
+detokenizer_phase:
+    r8e23_generation_mark("detokenizer-failure-start");
     /* P1-G3: Streaming detokenizer failure detection */
     /* Temporarily invalidate token 1 string representation */
     char* saved_tok1 = tok.id_to_token[1];
@@ -267,7 +339,17 @@ void testBitNetNativeGeneration(void) {
     rudy_bitnet_kv_cache_free(&kv);
     tok.id_to_token[1] = saved_tok1; /* Restore */
     printf("  [PASS] R5 P1-G3 detokenizer feed failure detection & transactional rollback\n");
+    if (fail_detok) {
+        rudy_native_tokenizer_free(&tok);
+        rudy_bitnet_model_free(&model);
+        free(logits);
+        free(scratch);
+        fprintf(stderr,"[R8-E25] PASS R5 failure subset=detok rollback\n");
+        return;
+    }
 
+callback_abort_phase:
+    r8e23_generation_mark("callback-abort-start");
     /* P1-G4: Transactional callback semantics & abort propagation */
     AbortTestCollector abort_col = {1, 0, {0}, 0}; /* Abort immediately after 1st token */
     assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
@@ -318,6 +400,7 @@ void testBitNetNativeGeneration(void) {
     printf("  [PASS] R5 P1-G4 transactional callback abort & multi-turn append rollback\n");
 
 
+    r8e23_generation_mark("overflow-failure-start");
     /* P0-G6: advertised capacity may exceed actual bounded token allocation.
      * Failure rollback must clear at most the validated token count. */
     assert(rudy_bitnet_kv_cache_init(&kv, n_prompt + 3));
@@ -341,4 +424,8 @@ void testBitNetNativeGeneration(void) {
     rudy_bitnet_model_free(&model);
     free(logits);
     free(scratch);
+    r8e23_generation_mark("complete");
+    if (r5_failures)
+        fprintf(stderr,"[R8-E25] PASS R5 subset=failures/rollback/overflow%s\n",
+                fail_abort ? " (abort partition)" : "");
 }

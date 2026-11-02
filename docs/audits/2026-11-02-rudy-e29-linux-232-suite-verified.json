@@ -1,0 +1,45 @@
+{
+  "status": "PASS_232_LINUX_E29_IN_THREE_PROCESSES",
+  "passed": 232,
+  "failed": 0,
+  "processes": 3,
+  "full_unpartitioned_suite_223_pass": true,
+  "is_monolithic_232_suite_execution": false,
+  "is_clean_tree_ci_certification": false,
+  "is_instabox_4vcpu_8gib_certification": false,
+  "native_model_oracle": true,
+  "source_revision": "dirty working tree; HEAD observed 898c662",
+  "run_configuration": "BitNet fullblock=1 parallel workers=4 CPU budget=4, LFM3 official GGUF present",
+  "shards": [
+    {
+      "range": [
+        1,
+        222
+      ],
+      "passed": 222,
+      "log": "/mnt/g/project/rudy-lang/docs/audits/2026-11-02-rudy-e29-linux-suites-1-222.log",
+      "log_sha256": "4b4042a2af59e9d271e99834ce775c5b045927f64b819c4dca08dadfe9bb1323",
+      "raw_runner_footer_verified": true
+    },
+    {
+      "range": [
+        223,
+        223
+      ],
+      "passed": 1,
+      "log": "/mnt/g/project/rudy-lang/docs/audits/2026-11-02-rudy-e29-linux-full-suite-223.log",
+      "log_sha256": "761ea72aee5994864480fc4714ae7b6d16dd5d8b119ea09e3cac53d7f2abb2d1",
+      "raw_runner_footer_verified": true
+    },
+    {
+      "range": [
+        224,
+        232
+      ],
+      "passed": 9,
+      "log": "/mnt/g/project/rudy-lang/docs/audits/2026-11-02-rudy-e29-linux-suites-224-232-with-fixture.log",
+      "log_sha256": "a1d08b401dcc7f05f18a77cfed71197848683c7a5a4187ca6795e5ab0245242c",
+      "raw_runner_footer_verified": true
+    }
+  ]
+}

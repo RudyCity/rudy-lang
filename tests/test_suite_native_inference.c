@@ -13,6 +13,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -2820,6 +2821,21 @@ static void testBitNetLayer0ForwardParity(void) {
 }
 
 static void testBitNetFullModel30LayerForward(void) {
+    const char* forward_part = getenv("RUDY_NATIVE_FORWARD_PART");
+    const bool single_part = forward_part &&
+                             strcmp(forward_part,"single")==0;
+    const bool hamlet_part = forward_part &&
+                             strcmp(forward_part,"hamlet")==0;
+    const bool indo_part = forward_part &&
+                           strcmp(forward_part,"indonesian")==0;
+    if (forward_part && *forward_part &&
+        !single_part && !hamlet_part && !indo_part) {
+        fprintf(stderr,"Invalid RUDY_NATIVE_FORWARD_PART\n");
+        abort();
+    }
+    if (forward_part && *forward_part)
+        fprintf(stderr,"[R8-E25] Forward diagnostic subset=%s (not full suite)\n",
+                forward_part);
     const char* model_path = "models/ggml-model-i2_s.gguf";
     FILE* f = fopen(model_path, "rb");
     if (!f) {
@@ -2840,7 +2856,12 @@ static void testBitNetFullModel30LayerForward(void) {
     // 1. Single-token 30-layer forward pass on Token 1 at pos = 0
     float* logits = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
     assert(logits != NULL);
+    float* logits_decode = NULL;
+    float* logits_decode2 = NULL;
+    RudyNativeTokenizer tok;
+    NativeTopToken top10[10];
 
+    if (indo_part) goto indonesian_phase;
     assert(rudy_bitnet_forward_token(&model, 1, 0, &kv, &scratch, logits, RUDY_BITLINEAR_F32));
     assert(kv.current_len == 1 && "KV cache length must be 1 after token 1");
 
@@ -2848,10 +2869,16 @@ static void testBitNetFullModel30LayerForward(void) {
     for (int i = 0; i < 100; ++i) {
         assert(isfinite(logits[i]) && "Logits must be finite");
     }
+    if (single_part) {
+        free(logits);
+        rudy_bitnet_kv_cache_free(&kv);
+        rudy_bitnet_model_free(&model);
+        fprintf(stderr,"[R8-E25] PASS forward subset=single actual 30-layer F32 token\n");
+        return;
+    }
 
     // 2. Acceptance Test R4.2: Full Prompt Prefill (Prompt 2: "Who wrote Hamlet?")
     // Encode exact prompt via native certified tokenizer: "User: Who wrote Hamlet?<|eot_id|>Assistant: "
-    RudyNativeTokenizer tok;
     assert(rudy_native_tokenizer_load_gguf(model_path, &tok));
 
     const char* hamlet_prompt = "User: Who wrote Hamlet?<|eot_id|>Assistant: ";
@@ -2870,7 +2897,6 @@ static void testBitNetFullModel30LayerForward(void) {
     assert(kv.current_len == prompt_token_count && "KV cache length must match prompt token count after prefill");
 
     // Extract Top-10 logits and verify exact ranking against official Cika oracle
-    NativeTopToken top10[10];
     nativeFindTopKLogits(logits, RUDY_BITNET_VOCAB_SIZE, 10, top10);
 
     // Expected Top-10 from official oracle:
@@ -2901,7 +2927,7 @@ static void testBitNetFullModel30LayerForward(void) {
 
     // 3. Acceptance Test R4.3: Incremental Single-Token Decode at position 12
     // Decode candidate token ID 1 at pos = 12
-    float* logits_decode = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
+    logits_decode = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
     assert(logits_decode != NULL);
 
     assert(rudy_bitnet_forward_token(&model, 1, 12, &kv, &scratch, logits_decode, RUDY_BITLINEAR_F32));
@@ -2917,7 +2943,7 @@ static void testBitNetFullModel30LayerForward(void) {
     assert(top_decode[0].token_id == 41041 && "Next token predicted after quote must be 'Ham' (41041)");
 
     // Phase R4 Remediation: P1-02 Repeated Decode Step at position 13
-    float* logits_decode2 = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
+    logits_decode2 = (float*)malloc(RUDY_BITNET_VOCAB_SIZE * sizeof(float));
     assert(logits_decode2 != NULL);
 
     assert(rudy_bitnet_forward_token(&model, 41041, 13, &kv, &scratch, logits_decode2, RUDY_BITLINEAR_F32));
@@ -2932,7 +2958,16 @@ static void testBitNetFullModel30LayerForward(void) {
     // Verified next token after 'Ham' is 'let' (token ID 1169)
     assert(top_decode2[0].token_id == 1169 && "Repeated decode after 'Ham' must predict 'let' (1169)");
     free(logits_decode2);
+    if (hamlet_part) {
+        free(logits_decode);
+        free(logits);
+        rudy_bitnet_kv_cache_free(&kv);
+        rudy_bitnet_model_free(&model);
+        fprintf(stderr,"[R8-E25] PASS forward subset=hamlet prefill+decode+oracle\n");
+        return;
+    }
 
+indonesian_phase:
     // Phase R4 Remediation: P1-02 Multi-Prompt Oracle Parity on Indonesian Prompt
     // Prompt: "User: Ibu kota Indonesia adalah<|eot_id|>Assistant: "
     const char* indo_prompt = "User: Ibu kota Indonesia adalah<|eot_id|>Assistant: ";
@@ -2987,14 +3022,55 @@ static void testBitNetFullModel30LayerForward(void) {
     rudy_bitnet_kv_cache_free(&kv);
     rudy_bitnet_model_free(&model);
 
-    printf("  [PASS] BitNet 30-Layer Forward & Prompt Prefill Parity (Acceptance Tests R4.2 & R4.3, Top-1 Logit=%.4f, Top-10 Exact Match)\n",
-           top10[0].logit);
+    if (indo_part) {
+        fprintf(stderr,"[R8-E25] PASS forward subset=indonesian F32 vs I8_S oracle\n");
+    } else {
+        printf("  [PASS] BitNet 30-Layer Forward & Prompt Prefill Parity (Acceptance Tests R4.2 & R4.3, Top-1 Logit=%.4f, Top-10 Exact Match)\n",
+               top10[0].logit);
+    }
 }
 
 void testBitNetNativeGeneration(void);
+static void r8e23_inference_mark(const char* stage) {
+    const char* enabled=getenv("RUDY_NATIVE_R8E23_TRACE");
+    if(!enabled || strcmp(enabled,"1")!=0) return;
+    fprintf(stderr,"[R8-E23] NativeInference stage=%s cpu_seconds=%.3f\n",
+            stage,(double)clock()/CLOCKS_PER_SEC);
+    fflush(stderr);
+}
 
 void testNativeInferenceSuite(void) {
+    /* Optional diagnostic partitioning: default behavior always executes
+     * the entire suite. Partial runs must never be reported as a full #223
+     * certification, even when the runner prints its generic PASS footer. */
+    const char* part=getenv("RUDY_NATIVE_INFERENCE_PART");
+    const bool split=part && *part;
+    if (split && strcmp(part,"core")!=0 &&
+        strcmp(part,"forward")!=0 &&
+        strcmp(part,"generation")!=0) {
+        fprintf(stderr,"Invalid RUDY_NATIVE_INFERENCE_PART (core/forward/generation)\n");
+        abort();
+    }
+    const char* fwd_part=getenv("RUDY_NATIVE_FORWARD_PART");
+    const char* r5_part=getenv("RUDY_BITNET_R5_PART");
+    const char* r5_fail_part=getenv("RUDY_BITNET_R5_FAILURE_PART");
+    if ((fwd_part && *fwd_part &&
+         (!split || strcmp(part,"forward")!=0)) ||
+        (r5_part && *r5_part &&
+         (!split || strcmp(part,"generation")!=0)) ||
+        (r5_fail_part && *r5_fail_part &&
+         (!r5_part || strcmp(r5_part,"failures")!=0))) {
+        fprintf(stderr,"Nested diagnostic subset requires matching RUDY_NATIVE_INFERENCE_PART\n");
+        abort();
+    }
     printf("Running Native Inference Runtime & Real Tensor Binding Suite (Phase R0 + R1 + R2 + R3 + R4)...\n");
+    if (split && strcmp(part,"core")!=0) {
+        fprintf(stderr,"[R8-E25] Diagnostic partition ONLY: %s (NOT full suite certification)\n",part);
+        if (strcmp(part,"forward")==0) testBitNetFullModel30LayerForward();
+        else testBitNetNativeGeneration();
+        fprintf(stderr,"[R8-E25] Diagnostic partition complete: %s\n",part);
+        return;
+    }
 
     // Phase R1 Tests (Preserved)
     testImmutableRegistryAndBounds();
@@ -3031,8 +3107,15 @@ void testNativeInferenceSuite(void) {
     testBitNetKVCacheSequenceIntegrity();
     testBitNetBitLinearParity();
     testBitNetLayer0ForwardParity();
+    if (split) {
+        fprintf(stderr,"[R8-E25] Diagnostic partition complete: core (NOT full suite certification)\n");
+        return;
+    }
+    r8e23_inference_mark("30-layer-forward-start");
     testBitNetFullModel30LayerForward();
+    r8e23_inference_mark("R5-generation-start");
     testBitNetNativeGeneration();
+    r8e23_inference_mark("suite-complete");
 
     printf("Native Inference Runtime Suite: ALL ASSERTIONS PASSED (Phase R0 + R1 + R2 + R3 + R4 + R5)!\n");
 }

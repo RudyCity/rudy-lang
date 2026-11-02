@@ -1,0 +1,45 @@
+{
+  "status": "PASS_ALL_232_SUITES_IN_THREE_PROCESSES",
+  "passed_suite_count": 232,
+  "failed_suite_count": 0,
+  "processes": 3,
+  "is_monolithic_232_suite_execution": false,
+  "is_clean_tree_ci_certification": false,
+  "is_production_performance_certification": false,
+  "inference_mode": "RUDY_BITNET_EXPERIMENTAL_PARALLEL_F32=4; RUDY_BITNET_EXPERIMENTAL_FULLBLOCK_F32=1",
+  "suite_shards": [
+    {
+      "range": [
+        1,
+        222
+      ],
+      "count": 222,
+      "elapsed_seconds": 38.657,
+      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e26-pool4-suites-1-222.log",
+      "sha256_log": "fa62d12f63cdc87921dc7f1e7545bcf04073cfe0fe6550c869fd508ae863c883"
+    },
+    {
+      "range": [
+        223,
+        223
+      ],
+      "count": 1,
+      "elapsed_seconds": 286.797,
+      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e26-pool4-suite-223-full.log",
+      "sha256_log": "f3163840707e0612e850f3b63665845b820c4ac55114ad7563533a0b494bc6ab"
+    },
+    {
+      "range": [
+        224,
+        232
+      ],
+      "count": 9,
+      "elapsed_seconds": 185.703,
+      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e26-pool4-suites-224-232.log",
+      "sha256_log": "31dc2268cad8481c1c29ca349bc35763936fd3ea2aad6ae1d21a2acf433436b1"
+    }
+  ],
+  "sum_elapsed_seconds": 511.157,
+  "bitnet_nine_diagnostic_manifest": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e26-pool4-nine-partition-evidence.json",
+  "bitnet_nine_diagnostic_elapsed_seconds": 290.063
+}

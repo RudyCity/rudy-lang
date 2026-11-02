@@ -1,0 +1,67 @@
+{
+  "status": "PASS_232_REGISTERED_SUITES_THREE_LINUX_PROCESSES",
+  "passed": 232,
+  "failed": 0,
+  "processes": 3,
+  "is_single_232_suite_run": false,
+  "is_clean_tree_ci": false,
+  "is_instabox_4vcpu_8gib_certification": false,
+  "bitnet_223_no_skips": true,
+  "optional_skips_elsewhere": 4,
+  "linux_binary_sha256_verified_via_wsl": "de2dd839103c207168df43139b3288cfff63a0ad7290b27823e1891d92b33b3d",
+  "linux_binary_provenance_note": "WSL GCC Release /tmp/rudy-e28-linux-build/rudy_test, dirty source tree, built after pkg-registry portability fix",
+  "flags": "RUDY_BITNET_EXPERIMENTAL_PARALLEL_F32=4; RUDY_BITNET_EXPERIMENTAL_FULLBLOCK_F32=1; RUDY_BITNET_PARALLEL_CPU_BUDGET=4; LFM3_GGUF_PATH points to ext4 staging",
+  "limitations": [
+    "The 1-222 range includes optional fixture skips, individually reported.",
+    "The 223 and LFM3 model fixture paths are temporary WSL ext4 copies of real files.",
+    "The three suite ranges were run independently, not in one monolithic invocation.",
+    "WSL and host CPU quota/affinity are not production InstaBox certification.",
+    "The source tree was dirty; binary is frozen but not clean-commit CI."
+  ],
+  "shards": [
+    {
+      "suite_range": [
+        1,
+        222
+      ],
+      "executed": 222,
+      "passed": 222,
+      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e28-linux-suites-1-222.log",
+      "sha256": "9a7cb1c4457890a4be50f33131cb5aebb0946319f17708e406000d0e3eaaf0bd",
+      "optional_internal_skips": [
+        "[SKIP] rudy binary not found; skipping short-read test.",
+        "[SKIP] rudy binary not found next to test runner; skipping bundler test.",
+        "[SKIP] 'build/minicpm5_2b_cerebellum.rmdl' not found for end-to-end mmap model test",
+        "[SKIP] 'build/qwen25_2layers_exported.gguf' not present in build dir, skipping live GGUF conversion check."
+      ],
+      "runner_elapsed_seconds": 99.778,
+      "runner_elapsed_seconds_linux_log": null
+    },
+    {
+      "suite_range": [
+        223,
+        223
+      ],
+      "executed": 1,
+      "passed": 1,
+      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e28-linux-full-suite-223.log",
+      "sha256": "701de272f2f771f53bc2a1e53220961ad20e6d95128b488f1b5e1c4f6f8baaf5",
+      "optional_internal_skips": [],
+      "runner_elapsed_seconds": null,
+      "runner_elapsed_seconds_linux_log": 313.1938
+    },
+    {
+      "suite_range": [
+        224,
+        232
+      ],
+      "executed": 9,
+      "passed": 9,
+      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e28-linux-suites-224-232-standard-trace.log",
+      "sha256": "8538af830b2e7ca91583efcfedb25944f2b2e5d6ca48128b93afc6ea681a223f",
+      "optional_internal_skips": [],
+      "runner_elapsed_seconds": 71.739,
+      "runner_elapsed_seconds_linux_log": null
+    }
+  ]
+}
