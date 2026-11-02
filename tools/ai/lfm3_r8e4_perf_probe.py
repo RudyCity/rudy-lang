@@ -25,10 +25,12 @@ def main() -> int:
     p.add_argument("--workers",choices=[1,2,4,8],type=int,default=4)
     p.add_argument("--tokens",choices=[1,8,32],type=int,default=8)
     p.add_argument("--output",type=Path)
+    p.add_argument("--executable",type=Path,default=Path("build/Release/rudy_test.exe"),
+                   help="MSVC Release test binary; use isolated build under concurrent compilation")
     p.add_argument("--affinity-logical-cpus",type=int,choices=[2,4,8],
                    help="Constrain child process to N logical CPU IDs as a proxy, not a VPS benchmark")
     a=p.parse_args()
-    target=Path("build/Release/rudy_test.exe")
+    target=a.executable
     if not target.is_file(): raise SystemExit(f"Missing MSVC Release executable: {target}")
     env=os.environ.copy()
     env["RUDY_LFM3_MATVEC_WORKERS"]=str(a.workers)
@@ -68,6 +70,7 @@ def main() -> int:
         print(stdout[-3500:],flush=True)
     result={
         "suite":a.suite,"workers":a.workers,
+        "executable":str(target.resolve()),
         "tokens":a.tokens if a.suite=="testNativeLFM3ChatSuite" else None,
         "exit_code":proc.returncode,
         "wall_seconds":round(elapsed,3),

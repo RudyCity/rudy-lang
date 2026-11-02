@@ -1,0 +1,85 @@
+{
+  "experiment": "R8-E6 CPU-affinity repeatability; NOT Instabox p95",
+  "suite": "testNativeLFM3ChatSuite",
+  "tokens": 8,
+  "samples": 3,
+  "workers": 4,
+  "affinity_logical_cpus": 4,
+  "latency_seconds": {
+    "min": 23.375,
+    "median": 35.437,
+    "max": 41.5,
+    "interpolated_p95_small_n": 40.893699999999995
+  },
+  "peak_sampled_rss_mib": {
+    "min": 1105.9,
+    "median": 1105.94,
+    "max": 1105.96
+  },
+  "runs": [
+    {
+      "suite": "testNativeLFM3ChatSuite",
+      "workers": 4,
+      "executable": "G:\\project\\rudy-lang\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
+      "tokens": 8,
+      "exit_code": 0,
+      "wall_seconds": 35.437,
+      "observed_peak_rss_mib": 1105.96,
+      "windows_peak_wset_mib": 1105.96,
+      "host_physical_cores": 8,
+      "host_logical_cores": 16,
+      "affinity_logical_cpu_ids": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "note": "Single process, sampled RSS + OS peak working set; CPU affinity applied after child start. Not max committed RAM and not a real Instabox deployment or 4-vCPU-equivalent hardware."
+    },
+    {
+      "suite": "testNativeLFM3ChatSuite",
+      "workers": 4,
+      "executable": "G:\\project\\rudy-lang\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
+      "tokens": 8,
+      "exit_code": 0,
+      "wall_seconds": 23.375,
+      "observed_peak_rss_mib": 1105.94,
+      "windows_peak_wset_mib": 1105.94,
+      "host_physical_cores": 8,
+      "host_logical_cores": 16,
+      "affinity_logical_cpu_ids": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "note": "Single process, sampled RSS + OS peak working set; CPU affinity applied after child start. Not max committed RAM and not a real Instabox deployment or 4-vCPU-equivalent hardware."
+    },
+    {
+      "suite": "testNativeLFM3ChatSuite",
+      "workers": 4,
+      "executable": "G:\\project\\rudy-lang\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
+      "tokens": 8,
+      "exit_code": 0,
+      "wall_seconds": 41.5,
+      "observed_peak_rss_mib": 1105.9,
+      "windows_peak_wset_mib": 1105.9,
+      "host_physical_cores": 8,
+      "host_logical_cores": 16,
+      "affinity_logical_cpu_ids": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "note": "Single process, sampled RSS + OS peak working set; CPU affinity applied after child start. Not max committed RAM and not a real Instabox deployment or 4-vCPU-equivalent hardware."
+    }
+  ],
+  "limitations": [
+    "n=3/5/7 is NOT statistically useful for a production p95 SLO",
+    "Windows logical-CPU affinity is not an actual 4-vCPU Instabox deployment",
+    "wall time includes process start, MMAP mapping, prompt prefill and all decoding",
+    "peak RSS is sampled Windows working set, not committed RAM or container memory",
+    "samples are sequential, so results still depend on shared-host contention"
+  ]
+}

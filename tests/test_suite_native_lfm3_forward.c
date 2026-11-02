@@ -3,6 +3,7 @@
 #include "test_suites.h"
 #include "fixtures/lfm3_full24_token0_reference.inc"
 #include "fixtures/lfm3_full24_two_token_reference.inc"
+#include "fixtures/lfm3_full24_three_token_reference.inc"
 
 #include <assert.h>
 #include <math.h>
@@ -278,9 +279,94 @@ static void test_lfm3_two_token_independent_full_model_oracle(void) {
     free(session); free(model);
 }
 
+
+/* R8-E6: independently computed third causal token validates chained
+ * ShortConv histories and both attention cache kinds beyond the second step. */
+static void test_lfm3_three_token_gguf_numpy_oracle(void) {
+    printf("[RUN ] R8-E6 independent full-model 3-token causal GGUF oracle\n");
+    const char* file=real_lfm3_model_path();
+    if (access(file,0)!=0) {
+        const char* req=getenv("LFM3_REAL_GGUF_REQUIRED");
+        assert((!req || strcmp(req,"1")!=0));
+        printf("[SKIP] missing real model\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor* model=calloc(1,sizeof(*model));
+    RudyLFM3ForwardSession* session=calloc(1,sizeof(*session));
+    assert(model && session);
+    rudy_lfm3_descriptor_init(model);
+    assert(rudy_lfm3_descriptor_load(file,model));
+    assert(rudy_lfm3_forward_session_init(session,model,4,8u*1024u*1024u));
+    const double* norms_ref[3]={
+        k_lfm3_three_tok_0_layer_l2,
+        k_lfm3_three_tok_1_layer_l2,
+        k_lfm3_three_tok_2_layer_l2,
+    };
+    const float* first8_ref[3]={
+        k_lfm3_three_tok_0_final_first8,
+        k_lfm3_three_tok_1_final_first8,
+        k_lfm3_three_tok_2_final_first8,
+    };
+    const double final_l2_ref[3]={
+        k_lfm3_three_tok_0_final_l2,
+        k_lfm3_three_tok_1_final_l2,
+        k_lfm3_three_tok_2_final_l2,
+    };
+    const double logit0_ref[3]={
+        k_lfm3_three_tok_0_logit_0,
+        k_lfm3_three_tok_1_logit_0,
+        k_lfm3_three_tok_2_logit_0,
+    };
+    const double logit1_ref[3]={
+        k_lfm3_three_tok_0_logit_1,
+        k_lfm3_three_tok_1_logit_1,
+        k_lfm3_three_tok_2_logit_1,
+    };
+    const double eos_ref[3]={
+        k_lfm3_three_tok_0_logit_124900,
+        k_lfm3_three_tok_1_logit_124900,
+        k_lfm3_three_tok_2_logit_124900,
+    };
+    float hidden[2048], normed[2048], norms[24];
+    for(uint64_t tok=0;tok<3;++tok) {
+        assert(rudy_lfm3_forward_token(session,tok,hidden,normed,norms));
+        double max_delta=0.0, final_sq=0.0;
+        for(size_t i=0;i<24;++i) {
+            const double delta=fabs((double)norms[i]-norms_ref[tok][i]);
+            if(delta>max_delta)max_delta=delta;
+            assert(delta<=2e-4*(1.+fabs(norms_ref[tok][i])));
+        }
+        for(size_t j=0;j<8;++j)
+            assert(fabs((double)normed[j]-(double)first8_ref[tok][j])
+                   <=2e-4*(1.+fabs((double)first8_ref[tok][j])));
+        for(size_t j=0;j<2048;++j)
+            final_sq+=(double)normed[j]*(double)normed[j];
+        assert(fabs(sqrt(final_sq)-final_l2_ref[tok])
+            <=2e-4*(1.+final_l2_ref[tok]));
+        float score0,score1,eos;
+        assert(rudy_native_compute_logit(&model->base,normed,0,&score0));
+        assert(rudy_native_compute_logit(&model->base,normed,1,&score1));
+        assert(rudy_native_compute_logit(&model->base,normed,124900,&eos));
+        assert(fabs((double)score0-logit0_ref[tok])<=2e-4*(1.+fabs(logit0_ref[tok])));
+        assert(fabs((double)score1-logit1_ref[tok])<=2e-4*(1.+fabs(logit1_ref[tok])));
+        assert(fabs((double)eos-eos_ref[tok])<=2e-4*(1.+fabs(eos_ref[tok])));
+        assert(session->next_token==tok+1);
+        assert(session->conv_state->layers[0].valid_count==tok+1);
+        assert(session->attention_states[2].cached_tokens==tok+1);
+        assert(session->attention_states[4].cached_tokens==tok+1);
+        printf("[PASS] GGUF NumPy causal token=%llu, final L2 %.9g, logits %.9g %.9g %.9g, max layer L2 diff %.3g\n",
+               (unsigned long long)tok,sqrt(final_sq),
+               (double)score0,(double)score1,(double)eos,max_delta);
+    }
+    rudy_lfm3_forward_session_free(session);
+    rudy_lfm3_descriptor_free(model);
+    free(session);free(model);
+}
+
 void testNativeLFM3ForwardSuite(void) {
     printf("\n=== Native LFM3 R8-D3 24-Layer Forward Suite ===\n");
     test_lfm3_real_24_layer_one_token();
     test_lfm3_two_token_independent_full_model_oracle();
+    test_lfm3_three_token_gguf_numpy_oracle();
     printf("=== Native LFM3 R8-D3 Forward Suite: PASS ===\n\n");
 }
