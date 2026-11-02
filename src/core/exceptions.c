@@ -112,6 +112,57 @@ static Value baseExceptionAddNote(int argCount, Value* args) {
     return NONE_VAL;
 }
 
+/* PEP 654: an ExceptionGroup has a message and an immutable nonempty tuple
+ * of Exception instances. Validate before retaining the supplied children;
+ * both nested groups and ordinary Exception subclasses are supported. */
+static Value exceptionGroupInit(int argCount, Value* args) {
+    if (argCount != 3 || !IS_INSTANCE(args[0]) || !IS_STRING(args[1]) ||
+        (!IS_LIST(args[2]) && !IS_TUPLE(args[2]))) {
+        runtimeError("TypeError: ExceptionGroup() requires a message and a sequence of exceptions");
+        return NONE_VAL;
+    }
+    int count = IS_LIST(args[2]) ? AS_LIST(args[2])->items.count : AS_TUPLE(args[2])->items.count;
+    if (count == 0) {
+        runtimeError("ValueError: second argument (exceptions) must be a non-empty sequence");
+        return NONE_VAL;
+    }
+    ObjClass* exceptionClass = getExceptionClass("Exception");
+    for (int i = 0; i < count; ++i) {
+        Value child = IS_LIST(args[2]) ? AS_LIST(args[2])->items.values[i] :
+                                            AS_TUPLE(args[2])->items.values[i];
+        if (!IS_INSTANCE(child)) {
+            runtimeError("ValueError: Item %d of second argument (exceptions) is not an exception", i);
+            return NONE_VAL;
+        }
+        ObjClass* klass = AS_INSTANCE(child)->klass;
+        bool acceptable = false;
+        for (int n = 0; n < klass->mroCount; ++n) {
+            if (klass->mro[n] == exceptionClass) { acceptable = true; break; }
+        }
+        if (!acceptable) {
+            runtimeError("TypeError: Item %d is not a subclass of Exception", i);
+            return NONE_VAL;
+        }
+    }
+    ObjTuple* exceptions = newTuple(count);
+    push(OBJ_VAL(exceptions));
+    for (int i = 0; i < count; ++i) {
+        exceptions->items.values[i] = IS_LIST(args[2]) ? AS_LIST(args[2])->items.values[i] :
+                                                        AS_TUPLE(args[2])->items.values[i];
+    }
+    Value initArgs[3] = {args[0], args[1], OBJ_VAL(exceptions)};
+    baseExceptionInit(3, initArgs);
+    ObjString* name = copyString("exceptions", 10);
+    push(OBJ_VAL(name));
+    tableSet(&AS_INSTANCE(args[0])->fields, name, OBJ_VAL(exceptions));
+    pop();
+    pop();
+    return NONE_VAL;
+}
+
+static Value exceptionGroupSubgroup(int argCount, Value* args);
+static Value exceptionGroupSplit(int argCount, Value* args);
+
 static ObjClass* createExClass(const char* name, ObjClass* superclass) {
     ObjString* strName = copyString(name, (int)strlen(name));
     push(OBJ_VAL(strName));
@@ -184,7 +235,10 @@ void initExceptions(void) {
 
     createExClass("StopIteration", ex);
     createExClass("SyntaxError", ex);
-    createExClass("ExceptionGroup", ex);
+    ObjClass* exceptionGroup = createExClass("ExceptionGroup", ex);
+    defineNativeInTable(&exceptionGroup->methods, "__init__", exceptionGroupInit, -1);
+    defineNativeInTable(&exceptionGroup->methods, "subgroup", exceptionGroupSubgroup, 1);
+    defineNativeInTable(&exceptionGroup->methods, "split", exceptionGroupSplit, 1);
 }
 
 ObjClass* getExceptionClass(const char* name) {
@@ -301,6 +355,248 @@ bool vmExceptionMatchesTypeVal(Value exVal, Value typeVal) {
         return false;
     }
     return false;
+}
+
+/* Build a derived subgroup without exposing a mutable children list.
+ * All incoming Value arguments stay rooted on the VM stack by the caller. */
+static Value exceptionSubgroupFromList(Value message, ObjList* children) {
+    ObjClass* klass = getExceptionClass("ExceptionGroup");
+    if (!klass) {
+        runtimeError("RuntimeError: ExceptionGroup builtin unavailable");
+        return NONE_VAL;
+    }
+    ObjInstance* subgroup = newInstance(klass);
+    push(OBJ_VAL(subgroup));
+    Value argv[3] = {OBJ_VAL(subgroup), message, OBJ_VAL(children)};
+    exceptionGroupInit(3, argv);
+    pop();
+    return vm.exceptionRaised ? NONE_VAL : OBJ_VAL(subgroup);
+}
+
+/* Child filtering produces new group objects, not aliases of the source. */
+static Value cloneExceptionGroup(Value original) {
+    ObjInstance* old = AS_INSTANCE(original);
+    ObjString* key = copyString("exceptions", 10);
+    push(OBJ_VAL(key));
+    Value children = NONE_VAL;
+    bool ok = tableGet(&old->fields, key, &children);
+    pop();
+    if (!ok || !IS_TUPLE(children)) {
+        runtimeError("TypeError: malformed ExceptionGroup.exceptions");
+        return NONE_VAL;
+    }
+    key = copyString("message", 7);
+    push(OBJ_VAL(key));
+    Value message = NONE_VAL;
+    ok = tableGet(&old->fields, key, &message);
+    pop();
+    if (!ok || !IS_STRING(message)) {
+        runtimeError("TypeError: malformed ExceptionGroup.message");
+        return NONE_VAL;
+    }
+    ObjInstance* clone = newInstance(old->klass);
+    push(OBJ_VAL(clone));
+    Value initArgs[3] = { OBJ_VAL(clone), message, children };
+    exceptionGroupInit(3, initArgs);
+    pop();
+    return vm.exceptionRaised ? NONE_VAL : OBJ_VAL(clone);
+}
+
+/* PEP 654 exception-group partition for flat groups and plain exceptions.
+ * The handler receives a real ExceptionGroup matched subgroup; remainder
+ * is rethrown after all except-star handlers. Nested groups are preserved as
+ * children until recursive split support is certified. */
+bool vmSplitExceptionStar(Value exception, const char* typePattern,
+                          Value* matched, Value* remainder) {
+    *matched = NONE_VAL;
+    *remainder = NONE_VAL;
+    if (IS_NONE(exception)) return true;
+
+    bool isGroup = false;
+    if (IS_INSTANCE(exception)) {
+        ObjClass* klass = AS_INSTANCE(exception)->klass;
+        for (int i = 0; i < klass->mroCount; ++i) {
+            if (klass->mro[i]->name &&
+                strcmp(objStringChars(klass->mro[i]->name), "ExceptionGroup") == 0) {
+                isGroup = true;
+                break;
+            }
+        }
+    }
+    if (isGroup && vmExceptionMatches(exception, typePattern)) {
+        /* Match the group directly for selectors such as Exception. */
+        *matched = exception;
+        return true;
+    }
+    if (!isGroup) {
+        if (!vmExceptionMatches(exception, typePattern)) {
+            *remainder = exception;
+            return true;
+        }
+        ObjList* singleton = newList();
+        push(OBJ_VAL(singleton));
+        listAppend(singleton, exception);
+        Value emptyMessage = OBJ_VAL(copyString("", 0));
+        push(emptyMessage);
+        Value newGroup = exceptionSubgroupFromList(emptyMessage, singleton);
+        pop();
+        pop();
+        if (vm.exceptionRaised) return false;
+        *matched = newGroup;
+        return true;
+    }
+    ObjInstance* group = AS_INSTANCE(exception);
+    ObjString* exceptionsKey = copyString("exceptions", 10);
+    push(OBJ_VAL(exceptionsKey));
+    Value childVal = NONE_VAL;
+    bool found = tableGet(&group->fields, exceptionsKey, &childVal);
+    pop();
+    if (!found || !IS_TUPLE(childVal)) {
+        runtimeError("TypeError: ExceptionGroup missing its exceptions tuple");
+        return false;
+    }
+    ObjTuple* children = AS_TUPLE(childVal);
+    ObjList* matches = newList();
+    push(OBJ_VAL(matches));
+    ObjList* rest = newList();
+    push(OBJ_VAL(rest));
+    for (int i = 0; i < children->items.count; ++i) {
+        Value child = children->items.values[i];
+        bool childIsGroup = false;
+        if (IS_INSTANCE(child)) {
+            ObjClass* childClass = AS_INSTANCE(child)->klass;
+            for (int k = 0; k < childClass->mroCount; ++k) {
+                if (childClass->mro[k]->name &&
+                    strcmp(objStringChars(childClass->mro[k]->name), "ExceptionGroup") == 0) {
+                    childIsGroup = true;
+                    break;
+                }
+            }
+        }
+        if (childIsGroup) {
+            /* Recursively preserve the original ExceptionGroup tree, including
+               its subgroup message, and partition each nested child. */
+            Value nestedMatch = NONE_VAL, nestedRest = NONE_VAL;
+            if (!vmSplitExceptionStar(child, typePattern, &nestedMatch, &nestedRest)) {
+                return false;
+            }
+            gcProtectTemp(nestedMatch);
+            gcProtectTemp(nestedRest);
+            if (!IS_NONE(nestedMatch)) listAppend(matches, nestedMatch);
+            if (!IS_NONE(nestedRest)) listAppend(rest, nestedRest);
+            gcPopTemps(2);
+            continue;
+        }
+        if (vmExceptionMatches(child, typePattern)) listAppend(matches, child);
+        else listAppend(rest, child);
+    }
+    if (matches->items.count == 0) {
+        Value derived = cloneExceptionGroup(exception);
+        if (vm.exceptionRaised) return false;
+        *remainder = derived;
+        pop(); pop();
+        return true;
+    }
+    if (rest->items.count == 0) {
+        Value derived = cloneExceptionGroup(exception);
+        if (vm.exceptionRaised) return false;
+        *matched = derived;
+        pop(); pop();
+        return true;
+    }
+    ObjString* messageKey = copyString("message", 7);
+    push(OBJ_VAL(messageKey));
+    Value msg = NONE_VAL;
+    bool foundMessage = tableGet(&group->fields, messageKey, &msg);
+    pop();
+    if (!foundMessage || !IS_STRING(msg)) msg = OBJ_VAL(copyString("", 0));
+    push(msg);
+    Value matchGroup = exceptionSubgroupFromList(msg, matches);
+    if (vm.exceptionRaised) {
+        pop(); pop(); pop();
+        return false;
+    }
+    push(matchGroup);
+    Value restGroup = exceptionSubgroupFromList(msg, rest);
+    if (vm.exceptionRaised) {
+        pop(); pop(); pop(); pop();
+        return false;
+    }
+    *matched = matchGroup;
+    *remainder = restGroup;
+    pop(); pop(); pop(); pop();
+    return true;
+}
+
+/* Build a safe subclass-name selector from the supplied exception type or
+ * tuple of exception types; reject other values rather than interpreting
+ * them as wildcard matchers. Predicate callback selectors remain TODO. */
+static bool exceptionGroupSelector(Value selector, char* out, size_t capacity) {
+    size_t len = 0;
+    int count = IS_TUPLE(selector) ? AS_TUPLE(selector)->items.count : 1;
+    if (count == 0) {
+        runtimeError("TypeError: empty exception matching tuple");
+        return false;
+    }
+    ObjClass* base = getExceptionClass("BaseException");
+    for (int i = 0; i < count; ++i) {
+        Value item = IS_TUPLE(selector) ? AS_TUPLE(selector)->items.values[i] : selector;
+        if (!IS_CLASS(item)) {
+            runtimeError("TypeError: exception selector must be an exception class");
+            return false;
+        }
+        ObjClass* cls = AS_CLASS(item);
+        bool isException = false;
+        for (int k = 0; k < cls->mroCount; ++k)
+            if (cls->mro[k] == base) { isException = true; break; }
+        if (!isException) {
+            runtimeError("TypeError: exception selector must derive from BaseException");
+            return false;
+        }
+        const char* name = objStringChars(cls->name);
+        size_t n = strlen(name);
+        if (len + n + 2 > capacity) {
+            runtimeError("ValueError: exception selector too long");
+            return false;
+        }
+        if (len > 0) out[len++] = '|';
+        memcpy(out + len, name, n);
+        len += n;
+    }
+    out[len] = 0;
+    return true;
+}
+
+static bool exceptionGroupMethodArgs(int argCount, Value* args, char* selector, size_t capacity) {
+    if (argCount != 2 || !IS_INSTANCE(args[0])) {
+        runtimeError("TypeError: ExceptionGroup method requires one selector argument");
+        return false;
+    }
+    return exceptionGroupSelector(args[1], selector, capacity);
+}
+
+static Value exceptionGroupSubgroup(int argCount, Value* args) {
+    char selector[1024];
+    if (!exceptionGroupMethodArgs(argCount, args, selector, sizeof(selector))) return NONE_VAL;
+    Value match = NONE_VAL, rest = NONE_VAL;
+    if (!vmSplitExceptionStar(args[0], selector, &match, &rest)) return NONE_VAL;
+    return match;
+}
+
+static Value exceptionGroupSplit(int argCount, Value* args) {
+    char selector[1024];
+    if (!exceptionGroupMethodArgs(argCount, args, selector, sizeof(selector))) return NONE_VAL;
+    Value match = NONE_VAL, rest = NONE_VAL;
+    if (!vmSplitExceptionStar(args[0], selector, &match, &rest)) return NONE_VAL;
+    gcProtectTemp(match);
+    gcProtectTemp(rest);
+    ObjTuple* pair = newTuple(2);
+    push(OBJ_VAL(pair));
+    pair->items.values[0] = match;
+    pair->items.values[1] = rest;
+    pop();
+    gcPopTemps(2);
+    return OBJ_VAL(pair);
 }
 
 void vmPushActiveException(Value exVal) {

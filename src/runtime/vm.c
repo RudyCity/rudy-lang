@@ -1090,6 +1090,40 @@ InterpretResult run(void) {
                 push(BOOL_VAL(matched));
                 break;
             }
+            case OP_MATCH_EXCEPTION_STAR: {
+                uint8_t typeConst = READ_BYTE();
+                Value typeVal = frame->closure->function->chunk.constants.values[typeConst];
+                const char* pattern = IS_STRING(typeVal) ? AS_CSTRING(typeVal) : "";
+                Value matched = NONE_VAL, remainder = NONE_VAL;
+                if (!vmSplitExceptionStar(peek(0), pattern, &matched, &remainder)) {
+                    if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR;
+                    frame = &vm.frames[vm.frameCount - 1];
+                    goto loop_start;
+                }
+                /* Stack: remaining group, matched group, match flag. A false
+                   branch drops the matched-None; a true handler pops its
+                   matched subgroup while preserving the remainder. */
+                /* Compiler local variables bind the original catch slot.
+                   Place matched first, remainder second so 'as e' refers
+                   to the subgroup and not to the unmatched remainder. */
+                vm.stackTop[-1] = matched;
+                push(remainder);
+                push(BOOL_VAL(!IS_NONE(matched)));
+                break;
+            }
+            case OP_RAISE_STAR_REMAINDER: {
+                Value remaining = pop();
+                if (!IS_NONE(remaining)) {
+                    raiseException(remaining);
+                    if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR;
+                    frame = &vm.frames[vm.frameCount - 1];
+                }
+                break;
+            }
+            case OP_BEGIN_EXCEPT_STAR: {
+                vmPushActiveException(peek(1));
+                break;
+            }
             case OP_BEGIN_EXCEPT: {
                 vmPushActiveException(peek(0));
                 break;

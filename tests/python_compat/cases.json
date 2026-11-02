@@ -3131,5 +3131,235 @@
     "grammar_rules": [
       "unicode"
     ]
+  },
+  {
+    "id": "m15_group_ctor",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v')]);print(type(e).__name__,len(e.exceptions),type(e.exceptions).__name__,e.message)",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_ctor_tuple",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',(ValueError('v'),));print(type(e.exceptions).__name__,len(e.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_ctor_invalid",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n e=ExceptionGroup('x',[1])\nexcept ValueError:\n print('invalid')",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_ctor_empty",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n e=ExceptionGroup('x',[])\nexcept ValueError:\n print('empty')",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_simple",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ValueError('v')])\nexcept* ValueError as e:\n print(type(e).__name__,len(e.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_mixed",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\nexcept* ValueError as e:\n print('values',len(e.exceptions))\nexcept* TypeError as e:\n print('types',len(e.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_unmatched",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError as e:\n  print('values',len(e.exceptions))\nexcept ExceptionGroup as e:\n print('remaining',len(e.exceptions),type(e.exceptions[0]).__name__)",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_no_match",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v')])\n except* TypeError as e:\n  print('wrong')\nexcept ExceptionGroup as e:\n print('unmatched',len(e.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_plain",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ValueError('v')\nexcept* ValueError as e:\n print(type(e).__name__,len(e.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_plain_no_match",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise TypeError('v')\n except* ValueError as e:\n  print('wrong')\nexcept TypeError:\n print('caught')",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_no_var",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ValueError('v')])\nexcept* ValueError:\n print('caught')",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_tuple_types",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\nexcept* (ValueError,TypeError) as e:\n print('both',len(e.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_nested_full",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ExceptionGroup('inner',[ValueError('v')])])\nexcept* ValueError as e:\n print('nested',len(e.exceptions),len(e.exceptions[0].exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_nested_partial",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ExceptionGroup('inner',[ValueError('v'),TypeError('t')])])\nexcept* ValueError as e:\n print('nested matched',len(e.exceptions[0].exceptions))\nexcept* TypeError as e:\n print('nested remainder',len(e.exceptions[0].exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_two_full",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ValueError('a'),ValueError('b')])\nexcept* ValueError as e:\n print('both',len(e.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_subgroup_api",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v'),TypeError('t')]); print(len(e.subgroup(ValueError).exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_split_api",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v'),TypeError('t')]); a,b=e.split(ValueError);print(len(a.exceptions),len(b.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_split_no_match",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v')]);a,b=e.split(TypeError);print(a is None,b is e)",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_split_all_match",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v')]);a,b=e.split(ValueError);print(a is e,b is None)",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_split_nested",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ExceptionGroup('inner',[ValueError('v'),TypeError('t')])]);a,b=e.split(ValueError);print(len(a.exceptions[0].exceptions),len(b.exceptions[0].exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_split_tuple_selector",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "e=ExceptionGroup('x',[ValueError('v'),TypeError('t')]);a,b=e.split((ValueError,TypeError));print(len(a.exceptions),b is None)",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_finally_done",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ValueError('v')])\nexcept* ValueError:\n print('caught')\nfinally:\n print('finally')",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
+  },
+  {
+    "id": "m15_group_finally_unhandled",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError:\n  print('values')\n finally:\n  print('finally')\nexcept ExceptionGroup as e:\n print('remaining',len(e.exceptions))",
+    "grammar_rules": [
+      "exception-group",
+      "except-star"
+    ]
   }
 ]

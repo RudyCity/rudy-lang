@@ -565,9 +565,19 @@ static void tryStatement(void) {
     int endJumps[64];
     int endJumpCount = 0;
     bool hasExcept = false;
+    bool hasExceptStar = false;
+    bool hasOrdinaryExcept = false;
 
     while (match(TOKEN_EXCEPT)) {
-        bool isStar = match(TOKEN_STAR); (void)isStar;
+        bool isStar = match(TOKEN_STAR);
+        if (isStar && hasOrdinaryExcept) {
+            error("Cannot mix 'except' and 'except*' in one try statement.");
+        }
+        if (!isStar && hasExceptStar) {
+            error("Cannot mix 'except' and 'except*' in one try statement.");
+        }
+        if (isStar) hasExceptStar = true;
+        else hasOrdinaryExcept = true;
         hasExcept = true;
         beginScope();
 
@@ -613,35 +623,55 @@ static void tryStatement(void) {
             }
         }
 
+        if (isStar && !hasType) {
+            error("except* requires at least one exception type.");
+        }
         int nextExceptJump = -1;
         if (hasType && typeBuf[0] != '\0') {
             ObjString* typeStr = copyString(typeBuf, (int)strlen(typeBuf));
             uint8_t typeIdx = (uint8_t)addConstant(currentChunk(), OBJ_VAL(typeStr));
-            emitBytes(OP_MATCH_EXCEPTION, typeIdx);
+            emitBytes(isStar ? OP_MATCH_EXCEPTION_STAR : OP_MATCH_EXCEPTION, typeIdx);
             nextExceptJump = emitJump(OP_POP_JUMP_IF_FALSE);
         }
 
-        emitByte(OP_BEGIN_EXCEPT);
+        emitByte(isStar ? OP_BEGIN_EXCEPT_STAR : OP_BEGIN_EXCEPT);
 
         if (hasVar) {
             addLocal(exVar);
             markInitialized();
         } else {
-            // Pop the exception value from stack
+            /* An except-star handler keeps the unmatched remainder on the
+               stack. Discard its matched group, not the remainder. */
+            if (isStar) emitByte(OP_SWAP);
             emitByte(OP_POP);
         }
 
         consume(TOKEN_COLON, "Expected ':' after 'except'.");
         block();
         emitByte(OP_END_EXCEPT);
+        /* When 'as e' exists, the first slot contains the matched group;
+           swap it above the remainder so endScope pops only the subgroup. */
+        if (isStar && hasVar) emitByte(OP_SWAP);
         endScope();
 
-        if (endJumpCount < 64) {
-            endJumps[endJumpCount++] = emitJump(OP_JUMP);
-        }
-
-        if (nextExceptJump != -1) {
-            patchJump(nextExceptJump);
+        if (isStar) {
+            /* For except*, the remainder stays on the VM stack and must
+               pass through every later except* handler. On a false
+               match, discard only the matched-None marker. */
+            int skipFalseCleanup = emitJump(OP_JUMP);
+            if (nextExceptJump != -1) {
+                patchJump(nextExceptJump);
+                emitByte(OP_SWAP);
+                emitByte(OP_POP);
+            }
+            patchJump(skipFalseCleanup);
+        } else {
+            if (endJumpCount < 64) {
+                endJumps[endJumpCount++] = emitJump(OP_JUMP);
+            }
+            if (nextExceptJump != -1) {
+                patchJump(nextExceptJump);
+            }
         }
     }
 
@@ -649,7 +679,19 @@ static void tryStatement(void) {
     int unhandledJump = -1;
 
     if (hasExcept) {
-        if (hasFinally) {
+        if (hasExceptStar) {
+            if (hasFinally) {
+                /* Preserve the remaining subgroup for the existing finally
+                   hidden-error/has-error machinery. It must run finally
+                   whether the group is fully handled or partially unhandled. */
+                emitByte(OP_DUP);
+                emitByte(OP_NONE);
+                emitByte(OP_IS_NOT);
+                unhandledJump = emitJump(OP_JUMP);
+            } else {
+                emitByte(OP_RAISE_STAR_REMAINDER);
+            }
+        } else if (hasFinally) {
             emitByte(OP_TRUE);
             unhandledJump = emitJump(OP_JUMP);
         } else {

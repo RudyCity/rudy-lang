@@ -1,0 +1,72 @@
+[
+  {
+    "case": "except_star_raise_continues",
+    "match": false,
+    "cpython315": {
+      "exit": 0,
+      "stdout": "value\ntype\nouter RuntimeError\n",
+      "stderr_excerpt": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "value\nouter RuntimeError\n",
+      "stderr_excerpt": ""
+    }
+  },
+  {
+    "case": "subgroup_predicate",
+    "match": false,
+    "cpython315": {
+      "exit": 0,
+      "stdout": "1\n",
+      "stderr_excerpt": ""
+    },
+    "rudy": {
+      "exit": 70,
+      "stdout": "",
+      "stderr_excerpt": "\nUnhandled Exception[E0201]: TypeError: TypeError: exception selector must be an exception class\n  --> <script>:1 (in script)\n   |\n   1 | e=ExceptionGroup('x',[ValueError('v'),TypeError('t')]);print(len(e.subgroup(lambda x:isinstance(x,ValueError)).exceptions))\n   |\n   = Note: Operation not supporte"
+    }
+  },
+  {
+    "case": "group_split_nested",
+    "match": true,
+    "cpython315": {
+      "exit": 0,
+      "stdout": "1 1\n",
+      "stderr_excerpt": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "1 1\n",
+      "stderr_excerpt": ""
+    }
+  },
+  {
+    "case": "except_star_finally",
+    "match": true,
+    "cpython315": {
+      "exit": 0,
+      "stdout": "value\nfinally\nremaining 1\n",
+      "stderr_excerpt": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "value\nfinally\nremaining 1\n",
+      "stderr_excerpt": ""
+    }
+  },
+  {
+    "case": "except_star_raise_basic",
+    "match": true,
+    "cpython315": {
+      "exit": 0,
+      "stdout": "inside\nraised\n",
+      "stderr_excerpt": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "inside\nraised\n",
+      "stderr_excerpt": ""
+    }
+  }
+]
