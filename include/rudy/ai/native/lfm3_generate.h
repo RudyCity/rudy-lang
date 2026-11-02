@@ -45,6 +45,43 @@ bool rudy_lfm3_generate_greedy_ids_cancellable(
                                     RudyLFM3ShouldCancel should_cancel,
                                     void* cancel_user_data);
 
+/* Raw-token streaming contract for native LFM3 (NOT UTF-8 decoding).
+ * TOKEN is provisional: only after the full forward for that token succeeds.
+ * COMMIT confirms that all public output fields were atomically published.
+ * ABORT is sent if any TOKEN was emitted before an error/cancellation, and
+ * the whole session is reset. Consumers MUST discard provisional tokens on
+ * ABORT or when this function returns false, even if no ABORT was delivered.
+ *
+ * Callback returning false for TOKEN requests cooperative cancellation;
+ * returns from COMMIT and ABORT are ignored. Never mutate/free session or
+ * public output memory inside the callback. No concurrent use of session.
+ * Synchronous calls; not thread-safe or interruptible mid-24-layer forward.
+ */
+typedef enum RudyLFM3StreamEvent {
+    RUDY_LFM3_STREAM_TOKEN = 1,
+    RUDY_LFM3_STREAM_COMMIT = 2,
+    RUDY_LFM3_STREAM_ABORT = 3
+} RudyLFM3StreamEvent;
+
+typedef bool (*RudyLFM3StreamCallback)(
+    RudyLFM3StreamEvent event, uint64_t token_id, float logit,
+    size_t token_index, void* user_data);
+
+bool rudy_lfm3_generate_greedy_ids_stream(
+                                    RudyLFM3ForwardSession* session,
+                                    const uint64_t* prompt_tokens,
+                                    size_t prompt_count,
+                                    uint32_t max_new_tokens,
+                                    bool stop_on_eos,
+                                    uint64_t* output_token_ids,
+                                    float* output_logits,
+                                    size_t output_capacity,
+                                    size_t* out_generated_count,
+                                    RudyLFM3ShouldCancel should_cancel,
+                                    void* cancel_user_data,
+                                    RudyLFM3StreamCallback on_event,
+                                    void* event_user_data);
+
 bool rudy_lfm3_generate_greedy_ids(RudyLFM3ForwardSession* session,
                                    const uint64_t* prompt_tokens,
                                    size_t prompt_count,

@@ -32,6 +32,28 @@ static bool lfm3_cancel_after_callback(void* user_data) {
     return probe->callback_calls == probe->cancel_on_call;
 }
 
+typedef struct RudyLFM3StreamProbe {
+    RudyLFM3StreamEvent events[8];
+    uint64_t ids[8];
+    float scores[8];
+    size_t indices[8];
+    size_t n;
+    int reject_token_index;
+} RudyLFM3StreamProbe;
+
+static bool record_lfm3_stream_event(RudyLFM3StreamEvent event,
+                                      uint64_t token_id,float logit,
+                                      size_t token_index,void* user_data) {
+    RudyLFM3StreamProbe* p=(RudyLFM3StreamProbe*)user_data;
+    assert(p && p->n<8);
+    size_t n=p->n++;
+    p->events[n]=event;p->ids[n]=token_id;
+    p->scores[n]=logit;p->indices[n]=token_index;
+    return !(event==RUDY_LFM3_STREAM_TOKEN &&
+             p->reject_token_index>=0 &&
+             token_index==(size_t)p->reject_token_index);
+}
+
 static void test_lfm3_first_party_token_id_generation(void) {
     printf("[RUN ] native LFM3 greedy token ID generation (real 24-layer model)\n");
     const char* path=get_real_path();
@@ -88,6 +110,32 @@ static void test_lfm3_first_party_token_id_generation(void) {
     assert(ids[0]==UINT64_MAX && scores[0]==12345.f && count==999);
     printf("[PASS] cancellation prefill/decode/commit and reusable KV cache\n");
 
+    /* Streaming abort after the first fully evaluated provisional token:
+     * the callback sees TOKEN then ABORT; callers see zero partial outputs. */
+    RudyLFM3StreamProbe stream={0};
+    stream.reject_token_index=0;
+    assert(!rudy_lfm3_generate_greedy_ids_stream(
+        session,prompt,1,1,false,ids,scores,4,&count,
+        NULL,NULL,record_lfm3_stream_event,&stream));
+    assert(stream.n==2 && stream.events[0]==RUDY_LFM3_STREAM_TOKEN);
+    assert(stream.events[1]==RUDY_LFM3_STREAM_ABORT);
+    assert(stream.ids[0]==0 && stream.indices[0]==0);
+    assert(stream.indices[1]==1);
+    assert(session->next_token==0 && session->attention_states[2].cached_tokens==0);
+    assert(session->conv_state->layers[0].valid_count==0);
+    assert(ids[0]==UINT64_MAX && scores[0]==12345.f && count==999);
+
+    /* Cancellation after a provisional TOKEN must also publish ABORT. */
+    stream=(RudyLFM3StreamProbe){0};stream.reject_token_index=-1;
+    probe=(RudyLFM3CancellationProbe){0,4};
+    assert(!rudy_lfm3_generate_greedy_ids_stream(
+        session,prompt,1,2,false,ids,scores,4,&count,
+        lfm3_cancel_after_callback,&probe,record_lfm3_stream_event,&stream));
+    assert(probe.callback_calls==4 && stream.n==2);
+    assert(stream.events[0]==RUDY_LFM3_STREAM_TOKEN &&
+           stream.events[1]==RUDY_LFM3_STREAM_ABORT);
+    assert(session->next_token==0 && count==999 && ids[0]==UINT64_MAX);
+
     /* Check one sampled token against independent 128000-row NumPy oracle. */
     assert(rudy_lfm3_generate_greedy_ids(
                 session,prompt,1,1,false,ids,scores,4,&count));
@@ -115,6 +163,24 @@ static void test_lfm3_first_party_token_id_generation(void) {
         printf("  generated[%zu]=%llu logit=%.8g\n",i,
                (unsigned long long)ids[i],(double)scores[i]);
     }
+    /* Successful streaming must deliver three provisional TOKEN events,
+     * followed by one terminal COMMIT after public result publication. */
+    assert(rudy_lfm3_forward_session_reset(session));
+    stream=(RudyLFM3StreamProbe){0};stream.reject_token_index=-1;
+    count=999;
+    assert(rudy_lfm3_generate_greedy_ids_stream(
+        session,prompt,1,3,false,ids,scores,4,&count,
+        NULL,NULL,record_lfm3_stream_event,&stream));
+    assert(stream.n==4 && count==3 && session->next_token==4);
+    for(size_t i=0;i<3;i++) {
+        assert(stream.events[i]==RUDY_LFM3_STREAM_TOKEN);
+        assert(stream.ids[i]==ids[i] && stream.indices[i]==i);
+        assert(stream.scores[i]==scores[i]);
+    }
+    assert(stream.events[3]==RUDY_LFM3_STREAM_COMMIT);
+    assert(stream.indices[3]==3);
+    printf("[PASS] native LFM3 streaming token/abort/commit with transactional rollback\n");
+
     /* Re-entry into an already decoded session must fail without
      * altering output or cached positions. */
     uint64_t oldnext=session->next_token;

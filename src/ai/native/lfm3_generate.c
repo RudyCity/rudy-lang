@@ -35,7 +35,7 @@ static bool lfm3_perf_enabled(void) {
     return flag && strcmp(flag, "1") == 0;
 }
 
-bool rudy_lfm3_generate_greedy_ids_cancellable(RudyLFM3ForwardSession* session,
+static bool rudy_lfm3_generate_core(RudyLFM3ForwardSession* session,
                                    const uint64_t* prompt_tokens,
                                    size_t prompt_count,
                                    uint32_t max_new_tokens,
@@ -45,7 +45,9 @@ bool rudy_lfm3_generate_greedy_ids_cancellable(RudyLFM3ForwardSession* session,
                                    size_t output_capacity,
                                    size_t* out_generated_count,
                                    RudyLFM3ShouldCancel should_cancel,
-                                   void* cancel_user_data) {
+                                   void* cancel_user_data,
+                                   RudyLFM3StreamCallback on_event,
+                                   void* event_user_data) {
     if (!session || session->magic != RUDY_LFM3_FORWARD_SESSION_MAGIC ||
         !session->model || !session->model->is_fully_validated ||
         session->next_token != 0 || !prompt_tokens ||
@@ -63,6 +65,7 @@ bool rudy_lfm3_generate_greedy_ids_cancellable(RudyLFM3ForwardSession* session,
     float last_hidden[RUDY_LFM3_EMBEDDING_DIM];
     float normed[RUDY_LFM3_EMBEDDING_DIM];
     size_t produced = 0;
+    size_t notified = 0;
     const RudyLFM3ModelDescriptor* model = session->model;
     const bool perf = lfm3_perf_enabled();
     double prefill_start = perf ? lfm3_perf_clock() : 0.0;
@@ -99,6 +102,13 @@ bool rudy_lfm3_generate_greedy_ids_cancellable(RudyLFM3ForwardSession* session,
                                     last_hidden, normed, NULL))
             goto fail;
         if (perf) decode_ms += 1000.0 * (lfm3_perf_clock() - start_phase);
+        /* Provisional token is emitted only after the full native forward.
+         * An error/cancellation after emission invalidates every TOKEN. */
+        if (on_event) {
+            notified++;
+            if (!on_event(RUDY_LFM3_STREAM_TOKEN, token_id, score,
+                          produced - 1u, event_user_data)) goto fail;
+        }
         if (stop_on_eos && (int64_t)token_id == model->eos_token_id) break;
     }
     if (should_cancel && should_cancel(cancel_user_data)) goto fail;
@@ -106,6 +116,9 @@ bool rudy_lfm3_generate_greedy_ids_cancellable(RudyLFM3ForwardSession* session,
     if (output_logits)
         memcpy(output_logits, logits, produced * sizeof(float));
     *out_generated_count = produced;
+    if (on_event)
+        (void)on_event(RUDY_LFM3_STREAM_COMMIT, 0, 0.f,
+                       produced, event_user_data);
     if (perf) {
         printf("[LFM3_PROFILE_V1] section=generation prompt_tokens=%zu generated_tokens=%zu prefill_ms=%.3f sample_ms=%.3f decode_ms=%.3f\n",
                prompt_count, produced, prefill_ms, sample_ms, decode_ms);
@@ -117,7 +130,50 @@ fail:
     /* Abandon the entire partially decoded sequence, not just the last step.
      * State is reusable from token 0 after an error or cancellation. */
     (void)rudy_lfm3_forward_session_reset(session);
+    if (on_event && notified)
+        (void)on_event(RUDY_LFM3_STREAM_ABORT, 0, 0.f,
+                       notified, event_user_data);
     return false;
+}
+
+/* Opt-in synchronous raw-token streaming; TOKEN output is provisional. */
+bool rudy_lfm3_generate_greedy_ids_stream(
+                                    RudyLFM3ForwardSession* session,
+                                    const uint64_t* prompt_tokens,
+                                    size_t prompt_count,
+                                    uint32_t max_new_tokens,
+                                    bool stop_on_eos,
+                                    uint64_t* output_token_ids,
+                                    float* output_logits,
+                                    size_t output_capacity,
+                                    size_t* out_generated_count,
+                                    RudyLFM3ShouldCancel should_cancel,
+                                    void* cancel_user_data,
+                                    RudyLFM3StreamCallback on_event,
+                                    void* event_user_data) {
+    return rudy_lfm3_generate_core(
+        session,prompt_tokens,prompt_count,max_new_tokens,stop_on_eos,
+        output_token_ids,output_logits,output_capacity,out_generated_count,
+        should_cancel,cancel_user_data,on_event,event_user_data);
+}
+
+/* Backward-compatible cancel callback path without speculative emission. */
+bool rudy_lfm3_generate_greedy_ids_cancellable(
+                                    RudyLFM3ForwardSession* session,
+                                    const uint64_t* prompt_tokens,
+                                    size_t prompt_count,
+                                    uint32_t max_new_tokens,
+                                    bool stop_on_eos,
+                                    uint64_t* output_token_ids,
+                                    float* output_logits,
+                                    size_t output_capacity,
+                                    size_t* out_generated_count,
+                                    RudyLFM3ShouldCancel should_cancel,
+                                    void* cancel_user_data) {
+    return rudy_lfm3_generate_core(
+        session,prompt_tokens,prompt_count,max_new_tokens,stop_on_eos,
+        output_token_ids,output_logits,output_capacity,out_generated_count,
+        should_cancel,cancel_user_data,NULL,NULL);
 }
 
 /* Existing ABI preserves the exact non-cancellable semantics. */
