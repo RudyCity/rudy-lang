@@ -1,0 +1,226 @@
+[
+  {
+    "case": "iter_zip_partial_exhaustion",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "(1, 3)\n2\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "(1, 3)\n2\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "iter_enumerate_partial",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "(7, 4)\n5\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "(7, 4)\n5\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "iter_map_lazy_mutation",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "[2, 3, 4]\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "[2, 3, 4]\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "iter_filter_mutation",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "[1, 2]\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "[1, 2]\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "zip_strict_mismatch",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "mismatch\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 70,
+      "stdout": "",
+      "stderr": "\nUnhandled Exception[E0901]: RuntimeError: <function script>\n  --> <script>:4 (in script)\n   |\n   4 |  print('mismatch')\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 4 in <script>\n"
+    }
+  },
+  {
+    "case": "unicode_surrogate_escape",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "'\\ud800'\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 65,
+      "stdout": "",
+      "stderr": "\nError[E0001]: SyntaxError: SyntaxError: Unicode escape is not a valid UTF-8 scalar\n  --> <script>:1:12\n   |\n   1 | print(repr('\\ud800'))\n   |            ^^^^^^^^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n"
+    }
+  },
+  {
+    "case": "nested_closure_unbound",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "caught\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "caught\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "numeric_identity_fresh",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "False True\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "True True\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "list_comprehension_shadow",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "[0, 1] 3\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "[0, 1] 3\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "generator_send",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "1 9\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 70,
+      "stdout": "",
+      "stderr": "emediation: Check attribute spelling or verify the object type at runtime.\n\nCall Stack Trace (most recent call first):\n  [0] line 4 in <script>\n\nUnhandled Exception[E0901]: RuntimeError: Object has no method 'send'.\n  --> <script>:0 (in script)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n"
+    }
+  },
+  {
+    "case": "dict_iteration_mutation",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "1\nchanged\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "1\n3\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "mro_diamond",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "['D', 'B', 'C', 'A', 'object']\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "['D', 'B', 'C', 'A']\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "lambda_keyword_only",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "5\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 65,
+      "stdout": "",
+      "stderr": "\nError[E0001]: SyntaxError: Expected parameter name in lambda.\n  --> <script>:1:12\n   |\n   1 | f=lambda a,*,b=2:a+b\n   |            ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n"
+    }
+  },
+  {
+    "case": "fstring_debug",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "a=7\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 65,
+      "stdout": "",
+      "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:3\n   |\n   1 | a=7\n   |   ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n"
+    }
+  },
+  {
+    "case": "match_guard",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "3\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "3\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "exception_group",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "ExceptionGroup\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 70,
+      "stdout": "",
+      "stderr": "\nUnhandled Exception[E0901]: RuntimeError: x\n  --> <script>:4 (in script)\n   |\n   4 |  print(type(e).__name__)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 4 in <script>\n"
+    }
+  }
+]

@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M9 Python 3.15 Named Sentinel and Frozen Mapping Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M9 Committed Type Alias and Lazy Import Discrepancy Ledger
 
-**Status: OPEN / M9 SENTINEL AND FROZENDICT BASIC SEMANTICS COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 229 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 227
-- **FAIL:** 2
+**Status: OPEN / M9 TYPE ALIAS AND LAZY IMPORT IMPLEMENTATION COMMITTED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 239 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 239
+- **FAIL:** 0
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 0 P0, 2 P1, 0 P2 known fixture failures (2 total active gaps).
+**Deficit Triage:** 0 failing cases in the **239-case main manifest**. Independent expanded coverage exposes **9 additional nonconformances** across 16 new probes. Complete CPython conformance is not certified.
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -184,3 +184,11 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Remaining 2 P1 fixture mismatches: grammar_type_alias_stmt and python_315_lazy_import_syntax.
 - Limitations: frozen mapping hashability of nested mutable values and complete mapping protocol require independent checks. Sentinel pickling, copy/deepcopy, cross-interpreter identity, and exact error messages are not certified. No official full native/stdlib/grammar certification; G0 NO-GO.
 - Evidence docs/audits/python-compat-m9-object-direct-check.json. Do not claim full Python 3.15 from these fixtures.
+
+## M9 scoped implementation commit and independent follow-up — 2026-11-02
+
+- Implementation committed on master: `dc3b76f` (`feat(python-compat): implement native type aliases and deferred lazy imports`). Source implements basic PEP 695 non-generic type aliases with deferred values and PEP 810 lazy-import proxies; this is **not** all PEP 695/810 behavior.
+- Fresh Windows Release build succeeded, native CPython 3.15.2 pinned differential **239 PASS / 0 FAIL / 0 BRIDGED / 0 SKIPPED**; Python compat unit tests **82/82 PASS** before commit.
+- A separate 16-probe adversarial suite found **7 PASS / 9 FAIL**. Known gaps: `zip(strict=True)`, surrogate string literal, non-interned numeric identity, `generator.send`, dict size-change during iteration, root object in diamond MRO, keyword-only lambda, f-string debug, `ExceptionGroup/except*`.
+- No claim of full compatibility. Further stress/sanitizer/full native suites and much larger grammar/stdlib corpus remain mandatory for G0 GO.
+- Evidence: `docs/audits/python-compat-m9-precommit-check.json` and `docs/audits/python-compat-expanded-smoke-20261102.json`.
