@@ -14,6 +14,172 @@
 #include <time.h>
 
 // =============================================================================
+// Optional in-process libmtmd bridge for GGUF vision projectors
+// =============================================================================
+//
+// Rudy loads llama.dll dynamically and ships mtmd.dll beside it.  Keep the
+// multimodal ABI optional and fail closed when an ABI-matched mtmd library is
+// unavailable.  These local declarations mirror the experimental C ABI in
+// third_party/llama.cpp/tools/mtmd/{mtmd.h,mtmd-helper.h}; they intentionally
+// avoid adding a link-time dependency on libmtmd.
+
+typedef struct RudyMtmdContext RudyMtmdContext;
+typedef struct RudyMtmdBitmap RudyMtmdBitmap;
+typedef struct RudyMtmdInputChunks RudyMtmdInputChunks;
+typedef struct RudyMtmdHelperVideo RudyMtmdHelperVideo;
+
+typedef struct {
+    const char* text;
+    size_t text_len;
+    bool add_special;
+    bool parse_special;
+} RudyMtmdInputText;
+
+typedef bool (*RudyMtmdProgressCallback)(float progress, void* user_data);
+
+typedef struct {
+    bool use_gpu;
+    void* device;
+    bool print_timings;
+    int n_threads;
+    const char* image_marker;
+    const char* media_marker;
+    int flash_attn_type;
+    bool warmup;
+    int image_min_tokens;
+    int image_max_tokens;
+    void* cb_eval;
+    void* cb_eval_user_data;
+    int32_t batch_max_tokens;
+    RudyMtmdProgressCallback progress_callback;
+    void* progress_callback_user_data;
+} RudyMtmdContextParams;
+
+typedef struct {
+    float fps_target;
+    const char* ffmpeg_bin_dir;
+    int64_t timestamp_interval_ms;
+} RudyMtmdHelperVideoInitParams;
+
+typedef struct {
+    RudyMtmdHelperVideoInitParams video_params;
+} RudyMtmdHelperInitOpt;
+
+typedef struct {
+    RudyMtmdBitmap* bitmap;
+    RudyMtmdHelperVideo* video_ctx;
+} RudyMtmdBitmapWrapper;
+
+typedef RudyMtmdContextParams (*pfn_mtmd_context_params_default)(void);
+typedef RudyMtmdContext* (*pfn_mtmd_init_from_file)(const char*, const struct llama_model*, RudyMtmdContextParams);
+typedef void (*pfn_mtmd_free_ctx)(RudyMtmdContext*);
+typedef bool (*pfn_mtmd_support_vision)(const RudyMtmdContext*);
+typedef const char* (*pfn_mtmd_get_marker)(const RudyMtmdContext*);
+typedef void (*pfn_mtmd_bitmap_free)(RudyMtmdBitmap*);
+typedef RudyMtmdInputChunks* (*pfn_mtmd_input_chunks_init)(void);
+typedef void (*pfn_mtmd_input_chunks_free)(RudyMtmdInputChunks*);
+typedef int32_t (*pfn_mtmd_tokenize)(RudyMtmdContext*, RudyMtmdInputChunks*,
+                                     const RudyMtmdInputText*,
+                                     const RudyMtmdBitmap**, size_t);
+typedef RudyMtmdHelperInitOpt (*pfn_mtmd_helper_init_opt_default)(void);
+typedef RudyMtmdBitmapWrapper (*pfn_mtmd_helper_bitmap_init_from_file)(
+    RudyMtmdContext*, const char*, bool, RudyMtmdHelperInitOpt);
+typedef void (*pfn_mtmd_helper_video_free)(RudyMtmdHelperVideo*);
+typedef int32_t (*pfn_mtmd_helper_eval_chunks)(
+    RudyMtmdContext*, struct llama_context*, const RudyMtmdInputChunks*,
+    llama_pos, llama_seq_id, int32_t, bool, llama_pos*);
+
+typedef struct {
+    bool attempted;
+    bool ready;
+    DllHandle dll;
+    pfn_mtmd_context_params_default context_params_default;
+    pfn_mtmd_init_from_file init_from_file;
+    pfn_mtmd_free_ctx free_ctx;
+    pfn_mtmd_support_vision support_vision;
+    pfn_mtmd_get_marker get_marker;
+    pfn_mtmd_bitmap_free bitmap_free;
+    pfn_mtmd_input_chunks_init input_chunks_init;
+    pfn_mtmd_input_chunks_free input_chunks_free;
+    pfn_mtmd_tokenize tokenize;
+    pfn_mtmd_helper_init_opt_default helper_init_opt_default;
+    pfn_mtmd_helper_bitmap_init_from_file helper_bitmap_init_from_file;
+    pfn_mtmd_helper_video_free helper_video_free;
+    pfn_mtmd_helper_eval_chunks helper_eval_chunks;
+} RudyMtmdApi;
+
+static RudyMtmdApi s_mtmd = {0};
+
+static bool rudyMtmdLoad(void) {
+    if (s_mtmd.attempted) return s_mtmd.ready;
+    s_mtmd.attempted = true;
+
+    const char* override = getenv("RUDY_MTMD_DLL");
+    if (override && *override) {
+        s_mtmd.dll = LOAD_LIB(override);
+        if (s_mtmd.dll) {
+            fprintf(stderr, "[rudy/mtmd] loaded library: %s\n", override);
+        }
+    }
+#ifdef _WIN32
+    const char* paths[] = {
+        "third_party\\llama_bin\\mtmd.dll",
+        "third_party/llama_bin/mtmd.dll",
+        "mtmd.dll",
+        NULL
+    };
+#elif defined(__APPLE__)
+    const char* paths[] = { "libmtmd.dylib", NULL };
+#else
+    const char* paths[] = { "libmtmd.so", NULL };
+#endif
+    if (!s_mtmd.dll) {
+        for (int i = 0; paths[i] != NULL; i++) {
+            if (!paths[i] || !*paths[i]) continue;
+            s_mtmd.dll = LOAD_LIB(paths[i]);
+            if (s_mtmd.dll) {
+                fprintf(stderr, "[rudy/mtmd] loaded library: %s\n", paths[i]);
+                break;
+            }
+        }
+    }
+    if (!s_mtmd.dll) {
+        fprintf(stderr, "[rudy/mtmd] could not load mtmd shared library\n");
+        return false;
+    }
+
+#define MTMD_SYM(field, symbol) do { \
+    s_mtmd.field = (pfn_mtmd_##field)GET_SYM(s_mtmd.dll, symbol); \
+    if (!s_mtmd.field) fprintf(stderr, "[rudy/mtmd] missing symbol: %s\n", symbol); \
+} while (0)
+    MTMD_SYM(context_params_default, "mtmd_context_params_default");
+    MTMD_SYM(init_from_file, "mtmd_init_from_file");
+    MTMD_SYM(free_ctx, "mtmd_free");
+    MTMD_SYM(support_vision, "mtmd_support_vision");
+    MTMD_SYM(get_marker, "mtmd_get_marker");
+    MTMD_SYM(bitmap_free, "mtmd_bitmap_free");
+    MTMD_SYM(input_chunks_init, "mtmd_input_chunks_init");
+    MTMD_SYM(input_chunks_free, "mtmd_input_chunks_free");
+    MTMD_SYM(tokenize, "mtmd_tokenize");
+    s_mtmd.helper_init_opt_default =
+        (pfn_mtmd_helper_init_opt_default)GET_SYM(s_mtmd.dll, "mtmd_helper_init_opt_default");
+    MTMD_SYM(helper_bitmap_init_from_file, "mtmd_helper_bitmap_init_from_file");
+    MTMD_SYM(helper_video_free, "mtmd_helper_video_free");
+    MTMD_SYM(helper_eval_chunks, "mtmd_helper_eval_chunks");
+#undef MTMD_SYM
+
+    s_mtmd.ready = s_mtmd.context_params_default && s_mtmd.init_from_file &&
+        s_mtmd.free_ctx && s_mtmd.support_vision && s_mtmd.get_marker &&
+        s_mtmd.bitmap_free && s_mtmd.input_chunks_init &&
+        s_mtmd.input_chunks_free && s_mtmd.tokenize &&
+        s_mtmd.helper_bitmap_init_from_file && s_mtmd.helper_eval_chunks;
+    if (!s_mtmd.ready) {
+        fprintf(stderr, "[rudy/mtmd] bridge initialization incomplete\n");
+    }
+    return s_mtmd.ready;
+}
+
+// =============================================================================
 // Log Filter & ChatML Prompt Formatting
 // =============================================================================
 
@@ -405,6 +571,254 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
 
 Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens) {
     return llamaContextGenerateEx(ctx, prompt, maxTokens, temp, topP, stopTokens, NULL);
+}
+
+Value llamaModelGenerateWithImages(ObjLlamaModel* model, ObjList* imagePaths,
+                                   const char* prompt, const char* mmprojPath,
+                                   int maxTokens, double temp, double topP,
+                                   int topK, double minP, double repeatPenalty,
+                                   ObjList* stopTokens, bool noThink) {
+    if (!model || !model->nativeModel || model->isClosed) {
+        runtimeError("generate_with_images requires an active GGUF model.");
+        return NONE_VAL;
+    }
+    if (g_llama.useBitnetB158Abi || g_llama.useBitnetB158LegacyAbi) {
+        runtimeError("generate_with_images is unavailable for the BitNet compatibility ABI.");
+        return NONE_VAL;
+    }
+    if (!imagePaths || imagePaths->items.count < 1 || imagePaths->items.count > 8) {
+        runtimeError("generate_with_images requires 1-8 image paths.");
+        return NONE_VAL;
+    }
+    if (!prompt || !mmprojPath || !*mmprojPath) {
+        runtimeError("generate_with_images(images, prompt, mmproj_path, [options]) requires prompt and projector path.");
+        return NONE_VAL;
+    }
+    for (int i = 0; i < imagePaths->items.count; i++) {
+        if (!IS_STRING(imagePaths->items.values[i])) {
+            runtimeError("generate_with_images image paths must be strings.");
+            return NONE_VAL;
+        }
+    }
+    if (!rudyMtmdLoad()) {
+        runtimeError("Rudy mtmd vision bridge is unavailable. Set RUDY_MTMD_DLL to an ABI-matched mtmd library.");
+        return NONE_VAL;
+    }
+
+    RudyMtmdContextParams params = s_mtmd.context_params_default();
+    params.use_gpu = model->nGpuLayers > 0;
+    params.print_timings = false;
+    params.n_threads = 8;
+    params.warmup = false;
+    if (params.batch_max_tokens <= 0) params.batch_max_tokens = 1024;
+
+    RudyMtmdContext* mctx = s_mtmd.init_from_file(
+        mmprojPath, (const struct llama_model*)model->nativeModel, params);
+    if (!mctx) {
+        runtimeError("Failed to load vision projector '%s'.", mmprojPath);
+        return NONE_VAL;
+    }
+    if (!s_mtmd.support_vision(mctx)) {
+        s_mtmd.free_ctx(mctx);
+        runtimeError("Projector '%s' does not advertise vision input.", mmprojPath);
+        return NONE_VAL;
+    }
+
+    int nCtx = 16384;
+    if (model->contextLength > 0 && model->contextLength < nCtx) {
+        nCtx = (int)model->contextLength;
+    }
+    if (nCtx < 2048) nCtx = 2048;
+    ObjLlamaContext* lctx = newLlamaContext(
+        model, nCtx, 512, 8, temp, topP, topK, minP, repeatPenalty);
+    if (!lctx || !lctx->nativeContext || !lctx->nativeSampler) {
+        s_mtmd.free_ctx(mctx);
+        runtimeError("Could not allocate a native GGUF context for vision generation.");
+        return NONE_VAL;
+    }
+    push(OBJ_VAL(lctx));
+    llamaContextUpdateSampler(lctx, temp, topP, topK, minP, repeatPenalty);
+
+    llama_memory_t mem = g_llama.get_memory ? g_llama.get_memory(lctx->nativeContext) : NULL;
+    if (mem && g_llama.memory_clear) {
+        g_llama.memory_clear(mem, false);
+    }
+
+    const char* marker = s_mtmd.get_marker(mctx);
+    if (!marker || !*marker) marker = "<__media__>";
+    size_t promptCap = strlen(prompt) + (size_t)imagePaths->items.count * (strlen(marker) + 48) + 64;
+    char* userPrompt = (char*)calloc(1, promptCap);
+    if (!userPrompt) {
+        closeLlamaContext(lctx);
+        pop();
+        s_mtmd.free_ctx(mctx);
+        return NONE_VAL;
+    }
+    size_t promptOff = 0;
+    for (int i = 0; i < imagePaths->items.count; i++) {
+        int wrote = snprintf(userPrompt + promptOff, promptCap - promptOff,
+                             "Image %d:\n%s\n", i + 1, marker);
+        if (wrote < 0 || (size_t)wrote >= promptCap - promptOff) {
+            free(userPrompt);
+            closeLlamaContext(lctx);
+            pop();
+            s_mtmd.free_ctx(mctx);
+            runtimeError("Vision prompt exceeded the bounded formatting buffer.");
+            return NONE_VAL;
+        }
+        promptOff += (size_t)wrote;
+    }
+    snprintf(userPrompt + promptOff, promptCap - promptOff, "%s", prompt);
+
+    char* wrapped = wrapChatML(userPrompt);
+    free(userPrompt);
+    if (wrapped && noThink) {
+        const char* closedThink = "<think>\n\n</think>\n\n";
+        size_t baseLen = strlen(wrapped);
+        size_t suffixLen = strlen(closedThink);
+        char* direct = (char*)malloc(baseLen + suffixLen + 1);
+        if (direct) {
+            memcpy(direct, wrapped, baseLen);
+            memcpy(direct + baseLen, closedThink, suffixLen + 1);
+            free(wrapped);
+            wrapped = direct;
+        }
+    }
+    if (!wrapped) {
+        closeLlamaContext(lctx);
+        pop();
+        s_mtmd.free_ctx(mctx);
+        return NONE_VAL;
+    }
+
+    int nImages = imagePaths->items.count;
+    RudyMtmdBitmapWrapper* wrappers =
+        (RudyMtmdBitmapWrapper*)calloc((size_t)nImages, sizeof(RudyMtmdBitmapWrapper));
+    const RudyMtmdBitmap** bitmaps =
+        (const RudyMtmdBitmap**)calloc((size_t)nImages, sizeof(RudyMtmdBitmap*));
+    RudyMtmdInputChunks* chunks = s_mtmd.input_chunks_init();
+    bool mediaOk = wrappers && bitmaps && chunks;
+    RudyMtmdHelperInitOpt initOpt;
+    memset(&initOpt, 0, sizeof(initOpt));
+    if (s_mtmd.helper_init_opt_default) {
+        initOpt = s_mtmd.helper_init_opt_default();
+    } else {
+        /* The bundled Windows mtmd.dll omits this helper export.  These are
+         * the exact defaults from mtmd-helper.cpp and image decoding does not
+         * otherwise depend on video options. */
+        initOpt.video_params.fps_target = 4.0f;
+        initOpt.video_params.ffmpeg_bin_dir = NULL;
+        initOpt.video_params.timestamp_interval_ms = 5000;
+    }
+
+    for (int i = 0; mediaOk && i < nImages; i++) {
+        const char* path = AS_CSTRING(imagePaths->items.values[i]);
+        wrappers[i] = s_mtmd.helper_bitmap_init_from_file(mctx, path, false, initOpt);
+        if (!wrappers[i].bitmap || wrappers[i].video_ctx) {
+            mediaOk = false;
+            break;
+        }
+        bitmaps[i] = wrappers[i].bitmap;
+    }
+
+    int32_t tokenized = -1;
+    if (mediaOk) {
+        RudyMtmdInputText inputText;
+        inputText.text = wrapped;
+        inputText.text_len = strlen(wrapped);
+        inputText.add_special = true;
+        inputText.parse_special = true;
+        tokenized = s_mtmd.tokenize(mctx, chunks, &inputText, bitmaps, (size_t)nImages);
+    }
+
+    for (int i = 0; i < nImages; i++) {
+        if (wrappers && wrappers[i].bitmap) s_mtmd.bitmap_free(wrappers[i].bitmap);
+        if (wrappers && wrappers[i].video_ctx && s_mtmd.helper_video_free) {
+            s_mtmd.helper_video_free(wrappers[i].video_ctx);
+        }
+    }
+    if (wrappers) free(wrappers);
+    if (bitmaps) free(bitmaps);
+    free(wrapped);
+
+    if (!mediaOk || tokenized != 0) {
+        if (chunks) s_mtmd.input_chunks_free(chunks);
+        closeLlamaContext(lctx);
+        pop();
+        s_mtmd.free_ctx(mctx);
+        runtimeError("Vision media preprocessing/tokenization failed (code %d).", tokenized);
+        return NONE_VAL;
+    }
+
+    llama_pos nPast = 0;
+    int32_t evalRes = s_mtmd.helper_eval_chunks(
+        mctx, (struct llama_context*)lctx->nativeContext, chunks,
+        0, 0, lctx->nBatch, true, &nPast);
+    if (evalRes != 0) {
+        s_mtmd.input_chunks_free(chunks);
+        closeLlamaContext(lctx);
+        pop();
+        s_mtmd.free_ctx(mctx);
+        runtimeError("Vision projector evaluation failed (code %d).", evalRes);
+        return NONE_VAL;
+    }
+
+    if (maxTokens <= 0) maxTokens = 256;
+    if (maxTokens > 4096) maxTokens = 4096;
+    if (lctx->nCtx > 0 && maxTokens > lctx->nCtx - (int)nPast - 1) {
+        maxTokens = lctx->nCtx - (int)nPast - 1;
+    }
+    if (maxTokens < 1) maxTokens = 1;
+    size_t outCap = (size_t)maxTokens * 8 + 65536;
+    char* outputBuf = (char*)calloc(1, outCap);
+    size_t outOffset = 0;
+    int generatedCount = 0;
+    llama_pos curPos = nPast;
+
+    if (!outputBuf || !g_llama.sampler_sample || !g_llama.token_to_piece ||
+        !g_llama.batch_get_one || !g_llama.decode) {
+        if (outputBuf) free(outputBuf);
+        s_mtmd.input_chunks_free(chunks);
+        closeLlamaContext(lctx);
+        pop();
+        s_mtmd.free_ctx(mctx);
+        runtimeError("Vision generation backend is incomplete.");
+        return NONE_VAL;
+    }
+
+    for (int i = 0; i < maxTokens; i++) {
+        int32_t token = g_llama.sampler_sample(lctx->nativeSampler, lctx->nativeContext, -1);
+        if (g_llama.sampler_accept) g_llama.sampler_accept(lctx->nativeSampler, token);
+        if (g_llama.vocab_is_eog && g_llama.vocab_is_eog(model->nativeVocab, token)) break;
+        generatedCount++;
+
+        char piece[256];
+        int nPiece = g_llama.token_to_piece(model->nativeVocab, token, piece, sizeof(piece), 0, true);
+        if (nPiece > 0 && outOffset + (size_t)nPiece < outCap - 1) {
+            memcpy(outputBuf + outOffset, piece, (size_t)nPiece);
+            outOffset += (size_t)nPiece;
+            outputBuf[outOffset] = '\0';
+        }
+        size_t trimLen = 0;
+        if (checkStopTokens(outputBuf, outOffset, stopTokens, &trimLen)) {
+            outOffset -= trimLen;
+            outputBuf[outOffset] = '\0';
+            break;
+        }
+        if (curPos >= (llama_pos)(lctx->nCtx - 1)) break;
+        llama_batch next = g_llama.batch_get_one(&token, 1);
+        if (next.pos) next.pos[0] = curPos++;
+        if (g_llama.decode(lctx->nativeContext, next) != 0) break;
+    }
+
+    lctx->totalTokensGenerated += generatedCount;
+    Value result = OBJ_VAL(copyString(outputBuf, (int)outOffset));
+    free(outputBuf);
+    s_mtmd.input_chunks_free(chunks);
+    closeLlamaContext(lctx);
+    pop();
+    s_mtmd.free_ctx(mctx);
+    return result;
 }
 
 // =============================================================================

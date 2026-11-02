@@ -998,6 +998,85 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     );
                     return true;
                 }
+                if (strcmp(typeStr, "GGUFModule") == 0 &&
+                    (strcmp(methodName, "generate_with_image") == 0 ||
+                     strcmp(methodName, "generate_with_images") == 0)) {
+                    Value llamaModelVal;
+                    if (!dictGetByCString(dict, "__llama_model__", &llamaModelVal) ||
+                        !IS_LLAMA_MODEL(llamaModelVal)) {
+                        runtimeError("GGUFModule.generate_with_images() requires an active native llama model.");
+                        return false;
+                    }
+                    if (argCount < 3 || (!IS_STRING(args[0]) && !IS_LIST(args[0])) ||
+                        !IS_STRING(args[1]) || !IS_STRING(args[2])) {
+                        runtimeError("GGUFModule.generate_with_images(images, prompt, mmproj_path, [options]) requires image path(s), prompt and projector path.");
+                        return false;
+                    }
+
+                    ObjList* imagePaths = NULL;
+                    bool rootedImages = false;
+                    if (IS_LIST(args[0])) {
+                        imagePaths = AS_LIST(args[0]);
+                    } else {
+                        imagePaths = newList();
+                        push(OBJ_VAL(imagePaths));
+                        rootedImages = true;
+                        listAppend(imagePaths, args[0]);
+                    }
+
+                    int maxTokens = 256;
+                    double temp = 0.2;
+                    double topP = 0.9;
+                    int topK = 40;
+                    double minP = 0.05;
+                    double repeatPenalty = 1.1;
+                    bool noThink = false;
+                    ObjList* stopList = NULL;
+                    bool rootedStop = false;
+                    if (argCount >= 4 && IS_DICT(args[3])) {
+                        ObjDict* cfg = AS_DICT(args[3]);
+                        Value v;
+                        if ((dictGetByCString(cfg, "max_tokens", &v) ||
+                             dictGetByCString(cfg, "max_new_tokens", &v)) &&
+                            (IS_NUMBER(v) || IS_INT(v))) maxTokens = (int)AS_NUMBER(v);
+                        if ((dictGetByCString(cfg, "temperature", &v) ||
+                             dictGetByCString(cfg, "temp", &v)) &&
+                            (IS_NUMBER(v) || IS_INT(v))) temp = AS_NUMBER(v);
+                        if (dictGetByCString(cfg, "top_p", &v) &&
+                            (IS_NUMBER(v) || IS_INT(v))) topP = AS_NUMBER(v);
+                        if (dictGetByCString(cfg, "top_k", &v) &&
+                            (IS_NUMBER(v) || IS_INT(v))) topK = (int)AS_NUMBER(v);
+                        if (dictGetByCString(cfg, "min_p", &v) &&
+                            (IS_NUMBER(v) || IS_INT(v))) minP = AS_NUMBER(v);
+                        if ((dictGetByCString(cfg, "repeat_penalty", &v) ||
+                             dictGetByCString(cfg, "repetition_penalty", &v)) &&
+                            (IS_NUMBER(v) || IS_INT(v))) repeatPenalty = AS_NUMBER(v);
+                        if ((dictGetByCString(cfg, "no_think", &v) ||
+                             dictGetByCString(cfg, "strip_thinking", &v)) && IS_BOOL(v)) {
+                            noThink = AS_BOOL(v);
+                        }
+                        if (dictGetByCString(cfg, "stop", &v) ||
+                            dictGetByCString(cfg, "stop_tokens", &v)) {
+                            if (IS_LIST(v)) {
+                                stopList = AS_LIST(v);
+                            } else if (IS_STRING(v)) {
+                                stopList = newList();
+                                push(OBJ_VAL(stopList));
+                                rootedStop = true;
+                                listAppend(stopList, v);
+                            }
+                        }
+                    }
+
+                    Value visionResult = llamaModelGenerateWithImages(
+                        AS_LLAMA_MODEL(llamaModelVal), imagePaths,
+                        AS_CSTRING(args[1]), AS_CSTRING(args[2]),
+                        maxTokens, temp, topP, topK, minP, repeatPenalty, stopList, noThink);
+                    if (rootedStop) pop();
+                    if (rootedImages) pop();
+                    *outResult = visionResult;
+                    return true;
+                }
                 if (strcmp(methodName, "generate") == 0 || strcmp(methodName, "chat") == 0) {
                     return modelDispatchGenerate(dict, methodName, argCount, args, outResult);
                 }

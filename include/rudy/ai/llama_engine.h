@@ -46,6 +46,11 @@ Value llamaModelTokenize(ObjLlamaModel* model, const char* text, bool addSpecial
 Value llamaModelDetokenize(ObjLlamaModel* model, ObjList* tokens);
 Value llamaModelInfo(ObjLlamaModel* model);
 Value llamaModelGenerate(ObjLlamaModel* model, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens, const char* grammar);
+Value llamaModelGenerateWithImages(ObjLlamaModel* model, ObjList* imagePaths,
+                                   const char* prompt, const char* mmprojPath,
+                                   int maxTokens, double temp, double topP,
+                                   int topK, double minP, double repeatPenalty,
+                                   ObjList* stopTokens, bool noThink);
 Value llamaModelLoadLora(ObjLlamaModel* model, const char* loraPath, double scale);
 
 Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens);
