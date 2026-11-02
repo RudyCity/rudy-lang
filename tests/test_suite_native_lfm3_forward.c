@@ -2,6 +2,7 @@
 #include "rudy/ai/native/model.h"
 #include "test_suites.h"
 #include "fixtures/lfm3_full24_token0_reference.inc"
+#include "fixtures/lfm3_full24_two_token_reference.inc"
 
 #include <assert.h>
 #include <math.h>
@@ -128,8 +129,158 @@ static void test_lfm3_real_24_layer_one_token(void) {
     free(model);
 }
 
+
+
+/* A late-layer failure after 13 ShortConv and 11 GQA updates must roll back
+ * the entire per-token state, not only the failing final FFN. */
+static void test_second_token_late_layer_rollback(
+    RudyLFM3ModelDescriptor* model,
+    RudyLFM3ForwardSession* session,
+    float* last, float* final, float* norms) {
+    assert(model && session && session->next_token == 1);
+    RudyLFM3ShortConvState* saved_conv=malloc(sizeof(*saved_conv));
+    assert(saved_conv);
+    memcpy(saved_conv,session->conv_state,sizeof(*saved_conv));
+    typedef struct SavedKVSlot {
+        float key[512];
+        float value[512];
+        uint64_t position;
+        uint64_t next;
+        size_t cached;
+        bool active;
+    } SavedKVSlot;
+    SavedKVSlot* saved=calloc(24,sizeof(*saved));
+    assert(saved);
+    for (size_t layer=0;layer<24;++layer) {
+        if (!rudy_lfm3_is_attn_layer((uint32_t)layer)) continue;
+        const RudyLFM3AttentionState* state=&session->attention_states[layer];
+        assert(state->next_position==1 && state->config.capacity>1);
+        const size_t slot=1u%state->config.capacity;
+        memcpy(saved[layer].key,state->key_cache+slot*512,2048);
+        memcpy(saved[layer].value,state->value_cache+slot*512,2048);
+        saved[layer].position=state->positions[slot];
+        saved[layer].next=state->next_position;
+        saved[layer].cached=state->cached_tokens;
+        saved[layer].active=true;
+    }
+    const bool was_valid=model->layers[23].conv.ffn_down.is_valid;
+    assert(was_valid);
+    model->layers[23].conv.ffn_down.is_valid=false;
+    for(size_t i=0;i<2048;++i) {
+        last[i]=12345.0f;
+        final[i]=-12345.0f;
+    }
+    for(size_t i=0;i<24;++i) norms[i]=777.0f;
+    assert(!rudy_lfm3_forward_token(session,1,last,final,norms));
+    model->layers[23].conv.ffn_down.is_valid=was_valid;
+    assert(session->next_token==1);
+    assert(memcmp(saved_conv,session->conv_state,sizeof(*saved_conv))==0);
+    for(size_t layer=0;layer<24;++layer) {
+        if (!saved[layer].active) continue;
+        const RudyLFM3AttentionState* state=&session->attention_states[layer];
+        const size_t slot=1u%state->config.capacity;
+        assert(state->next_position==saved[layer].next);
+        assert(state->cached_tokens==saved[layer].cached);
+        assert(state->positions[slot]==saved[layer].position);
+        assert(memcmp(state->key_cache+slot*512,saved[layer].key,2048)==0);
+        assert(memcmp(state->value_cache+slot*512,saved[layer].value,2048)==0);
+    }
+    for(size_t i=0;i<2048;++i) {
+        assert(last[i]==12345.0f && final[i]==-12345.0f);
+    }
+    for(size_t i=0;i<24;++i) assert(norms[i]==777.0f);
+    free(saved);
+    free(saved_conv);
+    printf("[PASS] late layer23 FFN corruption: all 13 conv and 11 KV caches rollback atomically\n");
+}
+
+static void test_lfm3_two_token_independent_full_model_oracle(void) {
+    printf("[RUN ] full 24-layer 2-token GGUF NumPy causal/cache oracle\n");
+    const char* file=real_lfm3_model_path();
+    if (access(file, 0) != 0) {
+        const char* required=getenv("LFM3_REAL_GGUF_REQUIRED");
+        assert((!required || strcmp(required,"1")!=0) && "Real GGUF required");
+        printf("[SKIP] GGUF missing\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor* model=calloc(1,sizeof(*model));
+    RudyLFM3ForwardSession* session=calloc(1,sizeof(*session));
+    assert(model && session);
+    rudy_lfm3_descriptor_init(model);
+    assert(rudy_lfm3_descriptor_load(file,model));
+    assert(rudy_lfm3_forward_session_init(session,model,4,8u*1024u*1024u));
+    const double* expected_norms[2]={
+        k_lfm3_two_tok_0_layer_l2,k_lfm3_two_tok_1_layer_l2
+    };
+    const float* expected_last_first[2]={
+        k_lfm3_two_tok_0_last_first8,k_lfm3_two_tok_1_last_first8
+    };
+    const float* expected_final_first[2]={
+        k_lfm3_two_tok_0_final_first8,k_lfm3_two_tok_1_final_first8
+    };
+    const double expected_final_l2[2]={
+        k_lfm3_two_tok_0_final_l2,k_lfm3_two_tok_1_final_l2
+    };
+    const double expected_logit0[2]={
+        k_lfm3_two_tok_0_logit_0,k_lfm3_two_tok_1_logit_0
+    };
+    const double expected_logit1[2]={
+        k_lfm3_two_tok_0_logit_1,k_lfm3_two_tok_1_logit_1
+    };
+    const double expected_eos[2]={
+        k_lfm3_two_tok_0_logit_124900,k_lfm3_two_tok_1_logit_124900
+    };
+    float last[2048], final[2048], norms[24];
+    for(uint64_t step=0;step<2;++step) {
+        if(step==1)
+            test_second_token_late_layer_rollback(model,session,last,final,norms);
+        assert(rudy_lfm3_forward_token(session,step,last,final,norms));
+        double max_layer_delta=0.0;
+        for(size_t layer=0;layer<24;++layer) {
+            const double expected=expected_norms[step][layer];
+            const double delta=fabs((double)norms[layer]-expected);
+            if(delta>max_layer_delta) max_layer_delta=delta;
+            if(delta>2e-4*(1.+fabs(expected))) {
+                fprintf(stderr,"FULL TWO TOKEN MISMATCH: token=%llu layer=%zu observed=%.9g expected=%.9g\n",
+                  (unsigned long long)step,layer,(double)norms[layer],expected);
+                assert(0);
+            }
+        }
+        for(size_t i=0;i<8;++i) {
+            assert(fabs((double)last[i]-(double)expected_last_first[step][i])
+                <= 2e-4*(1.+fabs((double)expected_last_first[step][i])));
+            assert(fabs((double)final[i]-(double)expected_final_first[step][i])
+                <= 2e-4*(1.+fabs((double)expected_final_first[step][i])));
+        }
+        double final_sq=0;
+        for(size_t i=0;i<2048;++i) final_sq+=(double)final[i]*(double)final[i];
+        assert(fabs(sqrt(final_sq)-expected_final_l2[step])
+            <=2e-4*(1.+expected_final_l2[step]));
+        float logits[3];
+        assert(rudy_native_compute_logit(&model->base,final,0,&logits[0]));
+        assert(rudy_native_compute_logit(&model->base,final,1,&logits[1]));
+        assert(rudy_native_compute_logit(&model->base,final,124900,&logits[2]));
+        const double expected_logits[3]={
+            expected_logit0[step],expected_logit1[step],expected_eos[step]};
+        for(size_t i=0;i<3;++i)
+            assert(fabs((double)logits[i]-expected_logits[i])
+                <=2e-4*(1.+fabs(expected_logits[i])));
+        assert(session->next_token==step+1);
+        assert(session->attention_states[2].cached_tokens==step+1);
+        assert(session->attention_states[4].cached_tokens==step+1);
+        assert(session->conv_state->layers[0].valid_count==step+1);
+        printf("[PASS] independent token=%llu: 24 causal layer norms max delta %.9g, final L2 %.9g, logits [0,1,EOS]=[%.9g,%.9g,%.9g]\n",
+             (unsigned long long)step,max_layer_delta,sqrt(final_sq),
+             (double)logits[0],(double)logits[1],(double)logits[2]);
+    }
+    rudy_lfm3_forward_session_free(session);
+    rudy_lfm3_descriptor_free(model);
+    free(session); free(model);
+}
+
 void testNativeLFM3ForwardSuite(void) {
     printf("\n=== Native LFM3 R8-D3 24-Layer Forward Suite ===\n");
     test_lfm3_real_24_layer_one_token();
+    test_lfm3_two_token_independent_full_model_oracle();
     printf("=== Native LFM3 R8-D3 Forward Suite: PASS ===\n\n");
 }
