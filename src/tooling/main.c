@@ -1234,7 +1234,7 @@ static int cmdTypeCheckFile(const char* path) {
     return 0;
 }
 
-int main(int argc, const char* argv[]) {
+static int rudyMain(int argc, const char* argv[]) {
     signal(SIGSEGV, rudyCrashSignalHandler);
     signal(SIGABRT, rudyCrashSignalHandler);
     signal(SIGFPE,  rudyCrashSignalHandler);
@@ -1672,3 +1672,44 @@ int main(int argc, const char* argv[]) {
     freeVM();
     return exitCode;
 }
+
+
+/* Windows CRT narrow argv uses the machine ANSI code page, corrupting
+ * non-ASCII Python source supplied with -c. Decode UTF-16 command arguments
+ * to UTF-8 for the ordinary cross-platform CLI dispatcher. */
+#ifdef _WIN32
+int wmain(int argc, wchar_t* wargv[]) {
+    char** utf8argv = (char**)calloc((size_t)argc + 1, sizeof(char*));
+    if (!utf8argv) {
+        fprintf(stderr, "Out of memory decoding Windows command line.\n");
+        return 1;
+    }
+    for (int i = 0; i < argc; ++i) {
+        int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                                   wargv[i], -1, NULL, 0, NULL, NULL);
+        if (n <= 0) {
+            fprintf(stderr, "Invalid Unicode in Windows command line.\n");
+            for (int j = 0; j < i; ++j) free(utf8argv[j]);
+            free(utf8argv);
+            return 1;
+        }
+        utf8argv[i] = (char*)malloc((size_t)n);
+        if (!utf8argv[i] ||
+            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                                wargv[i], -1, utf8argv[i], n, NULL, NULL) != n) {
+            fprintf(stderr, "Unable to decode Windows command line.\n");
+            for (int j = 0; j <= i; ++j) free(utf8argv[j]);
+            free(utf8argv);
+            return 1;
+        }
+    }
+    int result = rudyMain(argc, (const char**)utf8argv);
+    for (int i = 0; i < argc; ++i) free(utf8argv[i]);
+    free(utf8argv);
+    return result;
+}
+#else
+int main(int argc, const char* argv[]) {
+    return rudyMain(argc, argv);
+}
+#endif

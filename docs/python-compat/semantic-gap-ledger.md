@@ -1,16 +1,16 @@
-# Rudy Native versus CPython 3.15.2 — M0/M2-B Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M3-A Discrepancy Ledger
 
-**Status: OPEN / M2-B COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 144 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 120
-- **FAIL:** 24
+**Status: OPEN / M3-A CODEPOINT SEMANTICS COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 153 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 132
+- **FAIL:** 21
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 5 P0 blockers, 15 P1 major semantic gaps, 4 P2 diagnostic gaps (24 total active gaps).
+**Deficit Triage:** 2 P0 blockers, 15 P1 major semantic gaps, 4 P2 diagnostic gaps (21 total active gaps).
 
-## Remediated Discrepancies (Milestones M1, M2-A, and M2-B)
+## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
 | Case ID | Category | Status | Remediated Mechanism |
 |---|---|---|---|
@@ -44,15 +44,12 @@
 | `bigint_negative_zero_div` | numbers | PASS | Milestone M2-B division and modulo by zero guard emitting ZeroDivisionError for BigInt operands |
 | `bigint_negative_shift` | numbers | PASS | Milestone M2-B negative shift count validation emitting ValueError for BigInt operands |
 
-## P0 Discrepancies — Core Language Blockers (5 Remaining)
+## P0 Discrepancies — Core Language Blockers (2 Remaining)
 
 P0 discrepancies directly violate fundamental Python language invariants (arbitrary precision range, unicode indexing, and compiler stability).
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `string_unicode_index` | unicode | `é` | `` | M3 (Unicode/String) | Byte-indexed instead of UTF-8 codepoints |
-| `unicode_string_len` | unicode | `2` | `3` | M3 (Unicode/String) | Byte length instead of codepoints |
-| `unicode_multi_byte_slice` | unicode | `fé` | `f` | M3 (Unicode/String) | Slicing splits multi-byte UTF-8 sequences |
 | `unicode_identifier_variable` | unicode | `42` | `SyntaxError (65)` | M3 (Lexer/Unicode Identifiers) | Lexer non-ASCII identifier support |
 | `scope_negative_unbound_local` | scopes | `unbound` | `None` | M7 (Scopes/UnboundLocalError) | Reads before local assignment return None |
 
@@ -101,3 +98,14 @@ P2 discrepancies include exception subclassing nuances, casefold string algorith
 - **M9 (Python 3.15 Delta):** `frozendict` (PEP 814), `sentinel` (PEP 661), `lazy import` (PEP 810).
 
 A PASS in this fixture suite is NOT a general compatibility certificate. G0 decision remains strictly NO-GO.
+
+## M3-A Unicode codepoint and Windows CLI checkpoint (2026-11-02)
+
+- 153 strict-mode CPython 3.15.2 native differential cases: 132 PASS / 21 FAIL / 0 SKIPPED / 0 TIMEOUT.
+- Three prior P0 gaps now PASS: string_unicode_index, unicode_string_len, unicode_multi_byte_slice.
+- Nine new Unicode cases PASS: unicode_len_mixed, unicode_len_combining, unicode_index_multi, unicode_index_negative, unicode_slice_forward, unicode_slice_reverse, unicode_slice_negative_step, unicode_slice_clamped, unicode_slice_empty.
+- Windows wmain UTF-16 to UTF-8 argv conversion corrects Unicode source passed to -c; file-based UTF-8 input also verified.
+- Release build PASS, 66/66 Python compatibility unittests PASS, Modern Expressions PASS, git diff --check PASS.
+- Remaining P0: unicode_identifier_variable and scope_negative_unbound_local. P1 15, P2 4 still remain.
+- Unicode XID/NFKC identifiers, escape decoding, casefold, malformed source encoding, and Windows non-ASCII filesystem paths remain unverified.
+- Evidence: docs/audits/python-compat-m3a-direct-check.json. Full language conformance remains G0 NO-GO.

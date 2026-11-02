@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M2-B ARBITRARY PRECISION BIGINT COMPLETED / G0 NO-GO (Full conformance not yet certified; 24 active semantic gaps remaining).
+**Decision:** M3-A UNICODE CODEPOINT BATCH COMPLETED / G0 NO-GO (Full conformance not yet certified; 21 active semantic gaps remaining).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 144 (131 baseline + 8 M2-A + 5 new M2-B fixtures)
-  - **PASS:** 120 (improved from 113)
-  - **FAIL:** 24 (reduced from 26)
+- **Differential Cases Executed:** 153 (144 previous + 9 new M3-A Unicode fixtures)
+  - **PASS:** 132 (improved from 120)
+  - **FAIL:** 21 (reduced from 24)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -59,7 +59,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
    - Extended compiler number parsing (`compiler_expr.c`) so decimal literals $> 18$ digits and prefixed (`0x`, `0o`, `0b`) integers exceeding `INT64_MAX` parse directly into `ObjBigInt`.
    - Base-10 string formatting in `bigIntToString()` and `object_print.c` emitting canonical string representations for display and introspection.
 
-## Root Causes of Remaining Gaps (24 FAIL)
+## Historical M2-B gaps (24 FAIL prior to M3-A)
 
 1. **Unicode Codepoint Indexing (P0, Milestone M3):** Rudy strings index by byte offset instead of UTF-8 codepoints (`string_unicode_index`, `unicode_string_len`, `unicode_multi_byte_slice`, `unicode_identifier_variable`, `unicode_escape_sequence`, `unicode_casefold`).
 2. **Eager Iterator Materialization & Protocols (P1, Milestone M5):** `enumerate()` and `zip()` return lists instead of lazy iterators; `iter()`, `next()`, `map()`, and `StopIteration` protocol require full implementation.
@@ -80,6 +80,18 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (24 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (21 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
+
+## M3-A Direct Implementation Checkpoint — 2026-11-02
+
+- Native Windows Release build: exit 0.
+- Dedicated native vs CPython Unicode tests: 13 new tests; 66/66 total unittest PASS.
+- Native differential vs pinned CPython 3.15.2: 132 PASS / 21 FAIL of 153, 0 skipped/timeouts (runner exit 1 due to remaining gaps).
+- M3-A UTF-8 codepoint index/slice/len: 3 former P0 cases fixed; all 9 added Unicode cases PASS.
+- Windows Unicode -c input fixed by UTF-16 argv conversion to UTF-8.
+- Modern Expressions regression PASS; git diff --check exit 0. Full 225 native suite regression not rerun.
+- M3-B work remains: Unicode identifiers with XID+NFKC, Unicode escapes and full casefold; malformed UTF-8 validation and non-ASCII Windows file paths are not certified.
+- Per-case evidence: docs/audits/python-compat-m3a-direct-check.json.
+- G0 NO-GO remains.

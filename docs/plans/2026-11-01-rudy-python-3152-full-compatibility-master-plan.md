@@ -389,3 +389,11 @@ At plan creation, preexisting tracked change **src/stdlib/builtin_stdlib_io.c**,
 - Remaining G0 blockers: arbitrary precision integers (BigInt heap path), booleans as integer subtypes (`True + 1 == 2`), Unicode codepoint indexing and slicing, lazy iterators (`zip`, `enumerate`, `iter`/`next`), and Python 3.15 features (`frozendict`, `sentinel`, `lazy import`).
 
 Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), boolean integer subtyping, and Unicode codepoint indexing/slicing with direct differential regression proof.
+
+## M3-A direct implementation checkpoint — 2026-11-02
+
+- Native Unicode codepoint len/index/stepped slice and Windows UTF-16 argv to UTF-8 for Python -c implemented.
+- Release build exit 0; Python compat unittest 66/66 PASS; pinned CPython 3.15.2 differential 132/153 PASS with 21 FAIL; Modern Expressions PASS.
+- 2 P0, 15 P1, 4 P2 failures remain in this fixture suite, and untested grammar/API coverage remains extensive.
+- M3-B next: identifiers XID_Start/XID_Continue + NFKC, Unicode escape sequences, casefold, malformed source, and validation of non-ASCII file paths.
+- No bridge or simulator used. Full G0 compatibility certificate remains NO-GO.

@@ -1,5 +1,6 @@
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/core/bigint.h"
+#include "rudy/core/utf8.h"
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/polyglot/python_bridge.h"
@@ -35,7 +36,7 @@ static Value builtinInput(int argCount, Value* args) {
 static Value builtinLen(int argCount, Value* args) {
     if (argCount != 1) { runtimeError("len() takes exactly 1 argument (%d given).", argCount); return NONE_VAL; }
     Value val = args[0];
-    if (IS_STRING(val)) return INT_VAL(AS_STRING(val)->length);
+    if (IS_STRING(val)) { ObjString* s = AS_STRING(val); return INT_VAL(rudyUtf8Count(objStringChars(s), s->length)); }
     if (IS_BYTES(val)) return INT_VAL(AS_BYTES(val)->length);
     if (IS_BYTEARRAY(val)) return INT_VAL(AS_BYTEARRAY(val)->count);
     if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);

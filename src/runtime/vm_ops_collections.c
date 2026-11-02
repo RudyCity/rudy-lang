@@ -1,7 +1,9 @@
-﻿#include "rudy/runtime/vm_internal.h"
+#include "rudy/runtime/vm_internal.h"
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/polyglot/python_bridge.h"
 #include "rudy/ai/ai_quant_stream.h"
+#include "rudy/core/utf8.h"
+#include <stdlib.h>
 
 /* P1-7: memoized deque-view check. The old code probed dict["_type"] on
    EVERY dict subscript / membership op; the verdict is now cached in
@@ -285,21 +287,26 @@ bool vmExecuteGetIndex(void) {
             runtimeError("String index must be an integer.");
             return false;
         }
+        const char* chars = objStringChars(str);
+        int64_t length = rudyUtf8Count(chars, str->length);
         int64_t index = AS_INT(indexVal);
-        if ((uint64_t)index < (uint64_t)str->length) {
-            vm.stackTop -= 2;
-            uint8_t c = (uint8_t)objStringChars(str)[index];
-            push(OBJ_VAL(vm.asciiChars[c]));
-            return true;
-        }
-        if (index < 0) index += str->length;
-        if ((uint64_t)index >= (uint64_t)str->length) {
+        if (index < 0) index += length;
+        if (index < 0 || index >= length) {
             runtimeError("String index out of range.");
             return false;
         }
+        int bytePos = rudyUtf8ByteOffset(chars, str->length, index);
+        if (bytePos < 0 || bytePos >= str->length) {
+            runtimeError("String index out of range.");
+            return false;
+        }
+        int span = rudyUtf8Span(chars + bytePos, str->length - bytePos);
+        /* Keep receiver rooted until copyString completes, as it may allocate. */
+        ObjString* character = span == 1
+            ? vm.asciiChars[(unsigned char)chars[bytePos]]
+            : copyString(chars + bytePos, span);
         vm.stackTop -= 2;
-        uint8_t c = (uint8_t)objStringChars(str)[index];
-        push(OBJ_VAL(vm.asciiChars[c]));
+        push(OBJ_VAL(character));
         return true;
     } else if (IS_TENSOR(receiver)) {
         ObjTensor* t = AS_TENSOR(receiver);
@@ -493,47 +500,60 @@ bool vmExecuteSlice(void) {
         return true;
     } else if (IS_STRING(receiver)) {
         ObjString* str = AS_STRING(receiver);
-        int64_t len = str->length;
+        const char* bytes = objStringChars(str);
+        int byteLen = str->length;
+        int64_t len = rudyUtf8Count(bytes, byteLen);
         int64_t step = IS_INT(stepVal) ? AS_INT(stepVal) : 1;
         if (step == 0) { runtimeError("slice step cannot be zero"); return false; }
-        int64_t start = IS_INT(startVal) ? AS_INT(startVal) : (step > 0 ? 0 : len - 1);
-        int64_t stop = IS_INT(stopVal) ? AS_INT(stopVal) : (step > 0 ? len : -1 - len);
 
-        if (start < 0) start += len;
-        if (stop < 0 && !IS_NONE(stopVal)) stop += len;
+        /* Python slice.indices() clamps endpoints in codepoint space. A missing
+           stop with negative step is the sentinel -1, not len-1. */
+        int64_t start = IS_INT(startVal) ? AS_INT(startVal) : (step > 0 ? 0 : len - 1);
+        int64_t stop = IS_INT(stopVal) ? AS_INT(stopVal) : (step > 0 ? len : -1);
+        if (start < 0 && IS_INT(startVal)) start += len;
+        if (stop < 0 && IS_INT(stopVal)) stop += len;
         if (step > 0) {
             if (start < 0) start = 0;
+            if (start > len) start = len;
+            if (stop < 0) stop = 0;
             if (stop > len) stop = len;
+        } else {
+            if (start < -1) start = -1;
+            if (start >= len) start = len - 1;
+            if (stop < -1) stop = -1;
+            if (stop >= len) stop = len - 1;
         }
 
-        int capacity = 16;
-        int count = 0;
-        char* buf = ALLOCATE(char, capacity);
-        if (step > 0) {
-            for (int64_t i = start; i < stop; i += step) {
-                if (i >= 0 && i < len) {
-                    if (count + 1 >= capacity) {
-                        int oldCap = capacity;
-                        capacity = GROW_CAPACITY(oldCap);
-                        buf = GROW_ARRAY(char, buf, oldCap, capacity);
-                    }
-                    buf[count++] = objStringChars(str)[i];
-                }
-            }
-        } else {
-            for (int64_t i = start; i > stop; i += step) {
-                if (i >= 0 && i < len) {
-                    if (count + 1 >= capacity) {
-                        int oldCap = capacity;
-                        capacity = GROW_CAPACITY(oldCap);
-                        buf = GROW_ARRAY(char, buf, oldCap, capacity);
-                    }
-                    buf[count++] = objStringChars(str)[i];
-                }
-            }
+        /* Build an O(n) byte-offset index; output cannot exceed input bytes. */
+        size_t offsetSize = ((size_t)len + 1) * sizeof(int);
+        int* offsets = (int*)malloc(offsetSize);
+        char* output = (char*)malloc((size_t)byteLen + 1);
+        if (!offsets || !output) {
+            free(offsets); free(output);
+            runtimeError("Out of memory while slicing Unicode string.");
+            return false;
         }
-        buf[count] = '\0';
-        push(OBJ_VAL(takeDynamicString(buf, count)));
+        int offset = 0;
+        for (int64_t i = 0; i < len; ++i) {
+            offsets[i] = offset;
+            offset += rudyUtf8Span(bytes + offset, byteLen - offset);
+        }
+        offsets[len] = byteLen;
+        int used = 0;
+        for (int64_t i = start; (step > 0 ? i < stop : i > stop);) {
+            if (i >= 0 && i < len) {
+                int begin = offsets[i], size = offsets[i + 1] - begin;
+                memcpy(output + used, bytes + begin, (size_t)size);
+                used += size;
+            }
+            if (step > 0 && i > INT64_MAX - step) break;
+            if (step < 0 && i < INT64_MIN - step) break;
+            i += step;
+        }
+        output[used] = '\0';
+        ObjString* result = copyString(output, used);
+        free(offsets); free(output);
+        push(OBJ_VAL(result));
         return true;
     }
     runtimeError("Slice not supported for this type.");

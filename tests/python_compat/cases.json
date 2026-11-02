@@ -629,7 +629,7 @@
   {
     "id": "string_unicode_index",
     "category": "unicode",
-    "source": "print('caf\u00e9'[3])",
+    "source": "print('café'[3])",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -639,7 +639,7 @@
   {
     "id": "unicode_string_len",
     "category": "unicode",
-    "source": "print(len('\ud83d\udc0d\u2728'))",
+    "source": "print(len('🐍✨'))",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -649,7 +649,7 @@
   {
     "id": "unicode_multi_byte_slice",
     "category": "unicode",
-    "source": "print('caf\u00e9'[2:4])",
+    "source": "print('café'[2:4])",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -659,7 +659,7 @@
   {
     "id": "unicode_identifier_variable",
     "category": "unicode",
-    "source": "r\u00e9sultat = 42\nprint(r\u00e9sultat)",
+    "source": "résultat = 42\nprint(résultat)",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -679,7 +679,7 @@
   {
     "id": "unicode_casefold",
     "category": "unicode",
-    "source": "print('\u00df'.casefold())",
+    "source": "print('ß'.casefold())",
     "mode": "positive",
     "grammar_rules": [
       "literal_expr",
@@ -1445,6 +1445,96 @@
     "expected_error": "ValueError",
     "grammar_rules": [
       "shift_expr"
+    ]
+  },
+  {
+    "id": "unicode_len_mixed",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(len('é🐍✨'))",
+    "grammar_rules": [
+      "slices",
+      "primary"
+    ]
+  },
+  {
+    "id": "unicode_len_combining",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(len('é'))",
+    "grammar_rules": [
+      "slices",
+      "primary"
+    ]
+  },
+  {
+    "id": "unicode_index_multi",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print('café'[3], '🐍✨'[0], '猫狗'[1])",
+    "grammar_rules": [
+      "slices",
+      "primary"
+    ]
+  },
+  {
+    "id": "unicode_index_negative",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print('café'[-1], '🐍✨'[-2])",
+    "grammar_rules": [
+      "slices",
+      "primary"
+    ]
+  },
+  {
+    "id": "unicode_slice_forward",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print('café🐍'[1:5], 'fé🐍'[::2])",
+    "grammar_rules": [
+      "slices",
+      "primary"
+    ]
+  },
+  {
+    "id": "unicode_slice_reverse",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print('café🐍'[::-1])",
+    "grammar_rules": [
+      "slices",
+      "primary"
+    ]
+  },
+  {
+    "id": "unicode_slice_negative_step",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print('a🐍bc'[-1:0:-2])",
+    "grammar_rules": [
+      "slices",
+      "primary"
+    ]
+  },
+  {
+    "id": "unicode_slice_clamped",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print('é🐍'[99:], 'é🐍'[-99:99])",
+    "grammar_rules": [
+      "slices",
+      "primary"
+    ]
+  },
+  {
+    "id": "unicode_slice_empty",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print('é🐍'[1:1], len(''))",
+    "grammar_rules": [
+      "slices",
+      "primary"
     ]
   }
 ]
