@@ -270,6 +270,7 @@ set(RUDY_CORE_SOURCES
     src/ai/native/lfm3_ffn.c
     src/ai/native/lfm3_forward.c
     src/ai/native/lfm3_sampling.c
+    src/ai/native/lfm3_generate.c
     src/ai/rudy_llama_prefetch_planner.c
     src/ai/rudy_llama_layer_cache.c
     src/ai/rudy_llama_layer_scheduler.c
@@ -459,6 +460,7 @@ add_executable(rudy_test
     tests/test_suite_native_lfm3_shortconv.c
     tests/test_suite_native_lfm3_forward.c
     tests/test_suite_native_lfm3_sampling.c
+    tests/test_suite_native_lfm3_generate.c
     tests/test_version_sync.c)
 
 if(WIN32)
