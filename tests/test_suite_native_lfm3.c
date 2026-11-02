@@ -840,6 +840,63 @@ static void test_lfm3_real_swa_layer4_two_tokens(void) {
     printf("[PASS] test_lfm3_real_swa_layer4_two_tokens (4096 F32 oracle values)\n");
 }
 
+#include "rudy/ai/native/lfm3_ffn.h"
+#include "fixtures/lfm3_ffn_real_vectors.inc"
+
+static void test_lfm3_real_ffn_gguf_oracle(void) {
+    printf("[RUN ] test_lfm3_real_ffn_gguf_oracle (4 independent NumPy GGUF vectors)\n");
+    const char* path = get_real_lfm3_gguf_path();
+    if (access(path, 0) != 0) {
+        assert(!is_real_lfm3_fixture_required() && "Required LFM3 GGUF missing");
+        printf("[SKIP] GGUF not present\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor desc;
+    rudy_lfm3_descriptor_init(&desc);
+    assert(rudy_lfm3_descriptor_load(path, &desc));
+    const uint32_t layers[4] = {0,0,2,2};
+    const uint32_t tokens[4] = {0,1,0,1};
+    const uint32_t* refs[4] = {
+        k_lfm3_ffn_layer0_token0, k_lfm3_ffn_layer0_token1,
+        k_lfm3_ffn_layer2_token0, k_lfm3_ffn_layer2_token1
+    };
+    float embedding[2048], result[2048];
+    for (size_t k=0; k<4; ++k) {
+        assert(rudy_native_lookup_embedding(&desc.base,tokens[k],embedding,2048));
+        assert(rudy_lfm3_ffn_block_step(&desc.layers[layers[k]],
+                                       desc.layer_norm_rms_epsilon,
+                                       embedding,result));
+        double max_delta=0.0;
+        for (size_t i=0; i<2048; ++i) {
+            float expected;
+            uint32_t bits=refs[k][i];
+            memcpy(&expected,&bits,sizeof(expected));
+            double err=fabs((double)result[i]-(double)expected);
+            if (err>max_delta) max_delta=err;
+            if (!(err <= 2e-4*(1.0+fabs((double)expected)))) {
+                fprintf(stderr,"FFN mismatched layer=%u token=%u i=%zu got=%g expected=%g\n",
+                        layers[k],tokens[k],i,(double)result[i],(double)expected);
+                assert(0);
+            }
+        }
+        printf("       FFN layer %u token %u: 2048 oracle floats max_abs=%g\n",
+               layers[k],tokens[k],max_delta);
+    }
+    float previous[2048];
+    memcpy(previous,result,sizeof(previous));
+    assert(!rudy_lfm3_ffn_block_step(&desc.layers[0], 0.0f, embedding,result));
+    assert(!rudy_lfm3_ffn_block_step(&desc.layers[0], NAN, embedding,result));
+    RudyLFM3LayerDescriptor broken=desc.layers[0];
+    broken.conv.ffn_up.is_valid=false;
+    assert(!rudy_lfm3_ffn_block_step(&broken,desc.layer_norm_rms_epsilon,embedding,result));
+    broken=desc.layers[2];
+    broken.attn.ffn_down.is_valid=false;
+    assert(!rudy_lfm3_ffn_block_step(&broken,desc.layer_norm_rms_epsilon,embedding,result));
+    assert(memcmp(previous,result,sizeof(previous))==0);
+    rudy_lfm3_descriptor_free(&desc);
+    printf("[PASS] test_lfm3_real_ffn_gguf_oracle (8192-F32 + fail-closed)\n");
+}
+
 void testNativeLFM3Suite(void) {
     printf("\n=== Running Native LFM3-1.7B Architecture Descriptor Suite (Phase R8-B) ===\n");
     test_lfm3_topology_helpers();
@@ -851,5 +908,6 @@ void testNativeLFM3Suite(void) {
     test_lfm3_real_qk_tensor_view_integration();
     test_lfm3_real_attention_layer2_token0();
     test_lfm3_real_swa_layer4_two_tokens();
+    test_lfm3_real_ffn_gguf_oracle();
     printf("=== Native LFM3-1.7B Architecture Descriptor Suite: ALL TESTS PASSED ===\n\n");
 }
