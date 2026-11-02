@@ -1,0 +1,226 @@
+[
+  {
+    "case": "iter_zip_partial_exhaustion",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "(1, 3)\n2\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "(1, 3)\n2\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "iter_enumerate_partial",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "(7, 4)\n5\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "(7, 4)\n5\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "iter_map_lazy_mutation",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "[2, 3, 4]\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "[2, 3, 4]\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "iter_filter_mutation",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "[1, 2]\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "[1, 2]\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "zip_strict_mismatch",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "mismatch\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "mismatch\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "unicode_surrogate_escape",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "'\\ud800'\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "'\\ud800'\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "nested_closure_unbound",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "caught\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "caught\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "numeric_identity_fresh",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "True True\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "True True\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "list_comprehension_shadow",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "[0, 1] 3\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "[0, 1] 3\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "generator_send",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "1 9\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "1 9\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "dict_iteration_mutation",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "1\nchanged\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "1\nchanged\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "mro_diamond",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "['D', 'B', 'C', 'A', 'object']\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "['D', 'B', 'C', 'A', 'object']\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "lambda_keyword_only",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "5\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "5\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "fstring_debug",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "a=7\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "a=7\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "match_guard",
+    "match": true,
+    "cpython": {
+      "exit": 0,
+      "stdout": "3\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 0,
+      "stdout": "3\n",
+      "stderr": ""
+    }
+  },
+  {
+    "case": "exception_group",
+    "match": false,
+    "cpython": {
+      "exit": 0,
+      "stdout": "ExceptionGroup\n",
+      "stderr": ""
+    },
+    "rudy": {
+      "exit": 70,
+      "stdout": "",
+      "stderr": "\nUnhandled Exception[E0901]: RuntimeError: x\n  --> <script>:4 (in script)\n   |\n   4 |  print(type(e).__name__)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 4 in <script>\n"
+    }
+  }
+]

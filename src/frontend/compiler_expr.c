@@ -523,10 +523,10 @@ void imaginary(bool canAssign) {
     emitConstant(OBJ_VAL(allocateComplex(0.0, value)));
 }
 
-/* Decode Python's fixed-width Unicode escape into UTF-8. Each escape
- * occupies 6 or 10 source bytes, so its UTF-8 result fits the current
- * string buffer without growing it. Return false on malformed escapes.
- * CPython's internal surrogate representation is not implemented here. */
+/* Decode Python fixed-width Unicode escapes as UTF-8, allowing WTF-8
+ * ONLY for explicitly escaped surrogate codepoints in strict Python.
+ * The lexer still rejects malformed physical source input and bytes.decode
+ * remains strict UTF-8. Each escape fits the source-sized string buffer. */
 static bool appendUnicodeEscape(const char* content, int contentLen, int* cursor,
                                 char* dest, int* outLen, int digits) {
     uint32_t cp = 0;
@@ -545,7 +545,8 @@ static bool appendUnicodeEscape(const char* content, int contentLen, int* cursor
         }
         cp = (cp << 4) | hex;
     }
-    if (cp > 0x10ffffu || (cp >= 0xd800u && cp <= 0xdfffu)) {
+    if (cp > 0x10ffffu ||
+        ((cp >= 0xd800u && cp <= 0xdfffu) && !current->strictPython)) {
         error("SyntaxError: Unicode escape is not a valid UTF-8 scalar");
         return false;
     }

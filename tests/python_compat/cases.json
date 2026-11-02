@@ -3023,5 +3023,113 @@
       "identity",
       "int"
     ]
+  },
+  {
+    "id": "m14_surrogate_low",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(repr('\\udc00'))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_high",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(repr('\\ud800'))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_end",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "print(repr('\\udfff'))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_len",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "s='\\ud800\\udfff';print(len(s),repr(s))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_index",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "s='\\ud800x\\udfff';print(repr(s[0]),repr(s[1]),repr(s[-1]))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_slice",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "s='z\\ud800x\\udfff';print(repr(s[1:3]),repr(s[-2:]))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_concat",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "s='\\ud800';print(repr('a'+s+'b'))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_equal",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "a='\\ud800';b='\\ud800';c='\\ud801';print(a==b,a!=c)",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_list",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "s=['\\ud800','\\udfff'];print(repr(s[0]),repr(s[1]))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_pair",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "s='\\ud83d\\ude00';print(len(s),repr(s))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_unicode_nonbmp",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "s='\\U0001f600';print(len(s),repr(s))",
+    "grammar_rules": [
+      "unicode"
+    ]
+  },
+  {
+    "id": "m14_surrogate_hash",
+    "category": "unicode",
+    "mode": "positive",
+    "source": "a='\\ud800';b='\\ud800';d={a:7};print(a==b,d[b])",
+    "grammar_rules": [
+      "unicode"
+    ]
   }
 ]

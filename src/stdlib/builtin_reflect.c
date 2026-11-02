@@ -459,8 +459,28 @@ static Value builtinRepr(int argCount, Value* args) {
         char* buf = (char*)malloc(cap);
         int idx = 0;
         buf[idx++] = '\'';
+        const unsigned char* chars = (const unsigned char*)objStringChars(s);
+        const char* hex = "0123456789abcdef";
         for (int i = 0; i < s->length; i++) {
-            char c = objStringChars(s)[i];
+            char c = (char)chars[i];
+            /* CPython repr renders isolated surrogate codepoints using
+               printable six-byte backslash-u escapes, never invalid UTF-8.
+               The three raw bytes are a single WTF-8 codepoint. */
+            if ((unsigned char)c == 0xED && i + 2 < s->length &&
+                chars[i + 1] >= 0xA0 && chars[i + 1] <= 0xBF &&
+                chars[i + 2] >= 0x80 && chars[i + 2] <= 0xBF) {
+                unsigned int cp = ((unsigned int)(chars[i] & 0x0F) << 12) |
+                                  ((unsigned int)(chars[i + 1] & 0x3F) << 6) |
+                                  (unsigned int)(chars[i + 2] & 0x3F);
+                buf[idx++] = '\\';
+                buf[idx++] = 'u';
+                buf[idx++] = hex[(cp >> 12) & 15];
+                buf[idx++] = hex[(cp >> 8) & 15];
+                buf[idx++] = hex[(cp >> 4) & 15];
+                buf[idx++] = hex[cp & 15];
+                i += 2;
+                continue;
+            }
             if (c == '\'') { buf[idx++] = '\\'; buf[idx++] = '\''; }
             else if (c == '\\') { buf[idx++] = '\\'; buf[idx++] = '\\'; }
             else if (c == '\n') { buf[idx++] = '\\'; buf[idx++] = 'n'; }
