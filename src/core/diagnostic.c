@@ -77,6 +77,13 @@ const char* diagnosticGetCurrentSource(void) {
 
 DiagnosticCategory diagnosticClassify(const char* rawMsg) {
     if (rawMsg == NULL) return DIAG_CAT_RUNTIME;
+    if (strstr(rawMsg, "IndentationError") ||
+        strstr(rawMsg, "Expected indented block") ||
+        strstr(rawMsg, "Unexpected indent") ||
+        strstr(rawMsg, "Unexpected dedent") ||
+        strstr(rawMsg, "Expected unindent")) {
+        return DIAG_CAT_INDENTATION;
+    }
     if (strstr(rawMsg, "SyntaxError") || strstr(rawMsg, "Expected ") ||
         strstr(rawMsg, "Unexpected ") || strstr(rawMsg, "Invalid assignment") ||
         strstr(rawMsg, "Multiple starred") || strstr(rawMsg, "Loop body too large") ||
@@ -135,6 +142,7 @@ DiagnosticCategory diagnosticClassify(const char* rawMsg) {
 const char* diagnosticCategoryName(DiagnosticCategory cat) {
     switch (cat) {
         case DIAG_CAT_SYNTAX: return "SyntaxError";
+        case DIAG_CAT_INDENTATION: return "IndentationError";
         case DIAG_CAT_NAME: return "NameError";
         case DIAG_CAT_ATTRIBUTE: return "AttributeError";
         case DIAG_CAT_TYPE: return "TypeError";
@@ -152,6 +160,7 @@ const char* diagnosticCategoryName(DiagnosticCategory cat) {
 const char* diagnosticCategoryCode(DiagnosticCategory cat) {
     switch (cat) {
         case DIAG_CAT_SYNTAX: return "E0001";
+        case DIAG_CAT_INDENTATION: return "E0002";
         case DIAG_CAT_NAME: return "E0101";
         case DIAG_CAT_ATTRIBUTE: return "E0102";
         case DIAG_CAT_TYPE: return "E0201";
@@ -403,6 +412,7 @@ static void buildAiContext(DiagnosticCategory cat, const char* rawMsg, const cha
     aiRemBuf[0] = '\0';
 
     switch (cat) {
+        case DIAG_CAT_INDENTATION:
         case DIAG_CAT_SYNTAX:
             if (strstr(rawMsg, "Expected ':'")) {
                 snprintf(noteBuf, noteSize, "Block headers in Rudy ('if', 'for', 'while', 'def', 'class') must end with ':'.");

@@ -1743,5 +1743,35 @@
     "grammar_rules": [
       "atom"
     ]
+  },
+  {
+    "id": "grammar_negative_invalid_indent_if",
+    "category": "grammar",
+    "mode": "negative",
+    "source": "if True:\nprint(1)",
+    "grammar_rules": [
+      "block",
+      "statements"
+    ]
+  },
+  {
+    "id": "grammar_negative_invalid_indent_class",
+    "category": "grammar",
+    "mode": "negative",
+    "source": "class Demo:\npass",
+    "grammar_rules": [
+      "block",
+      "statements"
+    ]
+  },
+  {
+    "id": "grammar_negative_invalid_indent_extra",
+    "category": "grammar",
+    "mode": "negative",
+    "source": "def f():\n    print(1)\n     print(2)",
+    "grammar_rules": [
+      "block",
+      "statements"
+    ]
   }
 ]

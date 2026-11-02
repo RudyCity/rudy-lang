@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M3-B Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M4-A Discrepancy Ledger
 
-**Status: OPEN / M3-B UNICODE IDENTIFIERS + ESCAPES + CASEFOLD COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 176 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 158
-- **FAIL:** 18
+**Status: OPEN / M4-A INDENTATION DIAGNOSTICS COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 179 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 162
+- **FAIL:** 17
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 1 P0 blocker, 15 P1 major semantic gaps, 2 P2 diagnostic gaps (18 total active gaps).
+**Deficit Triage:** 1 P0 blocker, 15 P1 major semantic gaps, 1 P2 diagnostic gap (17 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -82,13 +82,12 @@ P1 discrepancies involve missing builtin types, lazy iterator protocols, object 
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
 | `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | `import defer` syntax |
 
-## P2 Discrepancies — Diagnostic & Edge Semantics (2 Remaining)
+## P2 Discrepancies — Diagnostic & Edge Semantics (1 Remaining)
 
 P2 discrepancies include exception subclassing and diagnostic category nuances.
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `grammar_negative_invalid_indent` | grammar | `IndentationError` | `SyntaxError (65)` | M4 (IndentationError Diagnostic) | Exception subtype hierarchy |
 | `exception_negative_attribute_error` | exceptions | `caught_attr_error` | `RuntimeError (70)` | M7 (AttributeError Propagation) | Missing property error wrapping |
 
 ## Remediation Roadmaps by Milestone
@@ -124,3 +123,12 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Windows Release build exit 0, Python compatibility unittest 72/72 PASS, Modern Expressions PASS, diff check PASS.
 - Not certified: malformed UTF-8 file error handling, obscure QuickJS Unicode NFKC version differences, f-string escape behavior, Windows non-ASCII file paths, or full 225-suite native regression.
 - Per-case evidence: docs/audits/python-compat-m3b-direct-check.json. Full CPython compatibility still G0 NO-GO.
+
+## M4-A IndentationError diagnostics checkpoint — 2026-11-02
+
+- Fixed previously failing grammar_negative_invalid_indent P2 case; 3 additional indent-negative differential fixtures pass for if, class and unexpected extra indentation.
+- Added DIAG_CAT_INDENTATION to native diagnostic classifier, with dedicated E0002 and Python IndentationError display. Compiler still reports the original source context.
+- 179 CPython 3.15.2 strict native differential cases: **162 PASS / 17 FAIL** / 0 skipped, unsupported, or timeout.
+- Windows Release build PASS, Python compatibility unittest **73/73 PASS**, diff check PASS.
+- Remaining 17 gaps: 1 P0 scope-before-assignment (UnboundLocalError), 15 P1 data model/iterator/parser, 1 P2 AttributeError propagation.
+- Evidence: docs/audits/python-compat-m4a-direct-check.json. G0 remains NO-GO; wider grammar and stdlib certification still required.

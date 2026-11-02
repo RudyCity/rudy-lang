@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M3-B UNICODE IDENTIFIERS/ESCAPES/CASEFOLD COMPLETED / G0 NO-GO (Full conformance not yet certified; 18 active semantic gaps remain).
+**Decision:** M4-A INDENTATION DIAGNOSTICS COMPLETED / G0 NO-GO (Full conformance not yet certified; 17 active semantic gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 176 (153 previous + 23 M3-B Unicode/NFKC fixtures)
-  - **PASS:** 158 (improved from 132)
-  - **FAIL:** 18 (reduced from 21)
+- **Differential Cases Executed:** 179 (176 previous + 3 M4-A indentation fixtures)
+  - **PASS:** 162 (improved from 158)
+  - **FAIL:** 17 (reduced from 18)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (18 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (17 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -106,3 +106,12 @@ Next prioritized work:
 - Isolated surrogates, non-ASCII Windows filesystem paths, malformed UTF-8 source diagnostics, f-string escapes and obscure Unicode NFKC version drift remain unverified.
 - Full native 225-suite regression not rerun. Full Python conformance G0 NO-GO.
 - Evidence: docs/audits/python-compat-m3b-direct-check.json.
+
+## M4-A Indentation Error Diagnostic Checkpoint — 2026-11-02
+
+- Added native diagnostic category IndentationError (E0002), recognizing missing body indent and unexpected indent/unindent/dedent.
+- Old grammar_negative_invalid_indent now PASS plus 3 new negative fixture cases.
+- Windows Release rudy build exit 0; Python compatibility unittest 73/73 PASS; 179-case CPython 3.15.2 differential **162 PASS / 17 FAIL**, zero timeouts, skipped or unsupported.
+- Differential process exit 1 reflects 17 remaining mismatches, not build failure. Full 225-suite native regression was not run.
+- Remaining known P0 unbound-local scope; P1 15 grammar/iteration/object model; P2 1 AttributeError propagation. Full CPython compatibility G0 NO-GO.
+- Evidence: docs/audits/python-compat-m4a-direct-check.json.

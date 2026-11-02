@@ -405,3 +405,10 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - Known remaining cases: 1 P0 unbound local, 15 P1 data model, grammar, and iteration, 2 P2 diagnostic and exception differences. Full CPython certification G0 NO-GO.
 - Follow-on: surrogate representation, f-string escapes, malformed Unicode source errors, Windows non-ASCII file paths, Unicode normalization version parity, plus full native 225-suite regression.
 - Next priority: scope UnboundLocalError, lazy iterator builtins, parser grammar and object model. Do not claim complete standard library parity from the small fixture suite.
+
+## M4-A IndentationError diagnostics checkpoint — 2026-11-02
+
+- Native diagnostic category IndentationError implemented; missing block indentation, unexpected indent and unindent are classified separately from generic SyntaxError.
+- Release build PASS; Python compatibility unit tests 73/73 PASS; CPython 3.15.2 strict differential **162 PASS / 17 FAIL** of 179 cases. No skips/timeouts.
+- 1 P0 remaining: unbound local assignment/reads; 15 P1 missing grammar, data model and iteration; 1 P2 exception AttributeError handling.
+- Next priority independently verify scope analysis for UnboundLocalError, then complete lazy iter/next/enumerate/zip and class protocol. Full G0 NO-GO.

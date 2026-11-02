@@ -26,7 +26,8 @@ typedef enum {
     DIAG_CAT_VALUE,
     DIAG_CAT_IMPORT,
     DIAG_CAT_ASSERT,
-    DIAG_CAT_RUNTIME
+    DIAG_CAT_RUNTIME,
+    DIAG_CAT_INDENTATION
 } DiagnosticCategory;
 
 /* Lifecycle & Configuration */
