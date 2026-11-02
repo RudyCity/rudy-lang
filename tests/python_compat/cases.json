@@ -3431,5 +3431,95 @@
       "exception-group",
       "predicate"
     ]
+  },
+  {
+    "id": "m17_continue_after_throw",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError as e:\n  print('value')\n  raise RuntimeError('r')\n except* TypeError as e:\n  print('type')\nexcept BaseException as e:\n print('outer',type(e).__name__)",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
+  },
+  {
+    "id": "m17_two_handlers_raise",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError:\n  raise LookupError('l')\n except* TypeError:\n  raise RuntimeError('r')\nexcept BaseException as e:\n print(type(e).__name__,len(e.exceptions),type(e.exceptions[0]).__name__,type(e.exceptions[1]).__name__)",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
+  },
+  {
+    "id": "m17_raise_and_unmatched",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError:\n  raise RuntimeError('r')\nexcept BaseException as e:\n print(type(e).__name__,len(e.exceptions))",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
+  },
+  {
+    "id": "m17_raise_in_second",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError:\n  print('first')\n except* TypeError:\n  raise RuntimeError('second')\nexcept RuntimeError as e:\n print('outer')",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
+  },
+  {
+    "id": "m17_raise_and_finally",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v')])\n except* ValueError:\n  print('handler')\n  raise RuntimeError('r')\n finally:\n  print('finally')\nexcept RuntimeError:\n print('caught')",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
+  },
+  {
+    "id": "m17_raise_second_and_finally",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError:\n  print('first')\n except* TypeError:\n  print('second')\n  raise RuntimeError('r')\n finally:\n  print('final')\nexcept RuntimeError:\n print('caught')",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
+  },
+  {
+    "id": "m17_raise_none_var",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError:\n  raise RuntimeError('r')\n except* TypeError:\n  print('matched')\nexcept RuntimeError:\n print('caught')",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
+  },
+  {
+    "id": "m17_no_match_before_raise",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n try:\n  raise ExceptionGroup('x',[ValueError('v')])\n except* TypeError:\n  print('nope')\n except* ValueError:\n  raise RuntimeError('r')\nexcept RuntimeError:\n print('caught')",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
+  },
+  {
+    "id": "m17_handler_internal_catch",
+    "category": "exceptions",
+    "mode": "positive",
+    "source": "try:\n raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\nexcept* ValueError:\n try:\n  raise RuntimeError('r')\n except RuntimeError:\n  print('handled-in-handler')\nexcept* TypeError:\n print('type-ok')",
+    "grammar_rules": [
+      "except-star",
+      "raised-in-handler"
+    ]
   }
 ]

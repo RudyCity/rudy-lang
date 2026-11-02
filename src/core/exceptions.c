@@ -632,6 +632,33 @@ static Value exceptionGroupSplit(int argCount, Value* args) {
     return OBJ_VAL(pair);
 }
 
+/* Combine unhandled subgroups with exceptions raised by except-star
+ * handlers. Returning a single newly raised exception preserves its class.
+ * Multi-error aggregation preserves both sources without discarding either. */
+Value vmAggregateExceptionStar(Value remainder, Value pending) {
+    if (!IS_LIST(pending)) {
+        runtimeError("RuntimeError: invalid except-star pending state");
+        return NONE_VAL;
+    }
+    ObjList* raised = AS_LIST(pending);
+    if (raised->items.count == 0) return remainder;
+    if (raised->items.count == 1 && IS_NONE(remainder)) {
+        return raised->items.values[0];
+    }
+    ObjList* combined = newList();
+    push(OBJ_VAL(combined));
+    if (!IS_NONE(remainder)) listAppend(combined, remainder);
+    for (int i = 0; i < raised->items.count; ++i) {
+        listAppend(combined, raised->items.values[i]);
+    }
+    Value message = OBJ_VAL(copyString("", 0));
+    push(message);
+    Value group = exceptionSubgroupFromList(message, combined);
+    pop();
+    pop();
+    return vm.exceptionRaised ? NONE_VAL : group;
+}
+
 void vmPushActiveException(Value exVal) {
     if (vm.activeExceptionCount < 32) {
         vm.activeExceptionStack[vm.activeExceptionCount++] = exVal;

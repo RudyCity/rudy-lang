@@ -1,7 +1,7 @@
 [
   {
     "case": "except_star_raise_continues",
-    "match": false,
+    "match": true,
     "cpython315": {
       "exit": 0,
       "stdout": "value\ntype\nouter RuntimeError\n",
@@ -9,7 +9,7 @@
     },
     "rudy": {
       "exit": 0,
-      "stdout": "value\nouter RuntimeError\n",
+      "stdout": "value\ntype\nouter RuntimeError\n",
       "stderr_excerpt": ""
     }
   },

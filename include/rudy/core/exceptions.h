@@ -17,6 +17,7 @@ bool vmExceptionMatches(Value exVal, const char* typePattern);
 bool vmExceptionMatchesTypeVal(Value exVal, Value typeVal);
 bool vmSplitExceptionStar(Value exception, const char* typePattern,
                           Value* matched, Value* remainder);
+Value vmAggregateExceptionStar(Value remainder, Value pending);
 
 // Active Exception Stack
 void vmPushActiveException(Value exVal);

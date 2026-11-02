@@ -576,8 +576,10 @@ static void tryStatement(void) {
         if (!isStar && hasExceptStar) {
             error("Cannot mix 'except' and 'except*' in one try statement.");
         }
-        if (isStar) hasExceptStar = true;
-        else hasOrdinaryExcept = true;
+        if (isStar) {
+            if (!hasExceptStar) emitByte(OP_STAR_INIT);
+            hasExceptStar = true;
+        } else hasOrdinaryExcept = true;
         hasExcept = true;
         beginScope();
 
@@ -642,16 +644,36 @@ static void tryStatement(void) {
         } else {
             /* An except-star handler keeps the unmatched remainder on the
                stack. Discard its matched group, not the remainder. */
-            if (isStar) emitByte(OP_SWAP);
-            emitByte(OP_POP);
+            if (isStar) emitByte(OP_STAR_DROP_MATCH);
+            else emitByte(OP_POP);
         }
 
         consume(TOKEN_COLON, "Expected ':' after 'except'.");
+        int starBodyTryJump = -1;
+        if (isStar) {
+            /* A failing except-star handler must not skip later clauses.
+               Trap each handler error and append it to its per-try stack
+               accumulator, then continue processing the remainder. */
+            emitByte(OP_TRY);
+            emitByte(0xff);
+            emitByte(0xff);
+            emitByte(0xff);
+            starBodyTryJump = currentChunk()->count - 3;
+        }
         block();
+        if (isStar) {
+            emitByte(OP_POP_TRY);
+            int starBodyDone = emitJump(OP_JUMP);
+            int handlerOffset = currentChunk()->count - starBodyTryJump - 3;
+            if (handlerOffset > UINT16_MAX) error("except-star handler too large.");
+            currentChunk()->code[starBodyTryJump] = (handlerOffset >> 8) & 0xff;
+            currentChunk()->code[starBodyTryJump + 1] = handlerOffset & 0xff;
+            currentChunk()->code[starBodyTryJump + 2] = 0xff;
+            emitByte(OP_STAR_APPEND_RAISE);
+            patchJump(starBodyDone);
+        }
         emitByte(OP_END_EXCEPT);
-        /* When 'as e' exists, the first slot contains the matched group;
-           swap it above the remainder so endScope pops only the subgroup. */
-        if (isStar && hasVar) emitByte(OP_SWAP);
+        if (isStar && hasVar) emitByte(OP_STAR_ROTATE_MATCH);
         endScope();
 
         if (isStar) {
@@ -661,8 +683,7 @@ static void tryStatement(void) {
             int skipFalseCleanup = emitJump(OP_JUMP);
             if (nextExceptJump != -1) {
                 patchJump(nextExceptJump);
-                emitByte(OP_SWAP);
-                emitByte(OP_POP);
+                emitByte(OP_STAR_DROP_MATCH);
             }
             patchJump(skipFalseCleanup);
         } else {
@@ -681,9 +702,9 @@ static void tryStatement(void) {
     if (hasExcept) {
         if (hasExceptStar) {
             if (hasFinally) {
-                /* Preserve the remaining subgroup for the existing finally
-                   hidden-error/has-error machinery. It must run finally
-                   whether the group is fully handled or partially unhandled. */
+                /* Merge handler-raised errors and remaining subgroups first;
+                   the existing finally machinery consumes the result. */
+                emitByte(OP_STAR_COMBINE);
                 emitByte(OP_DUP);
                 emitByte(OP_NONE);
                 emitByte(OP_IS_NOT);
