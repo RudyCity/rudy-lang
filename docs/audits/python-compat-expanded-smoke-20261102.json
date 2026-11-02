@@ -169,30 +169,30 @@
   },
   {
     "case": "lambda_keyword_only",
-    "match": false,
+    "match": true,
     "cpython": {
       "exit": 0,
       "stdout": "5\n",
       "stderr": ""
     },
     "rudy": {
-      "exit": 65,
-      "stdout": "",
-      "stderr": "\nError[E0001]: SyntaxError: Expected parameter name in lambda.\n  --> <script>:1:12\n   |\n   1 | f=lambda a,*,b=2:a+b\n   |            ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n"
+      "exit": 0,
+      "stdout": "5\n",
+      "stderr": ""
     }
   },
   {
     "case": "fstring_debug",
-    "match": false,
+    "match": true,
     "cpython": {
       "exit": 0,
       "stdout": "a=7\n",
       "stderr": ""
     },
     "rudy": {
-      "exit": 65,
-      "stdout": "",
-      "stderr": "\nError[E0001]: SyntaxError: Expected expression.\n  --> <script>:1:3\n   |\n   1 | a=7\n   |   ^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n"
+      "exit": 0,
+      "stdout": "a=7\n",
+      "stderr": ""
     }
   },
   {

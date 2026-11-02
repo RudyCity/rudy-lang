@@ -185,6 +185,10 @@ typedef struct {
     ObjString* paramNames[MAX_FUNCTION_PARAMS];
     int paramNameCount;
     int posOnlyCount;
+    /* -1 means legacy parameter binding. Nonnegative indicates where
+       lambda keyword-only parameters begin; -1 map index = no default. */
+    int kwOnlyStart;
+    int16_t defaultForParam[MAX_FUNCTION_PARAMS];
 } ObjFunction;
 
 typedef struct ObjUpvalue {

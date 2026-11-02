@@ -609,13 +609,14 @@ InterpretResult run(void) {
                 Value callee = vm.stackTop[-argCount - 1];
                 if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
                     ObjClosure* cl = AS_CLOSURE(callee);
-                    if (argCount == cl->function->arity && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                    if (argCount == cl->function->arity && cl->function->kwOnlyStart < 0 &&
+                        !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                         frame = &vm.frames[vm.frameCount++];
                         frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - argCount - 1; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                         break;
                     }
                 }
-                if (!callValue(callee, argCount)) return INTERPRET_RUNTIME_ERROR;
+                if (!callValue(callee, argCount)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
@@ -626,7 +627,7 @@ InterpretResult run(void) {
                     Obj* calleeObj = callee.as.obj;
                     if (LIKELY(calleeObj->type == OBJ_CLOSURE)) {
                         ObjClosure* cl = (ObjClosure*)calleeObj;
-                        if (LIKELY(cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX)) {
+                        if (LIKELY(cl->function->arity == 0 && cl->function->kwOnlyStart < 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX)) {
                             vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 1; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
@@ -642,7 +643,7 @@ InterpretResult run(void) {
                         }
                     }
                 }
-                if (!callValue(callee, 0)) return INTERPRET_RUNTIME_ERROR;
+                if (!callValue(callee, 0)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
@@ -653,7 +654,7 @@ InterpretResult run(void) {
                     Obj* calleeObj = callee.as.obj;
                     if (LIKELY(calleeObj->type == OBJ_CLOSURE)) {
                         ObjClosure* cl = (ObjClosure*)calleeObj;
-                        if (LIKELY(cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX)) {
+                        if (LIKELY(cl->function->arity == 1 && cl->function->kwOnlyStart < 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX)) {
                             vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 2; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
@@ -670,7 +671,7 @@ InterpretResult run(void) {
                         }
                     }
                 }
-                if (!callValue(callee, 1)) return INTERPRET_RUNTIME_ERROR;
+                if (!callValue(callee, 1)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
@@ -681,7 +682,7 @@ InterpretResult run(void) {
                     ObjType type = OBJ_TYPE(callee);
                     if (type == OBJ_CLOSURE) {
                         ObjClosure* cl = AS_CLOSURE(callee);
-                        if (cl->function->arity == 2 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                        if (cl->function->arity == 2 && cl->function->kwOnlyStart < 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 3; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
@@ -698,7 +699,7 @@ InterpretResult run(void) {
                         }
                     }
                 }
-                if (!callValue(callee, 2)) return INTERPRET_RUNTIME_ERROR;
+                if (!callValue(callee, 2)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
@@ -709,7 +710,7 @@ InterpretResult run(void) {
                     ObjType type = OBJ_TYPE(callee);
                     if (type == OBJ_CLOSURE) {
                         ObjClosure* cl = AS_CLOSURE(callee);
-                        if (cl->function->arity == 3 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                        if (cl->function->arity == 3 && cl->function->kwOnlyStart < 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 4; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
@@ -726,7 +727,7 @@ InterpretResult run(void) {
                         }
                     }
                 }
-                if (!callValue(callee, 3)) return INTERPRET_RUNTIME_ERROR;
+                if (!callValue(callee, 3)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;

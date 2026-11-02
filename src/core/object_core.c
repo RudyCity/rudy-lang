@@ -831,8 +831,10 @@ ObjFunction* newFunction(void) {
     function->hasKwargs = false;
     function->paramNameCount = 0;
     function->posOnlyCount = 0;
+    function->kwOnlyStart = -1;
     for (int i = 0; i < MAX_FUNCTION_PARAMS; i++) {
         function->paramNames[i] = NULL;
+        function->defaultForParam[i] = -1;
     }
     initChunk(&function->chunk);
     return function;

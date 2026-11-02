@@ -2353,5 +2353,145 @@
       "type_alias",
       "lazy_import"
     ]
+  },
+  {
+    "id": "m12_fstring_debug",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "a=7\nprint(f'{a=}')",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_fstring_debug_repr",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "x='hi'\nprint(f'{x=}')",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_fstring_spaces",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "a=7\nprint(f'{a = }')",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_fstring_multiple",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "a=7;b=8\nprint(f'{a=}; {b=}')",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_fstring_literal_prefix",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "a=7\nprint(f'value: {a=}')",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_fstring_comparison",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "a=7;b=7\nprint(f'{a==b}')",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_lambda_default_kwonly",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "f=lambda a,*,b=2:a+b\nprint(f(3))",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_lambda_override_kwonly",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "f=lambda a,*,b=2:a+b\nprint(f(3,b=4))",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_lambda_keyword_only_required",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "f=lambda a,*,b:a+b\nprint(f(3,b=4))",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_lambda_keyword_only_default_a",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "f=lambda a=1,*,b=2:a+b\nprint(f(b=4))",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_lambda_keyword_only_nontrailing",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "f=lambda a,*,b=2,c:a+b+c\nprint(f(3,c=4))",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_lambda_keyword_only_reject_pos",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "f=lambda a,*,b=2:a+b\ntry:\n print(f(3,4))\nexcept TypeError:\n print('rejected')",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_lambda_keyword_only_missing",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "f=lambda a,*,b:a+b\ntry:\n print(f(3))\nexcept TypeError:\n print('missing')",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
+  },
+  {
+    "id": "m12_lambda_keyword_only_only",
+    "category": "grammar",
+    "mode": "positive",
+    "source": "f=lambda *,a=2:a*3\nprint(f(),f(a=4))",
+    "grammar_rules": [
+      "fstring",
+      "lambda"
+    ]
   }
 ]

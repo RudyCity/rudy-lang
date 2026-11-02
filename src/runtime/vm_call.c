@@ -52,6 +52,28 @@ bool vmCall(ObjClosure* closure, int argCount) {
     int extraVarCount = (closure->function->hasVarargs ? 1 : 0) + (closure->function->hasKwargs ? 1 : 0);
     int fixedPosCount = closure->function->arity - extraVarCount;
 
+    if (closure->function->kwOnlyStart >= 0) {
+        /* Native lambda keyword-only binding. The VM stack holds exactly
+           the provided positional arguments; fill missing parameters by
+           their explicit default mapping, not trailing index arithmetic. */
+        ObjFunction* fn = closure->function;
+        if (argCount > fn->kwOnlyStart) {
+            runtimeError("TypeError: lambda() takes %d positional arguments but %d were given",
+                         fn->kwOnlyStart, argCount);
+            return false;
+        }
+        for (int i = argCount; i < fn->arity; ++i) {
+            int idx = fn->defaultForParam[i];
+            if (idx < 0 || idx >= fn->defaultCount) {
+                runtimeError("TypeError: lambda() missing required keyword-only argument '%s'",
+                             i < fn->paramNameCount ? objStringChars(fn->paramNames[i]) : "arg");
+                return false;
+            }
+            push(fn->defaults[idx]);
+        }
+        return vmSetupCallFrame(closure, fn->arity);
+    }
+
     if (argCount < closure->function->minArity) {
         runtimeError("Expected at least %d arguments but got %d.",
                      closure->function->minArity, argCount);
@@ -948,10 +970,11 @@ bool vmExecuteCallKw(int posArgCount) {
     int extraVarCount = (fn->hasVarargs ? 1 : 0) + (fn->hasKwargs ? 1 : 0);
     int fixedPosCount = fn->arity - extraVarCount;
 
-    if (!fn->hasVarargs && posArgCount > fixedPosCount) {
+    int allowedPosCount = fn->kwOnlyStart >= 0 ? fn->kwOnlyStart : fixedPosCount;
+    if (!fn->hasVarargs && posArgCount > allowedPosCount) {
         runtimeError("TypeError: %s() takes %d positional argument%s but %d %s given",
                      fn->name ? objStringChars(fn->name) : "function",
-                     fixedPosCount, fixedPosCount == 1 ? "" : "s",
+                     allowedPosCount, allowedPosCount == 1 ? "" : "s",
                      posArgCount, posArgCount == 1 ? "was" : "were");
         return false;
     }
@@ -1017,8 +1040,10 @@ bool vmExecuteCallKw(int posArgCount) {
     for (int i = 0; i < fixedPosCount; i++) {
         if (!slotFilled[i]) {
             int missingFromEnd = fixedPosCount - 1 - i;
-            if (missingFromEnd < fn->defaultCount) {
-                int defIdx = fn->defaultCount - 1 - missingFromEnd;
+            int defIdx = fn->kwOnlyStart >= 0 ? fn->defaultForParam[i] :
+                         (missingFromEnd < fn->defaultCount ?
+                          fn->defaultCount - 1 - missingFromEnd : -1);
+            if (defIdx >= 0 && defIdx < fn->defaultCount) {
                 slots[i] = fn->defaults[defIdx];
                 slotFilled[i] = true;
             } else {

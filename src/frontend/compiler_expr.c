@@ -861,12 +861,32 @@ void fstring(bool canAssign) {
             int exprLen = i - exprStart;
             if (i < contentLen && content[i] == '}') i++; // skip '}'
 
+            /* PEP 498 debug fields: f'{name=}' preserves spelling and uses
+               repr(value) by default. The closing '=' is not Python
+               expression syntax. Keep whitespace after '=' in the prefix. */
+            int last = exprLen;
+            while (last > 0 && (content[exprStart + last - 1] == ' ' ||
+                                content[exprStart + last - 1] == '\t')) --last;
+            bool debug = last > 1 && content[exprStart + last - 1] == '=' &&
+                         content[exprStart + last - 2] != '=' &&
+                         content[exprStart + last - 2] != '!' &&
+                         content[exprStart + last - 2] != '<' &&
+                         content[exprStart + last - 2] != '>' &&
+                         content[exprStart + last - 2] != ':';
+            int evalLen = debug ? last - 1 : exprLen;
+            if (debug) {
+                emitConstant(OBJ_VAL(copyString(content + exprStart, exprLen)));
+                partCount++;
+                if (partCount > 1) emitByte(OP_ADD);
+            }
             char* exprStr = ALLOCATE(char, exprLen + 1);
-            memcpy(exprStr, content + exprStart, exprLen);
-            exprStr[exprLen] = '\0';
+            memcpy(exprStr, content + exprStart, evalLen);
+            exprStr[evalLen] = '\0';
 
-            // Push 'str' function
-            Token strTok = {.start = "str", .length = 3};
+            /* Debug fields use repr by default, ordinary fields use str. */
+            Token strTok = debug
+                ? (Token){.start = "repr", .length = 4}
+                : (Token){.start = "str", .length = 3};
             int strConst = identifierConstant(&strTok);
             emitConstOp(OP_GET_GLOBAL, OP_GET_GLOBAL_16, strConst);
 
@@ -1440,21 +1460,42 @@ void lambdaExpression(bool canAssign) {
     beginScope();
 
     bool sawDefault = false;
+    bool keywordOnly = false;
     if (!check(TOKEN_COLON)) {
         do {
+            if (match(TOKEN_STAR)) {
+                if (keywordOnly) {
+                    error("Duplicate '*' in lambda parameters.");
+                    return;
+                }
+                if (!check(TOKEN_COMMA)) {
+                    error("Only bare '*' keyword-only separator is supported in lambda.");
+                    return;
+                }
+                keywordOnly = true;
+                current->function->kwOnlyStart = current->function->arity;
+                continue;
+            }
             consume(TOKEN_IDENTIFIER, "Expected parameter name in lambda.");
             Token parameter = parser.previous;
-            current->function->arity++;
+            int paramIndex = current->function->arity++;
             if (current->function->arity > MAX_FUNCTION_PARAMS) {
                 errorAtCurrent("Too many lambda parameters.");
+                return;
             }
-            if (match(TOKEN_EQUAL)) {
-                sawDefault = true;
+            bool hasDefault = match(TOKEN_EQUAL);
+            if (hasDefault) {
+                if (!keywordOnly) sawDefault = true;
                 Value value = NONE_VAL;
                 if (!parseDefaultLiteral(&value)) return;
-                if (current->function->defaultCount < MAX_FUNCTION_PARAMS)
-                    current->function->defaults[current->function->defaultCount++] = value;
-            } else if (sawDefault) {
+                if (current->function->defaultCount >= MAX_FUNCTION_PARAMS) {
+                    errorAtCurrent("Too many lambda defaults.");
+                    return;
+                }
+                int idx = current->function->defaultCount++;
+                current->function->defaults[idx] = value;
+                current->function->defaultForParam[paramIndex] = (int16_t)idx;
+            } else if (sawDefault && !keywordOnly) {
                 errorAt(&parameter, "parameter without a default follows parameter with a default");
             }
             if (current->function->paramNameCount < MAX_FUNCTION_PARAMS)
