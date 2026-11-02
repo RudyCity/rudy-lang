@@ -1,10 +1,22 @@
 """Independent broader native-vs-CPython adversarial smoke, not part of 239 baseline."""
-import pathlib,subprocess,sys,json,argparse
+import pathlib,subprocess,sys,json,argparse,os
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 cli=argparse.ArgumentParser()
-cli.add_argument("--cpython",default=sys.executable)
+PINNED_CPYTHON=pathlib.Path(os.environ.get(
+    "RUDY_CPYTHON315_ORACLE",
+    r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe"
+))
+cli.add_argument("--cpython",default=str(PINNED_CPYTHON),
+                 help="Pinned CPython 3.15.2 executable (required; never silently use host Python)")
 cli.add_argument("--report",default=str(ROOT/"docs/audits/python-compat-expanded-smoke-20261102.json"))
 opts=cli.parse_args()
+oracle=pathlib.Path(opts.cpython)
+if not oracle.is_file():
+    cli.error(f"Pinned CPython 3.15.2 oracle not found: {oracle}")
+version=subprocess.run([str(oracle),"-c","import sys;print(sys.version_info[:3])"],
+                       capture_output=True,text=True,check=True).stdout.strip()
+if not version.startswith("(3, 15, 2)"):
+    cli.error(f"Expected pinned CPython 3.15.2, found {version} at {oracle}")
 RUDY=ROOT/"build"/"Release"/"rudy.exe"
 samples={
 "iter_zip_partial_exhaustion":"a=iter([1,2]);z=zip(a,[3]);print(next(z));print(next(a,'done'))",
