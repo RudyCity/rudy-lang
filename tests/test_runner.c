@@ -263,6 +263,7 @@ static const TestCase testCases[] = {
     {"testNativeLFM3TokenizerSuite", testNativeLFM3TokenizerSuite},
     {"testNativeLFM3ShortConvSuite", testNativeLFM3ShortConvSuite},
     {"testNativeLFM3ForwardSuite", testNativeLFM3ForwardSuite},
+    {"testNativeLFM3SamplingSuite", testNativeLFM3SamplingSuite},
     {"testVersionSync", testVersionSync},
 };
 

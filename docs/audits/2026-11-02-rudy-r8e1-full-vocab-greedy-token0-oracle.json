@@ -1,0 +1,52 @@
+{
+  "reference": "Independent gguf.quants + numpy float64 accumulation -> F32 over 128000 tied GGUF embedding rows",
+  "model_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "model_size_bytes": 1099627808,
+  "source_final_norm_sha256": "501dece3fa33e422828aead0a7ce63a33b7717d637e364e4c5609a2224e6fc74",
+  "vocab_size": 128000,
+  "best_token_id": 0,
+  "best_logit_f32": 14.623275756835938,
+  "top10": [
+    {
+      "token_id": 0,
+      "logit_f32": 14.623275756835938
+    },
+    {
+      "token_id": 8,
+      "logit_f32": 13.865523338317871
+    },
+    {
+      "token_id": 7,
+      "logit_f32": 12.15157699584961
+    },
+    {
+      "token_id": 207,
+      "logit_f32": 11.36870002746582
+    },
+    {
+      "token_id": 6,
+      "logit_f32": 11.20744800567627
+    },
+    {
+      "token_id": 1,
+      "logit_f32": 10.974251747131348
+    },
+    {
+      "token_id": 4,
+      "logit_f32": 10.746403694152832
+    },
+    {
+      "token_id": 64082,
+      "logit_f32": 10.581936836242676
+    },
+    {
+      "token_id": 2,
+      "logit_f32": 10.573907852172852
+    },
+    {
+      "token_id": 124902,
+      "logit_f32": 10.35095500946045
+    }
+  ],
+  "scope": "1 input token 0; not yet a natural language prompt or official PyTorch greedy trace"
+}

@@ -46,6 +46,7 @@ Apply correct LFM3 SwiGLU (not BitNet ReLU²), RMS/pre-post norms and residual p
 - Tests: single real FFN block and first conv/attention block numerical parity, then all-layer smoke with finite-value checks and memory bounds.
 
 ### R8-D4 / R8-E: Full real GGUF forward, 1/32-token generation
+**Implementation status (2026-11-02): R8-E1 full-vocabulary greedy scorer PASS for independently verified single-token model output.** All 128,000 tied Q6_K GGUF LM head rows are scored by first-party Rudy C, and top1 token ID 0/logit 14.6232758 matches the separate streamed GGUF+NumPy oracle. See `docs/audits/2026-11-02-rudy-r8e1-full-vocab-greedy-verification.md`. Autoregressive multi-token generation, official PyTorch next-token parity, performance and production readiness remain NO-GO.
 Only after stage gates, build full inference entry point with explicit capability status `FORWARD_READY` then `GENERATION_READY` **only if actually verified**. Compare real input prompt embeddings, per-layer activations, final logits/top-k, deterministic greedy token IDs and text against independent oracle. Benchmarks: prefilling tokens/s, decode tokens/s, peak RSS, mapped model size, latency, 4vCPU/8GB CPU feasibility, and no `llama.dll` import in runtime binary.
 
 ## 4. Operating and release constraints
