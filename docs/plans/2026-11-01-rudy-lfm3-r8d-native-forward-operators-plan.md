@@ -41,6 +41,7 @@ Use actual attention Q/K rmsnorm (128); full RoPE for SWA but partial RoPE on th
 - Tests: synthetic Q/K parity, RoPE even/odd layout agreement, sliding-boundary positions 255/256/257, GQA and attention output parity vs reference.
 
 ### R8-D3: FFN and block composition
+**Implementation status (2026-11-02): single-token 24-layer native forward + independent GGUF/NumPy oracle PASS.** FFN isolated gate committed `6582e71`. New first-party 24-layer composer executes 13 ShortConv + 11 attention + 24 FFN blocks, final output_norm and tied candidate logits for real token0; 24 per-layer L2 norms and final token0/EOS logits match a separately generated NumPy GGUF reference. See `docs/audits/2026-11-02-rudy-r8d3-full24-native-forward-verification.md`. This does not certify multi-token decoding, full-vocab top1, official PyTorch parity, or production performance; those remain gated.
 Apply correct LFM3 SwiGLU (not BitNet ReLU²), RMS/pre-post norms and residual paths for all 24 layers, in correct order; checked quantized FFN gate/up/down row matvec.
 - Tests: single real FFN block and first conv/attention block numerical parity, then all-layer smoke with finite-value checks and memory bounds.
 

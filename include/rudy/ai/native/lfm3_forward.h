@@ -1,0 +1,57 @@
+#ifndef RUDY_AI_NATIVE_LFM3_FORWARD_H
+#define RUDY_AI_NATIVE_LFM3_FORWARD_H
+
+#include "rudy/ai/native/lfm3.h"
+#include "rudy/ai/native/lfm3_attention.h"
+#include "rudy/ai/native/lfm3_shortconv.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RUDY_LFM3_FORWARD_SESSION_MAGIC UINT32_C(0x4C334657)
+
+/* This first-party R8-D3 full-block assembler has a strict per-sequence
+ * ownership contract. Caller must initialize the session object to zero.
+ * Not thread-safe: do not share one session between requests.
+ */
+typedef struct RudyLFM3ForwardSession {
+    const RudyLFM3ModelDescriptor* model;
+    RudyLFM3ShortConvState* conv_state; /* heap: 13 x 7 x 2048 floats */
+    RudyLFM3AttentionState attention_states[RUDY_LFM3_LAYER_COUNT];
+    uint64_t next_token;
+    uint32_t global_capacity;
+    uint32_t magic;
+} RudyLFM3ForwardSession;
+
+/* global_capacity: max sequence length for all six GLOBAL KV caches.
+ * SWA buffers are always 256, so session cannot silently discard global KV.
+ * max_cache_bytes: admission limit over 13-layer conv state and all eleven
+ * attention KV+position buffers. This is not a total-process RSS limit.
+ * Memory mappings remain owned by the model descriptor, not the session.
+ */
+bool rudy_lfm3_forward_session_init(RudyLFM3ForwardSession* session,
+                                    const RudyLFM3ModelDescriptor* model,
+                                    uint32_t global_capacity,
+                                    size_t max_cache_bytes);
+bool rudy_lfm3_forward_session_reset(RudyLFM3ForwardSession* session);
+void rudy_lfm3_forward_session_free(RudyLFM3ForwardSession* session);
+
+/* Execute all 24 layers for ONE input token (embedding lookup included):
+ * conv/attention sandwich RMSNorm + residual -> FFN SwiGLU + residual,
+ * then final output_norm RMSNorm for tied LM head scoring.
+ * Success: commit all per-layer state and copy both 2048-float outputs.
+ * Failure: rollback convolution and attention state for this token;
+ *          outputs remain untouched and next_token is unchanged.
+ * Optional per_layer_norms[24] is only updated after a successful step.
+ */
+bool rudy_lfm3_forward_token(RudyLFM3ForwardSession* session,
+                             uint64_t token_id,
+                             float* out_last_hidden,
+                             float* out_final_normed,
+                             float* per_layer_norms);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

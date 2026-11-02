@@ -229,6 +229,7 @@ void testNativeInferenceSuite(void);
 void testNativeLFM3Suite(void);
 void testNativeLFM3TokenizerSuite(void);
 void testNativeLFM3ShortConvSuite(void);
+void testNativeLFM3ForwardSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);
