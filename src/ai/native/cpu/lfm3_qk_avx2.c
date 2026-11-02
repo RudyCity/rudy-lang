@@ -4,29 +4,59 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(_WIN32) && (defined(_M_X64) || defined(_M_IX86))
+#if (defined(_WIN32) && (defined(_M_X64) || defined(_M_IX86))) || \
+    (!defined(_WIN32) && (defined(__GNUC__) || defined(__clang__)) && \
+     (defined(__x86_64__) || defined(__i386__)))
+#define RUDY_LFM3_HOST_AVX2_BUILD 1
+#include <immintrin.h>
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <immintrin.h>
+#else
+/* GCC/Clang x86 can compile this function per-target without enabling
+ * AVX2 for unrelated code. The OS restores YMM state if the runtime
+ * feature query is true, so older CPUs safely use scalar fallback. */
+#define RUDY_LFM3_TARGET_AVX2 __attribute__((target("avx2")))
+#endif
 
 /* Windows checks hardware AVX2 AND OS-enabled XSAVE/YMM state.
  * This translation unit alone is compiled /arch:AVX2 on MSVC x64. */
 bool rudy_lfm3_qk_avx2_available(void) {
     /* One atomic feature check per process; environment override must be
      * set before the first inference request (same as worker admission). */
+#ifdef _WIN32
     static volatile LONG cached = -1;
     LONG value = InterlockedCompareExchange(&cached, -1, -1);
+#else
+    static int cached = -1;
+    int value = __atomic_load_n(&cached, __ATOMIC_ACQUIRE);
+#endif
     if (value == -1) {
         const char* off = getenv("RUDY_LFM3_DISABLE_AVX2");
+#ifdef _WIN32
         const LONG enabled = (!off || strcmp(off, "1") != 0) &&
             IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE);
         const LONG old = InterlockedCompareExchange(
             &cached, enabled ? 1L : 0L, -1L);
         value = old == -1 ? (enabled ? 1L : 0L) : old;
+#else
+        __builtin_cpu_init();
+        const int enabled = (!off || strcmp(off, "1") != 0) &&
+            __builtin_cpu_supports("avx2");
+        int expected = -1;
+        if (!__atomic_compare_exchange_n(&cached, &expected,
+                enabled ? 1 : 0, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE))
+            value = expected;
+        else
+            value = enabled ? 1 : 0;
+#endif
     }
     return value == 1;
 }
 
+#ifndef _WIN32
+RUDY_LFM3_TARGET_AVX2
+#endif
 bool rudy_lfm3_qk_avx2_dot256(const float* weight,
                               const float* activation,
                               double* out_dot) {
