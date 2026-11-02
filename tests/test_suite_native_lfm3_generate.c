@@ -21,6 +21,17 @@ static const char* get_real_path(void) {
         "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
 }
 
+typedef struct RudyLFM3CancellationProbe {
+    unsigned callback_calls;
+    unsigned cancel_on_call;
+} RudyLFM3CancellationProbe;
+
+static bool lfm3_cancel_after_callback(void* user_data) {
+    RudyLFM3CancellationProbe* probe = (RudyLFM3CancellationProbe*)user_data;
+    probe->callback_calls++;
+    return probe->callback_calls == probe->cancel_on_call;
+}
+
 static void test_lfm3_first_party_token_id_generation(void) {
     printf("[RUN ] native LFM3 greedy token ID generation (real 24-layer model)\n");
     const char* path=get_real_path();
@@ -47,6 +58,35 @@ static void test_lfm3_first_party_token_id_generation(void) {
                 session,prompt,1,1,false,ids,scores,0,&count));
     assert(count==999 && ids[0]==UINT64_MAX &&
            session->next_token==0);
+
+    /* Reject cancellation before any work without changing caller buffers. */
+    RudyLFM3CancellationProbe probe={0,1};
+    assert(!rudy_lfm3_generate_greedy_ids_cancellable(
+        session,prompt,1,1,false,ids,scores,4,&count,
+        lfm3_cancel_after_callback,&probe));
+    assert(probe.callback_calls==1 && session->next_token==0);
+    assert(ids[0]==UINT64_MAX && scores[0]==12345.f && count==999);
+
+    /* Abort after the prompt's real 24-layer forward and reset all caches. */
+    probe=(RudyLFM3CancellationProbe){0,3};
+    assert(!rudy_lfm3_generate_greedy_ids_cancellable(
+        session,prompt,1,1,false,ids,scores,4,&count,
+        lfm3_cancel_after_callback,&probe));
+    assert(probe.callback_calls==3 && session->next_token==0);
+    assert(session->attention_states[2].cached_tokens==0);
+    assert(session->conv_state->layers[0].valid_count==0);
+    assert(ids[0]==UINT64_MAX && scores[0]==12345.f && count==999);
+
+    /* Abort after one sampled token's forward, before result publication. */
+    probe=(RudyLFM3CancellationProbe){0,4};
+    assert(!rudy_lfm3_generate_greedy_ids_cancellable(
+        session,prompt,1,1,false,ids,scores,4,&count,
+        lfm3_cancel_after_callback,&probe));
+    assert(probe.callback_calls==4 && session->next_token==0);
+    assert(session->attention_states[2].cached_tokens==0);
+    assert(session->conv_state->layers[0].valid_count==0);
+    assert(ids[0]==UINT64_MAX && scores[0]==12345.f && count==999);
+    printf("[PASS] cancellation prefill/decode/commit and reusable KV cache\n");
 
     /* Check one sampled token against independent 128000-row NumPy oracle. */
     assert(rudy_lfm3_generate_greedy_ids(
