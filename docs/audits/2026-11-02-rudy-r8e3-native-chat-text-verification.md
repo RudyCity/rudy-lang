@@ -24,9 +24,10 @@ Date: 2026-11-02 (Asia/Jakarta). Workspace: G:/project/rudy-lang; branch master.
 - Real GGUF prompt Hi, max_new_tokens=32: Hello! How can I help you today? followed by incomplete JSON-style output ending inside a quoted value, 108 bytes. 198.50 seconds; exit 0 saved to build/lfm3_r8e3_chat_32.exit. This is NOT a polished response; generation was truncated at fixed token budget.
 - The above long E2E tests preceded final strict UTF-8-output validation hardening; focused post-hardening chat and LFM3/BitNet tokenizer suite both returned exit 0, command cmd_1793584318987_d9usn. Repeated long tests after hardening are still a separate gate.
 - Previous 24-layer forward and 128k scorer have independent GGUF+NumPy single-token parity, but multi-token sequence alignment with official model PyTorch logits is still pending.
+- Post-commit targeted regression: testNativeLFM3Suite PASS (16.54 s; real Q4_K/Q6_K, attention and FFN), testNativeLFM3ForwardSuite PASS (4.04 s; 24-layer independent NumPy oracle), testNativeLFM3SamplingSuite PASS (1.37 s; full 128k argmax parity), testNativeLFM3GenerateSuite PASS (46.49 s; 3-step state), with combined command exit code 0.
 
 ## Open release blockers
-- Compare full multi-token model logits and generated token IDs with trusted external reference, run complete 231-suite regression, instrument CPU/RSS, measure warmed and cold p50/p95 latency, test memory exhaustion, fault rollback and parallel session isolation.
+- Compare full multi-token model logits and generated token IDs with trusted external reference, run complete 231-suite regression (focused native regressions passed), instrument CPU/RSS, measure warmed and cold p50/p95 latency, test memory exhaustion, fault rollback and parallel session isolation.
 - Current CPU scalar latency is slow; 1/8/32-token end-to-end wall times above are not controlled token/s measurements.
 - Keep generation capability in trial/development state; do not set production-ready.
 - No new worktree, no push, no changes to unrelated Python 3.15.2 code.
