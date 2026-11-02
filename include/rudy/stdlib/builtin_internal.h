@@ -55,6 +55,7 @@ void defineNative(const char* name, NativeFn function, int arity);
 Value builtinClock(int argCount, Value* args);
 Value builtinTime(int argCount, Value* args);
 Value builtinNext(int argc, Value* args);
+Value builtinGeneratorSend(int argc, Value* args);
 Value builtinList(int argCount, Value* args);
 Value dataframeDataFrameNative(int argc, Value* args);
 Value callRudyFunction(Value target, int argc, Value* args);

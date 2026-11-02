@@ -1574,6 +1574,7 @@ void yieldExpression(bool canAssign) {
         emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
         emitByte(OP_GET_INDEX);
         emitByte(OP_YIELD);
+        emitByte(OP_POP); /* yield-from loop discards the next()/send() resume value */
 
         // idx += 1
         emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
@@ -1598,7 +1599,8 @@ void yieldExpression(bool canAssign) {
             emitByte(OP_NONE);
         }
         emitByte(OP_YIELD);
-        emitByte(OP_NONE); // Push None for the expression's value upon resume
+        /* The resume path now pushes the sent value (or None for next()).
+           Do not overwrite it: x = yield y must evaluate to send(x). */
     }
 }
 

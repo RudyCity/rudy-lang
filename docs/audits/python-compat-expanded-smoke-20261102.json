@@ -127,16 +127,16 @@
   },
   {
     "case": "generator_send",
-    "match": false,
+    "match": true,
     "cpython": {
       "exit": 0,
       "stdout": "1 9\n",
       "stderr": ""
     },
     "rudy": {
-      "exit": 70,
-      "stdout": "",
-      "stderr": "emediation: Check attribute spelling or verify the object type at runtime.\n\nCall Stack Trace (most recent call first):\n  [0] line 4 in <script>\n\nUnhandled Exception[E0901]: RuntimeError: Object has no method 'send'.\n  --> <script>:0 (in script)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n"
+      "exit": 0,
+      "stdout": "1 9\n",
+      "stderr": ""
     }
   },
   {

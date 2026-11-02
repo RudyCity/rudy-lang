@@ -554,6 +554,9 @@ static void generatorExpressionImpl(TokenType terminator, int collectionKind) {
             emitByte(OP_POP);
         } else {
             emitByte(OP_YIELD);
+            /* Generator comprehension yields a statement-like value;
+               discard the None/send(value) supplied on resume. */
+            emitByte(OP_POP);
         }
     }
 

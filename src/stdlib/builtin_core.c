@@ -857,6 +857,48 @@ static Value builtinExit(int argCount, Value* args) {
 #endif
 }
 
+/* Resume a suspended native generator with the value of the previous
+ * yield expression. next() sends None. send(value) supplies value. */
+static Value resumeNativeGenerator(ObjGenerator* gen, Value receiver,
+                                   Value sendValue, bool hasDefault, Value defaultValue) {
+    if (gen->isCompleted) {
+        if (hasDefault) return defaultValue;
+        runtimeError("StopIteration: generator is exhausted.");
+        return NONE_VAL;
+    }
+    if (vm.frameCount == FRAMES_MAX) {
+        runtimeError("Stack overflow while resuming generator.");
+        return NONE_VAL;
+    }
+    CallFrame* frame = &vm.frames[vm.frameCount++];
+    frame->closure = gen->closure;
+    frame->generator = gen;
+    frame->ip = gen->closure->function->chunk.code + gen->ipOffset;
+    frame->slots = vm.stackTop;
+    frame->globals = (gen->closure->module != NULL) ? &gen->closure->module->globals : &vm.globals;
+    gcProtectTemp(receiver); /* KI-27 (T33): the generator may live in an unrooted
+                               * C local (builtinList loop); OP_YIELD growth
+                               * would free frameSlots mid-realloc */
+    if (gen->frameSlots != NULL) {
+        for (int i = 0; i < gen->slotCount; i++) push(gen->frameSlots[i]);
+    } else {
+        push(OBJ_VAL(gen));
+        for (int i = 1; i < gen->closure->function->arity; i++) push(NONE_VAL);
+    }
+    if (gen->ipOffset != 0) push(sendValue);
+    InterpretResult res = run();
+    gcPopTemps(1); /* KI-27 (T33) */
+    if (res == INTERPRET_OK) {
+        Value yielded = pop();
+        if (!gen->isCompleted) return yielded;
+        if (hasDefault) return defaultValue;
+        runtimeError("StopIteration: generator is exhausted.");
+        return NONE_VAL;
+    }
+    if (hasDefault) return defaultValue;
+    return NONE_VAL;
+}
+
 Value builtinNext(int argc, Value* args) {
     if (argc < 1 || argc > 2) {
         runtimeError("TypeError: next() takes 1 or 2 arguments.");
@@ -910,42 +952,22 @@ Value builtinNext(int argc, Value* args) {
         runtimeError("next() requires a generator or iterator object.");
         return NONE_VAL;
     }
+    Value defaultValue = argc == 2 ? args[1] : NONE_VAL;
+    return resumeNativeGenerator(AS_GENERATOR(args[0]), args[0], NONE_VAL,
+                                 argc == 2, defaultValue);
+}
+
+Value builtinGeneratorSend(int argc, Value* args) {
+    if (argc != 2 || !IS_GENERATOR(args[0])) {
+        runtimeError("TypeError: generator.send() requires a generator and a value.");
+        return NONE_VAL;
+    }
     ObjGenerator* gen = AS_GENERATOR(args[0]);
-    if (gen->isCompleted) {
-        if (argc >= 2) return args[1];
-        runtimeError("StopIteration: generator is exhausted.");
+    if (gen->ipOffset == 0 && !IS_NONE(args[1]) && !gen->isCompleted) {
+        runtimeError("TypeError: can't send non-None value to a just-started generator");
         return NONE_VAL;
     }
-    if (vm.frameCount == FRAMES_MAX) {
-        runtimeError("Stack overflow while resuming generator.");
-        return NONE_VAL;
-    }
-    CallFrame* frame = &vm.frames[vm.frameCount++];
-    frame->closure = gen->closure;
-    frame->generator = gen;
-    frame->ip = gen->closure->function->chunk.code + gen->ipOffset;
-    frame->slots = vm.stackTop;
-    frame->globals = (gen->closure->module != NULL) ? &gen->closure->module->globals : &vm.globals;
-    gcProtectTemp(args[0]); /* KI-27 (T33): the generator may live in an unrooted
-                               * C local (builtinList loop); OP_YIELD growth
-                               * would free frameSlots mid-realloc */
-    if (gen->frameSlots != NULL) {
-        for (int i = 0; i < gen->slotCount; i++) push(gen->frameSlots[i]);
-    } else {
-        push(OBJ_VAL(gen));
-        for (int i = 1; i < gen->closure->function->arity; i++) push(NONE_VAL);
-    }
-    InterpretResult res = run();
-    gcPopTemps(1); /* KI-27 (T33) */
-    if (res == INTERPRET_OK) {
-        Value yielded = pop();
-        if (!gen->isCompleted) return yielded;
-        if (argc >= 2) return args[1];
-        runtimeError("StopIteration: generator is exhausted.");
-        return NONE_VAL;
-    }
-    if (argc >= 2) return args[1];
-    return NONE_VAL;
+    return resumeNativeGenerator(gen, args[0], args[1], false, NONE_VAL);
 }
 
 static Value builtinIter(int argc, Value* args) {

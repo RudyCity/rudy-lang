@@ -99,6 +99,15 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
     }
     if (IS_GENERATOR(receiver)) {
+        if (strcmp(methodName, "send") == 0) {
+            if (argCount != 1) {
+                runtimeError("TypeError: generator.send() takes exactly 1 argument.");
+                return false;
+            }
+            Value packed[2] = {receiver, args[0]};
+            *outResult = builtinGeneratorSend(2, packed);
+            return true;
+        }
         if (strcmp(methodName, "__next__") == 0 || strcmp(methodName, "next") == 0) {
             *outResult = builtinNext(1, &receiver);
             return true;
