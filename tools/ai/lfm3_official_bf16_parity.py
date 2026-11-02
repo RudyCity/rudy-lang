@@ -56,6 +56,8 @@ def main():
     ap.add_argument("--tokens",type=int,choices=[1,8,32],default=8)
     ap.add_argument("--case",choices=["hi","math_id","utf8_system","system_halo"],
                     default="hi")
+    ap.add_argument("--layer-trace",action="store_true",
+                    help="Capture last-prompt-token L2 after each official decoder layer")
     ap.add_argument("--stop-on-eos",action="store_true",
                     help="Stop after token 124900, inclusive; model's chat EOS")
     ap.add_argument("--native-trace",type=Path,default=None,
@@ -87,6 +89,19 @@ def main():
         str(MODEL_DIR),trust_remote_code=True,local_files_only=True,
         dtype=torch.bfloat16,device_map="cuda:0",attn_implementation="eager")
     model.eval()
+    layer_l2=[None]*24
+    hook_handles=[]
+    if opts.layer_trace:
+        def make_hook(index):
+            def observe(module, args, output):
+                hidden=output[0] if isinstance(output,(tuple,list)) else output
+                if not hasattr(hidden,"shape") or hidden.ndim!=3 or hidden.shape[-1]!=2048:
+                    raise RuntimeError(f"Unexpected official decoder output at layer {index}")
+                last=hidden[0,-1].detach().float()
+                layer_l2[index]=float(last.double().norm().item())
+            return observe
+        for i,layer in enumerate(model.model.layers):
+            hook_handles.append(layer.register_forward_hook(make_hook(i)))
     print("loaded",type(model).__name__,"seconds",round(time.monotonic()-began,2),flush=True)
     ctx=torch.tensor([prompt_ids],dtype=torch.long,device="cuda:0")
     record=[]
@@ -96,6 +111,13 @@ def main():
             kwargs={"input_ids":ctx,"use_cache":True,"logits_to_keep":1}
             if cache is not None:kwargs["past_key_values"]=cache
             out=model(**kwargs)
+            if opts.layer_trace and step==0:
+                for handle in hook_handles:
+                    handle.remove()
+                hook_handles=[]
+                if len(layer_l2)!=24 or any(v is None for v in layer_l2):
+                    raise RuntimeError("Incomplete official decoder hook capture")
+                print("BF16_PROMPT_LAST_TOKEN_LAYER_L2",layer_l2,flush=True)
             logits=out.logits[0,-1].float()
             if logits.numel()!=128000 or not torch.isfinite(logits).all():
                 raise RuntimeError("Invalid official vocabulary logits")
@@ -130,6 +152,7 @@ def main():
         "generations":record,
         "elapsed_seconds":time.monotonic()-began,
         "gpu_peak_allocated_mib":round(torch.cuda.max_memory_allocated(0)/1024**2,2),
+        "official_last_prompt_layer_l2":layer_l2 if opts.layer_trace else None,
         "limitations":["BF16 vs GGUF Q4_K_M quantization may alter token ranking",
                        "Models compared only on same prefix until the first token mismatch",
                        "Single prompt is not complete production/generation certification"],

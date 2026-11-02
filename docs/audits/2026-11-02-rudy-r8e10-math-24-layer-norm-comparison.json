@@ -1,0 +1,190 @@
+{
+  "case": "math_id",
+  "prompt_token_count": 21,
+  "prompt_exact": true,
+  "official_checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "layer_count": 24,
+  "max_absolute_relative_layer_l2_error_percent": 5.113974342046024,
+  "final_layer_native_l2": 12.0607872,
+  "final_layer_official_l2": 12.250287295998604,
+  "first_next_token_official": 24359,
+  "first_next_token_native": 873,
+  "first_next_token_equal": false,
+  "layers": [
+    {
+      "layer": 0,
+      "native_gguf_l2": 0.837384284,
+      "official_bf16_l2": 0.8412010600763732,
+      "absolute_difference": -0.0038167760763732073,
+      "relative_difference_percent": -0.4537293469443179
+    },
+    {
+      "layer": 1,
+      "native_gguf_l2": 0.895822048,
+      "official_bf16_l2": 0.9183449888848915,
+      "absolute_difference": -0.022522940884891485,
+      "relative_difference_percent": -2.4525577160539815
+    },
+    {
+      "layer": 2,
+      "native_gguf_l2": 1.01030314,
+      "official_bf16_l2": 1.0243647065219514,
+      "absolute_difference": -0.014061566521951452,
+      "relative_difference_percent": -1.3727109526933046
+    },
+    {
+      "layer": 3,
+      "native_gguf_l2": 1.10701013,
+      "official_bf16_l2": 1.125850481265349,
+      "absolute_difference": -0.018840351265348998,
+      "relative_difference_percent": -1.6734328029219505
+    },
+    {
+      "layer": 4,
+      "native_gguf_l2": 0.988185704,
+      "official_bf16_l2": 1.02314510130822,
+      "absolute_difference": -0.03495939730821995,
+      "relative_difference_percent": -3.4168562468334116
+    },
+    {
+      "layer": 5,
+      "native_gguf_l2": 1.18431437,
+      "official_bf16_l2": 1.2243425600857327,
+      "absolute_difference": -0.04002819008573266,
+      "relative_difference_percent": -3.2693619735745973
+    },
+    {
+      "layer": 6,
+      "native_gguf_l2": 1.57036495,
+      "official_bf16_l2": 1.5681220385046597,
+      "absolute_difference": 0.002242911495340394,
+      "relative_difference_percent": 0.14303169270417274
+    },
+    {
+      "layer": 7,
+      "native_gguf_l2": 1.60341775,
+      "official_bf16_l2": 1.628344258406362,
+      "absolute_difference": -0.024926508406362125,
+      "relative_difference_percent": -1.5307886079788406
+    },
+    {
+      "layer": 8,
+      "native_gguf_l2": 1.71588206,
+      "official_bf16_l2": 1.6929415957271137,
+      "absolute_difference": 0.02294046427288632,
+      "relative_difference_percent": 1.3550653094463931
+    },
+    {
+      "layer": 9,
+      "native_gguf_l2": 1.96594632,
+      "official_bf16_l2": 1.8986883889296793,
+      "absolute_difference": 0.06725793107032074,
+      "relative_difference_percent": 3.5423364603938565
+    },
+    {
+      "layer": 10,
+      "native_gguf_l2": 2.32641482,
+      "official_bf16_l2": 2.2603657379890363,
+      "absolute_difference": 0.06604908201096382,
+      "relative_difference_percent": 2.922052874050606
+    },
+    {
+      "layer": 11,
+      "native_gguf_l2": 2.38774014,
+      "official_bf16_l2": 2.2715725049365716,
+      "absolute_difference": 0.11616763506342842,
+      "relative_difference_percent": 5.113974342046024
+    },
+    {
+      "layer": 12,
+      "native_gguf_l2": 2.59250641,
+      "official_bf16_l2": 2.508205769368279,
+      "absolute_difference": 0.08430064063172082,
+      "relative_difference_percent": 3.360993809250065
+    },
+    {
+      "layer": 13,
+      "native_gguf_l2": 2.73371601,
+      "official_bf16_l2": 2.7157191742549744,
+      "absolute_difference": 0.017996835745025752,
+      "relative_difference_percent": 0.6626913384725419
+    },
+    {
+      "layer": 14,
+      "native_gguf_l2": 3.7401011,
+      "official_bf16_l2": 3.8998974381827836,
+      "absolute_difference": -0.1597963381827836,
+      "relative_difference_percent": -4.0974497590183585
+    },
+    {
+      "layer": 15,
+      "native_gguf_l2": 3.97398186,
+      "official_bf16_l2": 4.044075935581507,
+      "absolute_difference": -0.07009407558150693,
+      "relative_difference_percent": -1.7332532004354648
+    },
+    {
+      "layer": 16,
+      "native_gguf_l2": 4.17101479,
+      "official_bf16_l2": 4.288833673240567,
+      "absolute_difference": -0.11781888324056666,
+      "relative_difference_percent": -2.747107773744576
+    },
+    {
+      "layer": 17,
+      "native_gguf_l2": 4.37556744,
+      "official_bf16_l2": 4.518528296910926,
+      "absolute_difference": -0.14296085691092575,
+      "relative_difference_percent": -3.1638809700198265
+    },
+    {
+      "layer": 18,
+      "native_gguf_l2": 4.66060352,
+      "official_bf16_l2": 4.893117748486922,
+      "absolute_difference": -0.23251422848692194,
+      "relative_difference_percent": -4.751862522801977
+    },
+    {
+      "layer": 19,
+      "native_gguf_l2": 5.21709633,
+      "official_bf16_l2": 5.350547939627047,
+      "absolute_difference": -0.1334516096270466,
+      "relative_difference_percent": -2.4941671606880074
+    },
+    {
+      "layer": 20,
+      "native_gguf_l2": 5.98667288,
+      "official_bf16_l2": 6.018813320404045,
+      "absolute_difference": -0.032140440404044845,
+      "relative_difference_percent": -0.5339996224020991
+    },
+    {
+      "layer": 21,
+      "native_gguf_l2": 8.57278347,
+      "official_bf16_l2": 8.596774397682253,
+      "absolute_difference": -0.023990927682254082,
+      "relative_difference_percent": -0.2790689457748501
+    },
+    {
+      "layer": 22,
+      "native_gguf_l2": 10.3924809,
+      "official_bf16_l2": 10.55571529349703,
+      "absolute_difference": -0.16323439349702973,
+      "relative_difference_percent": -1.546407694394639
+    },
+    {
+      "layer": 23,
+      "native_gguf_l2": 12.0607872,
+      "official_bf16_l2": 12.250287295998604,
+      "absolute_difference": -0.1895000959986035,
+      "relative_difference_percent": -1.5469032800602256
+    }
+  ],
+  "limitations": [
+    "BF16 vs Q4_K_M checkpoints are not numerically identical.",
+    "L2 norm comparison discards directions/signs and is NOT full activation-vector parity.",
+    "Small norm discrepancies and a changed argmax are consistent with quantization but are not causal proof.",
+    "True root-cause isolation requires whole-vector per-layer GGUF-independent versus native parity for this same 21-token prefix.",
+    "This is a single input, not a production statistical model evaluation."
+  ]
+}

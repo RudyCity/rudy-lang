@@ -84,15 +84,20 @@ void testNativeLFM3OfficialTraceSuite(void) {
     const char* diagnostic=getenv("RUDY_LFM3_OFFICIAL_TRACE_DIAGNOSE");
     const bool diagnose=diagnostic && strcmp(diagnostic,"1")==0;
     float native_probes[3]={0};
+    float native_layer_norms[RUDY_LFM3_LAYER_COUNT]={0};
     if(diagnose) {
         assert(rudy_lfm3_forward_session_reset(session));
         float hidden[RUDY_LFM3_EMBEDDING_DIM];
         float normed[RUDY_LFM3_EMBEDDING_DIM];
+        float layer_norms[RUDY_LFM3_LAYER_COUNT]={0};
         for(size_t i=0;i<prompt_count;++i)
-            assert(rudy_lfm3_forward_token(session,prompt[i],hidden,normed,NULL));
+            assert(rudy_lfm3_forward_token(
+                session,prompt[i],hidden,normed,
+                i+1==prompt_count?layer_norms:NULL));
         assert(rudy_native_compute_logit(&model->base,normed,873,&native_probes[0]));
         assert(rudy_native_compute_logit(&model->base,normed,24359,&native_probes[1]));
         assert(rudy_native_compute_logit(&model->base,normed,124900,&native_probes[2]));
+        memcpy(native_layer_norms,layer_norms,sizeof(native_layer_norms));
     }
     FILE* f=fopen(output,"wb");
     assert(f && "Cannot write private research output");
@@ -110,9 +115,15 @@ void testNativeLFM3OfficialTraceSuite(void) {
         fprintf(f,"%s%.9g",i?",":"",(double)logits[i]);
     }
     fprintf(f,"],\n  \"num_generated\":%zu",count);
-    if(diagnose) fprintf(f,
-        ",\n  \"native_first_step_probe\":{\"873\":%.9g,\"24359\":%.9g,\"124900\":%.9g}",
-        (double)native_probes[0],(double)native_probes[1],(double)native_probes[2]);
+    if(diagnose) {
+        fprintf(f,
+            ",\n  \"native_first_step_probe\":{\"873\":%.9g,\"24359\":%.9g,\"124900\":%.9g}",
+            (double)native_probes[0],(double)native_probes[1],(double)native_probes[2]);
+        fprintf(f,",\n  \"native_last_prompt_layer_l2\":[");
+        for(size_t i=0;i<RUDY_LFM3_LAYER_COUNT;++i)
+            fprintf(f,"%s%.9g",i?",":"",(double)native_layer_norms[i]);
+        fprintf(f,"]");
+    }
     fprintf(f,"\n}\n");
     assert(!ferror(f));
     assert(fclose(f)==0);
