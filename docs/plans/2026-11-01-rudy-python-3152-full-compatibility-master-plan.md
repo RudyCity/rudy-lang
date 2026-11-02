@@ -440,3 +440,10 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - Native CPython3.15.2 differential **204 PASS / 7 FAIL of 211**, 16 new edge fixtures all PASS; Python compat unittest 78/78 PASS; Windows Release build and Modern Expressions PASS.
 - Strict limitation: existing compiler for/yield-from uses indexed len/getitem, so OP_ITER temporarily materializes an iterator into a list for finite loop compatibility. M5-B streaming compiler needed for truly lazy for-loops and infinite streams.
 - Next: M5-B streaming loop iterator lowering; M5-C lazy map/filter and user iterator protocol; M4 multi-param lambda/type-alias; M8 class MRO; M9 3.15 changes. Full gate G0 NO-GO.
+
+## M4/M5 direct implementation checkpoint — 2026-11-02
+
+- Native lambda default literals, default ordering, lazy map/filter iterator kinds and callback-on-next integration implemented; 79 Python compatibility unit tests PASS.
+- Strict CPython 3.15.2 native differential **215 PASS / 5 FAIL of 220**. Native Release build, Modern Expressions PASS.
+- 5 open fixture mismatches: type alias, class MRO and three Python 3.15 changes (frozendict/sentinel/lazy import). G0 NO-GO: significant grammar and 296 stdlib modules not certified.
+- Remaining follow-up: Python 3.15 new features, streaming for-loop bytecode, multi-source map and iterator/callback GC stress.

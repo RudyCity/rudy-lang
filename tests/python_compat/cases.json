@@ -2082,5 +2082,95 @@
     "grammar_rules": [
       "for_stmt"
     ]
+  },
+  {
+    "id": "m4_lambda_default_override",
+    "category": "grammar",
+    "source": "f=lambda a,b,c=1:a+b+c\nprint(f(2,3),f(2,3,4))",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m4_lambda_none_default",
+    "category": "grammar",
+    "source": "f=lambda x=None:x\nprint(f(),f(3))",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m4_lambda_invalid_order",
+    "category": "grammar",
+    "source": "f=lambda a=1,b:a+b\nprint(f(1,2))",
+    "mode": "negative",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_lazy_map_next",
+    "category": "iteration",
+    "source": "m=map(lambda x:x*3,[1,2,3])\nprint(next(m),next(m),list(m))",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_lazy_filter_next",
+    "category": "iteration",
+    "source": "f=filter(lambda x:x%2,[1,2,3,4])\nprint(next(f),list(f))",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_lazy_filter_none",
+    "category": "iteration",
+    "source": "f=filter(None,[None,0,1,'',2])\nprint(list(f))",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_lazy_map_type",
+    "category": "iteration",
+    "source": "print(type(map(lambda x:x,[1])).__name__)",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_lazy_filter_type",
+    "category": "iteration",
+    "source": "print(type(filter(None,[1])).__name__)",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_lazy_map_exhaustion",
+    "category": "iteration",
+    "source": "m=map(lambda x:x*2,[])\nprint(next(m,'done'),list(m))",
+    "mode": "positive",
+    "grammar_rules": [
+      "lambda_expr",
+      "call"
+    ]
   }
 ]

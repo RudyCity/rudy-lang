@@ -230,6 +230,7 @@ bool isMultiAssignment(void);
 void multiAssignment(void);
 void synchronize(void);
 void parseTypeAnnotation(void);
+bool parseDefaultLiteral(Value* outVal);
 bool inspectConstant(Chunk* chunk, int endOffset, Value* outVal, int* outLen);
 
 #endif // RUDY_COMPILER_INTERNAL_H

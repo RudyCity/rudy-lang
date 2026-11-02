@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M5-A NATIVE LAZY ITERATORS PARTIALLY COMPLETED / G0 NO-GO (Full conformance not certified; 7 active semantic fixture gaps remain).
+**Decision:** M4/M5 LAMBDA DEFAULTS AND LAZY MAP/FILTER COMPLETED / G0 NO-GO (5 active semantic fixture gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 211 (195 previous + 16 M5-A iterator fixtures)
-  - **PASS:** 204 (improved from 184)
-  - **FAIL:** 7 (reduced from 11)
+- **Differential Cases Executed:** 220 (211 previous + 9 M4/M5 lambda/map/filter fixtures)
+  - **PASS:** 215 (improved from 204)
+  - **FAIL:** 5 (reduced from 7)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (7 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (5 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -151,3 +151,11 @@ Next prioritized work:
 - Windows Release build exit 0; pinned CPython 3.15.2 differential 211 cases **204 PASS / 7 FAIL**, 0 skipped/timeout/unsupported; unittest **78/78 PASS**, Modern Expressions PASS.
 - 16 new edge differential fixtures and 4 historic iterator cases PASS. 7 remaining P1 mismatches plus unverified grammar/stdlib/JIT/GC stress. Full CPython compatibility G0 NO-GO.
 - Evidence docs/audits/python-compat-m5a-direct-check.json.
+
+## M4/M5 Native Lambda and Lazy Map/Filter Checkpoint — 2026-11-02
+
+- Fixed lambda literal default parameters and keyword ordering diagnostics; native lazy map/filter implemented as GC-marked ObjIterator callbacks.
+- Windows Release build exit 0; pinned CPython 3.15.2 differential **215 PASS / 5 FAIL of 220**, zero unsupported/timeouts/skips; unittest **79/79 PASS**, Modern Expressions PASS.
+- 2 old FAIL now PASS and 9 new fixtures pass. G0 remains NO-GO for full Python 3.15.2.
+- Known limitations: lambda defaults restricted to existing literal parser; map currently accepts one iterable; GC stress and full native 225 suite not verified.
+- Evidence docs/audits/python-compat-m4m5-direct-check.json.

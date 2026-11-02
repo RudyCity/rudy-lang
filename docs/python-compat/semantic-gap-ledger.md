@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M5-A Native Lazy Iteration Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M4-M5 Lambda and Lazy Map/Filter Discrepancy Ledger
 
-**Status: OPEN / M5-A NATIVE LAZY ITERATORS PARTIALLY COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 211 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 204
-- **FAIL:** 7
+**Status: OPEN / M4-M5 LAMBDA DEFAULTS AND LAZY MAP/FILTER COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 220 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 215
+- **FAIL:** 5
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 0 P0, 7 P1, 0 P2 known fixture failures (7 total active gaps).
+**Deficit Triage:** 0 P0, 5 P1, 0 P2 known fixture failures (5 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -59,15 +59,13 @@ P0 discrepancies directly violate fundamental Python language invariants (arbitr
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 
-## P1 Discrepancies — Major Standard Semantics (7 Remaining)
+## P1 Discrepancies — Major Standard Semantics (5 Remaining)
 
 P1 discrepancies involve missing builtin types, lazy iterator protocols, object model dunders, set operators, and Python 3.15 additions.
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
-| `grammar_lambda_multi_args` | grammar | `6` | `SyntaxError (65)` | M4 (Lambda Default Arguments) | Multiple default params in lambda |
 | `grammar_type_alias_stmt` | grammar | `MyInt` | `RuntimeError (70)` | M4 (PEP 695 Type Alias) | `type X = ...` statement parsing |
-| `iterator_map_filter` | iteration | `[4, 6]` | `SyntaxError (70)` | M5 (map/filter Builtins) | Builtin callable iteration |
 | `datamodel_mro_inheritance` | datamodel | `['B', 'A']` | `AttributeError (70)` | M8 (C3 MRO `__mro__`) | Class method resolution order |
 | `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | Missing immutable dict type |
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
@@ -162,3 +160,13 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Remaining 7 P1 fixture mismatches: grammar_lambda_multi_args, grammar_type_alias_stmt, iterator_map_filter, datamodel_mro_inheritance, python_315_frozendict, python_315_sentinel, python_315_lazy_import_syntax.
 - Missing/uncertified: lazy map/filter; typed iterator protocol on user classes; full iterator invalidation semantics, zip(strict=True), itertools; GC stress; full native 225-suite, JIT and cross-OS parity; comprehensive grammar/stdlib coverage. Full G0 NO-GO.
 - Evidence docs/audits/python-compat-m5a-direct-check.json. No Python bridge used by passing cases.
+
+## M4/M5 Native Lambda Defaults and Lazy Map/Filter — 2026-11-02
+
+- Native parser now accepts literal default parameters in lambdas and enforces default-after-required ordering. Runtime closure call fills omitted trailing arguments, matching basic pinned CPython 3.15.2 cases. Complex expression defaults, positional-only, keyword-only, varargs/kwargs lambda conformance still NOT certified.
+- ObjIterator now supports lazy map and filter modes with explicit GC-traced function/source references; each next() calls the callback on-demand, allows yielded None, and surfaces exhaustion separately.
+- 9 new oracle fixtures pass (lambda overrides, None defaults, invalid ordering, lazy cursors, filter(None), iterator types and exhaustion).
+- Release build PASS, 79/79 Python compatibility unittests PASS, Modern Expressions PASS, native CPython differential **215 PASS / 5 FAIL of 220**, 0 skipped/unsupported/timeout. Two earlier failures repaired.
+- Current remaining P1 fixture IDs: grammar_type_alias_stmt, datamodel_mro_inheritance, python_315_frozendict, python_315_sentinel, python_315_lazy_import_syntax. Full CPython support remains G0 NO-GO.
+- Caveats: currently map only supports one source iterable; Python supports multiple. Complex reentrant callback / GC stress, full 225 native suite and nontrivial lambda defaults require deeper certification.
+- Evidence: docs/audits/python-compat-m4m5-direct-check.json.

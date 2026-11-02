@@ -194,7 +194,7 @@ static void preScanFunctionLocals(void) {
     }
 }
 
-static bool parseDefaultLiteral(Value* outVal) {
+bool parseDefaultLiteral(Value* outVal) {
     bool isNeg = false;
     if (match(TOKEN_MINUS)) isNeg = true;
     else if (match(TOKEN_PLUS)) isNeg = false;

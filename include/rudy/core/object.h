@@ -338,7 +338,9 @@ typedef struct {
 typedef enum {
     RUDY_ITER_COLLECTION,
     RUDY_ITER_ENUMERATE,
-    RUDY_ITER_ZIP
+    RUDY_ITER_ZIP,
+    RUDY_ITER_MAP,
+    RUDY_ITER_FILTER
 } RudyIteratorKind;
 
 typedef struct {

@@ -173,7 +173,9 @@ static Value builtinType(int argCount, Value* args) {
                 case OBJ_ITERATOR: {
                     ObjIterator* it = AS_ITERATOR(val);
                     typeName = it->kind == RUDY_ITER_ENUMERATE ? "enumerate" :
-                               it->kind == RUDY_ITER_ZIP ? "zip" : "list_iterator";
+                               it->kind == RUDY_ITER_ZIP ? "zip" :
+                               it->kind == RUDY_ITER_MAP ? "map" :
+                               it->kind == RUDY_ITER_FILTER ? "filter" : "list_iterator";
                     break;
                 }
                 default:               typeName = "object"; break;
@@ -312,6 +314,41 @@ static bool nativeIteratorReadValue(Value value, Value* out) {
 
 static bool nativeIteratorRead(ObjIterator* iterator, Value* out) {
     if (iterator->completed) return false;
+    if (iterator->kind == RUDY_ITER_MAP || iterator->kind == RUDY_ITER_FILTER) {
+        if (iterator->sources.count != 2) {
+            iterator->completed = true;
+            return false;
+        }
+        Value func = iterator->sources.values[0];
+        Value source = iterator->sources.values[1];
+        for (;;) {
+            Value item;
+            if (!nativeIteratorReadValue(source, &item)) {
+                if (!vm.exceptionRaised) iterator->completed = true;
+                return false;
+            }
+            /* A yielded value may be new and only held in a C local.
+             * Keep it live until vmInvokeCallable and result dispatch end. */
+            gcProtectTemp(item);
+            Value transformed = IS_NONE(func) && iterator->kind == RUDY_ITER_FILTER
+                ? item : vmInvokeCallable(func, 1, &item);
+            if (vm.exceptionRaised) {
+                gcPopTemps(1);
+                return false;
+            }
+            if (iterator->kind == RUDY_ITER_MAP) {
+                *out = transformed;
+                gcPopTemps(1);
+                return true;
+            }
+            bool keep = isTruthy(transformed);
+            gcPopTemps(1);
+            if (keep) {
+                *out = item;
+                return true;
+            }
+        }
+    }
     if (iterator->kind == RUDY_ITER_ENUMERATE) {
         Value item;
         if (!nativeIteratorReadValue(iterator->sources.values[0], &item)) {
@@ -1453,46 +1490,29 @@ static Value builtinReversed(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
-static Value builtinMap(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[1])) return OBJ_VAL(newList());
-    Value fn = args[0];
-    ObjList* src = AS_LIST(args[1]);
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    for (int i = 0; i < src->items.count; i++) {
-        Value item = src->items.values[i], mapped = NONE_VAL;
-        if (IS_NATIVE(fn)) {
-            mapped = AS_NATIVE(fn)->function(1, &item);
-        } else {
-            push(fn); push(item);
-            if (!callValue(fn, 1)) { pop(); return OBJ_VAL(newList()); }
-            mapped = pop();
-        }
-        listAppend(res, mapped);
+static Value nativeMapFilter(int argc, Value* args, RudyIteratorKind kind) {
+    if (argc != 2 || (kind == RUDY_ITER_MAP && IS_NONE(args[0]))) {
+        runtimeError("TypeError: map/filter expects a callable and an iterable.");
+        return NONE_VAL;
     }
+    Value source = builtinIter(1, &args[1]);
+    if (vm.exceptionRaised) return NONE_VAL;
+    gcProtectTemp(source);
+    ObjIterator* iterator = newIterator(kind);
+    push(OBJ_VAL(iterator));
+    writeValueArray(&iterator->sources, args[0]);
+    writeValueArray(&iterator->sources, source);
     pop();
-    return OBJ_VAL(res);
+    gcPopTemps(1);
+    return OBJ_VAL(iterator);
+}
+
+static Value builtinMap(int argCount, Value* args) {
+    return nativeMapFilter(argCount, args, RUDY_ITER_MAP);
 }
 
 static Value builtinFilter(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[1])) return OBJ_VAL(newList());
-    Value fn = args[0];
-    ObjList* src = AS_LIST(args[1]);
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    for (int i = 0; i < src->items.count; i++) {
-        Value item = src->items.values[i], keep = NONE_VAL;
-        if (IS_NATIVE(fn)) {
-            keep = AS_NATIVE(fn)->function(1, &item);
-        } else {
-            push(fn); push(item);
-            if (!callValue(fn, 1)) { pop(); return OBJ_VAL(newList()); }
-            keep = pop();
-        }
-        if (isTruthy(keep)) listAppend(res, item);
-    }
-    pop();
-    return OBJ_VAL(res);
+    return nativeMapFilter(argCount, args, RUDY_ITER_FILTER);
 }
 static Value builtinUnwrapOr(int argCount, Value* args) {
     if (argCount != 2) return NONE_VAL;

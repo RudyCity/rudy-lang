@@ -1439,17 +1439,32 @@ void lambdaExpression(bool canAssign) {
     initCompiler(&compiler, TYPE_FUNCTION);
     beginScope();
 
+    bool sawDefault = false;
     if (!check(TOKEN_COLON)) {
         do {
             consume(TOKEN_IDENTIFIER, "Expected parameter name in lambda.");
+            Token parameter = parser.previous;
             current->function->arity++;
-            if (current->function->arity > 255) {
-                errorAtCurrent("Can't have more than 255 parameters.");
+            if (current->function->arity > MAX_FUNCTION_PARAMS) {
+                errorAtCurrent("Too many lambda parameters.");
             }
-            declareVariable(&parser.previous);
+            if (match(TOKEN_EQUAL)) {
+                sawDefault = true;
+                Value value = NONE_VAL;
+                if (!parseDefaultLiteral(&value)) return;
+                if (current->function->defaultCount < MAX_FUNCTION_PARAMS)
+                    current->function->defaults[current->function->defaultCount++] = value;
+            } else if (sawDefault) {
+                errorAt(&parameter, "parameter without a default follows parameter with a default");
+            }
+            if (current->function->paramNameCount < MAX_FUNCTION_PARAMS)
+                current->function->paramNames[current->function->paramNameCount++] =
+                    compilerInternIdentifier(&parameter);
+            declareVariable(&parameter);
             markInitialized();
         } while (match(TOKEN_COMMA));
     }
+    current->function->minArity = current->function->arity - current->function->defaultCount;
     consume(TOKEN_COLON, "Expected ':' after lambda parameters.");
 
     finishLambdaBody(declLine, &compiler);

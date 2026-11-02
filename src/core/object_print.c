@@ -295,7 +295,9 @@ void printObject(Value value) {
         case OBJ_ITERATOR: {
             ObjIterator* it = AS_ITERATOR(value);
             const char* name = it->kind == RUDY_ITER_ENUMERATE ? "enumerate" :
-                               it->kind == RUDY_ITER_ZIP ? "zip" : "iterator";
+                               it->kind == RUDY_ITER_ZIP ? "zip" :
+                               it->kind == RUDY_ITER_MAP ? "map" :
+                               it->kind == RUDY_ITER_FILTER ? "filter" : "iterator";
             printf("<%s object at %p>", name, (void*)it);
             break;
         }
@@ -747,7 +749,9 @@ char* objectToStringAlloc(Value value) {
         case OBJ_ITERATOR: {
             ObjIterator* it = AS_ITERATOR(value);
             const char* name = it->kind == RUDY_ITER_ENUMERATE ? "enumerate" :
-                               it->kind == RUDY_ITER_ZIP ? "zip" : "iterator";
+                               it->kind == RUDY_ITER_ZIP ? "zip" :
+                               it->kind == RUDY_ITER_MAP ? "map" :
+                               it->kind == RUDY_ITER_FILTER ? "filter" : "iterator";
             char* buffer = (char*)malloc(128);
             if (buffer) snprintf(buffer, 128, "<%s object at %p>", name, (void*)it);
             return buffer;
