@@ -1,0 +1,89 @@
+{
+  "official_tokenizer": "C:\\Users\\USER\\.cache\\huggingface\\hub\\models--LiquidAI--LFM3-1.7B\\snapshots\\ac2586a34f1a1c03329dbdcdefabd8b6478ddaa7\\tokenizer.json",
+  "sha256": "7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701",
+  "source": "HuggingFace tokenizers.Tokenizer.from_file",
+  "cases": [
+    {
+      "name": "user_hi_no_think",
+      "system": null,
+      "user": "Hi",
+      "enable_thinking": false,
+      "prompt_text": "<|startoftext|><|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        5922,
+        207,
+        41619,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "system_halo_think",
+      "system": "You are helpful.",
+      "user": "Halo!",
+      "enable_thinking": true,
+      "prompt_text": "<|startoftext|><|im_start|>system\nYou are helpful.<|im_end|>\n<|im_start|>user\nHalo!<|im_end|>\n<|im_start|>assistant\n<think>",
+      "token_ids": [
+        124894,
+        124899,
+        23630,
+        207,
+        3582,
+        437,
+        11037,
+        22,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        48,
+        8499,
+        9,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901
+      ]
+    },
+    {
+      "name": "math_id_no_think",
+      "system": null,
+      "user": "Berapa hasil 12 dikali 7?",
+      "enable_thinking": false,
+      "prompt_text": "<|startoftext|><|im_start|>user\nBerapa hasil 12 dikali 7?<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        5922,
+        207,
+        21865,
+        15308,
+        78729,
+        229,
+        873,
+        78115,
+        4677,
+        229,
+        31,
+        39,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    }
+  ]
+}

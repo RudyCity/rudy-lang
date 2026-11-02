@@ -232,6 +232,7 @@ void testNativeLFM3ShortConvSuite(void);
 void testNativeLFM3ForwardSuite(void);
 void testNativeLFM3SamplingSuite(void);
 void testNativeLFM3GenerateSuite(void);
+void testNativeLFM3ChatSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);
