@@ -2493,5 +2493,275 @@
       "fstring",
       "lambda"
     ]
+  },
+  {
+    "id": "m10_dict_dict_append_mid",
+    "category": "collections",
+    "mode": "positive",
+    "source": "d={1:2,3:4};it=iter(d);print(next(it));d[5]=6\ntry:\n print(next(it))\nexcept RuntimeError:\n print('changed')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_dict_dict_remove_mid",
+    "category": "collections",
+    "mode": "positive",
+    "source": "d={1:2,3:4};it=iter(d);print(next(it));del d[3]\ntry:\n print(next(it))\nexcept RuntimeError:\n print('changed')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_dict_dict_append_before_first",
+    "category": "collections",
+    "mode": "positive",
+    "source": "d={1:2};it=iter(d);d[2]=3\ntry:\n print(next(it))\nexcept RuntimeError:\n print('changed')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_dict_dict_replace_value",
+    "category": "collections",
+    "mode": "positive",
+    "source": "d={1:2,3:4};it=iter(d);d[1]=99;print(sorted(list(it)))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_dict_dict_independent",
+    "category": "collections",
+    "mode": "positive",
+    "source": "d={1:2,3:4};i=iter(d);j=iter(d);print(next(i),next(j))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_dict_set_append_mid",
+    "category": "collections",
+    "mode": "positive",
+    "source": "s={1,2};it=iter(s);print(next(it));s.add(3)\ntry:\n print(next(it))\nexcept RuntimeError:\n print('changed')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_zip_equal",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(list(zip([1,2],[3,4],strict=True)))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_zip_shorter",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "try:\n print(list(zip([1,2],[3],strict=True)))\nexcept ValueError:\n print('shorter')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_zip_longer",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "try:\n print(list(zip([1],[3,4],strict=True)))\nexcept ValueError:\n print('longer')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_zip_next_shorter",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "z=zip([1,2],[3],strict=True); print(next(z))\ntry:\n print(next(z))\nexcept ValueError:\n print('caught')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_zip_strict_false",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(list(zip([1,2],[3],strict=False)))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_zip_empty_strict",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(list(zip(strict=True)))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_zip_invalid_keyword",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "try:\n zip([1],unknown=True)\nexcept TypeError:\n print('bad kw')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_dict_iter_increase",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "d={1:2,3:4};it=iter(d);print(next(it));d[5]=6\ntry:\n print(next(it))\nexcept RuntimeError:\n print('mutated')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_dict_iter_delete",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "d={1:2,3:4};it=iter(d);print(next(it));del d[3]\ntry:\n print(next(it))\nexcept RuntimeError:\n print('mutated')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_dict_value_update",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "d={1:2,3:4};it=iter(d);d[1]=8\nprint(list(it))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_object_root",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "class A:pass\nprint([c.__name__ for c in A.__mro__])",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_object_explicit",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "class A(object):pass\nprint([c.__name__ for c in A.__mro__])",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_object_diamond",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "class A:pass\nclass B(A):pass\nclass C(A):pass\nclass D(B,C):pass\nprint([c.__name__ for c in D.__mro__])",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m10_object_identity",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "class A:pass\nprint(A.__mro__[-1] is object)",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m11_send_after_next",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "def f():\n x=yield 1\n yield x\nit=f();print(next(it),it.send(9))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m11_send_none_next",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "def f():\n x=yield 1\n yield x\nit=f();print(next(it),next(it))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m11_send_initial_none",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "def f():\n x=yield 1\n yield x\nit=f();print(it.send(None),it.send(8))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m11_send_initial_non_none",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "def f():\n yield 1\nit=f()\ntry:\n it.send(2)\nexcept TypeError:\n print('caught')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m11_send_stop_iteration",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "def f():\n yield 1\nit=f();print(next(it))\ntry:\n it.send(None)\nexcept StopIteration:\n print('finished')",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m11_send_yield_twice",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "def f():\n x=yield 1\n y=yield x+2\n yield y*3\nit=f();print(next(it),it.send(5),it.send(7))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
+  },
+  {
+    "id": "m11_generator_existing_list",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "def f():\n yield 1\n yield None\n yield 3\nprint(list(f()))",
+    "grammar_rules": [
+      "iter",
+      "call"
+    ]
   }
 ]
