@@ -1,0 +1,60 @@
+{
+  "benchmark": "ONE run per GGUF variant, local Windows 4 logical CPU affinity, same 21-token prompt and one new token",
+  "results": [
+    {
+      "quant": "Q4_K_M",
+      "file_gib": 1.0241,
+      "wall_seconds": 134.266,
+      "rss_peak_sampled_mib": 1105.95,
+      "windows_peak_working_set_mib": 1105.96,
+      "affinity_logical_ids": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "native_workers": 4,
+      "first_token_id": 873,
+      "exit_code": 0
+    },
+    {
+      "quant": "Q6_K",
+      "file_gib": 1.3296,
+      "wall_seconds": 133.859,
+      "rss_peak_sampled_mib": 1418.75,
+      "windows_peak_working_set_mib": 1418.75,
+      "affinity_logical_ids": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "native_workers": 4,
+      "first_token_id": 24359,
+      "exit_code": 0
+    },
+    {
+      "quant": "Q8_0",
+      "file_gib": 1.7194,
+      "wall_seconds": 144.875,
+      "rss_peak_sampled_mib": 1817.98,
+      "windows_peak_working_set_mib": 1817.98,
+      "affinity_logical_ids": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "native_workers": 4,
+      "first_token_id": 24359,
+      "exit_code": 0
+    }
+  ],
+  "limits": [
+    "N=1 is NOT an acceptable p50/p95 or speed ratio certification",
+    "CPU affinity is not CPU quota and NOT actual Instabox",
+    "Concurrent host loads, cold/warm file cache and possible file paging can dominate wall time",
+    "Sampled Windows working set is not committed system memory nor total service RSS",
+    "Do not infer model-wide answer quality from first greedy token parity"
+  ]
+}

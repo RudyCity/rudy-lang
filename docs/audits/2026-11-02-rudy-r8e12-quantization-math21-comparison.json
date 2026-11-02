@@ -1,0 +1,70 @@
+{
+  "case": "math_id",
+  "prompt_tokens": 21,
+  "prompt": "Berapa hasil 12 dikali 7?",
+  "official_bf16_checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "official_bf16_first_token_id": 24359,
+  "official_bf16_best_logit": 17.5,
+  "official_bf16_margin_24359_minus_873": 1.0,
+  "comparisons": [
+    {
+      "variant": "Q4_K_M",
+      "filename": "LFM3-1.7B-Q4_K_M.gguf",
+      "bytes": 1099627808,
+      "size_gib": 1.0241,
+      "size_increase_vs_q4_percent": 0.0,
+      "source_sha256_authoritative_lfs_oid": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+      "native_first_token_id": 873,
+      "matches_bf16_first_token": false,
+      "native_best_logit": 16.6290359,
+      "independent_gguf_candidate_score_24359": 16.3737049,
+      "independent_gguf_candidate_score_873": 16.6290359,
+      "gguf_margin_24359_minus_873": -0.25533100000000175,
+      "gap_to_bf16_margin": 1.2553310000000018,
+      "native_vs_independent_top_logit_error": 0.0,
+      "native_vs_official_bf16_same_id_best_logit_delta": null
+    },
+    {
+      "variant": "Q6_K",
+      "filename": "LFM3-1.7B-Q6_K.gguf",
+      "bytes": 1427638304,
+      "size_gib": 1.3296,
+      "size_increase_vs_q4_percent": 29.83,
+      "source_sha256_authoritative_lfs_oid": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+      "native_first_token_id": 24359,
+      "matches_bf16_first_token": true,
+      "native_best_logit": 17.3109055,
+      "independent_gguf_candidate_score_24359": 17.31090545654297,
+      "independent_gguf_candidate_score_873": 16.474130630493164,
+      "gguf_margin_24359_minus_873": 0.8367748260498047,
+      "gap_to_bf16_margin": 0.1632251739501953,
+      "native_vs_independent_top_logit_error": 4.345703175090421e-08,
+      "native_vs_official_bf16_same_id_best_logit_delta": 0.1890944999999995
+    },
+    {
+      "variant": "Q8_0",
+      "filename": "LFM3-1.7B-Q8_0.gguf",
+      "bytes": 1846238496,
+      "size_gib": 1.7194,
+      "size_increase_vs_q4_percent": 67.9,
+      "source_sha256_authoritative_lfs_oid": "8f6b24182258205e9e01e21f1f24a1f208c1e8115578825d202ce39976af20b6",
+      "native_first_token_id": 24359,
+      "matches_bf16_first_token": true,
+      "native_best_logit": 17.4103508,
+      "independent_gguf_candidate_score_24359": 17.410350799560547,
+      "independent_gguf_candidate_score_873": 16.51862335205078,
+      "gguf_margin_24359_minus_873": 0.8917274475097656,
+      "gap_to_bf16_margin": 0.10827255249023438,
+      "native_vs_independent_top_logit_error": 4.3945291849922796e-10,
+      "native_vs_official_bf16_same_id_best_logit_delta": 0.0896492000000002
+    }
+  ],
+  "summary": "Both authentic official LiquidAI Q6_K and Q8_0 GGUF restore BF16 greedy first token 24359; Q8 candidate margin is closer to the BF16 margin for this one prompt.",
+  "limits": [
+    "Single prompt, one generated token: NOT a multilingual quality assessment",
+    "F32 GGUF vs BF16 official logits differ by model precision",
+    "File size is NOT measured RSS or sustained Instabox RAM",
+    "Observed native execution times shared a busy workstation and cannot be compared fairly",
+    "Commercial LFM Open License v1.0 terms apply"
+  ]
+}

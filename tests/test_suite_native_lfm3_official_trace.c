@@ -156,7 +156,11 @@ void testNativeLFM3OfficialTraceSuite(void) {
     }
     FILE* f=fopen(output,"wb");
     assert(f && "Cannot write private research output");
-    fprintf(f,"{\n  \"engine\":\"Rudy native GGUF Q4_K_M\",\n");
+    const char* quant_variant =
+        model->q8_0_tensor_count ? "Q8_0" :
+        model->q6_k_tensor_count == 154 ? "Q6_K" : "Q4_K_M";
+    fprintf(f,"{\n  \"engine\":\"Rudy native GGUF %s\",\n",quant_variant);
+    fprintf(f,"  \"quant_variant\":\"%s\",\n",quant_variant);
     fprintf(f,"  \"case\":\"%s\",\n  \"thinking\":%s,\n  \"stop_on_eos\":%s,\n  \"prompt_token_ids\":[",
             case_name,thinking?"true":"false",stop_eos?"true":"false");
     for(size_t i=0;i<prompt_count;++i)

@@ -1,0 +1,160 @@
+{
+  "variant": "Q8_0",
+  "source": "independent NumPy GGUF+gguf.quants 21-token R8-E11 full model oracle",
+  "verified_liquidai_lfs_sha256": "8f6b24182258205e9e01e21f1f24a1f208c1e8115578825d202ce39976af20b6",
+  "bytes": 1846238496,
+  "input_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    21865,
+    15308,
+    78729,
+    229,
+    873,
+    78115,
+    4677,
+    229,
+    31,
+    39,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    124902
+  ],
+  "layers": [
+    {
+      "layer": 0,
+      "l2": 0.841912586640997,
+      "last_sha256": "dc2163a8b9926e1efbffbf217e46ca6ffee5e9cff4b3ebb34d8db9435fd4385f"
+    },
+    {
+      "layer": 1,
+      "l2": 0.9214757111077777,
+      "last_sha256": "96be0cc6d5f6545fba11c5313d8ae4f07c11881183e243f324dc32f484c4ae8e"
+    },
+    {
+      "layer": 2,
+      "l2": 1.0267326867165472,
+      "last_sha256": "8aabbe51370892b71098a6376fe4addbf2d996cebe2be630dc65dca4963cc9bf"
+    },
+    {
+      "layer": 3,
+      "l2": 1.1272595408227613,
+      "last_sha256": "50d0e5425e2ece1cb30f1a1996b8ba3440dd66dc989084640354ca62891b6628"
+    },
+    {
+      "layer": 4,
+      "l2": 1.0226800782354162,
+      "last_sha256": "368e6dc9e5b122c57bf3617167f4f14467dc05cf0fc7b7ba60050f19fe249f03"
+    },
+    {
+      "layer": 5,
+      "l2": 1.2286444316929805,
+      "last_sha256": "4810f4f18061bb3f5b8895432e12ea13c099d109c8c58077deea19b352863926"
+    },
+    {
+      "layer": 6,
+      "l2": 1.5753462900706738,
+      "last_sha256": "6c563f5db202b5d0785c41441ef6f66484fafad5f7c9426a6a0d3c47d7da38b9"
+    },
+    {
+      "layer": 7,
+      "l2": 1.636153721020603,
+      "last_sha256": "37ad930bc7abc9697b45a6622f092ca379242ddeb9cbf9dd809c39bbaaacd132"
+    },
+    {
+      "layer": 8,
+      "l2": 1.6971132399546691,
+      "last_sha256": "ef9b4a6e646faf41efa9274960c77f44e33df598919d945c1b0869e8e9eb96b6"
+    },
+    {
+      "layer": 9,
+      "l2": 1.9041825845400562,
+      "last_sha256": "8bab8d895441df8ed9b57647175fc0e0be36f89e0fb9d9bf7c67cdadb0af4f88"
+    },
+    {
+      "layer": 10,
+      "l2": 2.262659169051378,
+      "last_sha256": "8da37e793eeeb58b2775203cfb63e7e69c74e502c39368bdc6237d33cd2f7275"
+    },
+    {
+      "layer": 11,
+      "l2": 2.270014638161973,
+      "last_sha256": "30e41fc6c538ff27bd25efe2c956a7b9c2dc63c6712e326d2915918ca25c079e"
+    },
+    {
+      "layer": 12,
+      "l2": 2.503942272059486,
+      "last_sha256": "808cda110aff1bcc202b5a57f1b23205c987ed6bff7882d22cb25ebc6a4c6ec5"
+    },
+    {
+      "layer": 13,
+      "l2": 2.7151001888216912,
+      "last_sha256": "81635f4b072bbbb9cf877fc45561f6a61395296b5ab98a4d2507c692818db61a"
+    },
+    {
+      "layer": 14,
+      "l2": 3.887272804551394,
+      "last_sha256": "fed27595982caddb0969454467e261a47701493873d72e9eb2e694f560a40e16"
+    },
+    {
+      "layer": 15,
+      "l2": 4.038128199807201,
+      "last_sha256": "64b5df28f4d7a34650467b6d2abb2e7b11d1d25c25ba45a93b97467f157093ac"
+    },
+    {
+      "layer": 16,
+      "l2": 4.28811208690306,
+      "last_sha256": "66bfeeea7df45ab84a2c24f63100712a50047fe4979a79003ad1b73099cd1e2c"
+    },
+    {
+      "layer": 17,
+      "l2": 4.511192886989643,
+      "last_sha256": "71e0dd24e67886989360dd1e48bd9eea211fdc32d1cf9b7bd63f3e8b6fb9c88c"
+    },
+    {
+      "layer": 18,
+      "l2": 4.890092246786402,
+      "last_sha256": "dbc98ba6e5e282d68b2a541ad026342b92a5c4ada67dffd61386e117dbf3203b"
+    },
+    {
+      "layer": 19,
+      "l2": 5.354968775333591,
+      "last_sha256": "9644d7fcd23b28463e49ff4bd96e89b887d36bc5af1f2099cff6de17cf680992"
+    },
+    {
+      "layer": 20,
+      "l2": 6.008623314806551,
+      "last_sha256": "3d51e7b08b9fc0f94bc83a2350a3ce64f7192d5b33d281f1663bd6b380cb4bf7"
+    },
+    {
+      "layer": 21,
+      "l2": 8.586425601051475,
+      "last_sha256": "099d5a05981c7adcafc9a239fa5925984bc5094e612448b285bffbc706d81d7f"
+    },
+    {
+      "layer": 22,
+      "l2": 10.56094369841417,
+      "last_sha256": "9d9ccd07042ae1565d9b6907d5b41909e53198ecdea6428f78ab88c3d9754d97"
+    },
+    {
+      "layer": 23,
+      "l2": 12.235135038291022,
+      "last_sha256": "8763d514a5561dce5936787ebbddab7513496af01ae0263647284f19be751eac"
+    }
+  ],
+  "logits": {
+    "873": 16.51862335205078,
+    "24359": 17.410350799560547,
+    "124900": 5.146230220794678
+  },
+  "best_of_two_873_24359": 24359,
+  "last_prompt_layer_vectors_sha256": "41d44b30681708b674e0199056650e4e8d3f89665d9ba290a380193a8dfb90bf",
+  "elapsed_seconds": 40.93800000002375,
+  "notes": "Independent GGUF numerical reconstruction, not true official BF16 weights; both activation and small report are research-only."
+}

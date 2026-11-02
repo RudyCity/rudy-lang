@@ -117,8 +117,8 @@ def attn_layer(x,t,w,key,layer):
     return batch_dot(t(key+".attn_output.weight"),context.reshape(s,DIM))
 
 def run_case(ids):
-    if MODEL.stat().st_size != 1099627808:
-        raise ValueError("GGUF size not previously verified")
+    if MODEL.stat().st_size not in (1099627808,1427638304,1846238496):
+        raise ValueError("GGUF size differs from verified LiquidAI variants")
     ts={x.name:x for x in gguf.GGUFReader(str(MODEL)).tensors}
     def t(n): return ts[n]
     def w(n): return f32(t(n))

@@ -609,7 +609,7 @@ static void test_lfm3_real_model_admission(void) {
     assert(strstr(diag_buf, "LFM3 Architecture Descriptor Diagnostics:") != NULL);
     assert(strstr(diag_buf, "YES (FAIL-CLOSED PASS)") != NULL);
     assert(strstr(diag_buf, "Total Tensors         : 287") != NULL);
-    assert(strstr(diag_buf, "Q4_K=136, Q6_K=18, F32=133") != NULL);
+    assert(strstr(diag_buf, "Q4_K=136, Q6_K=18, Q8_0=0, F32=133") != NULL);
     printf("%s\n", diag_buf);
 
     /* 7. Clean unbind */
@@ -938,10 +938,45 @@ static void test_lfm3_parallel_matvec_real_gguf(void) {
     free(desc);
 }
 
+static void test_lfm3_high_precision_census_fail_closed(void) {
+    RudyLFM3ModelDescriptor* desc=(RudyLFM3ModelDescriptor*)calloc(1,sizeof(*desc));
+    assert(desc);
+    desc->total_tensor_count=287;
+    desc->conv_layer_count=13;
+    desc->attn_layer_count=11;
+    desc->swa_layer_count=5;
+    desc->global_attn_layer_count=6;
+    desc->f32_tensor_count=133;
+    /* Exact model quantization layouts, not arbitrary mixtures. This
+     * tests inventory admission separately from all tensor bindings. */
+    desc->q4_k_tensor_count=136;
+    desc->q6_k_tensor_count=18;
+    assert(rudy_lfm3_validate_inventory(desc));
+    desc->q4_k_tensor_count=0;
+    desc->q6_k_tensor_count=154;
+    assert(rudy_lfm3_validate_inventory(desc));
+    desc->q6_k_tensor_count=0;
+    desc->q8_0_tensor_count=154;
+    assert(rudy_lfm3_validate_inventory(desc));
+    desc->q6_k_tensor_count=1;
+    desc->q8_0_tensor_count=153;
+    assert(!rudy_lfm3_validate_inventory(desc));
+    desc->q6_k_tensor_count=0;
+    desc->q8_0_tensor_count=154;
+    desc->f32_tensor_count=132;
+    assert(!rudy_lfm3_validate_inventory(desc));
+    desc->f32_tensor_count=133;
+    desc->q8_0_tensor_count=153;
+    assert(!rudy_lfm3_validate_inventory(desc));
+    free(desc);
+    printf("[PASS] native Q4_K_M/Q6_K/Q8_0 exact census, hybrids fail-closed\\n");
+}
+
 void testNativeLFM3Suite(void) {
     printf("\n=== Running Native LFM3-1.7B Architecture Descriptor Suite (Phase R8-B) ===\n");
     test_lfm3_topology_helpers();
     test_lfm3_fail_closed_inputs();
+    test_lfm3_high_precision_census_fail_closed();
     test_lfm3_corrupted_gguf_rejection();
     test_lfm3_metadata_security_validation();
     test_lfm3_lifecycle_and_reload();

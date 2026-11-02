@@ -156,7 +156,8 @@ typedef struct RudyLFM3ModelDescriptor {
     size_t swa_layer_count;                    /* Expected: 5 */
     size_t global_attn_layer_count;            /* Expected: 6 */
     size_t q4_k_tensor_count;                  /* Expected: 136 */
-    size_t q6_k_tensor_count;                  /* Expected: 18 */
+    size_t q6_k_tensor_count;                  /* Q4_K_M: 18; Q6_K variant: 154 */
+    size_t q8_0_tensor_count;                  /* Q8_0 variant: 154 */
     size_t f32_tensor_count;                   /* Expected: 133 */
 
     /* Lifecycle tracking */

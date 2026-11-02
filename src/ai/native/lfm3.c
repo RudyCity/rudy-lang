@@ -524,8 +524,10 @@ bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc) 
         rudy_lfm3_descriptor_free(desc);
         return false;
     }
-    /* Token embedding matrix: [2048, 128000], Q6_K */
-    if (desc->base.token_embd_view.desc->quant_type != RUDY_NATIVE_QUANT_Q6_K) {
+    /* Tied token embeddings: immutable Q6_K for legacy Q4_K_M and Q6_K,
+     * Q8_0 for official high-precision variant. Other formats fail closed. */
+    if (desc->base.token_embd_view.desc->quant_type != RUDY_NATIVE_QUANT_Q6_K &&
+        desc->base.token_embd_view.desc->quant_type != RUDY_NATIVE_QUANT_Q8_0) {
         rudy_lfm3_descriptor_free(desc);
         return false;
     }
@@ -556,8 +558,12 @@ bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc) 
     const RudyNativeTensorRegistry* reg = &desc->base.registry;
 
     uint32_t quant_f32_mask = (1U << RUDY_NATIVE_QUANT_F32);
-    uint32_t quant_q4k_mask = (1U << RUDY_NATIVE_QUANT_Q4_K);
-    uint32_t quant_q4k_or_q6k_mask = (1U << RUDY_NATIVE_QUANT_Q4_K) | (1U << RUDY_NATIVE_QUANT_Q6_K);
+    const uint32_t quant_any_supported_matrix_mask =
+        (1U << RUDY_NATIVE_QUANT_Q4_K) |
+        (1U << RUDY_NATIVE_QUANT_Q6_K) |
+        (1U << RUDY_NATIVE_QUANT_Q8_0);
+    uint32_t quant_q4k_mask = quant_any_supported_matrix_mask;
+    uint32_t quant_q4k_or_q6k_mask = quant_any_supported_matrix_mask;
 
     uint64_t d2048[1] = { 2048 };
     uint64_t d128[1]  = { 128 };
@@ -676,11 +682,13 @@ bool rudy_lfm3_descriptor_load(const char* path, RudyLFM3ModelDescriptor* desc) 
     desc->total_tensor_count = reg->count;
     desc->q4_k_tensor_count = 0;
     desc->q6_k_tensor_count = 0;
+    desc->q8_0_tensor_count = 0;
     desc->f32_tensor_count = 0;
     for (size_t i = 0; i < reg->count; ++i) {
         uint32_t qt = reg->descriptors[i].quant_type;
         if (qt == RUDY_NATIVE_QUANT_Q4_K) desc->q4_k_tensor_count++;
         else if (qt == RUDY_NATIVE_QUANT_Q6_K) desc->q6_k_tensor_count++;
+        else if (qt == RUDY_NATIVE_QUANT_Q8_0) desc->q8_0_tensor_count++;
         else if (qt == RUDY_NATIVE_QUANT_F32) desc->f32_tensor_count++;
     }
 
@@ -742,10 +750,23 @@ bool rudy_lfm3_validate_inventory(const RudyLFM3ModelDescriptor* desc) {
     if (desc->swa_layer_count != RUDY_LFM3_SWA_LAYER_COUNT) return false;
     if (desc->global_attn_layer_count != RUDY_LFM3_GLOBAL_ATTN_LAYER_COUNT) return false;
 
-    /* Exact Quantization Census for LFM3-1.7B-Q4_K_M */
-    if (desc->q4_k_tensor_count != 136) return false;
-    if (desc->q6_k_tensor_count != 18) return false;
+    /* Exact quantization whitelists (133 F32 norms/conv/rope tensors).
+     * Reject arbitrary hybrid mixtures even when the matrix operations can
+     * decode every constituent tensor. No silent capability widening. */
     if (desc->f32_tensor_count != 133) return false;
+    const bool legacy_q4km =
+        desc->q4_k_tensor_count == 136 &&
+        desc->q6_k_tensor_count == 18 &&
+        desc->q8_0_tensor_count == 0;
+    const bool all_q6 =
+        desc->q4_k_tensor_count == 0 &&
+        desc->q6_k_tensor_count == 154 &&
+        desc->q8_0_tensor_count == 0;
+    const bool all_q8 =
+        desc->q4_k_tensor_count == 0 &&
+        desc->q6_k_tensor_count == 0 &&
+        desc->q8_0_tensor_count == 154;
+    if (!(legacy_q4km || all_q6 || all_q8)) return false;
 
     return true;
 }
@@ -814,7 +835,7 @@ bool rudy_lfm3_descriptor_diagnostics(const RudyLFM3ModelDescriptor* desc, char*
         "  Context Length        : %llu\n"
         "  RoPE Base / SWA Base  : %.1f / %.1f\n"
         "  Tokenizer Model / Pre : %s / %s (BOS=%lld, EOS=%lld, PAD=%lld)\n"
-        "  Quantization Census   : Q4_K=%zu, Q6_K=%zu, F32=%zu\n",
+        "  Quantization Census   : Q4_K=%zu, Q6_K=%zu, Q8_0=%zu, F32=%zu\n",
         desc->base.registry.architecture,
         desc->model_name,
         desc->is_fully_validated ? "YES (FAIL-CLOSED PASS)" : "NO",
@@ -832,7 +853,8 @@ bool rudy_lfm3_descriptor_diagnostics(const RudyLFM3ModelDescriptor* desc, char*
         desc->rope_freq_base, desc->rope_freq_base_swa,
         desc->tokenizer_model, desc->tokenizer_pre,
         (long long)desc->bos_token_id, (long long)desc->eos_token_id, (long long)desc->pad_token_id,
-        desc->q4_k_tensor_count, desc->q6_k_tensor_count, desc->f32_tensor_count);
+        desc->q4_k_tensor_count, desc->q6_k_tensor_count,
+        desc->q8_0_tensor_count, desc->f32_tensor_count);
 
     return written > 0 && (size_t)written < buf_size;
 }
