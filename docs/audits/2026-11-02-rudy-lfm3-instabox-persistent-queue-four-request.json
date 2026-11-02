@@ -1,0 +1,31 @@
+{
+  "requests": 4,
+  "tenant_sequence": [
+    "tenant_a",
+    "tenant_b",
+    "tenant_a",
+    "tenant_b"
+  ],
+  "first_token_ids": [
+    24359,
+    24359,
+    24359,
+    24359
+  ],
+  "request_seconds": [
+    27.148,
+    19.14,
+    19.254,
+    19.403
+  ],
+  "median_request_seconds": [
+    19.254,
+    19.403
+  ],
+  "first_model_load_seconds": 0.563,
+  "peak_process_rss_mib": 1421.49,
+  "model_loads": 1,
+  "cache_resets": 4,
+  "worker_count": 2,
+  "limitations": "four synthetic sequential prompts, not real HTTP or multi-tenant live requests"
+}
