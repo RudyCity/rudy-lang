@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M4-M5 Lambda and Lazy Map/Filter Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M8 Class MRO and Tuple Slicing Discrepancy Ledger
 
-**Status: OPEN / M4-M5 LAMBDA DEFAULTS AND LAZY MAP/FILTER COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 220 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 215
-- **FAIL:** 5
+**Status: OPEN / M8 MRO INTROSPECTION AND TUPLE SLICING COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 223 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 219
+- **FAIL:** 4
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 0 P0, 5 P1, 0 P2 known fixture failures (5 total active gaps).
+**Deficit Triage:** 0 P0, 4 P1, 0 P2 known fixture failures (4 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -59,14 +59,13 @@ P0 discrepancies directly violate fundamental Python language invariants (arbitr
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 
-## P1 Discrepancies — Major Standard Semantics (5 Remaining)
+## P1 Discrepancies — Major Standard Semantics (4 Remaining)
 
 P1 discrepancies involve missing builtin types, lazy iterator protocols, object model dunders, set operators, and Python 3.15 additions.
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 | `grammar_type_alias_stmt` | grammar | `MyInt` | `RuntimeError (70)` | M4 (PEP 695 Type Alias) | `type X = ...` statement parsing |
-| `datamodel_mro_inheritance` | datamodel | `['B', 'A']` | `AttributeError (70)` | M8 (C3 MRO `__mro__`) | Class method resolution order |
 | `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | Missing immutable dict type |
 | `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
 | `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | `import defer` syntax |
@@ -170,3 +169,11 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Current remaining P1 fixture IDs: grammar_type_alias_stmt, datamodel_mro_inheritance, python_315_frozendict, python_315_sentinel, python_315_lazy_import_syntax. Full CPython support remains G0 NO-GO.
 - Caveats: currently map only supports one source iterable; Python supports multiple. Complex reentrant callback / GC stress, full 225 native suite and nontrivial lambda defaults require deeper certification.
 - Evidence: docs/audits/python-compat-m4m5-direct-check.json.
+
+## M8 Native Class MRO and Tuple Slicing — 2026-11-02
+
+- Exposed native immutable __mro__ tuple from class MRO array and implemented tuple slicing with positive/negative indices and steps; source tuple rooted through allocation.
+- Pinned CPython 3.15.2 native differential **219 PASS / 4 FAIL of 223 cases** (0 skipped/timeouts/unsupported); historic datamodel_mro_inheritance PASS, 3 additional MRO and tuple slicing fixtures PASS.
+- Windows native Release build PASS, Python compatibility unittest 80/80 PASS. Full 225 native suites and GC/JIT stress NOT certified.
+- Four remaining fixture failures are CPython 3.15 feature support: type alias statements, frozendict, sentinel, lazy import. Full Python 3.15 compatibility gate G0 NO-GO; grammar/stdlib breadth remains unverified.
+- Evidence docs/audits/python-compat-m8-mro-direct-check.json.

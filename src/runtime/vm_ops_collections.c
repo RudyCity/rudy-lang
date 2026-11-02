@@ -498,6 +498,54 @@ bool vmExecuteSlice(void) {
         pop();
         push(OBJ_VAL(res));
         return true;
+    } else if (IS_TUPLE(receiver)) {
+        ObjTuple* source = AS_TUPLE(receiver);
+        int64_t len = source->items.count;
+        int64_t step = IS_INT(stepVal) ? AS_INT(stepVal) : 1;
+        if (step == 0) {
+            runtimeError("ValueError: slice step cannot be zero");
+            return false;
+        }
+        int64_t start = IS_INT(startVal) ? AS_INT(startVal) : (step > 0 ? 0 : len - 1);
+        int64_t stop = IS_INT(stopVal) ? AS_INT(stopVal) : (step > 0 ? len : -1);
+        if (start < 0 && IS_INT(startVal)) {
+            start = start < -len ? 0 : start + len;
+        }
+        if (stop < 0 && IS_INT(stopVal)) {
+            stop = stop < -len ? -1 : stop + len;
+        }
+        if (step > 0) {
+            if (start < 0) start = 0;
+            if (start > len) start = len;
+            if (stop < 0) stop = 0;
+            if (stop > len) stop = len;
+        } else {
+            if (start < -1) start = -1;
+            if (start >= len) start = len - 1;
+            if (stop < -1) stop = -1;
+            if (stop >= len) stop = len - 1;
+        }
+        int count = 0;
+        for (int64_t idx = start; step > 0 ? idx < stop : idx > stop;) {
+            if (idx >= 0 && idx < len) ++count;
+            if (step > 0 && idx > INT64_MAX - step) break;
+            if (step < 0 && idx < INT64_MIN - step) break;
+            idx += step;
+        }
+        gcProtectTemp(receiver);
+        ObjTuple* result = newTuple(count);
+        push(OBJ_VAL(result));
+        int n = 0;
+        for (int64_t idx = start; step > 0 ? idx < stop : idx > stop;) {
+            if (idx >= 0 && idx < len) result->items.values[n++] = source->items.values[idx];
+            if (step > 0 && idx > INT64_MAX - step) break;
+            if (step < 0 && idx < INT64_MIN - step) break;
+            idx += step;
+        }
+        pop();
+        gcPopTemps(1);
+        push(OBJ_VAL(result));
+        return true;
     } else if (IS_STRING(receiver)) {
         ObjString* str = AS_STRING(receiver);
         const char* bytes = objStringChars(str);

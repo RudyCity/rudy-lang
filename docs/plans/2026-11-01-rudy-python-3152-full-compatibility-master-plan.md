@@ -447,3 +447,9 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - Strict CPython 3.15.2 native differential **215 PASS / 5 FAIL of 220**. Native Release build, Modern Expressions PASS.
 - 5 open fixture mismatches: type alias, class MRO and three Python 3.15 changes (frozendict/sentinel/lazy import). G0 NO-GO: significant grammar and 296 stdlib modules not certified.
 - Remaining follow-up: Python 3.15 new features, streaming for-loop bytecode, multi-source map and iterator/callback GC stress.
+
+## M8 native MRO/tuple checkpoint — 2026-11-02
+
+- Native __mro__ property returns class resolution tuple; general tuple slicing with signed stride implemented.
+- Windows Release build PASS, 80/80 compatibility unittests PASS, CPython 3.15.2 differential 219 PASS / 4 FAIL of 223; 3 new edge fixtures PASS.
+- CPython 3.15 feature syntax and builtins still pending; full conformance remains G0 NO-GO.

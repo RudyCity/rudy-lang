@@ -117,6 +117,19 @@ bool vmExecuteGetProperty(ObjString* name) {
             push(klass->superclass ? OBJ_VAL(klass->superclass) : NONE_VAL);
             return true;
         }
+        if (strcmp(objStringChars(name), "__mro__") == 0) {
+            /* Return immutable class MRO rather than a copied list. Source
+               class stays on VM stack as the temporary tuple is allocated. */
+            ObjTuple* mro = newTuple(klass->mroCount);
+            push(OBJ_VAL(mro));
+            for (int i = 0; i < klass->mroCount; ++i) {
+                mro->items.values[i] = OBJ_VAL(klass->mro[i]);
+            }
+            pop();
+            pop();
+            push(OBJ_VAL(mro));
+            return true;
+        }
         Value value;
         if (tableGet(&klass->methods, name, &value)) {
             pop();

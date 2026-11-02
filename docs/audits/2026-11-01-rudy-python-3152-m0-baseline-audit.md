@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M4/M5 LAMBDA DEFAULTS AND LAZY MAP/FILTER COMPLETED / G0 NO-GO (5 active semantic fixture gaps remain).
+**Decision:** M8 MRO AND TUPLE SLICING COMPLETED / G0 NO-GO (4 active semantic fixture gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 220 (211 previous + 9 M4/M5 lambda/map/filter fixtures)
-  - **PASS:** 215 (improved from 204)
-  - **FAIL:** 5 (reduced from 7)
+- **Differential Cases Executed:** 223 (220 previous + 3 M8 MRO/tuple fixtures)
+  - **PASS:** 219 (improved from 215)
+  - **FAIL:** 4 (reduced from 5)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (5 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (4 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -159,3 +159,10 @@ Next prioritized work:
 - 2 old FAIL now PASS and 9 new fixtures pass. G0 remains NO-GO for full Python 3.15.2.
 - Known limitations: lambda defaults restricted to existing literal parser; map currently accepts one iterable; GC stress and full native 225 suite not verified.
 - Evidence docs/audits/python-compat-m4m5-direct-check.json.
+
+## M8 Native MRO and Tuple Slice Checkpoint — 2026-11-02
+
+- __mro__ reflects class MRO as immutable tuple; tuple slicing implemented with signed stride and bounds normalization.
+- Windows Release native build PASS; CPython3.15.2 differential 219/223 PASS (4 FAIL), unittests 80/80 PASS; no skips or timeouts.
+- Remaining 4 P1 failures are CPython 3.15 feature deltas; broad conformance remains G0 NO-GO. Complete native regression/GC/JIT stress not certified.
+- Evidence docs/audits/python-compat-m8-mro-direct-check.json.
