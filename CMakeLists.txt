@@ -261,6 +261,7 @@ set(RUDY_CORE_SOURCES
     src/ai/native/tokenizer.c
     src/ai/native/cpu/scalar.c
     src/ai/native/cpu/lfm3_qk.c
+    src/ai/native/cpu/lfm3_qk_avx2.c
     src/ai/native/cpu/lfm3_matvec.c
     src/ai/native/bitnet.c
     src/ai/native/generation.c
@@ -466,6 +467,11 @@ add_executable(rudy_test
     tests/test_suite_native_lfm3_chat.c
     tests/test_version_sync.c)
 
+if(MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|X86")
+    # Only AVX2 helper TU uses AVX2: runtime dispatch retains scalar safety.
+    set_source_files_properties(src/ai/native/cpu/lfm3_qk_avx2.c
+        PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+endif()
 if(WIN32)
     target_link_libraries(rudy ws2_32 winhttp)
     target_link_libraries(rudy_test ws2_32 winhttp)

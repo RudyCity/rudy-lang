@@ -46,6 +46,19 @@ static void test_fixtures(void) {
                     t->packed_len, activation, 256, 256, &dot));
         double dot_delta = fabs((double)dot - t->reference_dot_f64);
         assert(dot_delta <= 1e-4 * (1.0 + fabs(t->reference_dot_f64)));
+        /* Both AVX2 and scalar paths must fail closed on malformed activations,
+         * never publishing a partial dot result to the caller. */
+        float original = activation[17];
+        dot = 12345.0f;
+        activation[17] = NAN;
+        assert(!rudy_lfm3_qk_row_dot_checked(t->quant_type, t->packed,
+                    t->packed_len, activation, 256, 256, &dot));
+        assert(dot == 12345.0f);
+        activation[17] = INFINITY;
+        assert(!rudy_lfm3_qk_row_dot_checked(t->quant_type, t->packed,
+                    t->packed_len, activation, 256, 256, &dot));
+        assert(dot == 12345.0f);
+        activation[17] = original;
         assert(!rudy_lfm3_qk_dequantize_checked(t->quant_type, t->packed,
                     t->packed_len - 1, got, 256, 256));
         assert(!rudy_lfm3_qk_dequantize_checked(t->quant_type, t->packed,

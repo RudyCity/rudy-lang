@@ -1,4 +1,5 @@
 #include "rudy/ai/native/cpu/lfm3_qk.h"
+#include "rudy/ai/native/cpu/lfm3_qk_avx2.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -125,15 +126,22 @@ bool rudy_lfm3_qk_row_dot_checked(uint32_t quant_type,
     if (!qk_scales_are_finite(quant_type, p, block_bytes, blocks)) return false;
     double sum = 0.0;
     float scratch[RUDY_LFM3_QK_ELEMENTS_PER_BLOCK];
+    const bool use_avx2 = rudy_lfm3_qk_avx2_available();
     for (size_t b = 0; b < blocks; ++b) {
         if (quant_type == RUDY_LFM3_Q4_K_TYPE)
             dequantize_q4_k(p + b * block_bytes, scratch);
         else
             dequantize_q6_k(p + b * block_bytes, scratch);
         const float *x = activation + b * RUDY_LFM3_QK_ELEMENTS_PER_BLOCK;
-        for (size_t i = 0; i < RUDY_LFM3_QK_ELEMENTS_PER_BLOCK; ++i) {
-            if (!isfinite(x[i]) || !isfinite(scratch[i])) return false;
-            sum += (double)scratch[i] * (double)x[i];
+        if (use_avx2) {
+            double chunk = 0.0;
+            if (!rudy_lfm3_qk_avx2_dot256(scratch, x, &chunk)) return false;
+            sum += chunk;
+        } else {
+            for (size_t i = 0; i < RUDY_LFM3_QK_ELEMENTS_PER_BLOCK; ++i) {
+                if (!isfinite(x[i]) || !isfinite(scratch[i])) return false;
+                sum += (double)scratch[i] * (double)x[i];
+            }
         }
     }
     if (!isfinite(sum) || sum > 3.4028234663852886e38 ||
