@@ -51,7 +51,8 @@ typedef enum {
     OBJ_REGEX_MATCH,
     OBJ_ARG_PARSER,
     OBJ_BIGINT,
-    OBJ_ITERATOR
+    OBJ_ITERATOR,
+    OBJ_SENTINEL
 } ObjType;
 
 typedef struct ObjBigInt ObjBigInt;
@@ -109,6 +110,7 @@ typedef struct {
     DictEntry* entries; /* KI-11 (P2-8): DENSE array in insertion order */
     int32_t* indices;   /* KI-11 (P2-8): 0=empty -1=tombstone n=entries[n-1]+1 */
     bool isPyHandle;
+    bool isFrozen;        /* CPython 3.15 frozendict: immutable after construction */
     uint8_t dequeState; /* P1-7: memoized _type=="deque" check; 0=unknown 1=no 2=yes */
 } ObjDict;
 
@@ -354,6 +356,11 @@ typedef struct {
 
 typedef struct {
     Obj obj;
+    ObjString* name;
+} ObjSentinel;
+
+typedef struct {
+    Obj obj;
     void* handle;
     char* path;
 } ObjFfiLib;
@@ -420,6 +427,7 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_TENSOR(value)         isObjType(value, OBJ_TENSOR)
 #define IS_GENERATOR(value)      isObjType(value, OBJ_GENERATOR)
 #define IS_ITERATOR(value)       isObjType(value, OBJ_ITERATOR)
+#define IS_SENTINEL(value)       isObjType(value, OBJ_SENTINEL)
 #define IS_FFI_LIB(value)        isObjType(value, OBJ_FFI_LIB)
 #define IS_FFI_FUNC(value)       isObjType(value, OBJ_FFI_FUNC)
 #define IS_SQLITE_DB(value)      isObjType(value, OBJ_SQLITE_DB)
@@ -462,6 +470,7 @@ static inline char* objStringChars(ObjString* string) {
 #define AS_TENSOR(value)         ((ObjTensor*)AS_OBJ(value))
 #define AS_GENERATOR(value)      ((ObjGenerator*)AS_OBJ(value))
 #define AS_ITERATOR(value)       ((ObjIterator*)AS_OBJ(value))
+#define AS_SENTINEL(value)       ((ObjSentinel*)AS_OBJ(value))
 #define AS_FFI_LIB(value)        ((ObjFfiLib*)AS_OBJ(value))
 #define AS_FFI_FUNC(value)       ((ObjFfiFunc*)AS_OBJ(value))
 #define AS_SQLITE_DB(value)      ((ObjSqliteDb*)AS_OBJ(value))
@@ -618,6 +627,7 @@ double tensorNorm(ObjTensor* a, double p);
 // Generator & FFI Objects
 ObjGenerator* newGenerator(ObjClosure* closure);
 ObjIterator* newIterator(RudyIteratorKind kind);
+ObjSentinel* newSentinel(ObjString* name);
 ObjFfiLib* newFfiLib(void* handle, const char* path);
 ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, ObjList* argTypes);
 

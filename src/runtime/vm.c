@@ -1132,6 +1132,11 @@ InterpretResult run(void) {
                     }
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
+                    /* The optimized path bypassed vmExecuteSetIndex and
+                       ignored a raised exception; continue from the
+                       restored catch frame, never rewrite the unwound stack. */
+                    if (UNLIKELY(dict->isFrozen))
+                        RUNTIME_ERROR("TypeError: frozendict does not support item assignment.");
                     dictSet(dict, indexVal, value);
                     vm.stackTop[-3] = value;
                     vm.stackTop -= 2;
@@ -1154,6 +1159,8 @@ InterpretResult run(void) {
                     }
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
+                    if (UNLIKELY(dict->isFrozen))
+                        RUNTIME_ERROR("TypeError: frozendict does not support item assignment.");
                     dictSet(dict, indexVal, value);
                     vm.stackTop -= 3;
                     break;

@@ -469,6 +469,7 @@ ObjDict* newDict(void) {
     dict->entries = NULL;
     dict->indices = NULL; /* KI-11 (P2-8): compact dict */
     dict->isPyHandle = false;
+    dict->isFrozen = false;
     dict->dequeState = 0; /* P1-7: memoized deque-view check, unknown yet */
     return dict;
 }
@@ -658,6 +659,10 @@ bool setDelete(ObjSet* set, Value key) {
 }
 
 bool dictSet(ObjDict* dict, Value key, Value value) {
+    if (dict->isFrozen) {
+        runtimeError("TypeError: frozendict does not support item assignment.");
+        return false;
+    }
     /* P1-7: writing "_type" may (un)become a deque view; drop the memo. */
     if (IS_STRING(key)) {
         ObjString* dk = AS_STRING(key);
@@ -784,6 +789,10 @@ bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
 }
 
 bool dictDelete(ObjDict* dict, Value key) {
+    if (dict->isFrozen) {
+        runtimeError("TypeError: frozendict does not support item deletion.");
+        return false;
+    }
     if (dict->count == 0 || dict->capacity == 0) return false;
     /* P1-7: "_type" deletes invalidate the memoized deque-view check. */
     if (IS_STRING(key)) {
@@ -956,6 +965,12 @@ ObjModule* newModule(ObjString* name) {
     module->name = name;
     initTable(&module->globals);
     return module;
+}
+
+ObjSentinel* newSentinel(ObjString* name) {
+    ObjSentinel* result = ALLOCATE_OBJ(ObjSentinel, OBJ_SENTINEL);
+    result->name = name;
+    return result;
 }
 
 ObjIterator* newIterator(RudyIteratorKind kind) {

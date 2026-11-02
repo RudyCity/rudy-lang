@@ -2199,5 +2199,59 @@
     "grammar_rules": [
       "primary"
     ]
+  },
+  {
+    "id": "m9_sentinel_unique",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "a=sentinel('x');b=sentinel('x');print(type(a).__name__,repr(a),a is b,bool(a))",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "m9_sentinel_identity",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "a=sentinel('x');print(a is a,a == a)",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "m9_frozendict_repr",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "f=frozendict({'a':1});print(type(f).__name__,repr(f),f['a'])",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "m9_frozendict_pairs",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "x=frozendict((('a',1),('b',2)));print(x['a'],x['b'],len(x))",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "m9_frozendict_immutable",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "f=frozendict({'a':1})\ntry:\n f['b']=2\nexcept TypeError:\n print('caught')",
+    "grammar_rules": [
+      "call"
+    ]
+  },
+  {
+    "id": "m9_frozendict_plain_copy",
+    "category": "python_315",
+    "mode": "positive",
+    "source": "f=frozendict({'a':1});d=dict(f);d['b']=2\nprint(len(f),len(d),d['b'])",
+    "grammar_rules": [
+      "call"
+    ]
   }
 ]

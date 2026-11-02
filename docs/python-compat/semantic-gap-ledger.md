@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M8 Class MRO and Tuple Slicing Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M9 Python 3.15 Named Sentinel and Frozen Mapping Discrepancy Ledger
 
-**Status: OPEN / M8 MRO INTROSPECTION AND TUPLE SLICING COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 223 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 219
-- **FAIL:** 4
+**Status: OPEN / M9 SENTINEL AND FROZENDICT BASIC SEMANTICS COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 229 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 227
+- **FAIL:** 2
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 0 P0, 4 P1, 0 P2 known fixture failures (4 total active gaps).
+**Deficit Triage:** 0 P0, 2 P1, 0 P2 known fixture failures (2 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -59,15 +59,13 @@ P0 discrepancies directly violate fundamental Python language invariants (arbitr
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 
-## P1 Discrepancies — Major Standard Semantics (4 Remaining)
+## P1 Discrepancies — Major Standard Semantics (2 Remaining)
 
 P1 discrepancies involve missing builtin types, lazy iterator protocols, object model dunders, set operators, and Python 3.15 additions.
 
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 | `grammar_type_alias_stmt` | grammar | `MyInt` | `RuntimeError (70)` | M4 (PEP 695 Type Alias) | `type X = ...` statement parsing |
-| `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | Missing immutable dict type |
-| `python_315_sentinel` | python_315 | `sentinel` | `NameError (70)` | M9 (PEP 661 sentinel) | Missing unique sentinel object |
 | `python_315_lazy_import_syntax` | python_315 | `4.0` | `NameError (70)` | M9 (PEP 810 lazy import) | `import defer` syntax |
 
 ## P2 Discrepancies — Diagnostic & Edge Semantics (0 Remaining in Fixture Suite)
@@ -177,3 +175,12 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Windows native Release build PASS, Python compatibility unittest 80/80 PASS. Full 225 native suites and GC/JIT stress NOT certified.
 - Four remaining fixture failures are CPython 3.15 feature support: type alias statements, frozendict, sentinel, lazy import. Full Python 3.15 compatibility gate G0 NO-GO; grammar/stdlib breadth remains unverified.
 - Evidence docs/audits/python-compat-m8-mro-direct-check.json.
+
+## M9 Native Sentinel and Frozen Mapping Checkpoint — 2026-11-02
+
+- Added named native sentinel object type with stable identity and GC-rooted name; distinct calls with same name create distinct objects. Supports type(...).__name__, repr, str, bool and identity in covered cases.
+- Added frozen flag on compact ObjDict, constructor from dictionaries or sequences of pairs, distinct frozendict type and repr; post-construction assignment and deletion rejected. The optimized VM SET_INDEX paths had a stack-unwind SIGSEGV on throwing; fixed and separately verified with caught TypeError.
+- Pinned CPython 3.15.2 differential **227 PASS / 2 FAIL of 229**, 0 skipped/unsupported/timeouts. Six new CPython 3.15 edge cases PASS. Host Python is older; CPython 3.15-only unittests pin oracle explicitly. 81/81 unittests PASS; native Release build PASS.
+- Remaining 2 P1 fixture mismatches: grammar_type_alias_stmt and python_315_lazy_import_syntax.
+- Limitations: frozen mapping hashability of nested mutable values and complete mapping protocol require independent checks. Sentinel pickling, copy/deepcopy, cross-interpreter identity, and exact error messages are not certified. No official full native/stdlib/grammar certification; G0 NO-GO.
+- Evidence docs/audits/python-compat-m9-object-direct-check.json. Do not claim full Python 3.15 from these fixtures.

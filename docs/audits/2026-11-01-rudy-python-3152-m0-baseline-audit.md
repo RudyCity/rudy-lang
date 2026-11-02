@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M8 MRO AND TUPLE SLICING COMPLETED / G0 NO-GO (4 active semantic fixture gaps remain).
+**Decision:** M9 SENTINEL AND FROZENDICT BASIC SEMANTICS COMPLETED / G0 NO-GO (2 active fixture gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 223 (220 previous + 3 M8 MRO/tuple fixtures)
-  - **PASS:** 219 (improved from 215)
-  - **FAIL:** 4 (reduced from 5)
+- **Differential Cases Executed:** 229 (223 previous + 6 M9 sentinel/frozendict fixtures)
+  - **PASS:** 227 (improved from 219)
+  - **FAIL:** 2 (reduced from 4)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (4 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (2 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -166,3 +166,11 @@ Next prioritized work:
 - Windows Release native build PASS; CPython3.15.2 differential 219/223 PASS (4 FAIL), unittests 80/80 PASS; no skips or timeouts.
 - Remaining 4 P1 failures are CPython 3.15 feature deltas; broad conformance remains G0 NO-GO. Complete native regression/GC/JIT stress not certified.
 - Evidence docs/audits/python-compat-m8-mro-direct-check.json.
+
+## M9 Named Sentinel and Frozen Mapping Checkpoint — 2026-11-02
+
+- Native sentinel object creation, unique identity, GC-marked name; frozendict type/mapping constructor, frozen update guards and repr/str.
+- Fixed optimized OP_SET_INDEX/OP_SET_INDEX_POP exception-stack-unwind crash when frozendict assignment raises TypeError; verified caught exception.
+- Windows Release build PASS, CPython3.15.2 differential 227 PASS / 2 FAIL of 229, 0 skipped, 0 timeout, 81 Python compatibility unittests PASS.
+- Remaining type alias and lazy import feature cases; additional hashability, pickling, GC stress and full 225-suite regression are pending. Overall G0 NO-GO.
+- Evidence docs/audits/python-compat-m9-object-direct-check.json.

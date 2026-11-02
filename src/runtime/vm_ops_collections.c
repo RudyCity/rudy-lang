@@ -431,6 +431,10 @@ bool vmExecuteSetIndex(void) {
         return true;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
+        if (dict->isFrozen) {
+            runtimeError("TypeError: frozendict does not support item assignment.");
+            return false;
+        }
         if (dict->isPyHandle) {
             pythonSetItemNative(receiver, indexVal, value);
         }

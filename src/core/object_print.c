@@ -182,6 +182,7 @@ void printObject(Value value) {
                     break;
                 }
             }
+            if (dict->isFrozen) printf("frozendict(");
             printf("{");
             int printed = 0;
             for (int i = 0; i < dict->capacity; i++) {
@@ -194,6 +195,7 @@ void printObject(Value value) {
                 }
             }
             printf("}");
+            if (dict->isFrozen) printf(")");
             break;
         }
         case OBJ_FUNCTION: {
@@ -292,6 +294,9 @@ void printObject(Value value) {
             }
             break;
         }
+        case OBJ_SENTINEL:
+            fputs(objStringChars(AS_SENTINEL(value)->name), stdout);
+            break;
         case OBJ_ITERATOR: {
             ObjIterator* it = AS_ITERATOR(value);
             const char* name = it->kind == RUDY_ITER_ENUMERATE ? "enumerate" :
@@ -662,6 +667,14 @@ char* objectToStringAlloc(Value value) {
             }
             printDepth--;
             sprintf(buffer + len, "}");
+            if (dict->isFrozen) {
+                size_t used = strlen(buffer);
+                char* wrapper = (char*)malloc(used + 13);
+                if (!wrapper) { free(buffer); return NULL; }
+                sprintf(wrapper, "frozendict(%s)", buffer);
+                free(buffer);
+                return wrapper;
+            }
             return buffer;
         }
         case OBJ_FUNCTION:
@@ -745,6 +758,12 @@ char* objectToStringAlloc(Value value) {
         case OBJ_TENSOR: {
             /* KI-4 (P2-11): str() must agree with print() - same renderer. */
             return tensorToStringAlloc(AS_TENSOR(value));
+        }
+        case OBJ_SENTINEL: {
+            ObjString* name = AS_SENTINEL(value)->name;
+            char* buffer = (char*)malloc((size_t)name->length + 1);
+            if (buffer) memcpy(buffer, objStringChars(name), (size_t)name->length + 1);
+            return buffer;
         }
         case OBJ_ITERATOR: {
             ObjIterator* it = AS_ITERATOR(value);

@@ -137,6 +137,14 @@ static Value builtinRange(int argCount, Value* args) {
     return OBJ_VAL(list);
 }
 
+static Value builtinSentinel(int argCount, Value* args) {
+    if (argCount != 1 || !IS_STRING(args[0])) {
+        runtimeError("TypeError: sentinel() requires a string name.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(newSentinel(AS_STRING(args[0])));
+}
+
 static Value builtinType(int argCount, Value* args) {
     if (argCount != 1) {
         runtimeError("type() takes exactly 1 argument.");
@@ -154,10 +162,11 @@ static Value builtinType(int argCount, Value* args) {
         case VAL_OBJ: {
             switch (OBJ_TYPE(val)) {
                 case OBJ_BIGINT:       typeName = "int"; break;
+                case OBJ_SENTINEL:     typeName = "sentinel"; break;
                 case OBJ_STRING:       typeName = "str"; break;
                 case OBJ_LIST:         typeName = "list"; break;
                 case OBJ_TUPLE:        typeName = "tuple"; break;
-                case OBJ_DICT:         typeName = "dict"; break;
+                case OBJ_DICT:         typeName = AS_DICT(val)->isFrozen ? "frozendict" : "dict"; break;
                 case OBJ_SET:          typeName = "set"; break;
                 case OBJ_FUNCTION:
                 case OBJ_CLOSURE:      typeName = "function"; break;
@@ -1077,6 +1086,24 @@ Value builtinList(int argCount, Value* args) {
     return OBJ_VAL(list);
 }
 
+static Value builtinDict(int argCount, Value* args);
+static Value builtinFrozendict(int argCount, Value* args) {
+    if (argCount > 1) {
+        runtimeError("TypeError: frozendict() accepts at most one positional argument.");
+        return NONE_VAL;
+    }
+    if (argCount == 1 && !IS_DICT(args[0]) && !IS_LIST(args[0]) && !IS_TUPLE(args[0])) {
+        runtimeError("TypeError: frozendict() expects a mapping or sequence of pairs.");
+        return NONE_VAL;
+    }
+    Value result = builtinDict(argCount, args);
+    if (vm.exceptionRaised || !IS_DICT(result)) return NONE_VAL;
+    push(result);
+    AS_DICT(result)->isFrozen = true;
+    pop();
+    return result;
+}
+
 static Value builtinDict(int argCount, Value* args) {
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
@@ -1087,15 +1114,17 @@ static Value builtinDict(int argCount, Value* args) {
             for (int i = 0; i < src->capacity; i++) {
                 if (src->entries[i].isOccupied && !src->entries[i].isTombstone) dictSet(dict, src->entries[i].key, src->entries[i].value);
             }
-        } else if (IS_LIST(v) || IS_GENERATOR(v)) {
+        } else if (IS_LIST(v) || IS_TUPLE(v) || IS_GENERATOR(v)) {
             if (IS_GENERATOR(v)) gcProtectTemp(v);
             ObjList* src = IS_LIST(v) ? AS_LIST(v) : NULL;
+            ObjTuple* tup = IS_TUPLE(v) ? AS_TUPLE(v) : NULL;
             int index = 0;
             for (;;) {
                 Value item;
-                if (src) {
-                    if (index >= src->items.count) break;
-                    item = src->items.values[index++];
+                if (src || tup) {
+                    ValueArray* items = src ? &src->items : &tup->items;
+                    if (index >= items->count) break;
+                    item = items->values[index++];
                 } else {
                     if (AS_GENERATOR(v)->isCompleted) break;
                     Value nextArgs[2] = {v, NONE_VAL};
@@ -1815,6 +1844,7 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "len", builtinLen, 1);
     defineNativeInTable(&vm.globals, "range", builtinRange, -1);
     defineNativeInTable(&vm.globals, "type", builtinType, 1);
+    defineNativeInTable(&vm.globals, "sentinel", builtinSentinel, 1);
     defineNativeInTable(&vm.globals, "str", builtinStr, 1);
     defineNativeInTable(&vm.globals, "int", builtinInt, 1);
     defineNativeInTable(&vm.globals, "float", builtinFloat, 1);
@@ -1839,6 +1869,7 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "tuple", builtinTuple, -1);
     defineNativeInTable(&vm.globals, "iter", builtinIter, -1);
     defineNativeInTable(&vm.globals, "dict", builtinDict, -1);
+    defineNativeInTable(&vm.globals, "frozendict", builtinFrozendict, -1);
     defineNativeInTable(&vm.globals, "set", builtinSet, -1);
     defineNativeInTable(&vm.globals, "enumerate", builtinEnumerate, -1);
     defineNativeInTable(&vm.globals, "zip", builtinZip, -1);

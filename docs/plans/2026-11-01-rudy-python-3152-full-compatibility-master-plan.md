@@ -453,3 +453,9 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - Native __mro__ property returns class resolution tuple; general tuple slicing with signed stride implemented.
 - Windows Release build PASS, 80/80 compatibility unittests PASS, CPython 3.15.2 differential 219 PASS / 4 FAIL of 223; 3 new edge fixtures PASS.
 - CPython 3.15 feature syntax and builtins still pending; full conformance remains G0 NO-GO.
+
+## M9 sentinel/frozendict direct checkpoint — 2026-11-02
+
+- Implemented native named sentinel identity and basic frozen mapping protocol (constructor, type, lookup, repr and immutability), including VM optimized assignment exception crash remediation.
+- Native CPython 3.15.2 differential **227 PASS / 2 FAIL of 229**, 6 new cases PASS; 81/81 compatibility unittests PASS; Windows Release build PASS.
+- Remaining 2 known fixture mismatches: PEP 695 type aliases and lazy import syntax. Full Python 3.15.2 compatibility G0 NO-GO, broad grammar/API and full native regression not certified.
