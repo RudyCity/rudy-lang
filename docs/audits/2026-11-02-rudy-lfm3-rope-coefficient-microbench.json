@@ -1,0 +1,96 @@
+{
+  "experiment": "RoPE per-position coefficients shared across Q/K heads",
+  "repetitions": 3000,
+  "paired_sample_count_each": 10,
+  "legacy_median_s": 0.09423699999999999,
+  "optimized_median_s": 0.038701,
+  "microbench_speedup": 2.435001679543164,
+  "numerical_checksum_equal": true,
+  "runs": {
+    "legacy": [
+      {
+        "wall_s": 0.110085,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.094285,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.105926,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.125743,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.093998,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.098076,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.083796,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.094189,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.082691,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.077913,
+        "checksum": -36.0000003
+      }
+    ],
+    "shared_angles": [
+      {
+        "wall_s": 0.054024,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.039247,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.054601,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.058918,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.037426,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.044305,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.035723,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.038155,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.03228,
+        "checksum": -36.0000003
+      },
+      {
+        "wall_s": 0.032213,
+        "checksum": -36.0000003
+      }
+    ]
+  },
+  "limitations": "Microbenchmark with capacity=1 and position=0; does not establish whole-model performance or p95."
+}

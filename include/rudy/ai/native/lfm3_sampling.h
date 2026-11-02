@@ -11,7 +11,7 @@ extern "C" {
  * Does not mutate model or caller outputs until all 128k scores are valid.
  */
 /* Worker count 1..8; Windows uses read-only disjoint-range workers;
- * other platforms currently fallback to one scalar worker.
+ * POSIX platforms use pthread workers (1 worker remains serial).
  * A tenant/resource scheduler may opt into 1 for fair CPU budgeting.
  * On thread creation/failure, no output is committed. */
 bool rudy_lfm3_greedy_top1_workers(const RudyLFM3ModelDescriptor* model,

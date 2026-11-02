@@ -1,0 +1,94 @@
+{
+  "experiment": "F0 first-party native phase instrumentation",
+  "revision": "4c27c461516e7648972342b0b03416b7692d0840",
+  "executable": "G:\\project\\rudy-lang\\build\\lfm3_f0_profile\\Release\\rudy_test.exe",
+  "model_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "model_bytes": 1099627808,
+  "expected_sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+  "verified_sha256": null,
+  "sha256_checked_this_run": false,
+  "host": "Windows-11-10.0.26300-SP0",
+  "physical_cpu_count": 8,
+  "logical_cpu_count": 16,
+  "workers": 4,
+  "tokens": 1,
+  "samples": 1,
+  "affinity_logical_cpus": null,
+  "result": "NO-GO until official full-sequence parity and Instabox",
+  "limitations": [
+    "Time includes local workstation process startup and concurrent workload",
+    "Model file SHA is not rechecked unless --verify-sha256 is supplied",
+    "Windows CPU affinity is not a 4-vCPU container quota",
+    "No claim of cold OS file cache or production p95",
+    "Output-token decode includes updating the cache for the sampled token",
+    "Memory telemetry is sampled and may miss short-lived peaks",
+    "All phases come from the native test harness, not end-user serving API"
+  ],
+  "runs": [
+    {
+      "exit_code": 0,
+      "wall_ms": 10806.206,
+      "affinity_logical_cpu_ids": null,
+      "phases": {
+        "tokenizer_load": {
+          "duration_ms": 76.716
+        },
+        "model_bind": {
+          "duration_ms": 647.829
+        },
+        "session_init": {
+          "duration_ms": 1.378
+        },
+        "generation": {
+          "prompt_tokens": 12.0,
+          "generated_tokens": 1.0,
+          "prefill_ms": 8619.443,
+          "sample_ms": 292.022,
+          "decode_ms": 823.661
+        },
+        "chat_e2e": {
+          "duration_ms": 9735.41
+        }
+      },
+      "peak_sampled_rss_mib": 1106.008,
+      "windows_peak_wset_mib": 1106.008,
+      "windows_private_bytes_mib_if_available": 76.031,
+      "windows_pagefile_mib_if_available": 76.031,
+      "page_fault_count_if_available": 309539,
+      "stdout_tail": "=== RUDY LANG v7.256.1 TEST SUITE (231 Suites Registered) ===\n\nExecuting 1 test suites...\n\n>>> [1/1] RUNNING testNativeLFM3ChatSuite...\n\n=== LFM3 R8-E3 Verified GGUF Chat Bridge Suite ===\n[RUN ] R8-E3 official HF prompt oracle + special-token injection boundary\n[LFM3_PROFILE_V1] section=tokenizer_load duration_ms=76.716\n[PASS] three genuine official HF tokenizer prompt-ID vectors EXACT\n[PASS] untrusted ChatML-like content is ordinary BPE text, not control IDs\n[PASS] capacity, malformed UTF-8, oversized prompt reject transactionally\n[PASS] bounded text decoding, invalid UTF-8, skipped markers and fail-closed errors\n[LFM3_PROFILE_V1] section=model_bind duration_ms=647.829\n[LFM3_PROFILE_V1] section=session_init duration_ms=1.378\n[LFM3_PROFILE_V1] section=generation prompt_tokens=12 generated_tokens=1 prefill_ms=8619.443 sample_ms=292.022 decode_ms=823.661\n[LFM3_PROFILE_V1] section=chat_e2e duration_ms=9735.410\n[PASS] real user prompt: token_ID=35808 logit=21.922083 decoded_len=5 text='Hello'\n=== LFM3 R8-E3 Chat Bridge Suite: PASS ===\n<<< [1/1] PASSED testNativeLFM3ChatSuite (10755.0 ms)\n\n======================================================================\nRUDY TEST SUITE EXECUTION SUMMARY (v7.256.1)\n======================================================================\n  Registered Suites : 231\n  Executed Suites   : 1\n  Passed Suites     : 1\n  Failed Suites     : 0\n  Total Duration    : 10.76 seconds\n  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)\n======================================================================\n"
+    }
+  ],
+  "summary": {
+    "wall_ms": {
+      "median": 10806.206,
+      "min": 10806.206,
+      "max": 10806.206,
+      "p95_exploratory": 10806.206
+    },
+    "prefill_ms": {
+      "median": 8619.443,
+      "min": 8619.443,
+      "max": 8619.443,
+      "p95_exploratory": 8619.443
+    },
+    "sample_ms": {
+      "median": 292.022,
+      "min": 292.022,
+      "max": 292.022,
+      "p95_exploratory": 292.022
+    },
+    "decode_ms": {
+      "median": 823.661,
+      "min": 823.661,
+      "max": 823.661,
+      "p95_exploratory": 823.661
+    },
+    "peak_sampled_rss_mib": {
+      "median": 1106.008,
+      "min": 1106.008,
+      "max": 1106.008,
+      "p95_exploratory": 1106.008
+    },
+    "p95_release_eligible": false
+  }
+}

@@ -30,6 +30,14 @@ typedef struct RudyLFM3ForwardSession {
  * attention KV+position buffers. This is not a total-process RSS limit.
  * Memory mappings remain owned by the model descriptor, not the session.
  */
+/* Pure preflight estimate of all F32 global/SWA KV + position arrays and
+ * ShortConv state, without touching model or allocating. Returns false for
+ * invalid/overflow capacities. Does NOT include GGUF mappings or runtime RSS.
+ * A 256K context is valid architecturally, but may exceed a small-host budget.
+ */
+bool rudy_lfm3_forward_required_cache_bytes(uint32_t global_capacity,
+                                             size_t* out_bytes);
+
 bool rudy_lfm3_forward_session_init(RudyLFM3ForwardSession* session,
                                     const RudyLFM3ModelDescriptor* model,
                                     uint32_t global_capacity,
@@ -45,6 +53,12 @@ void rudy_lfm3_forward_session_free(RudyLFM3ForwardSession* session);
  *          outputs remain untouched and next_token is unchanged.
  * Optional per_layer_norms[24] is only updated after a successful step.
  */
+/* Early prompt token: preserve full per-token causal cache updates and rollback,
+ * but skip unneeded final RMSNorm and diagnostic norm output. Use the regular
+ * forward_token API for the last prompt token that must feed the sampler. */
+bool rudy_lfm3_forward_token_prefill(RudyLFM3ForwardSession* session,
+                                     uint64_t token_id);
+
 bool rudy_lfm3_forward_token(RudyLFM3ForwardSession* session,
                              uint64_t token_id,
                              float* out_last_hidden,

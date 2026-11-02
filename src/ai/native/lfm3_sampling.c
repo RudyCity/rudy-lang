@@ -8,6 +8,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <process.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
 #endif
 
 enum { RUDY_LFM3_GREEDY_MAX_WORKERS = 8 };
@@ -69,6 +72,11 @@ static unsigned __stdcall greedy_worker_thread(void* arg) {
     run_task((RudyLFM3GreedyTask*)arg);
     return 0u;
 }
+#else
+static void* greedy_worker_thread(void* arg) {
+    run_task((RudyLFM3GreedyTask*)arg);
+    return NULL;
+}
 #endif
 
 bool rudy_lfm3_greedy_top1_workers(const RudyLFM3ModelDescriptor* model,
@@ -80,10 +88,6 @@ bool rudy_lfm3_greedy_top1_workers(const RudyLFM3ModelDescriptor* model,
         workers == 0 || workers > RUDY_LFM3_GREEDY_MAX_WORKERS ||
         workers > RUDY_LFM3_VOCAB_SIZE)
         return false;
-#ifndef _WIN32
-    /* Portable first-party scalar fallback. */
-    workers = 1;
-#endif
     RudyLFM3GreedyTask task[RUDY_LFM3_GREEDY_MAX_WORKERS] = {0};
     const uint64_t vocab = RUDY_LFM3_VOCAB_SIZE;
     for (uint32_t i = 0; i < workers; ++i) {
@@ -111,7 +115,19 @@ bool rudy_lfm3_greedy_top1_workers(const RudyLFM3ModelDescriptor* model,
     }
     if (!launched || !joined) return false;
 #else
-    run_task(&task[0]);
+    pthread_t threads[RUDY_LFM3_GREEDY_MAX_WORKERS-1u];
+    uint32_t started = 0;
+    bool launched = true;
+    for (uint32_t i = 1; i < workers; ++i) {
+        if (pthread_create(&threads[started], NULL, greedy_worker_thread,
+                           &task[i]) != 0) { launched = false; break; }
+        ++started;
+    }
+    if (launched) run_task(&task[0]);
+    bool joined = true;
+    for (uint32_t i = 0; i < started; ++i)
+        if (pthread_join(threads[i], NULL) != 0) joined = false;
+    if (!launched || !joined) return false;
 #endif
     bool found = false;
     float winner_score = 0.f;
@@ -140,7 +156,8 @@ bool rudy_lfm3_greedy_top1(const RudyLFM3ModelDescriptor* model,
     const DWORD cores = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     const uint32_t nworkers = cores >= 4u ? 4u : (cores >= 2u ? 2u : 1u);
 #else
-    const uint32_t nworkers = 1u;
+    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    const uint32_t nworkers = cores >= 4 ? 4u : (cores >= 2 ? 2u : 1u);
 #endif
     return rudy_lfm3_greedy_top1_workers(model, final_normed, out_token,
                                         out_logit, nworkers);

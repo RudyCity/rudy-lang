@@ -1,0 +1,1770 @@
+{
+  "model": "LiquidAI/LFM3-1.7B",
+  "revision": "ac2586a34f1a1c03329dbdcdefabd8b6478ddaa7",
+  "template_sha256": "f45005c50cd2a97329722bf3a2dee9f16c04cdf825a589b280fb7e99e6827818",
+  "tokenizer_sha256": "7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701",
+  "reference": "official template and HF tokenizer; not BF16 checkpoint logits",
+  "schema_weather": "{\"name\": \"get_weather\", \"description\": \"Get weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"]}}",
+  "schema_search": "{\"name\": \"search_tools\", \"description\": \"Find tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}",
+  "schema_metrics": "{\"name\": \"record_metrics\", \"description\": \"Record metrics\", \"parameters\": {\"type\": \"object\", \"properties\": {\"temperature\": {\"type\": \"number\"}, \"count\": {\"type\": \"integer\"}, \"active\": {\"type\": \"boolean\"}, \"metadata\": {\"type\": \"object\"}, \"samples\": {\"type\": \"array\"}, \"none\": {\"type\": \"null\"}}}}",
+  "cases": [
+    {
+      "name": "multiturn",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hello"
+        },
+        {
+          "role": "assistant",
+          "content": "Hi there."
+        },
+        {
+          "role": "user",
+          "content": "What's next?"
+        }
+      ],
+      "tools": [],
+      "thinking": false,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think></think>Hi there.<|im_end|>\n<|im_start|>user\nWhat's next?<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        5922,
+        207,
+        35808,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902,
+        41619,
+        912,
+        22,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        2992,
+        589,
+        2779,
+        39,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "tool_cycle",
+      "system": "Be concise.",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Weather in Paris?"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": {
+                  "city": "Paris"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "18 C and sunny"
+        },
+        {
+          "role": "user",
+          "content": "Thanks"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "thinking": false,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>system\nBe concise.\n\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Get weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"]}}\n</tools><|im_end|>\n<|im_start|>user\nWeather in Paris?<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n18 C and sunny\n</tool_response><|im_end|>\n<|im_start|>user\nThanks<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        23630,
+        207,
+        4184,
+        55911,
+        63908,
+        125017,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        1265,
+        71,
+        51492,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        4997,
+        7420,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        47749,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        47749,
+        13328,
+        10703,
+        125018,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        97056,
+        296,
+        4741,
+        39,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902,
+        125019,
+        207,
+        125021,
+        1265,
+        71,
+        51492,
+        703,
+        125023,
+        47749,
+        703,
+        41176,
+        207,
+        125024,
+        207,
+        125022,
+        207,
+        125020,
+        124900,
+        207,
+        124899,
+        46765,
+        207,
+        125025,
+        207,
+        632,
+        340,
+        309,
+        43793,
+        207,
+        125026,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        29163,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "deferred_ref",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Find a weather tool"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": {
+                  "query": "weather"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "get_weather"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Check Paris"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "thinking": false,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"search_tools\", \"description\": \"Find tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n</tools><|im_end|>\n<|im_start|>user\nFind a weather tool<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=search_tools>\n<parameter=query>\nweather\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"get_weather\", \"description\": \"Get weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"]}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>user\nCheck Paris<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        23630,
+        207,
+        125017,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        13981,
+        106095,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        21737,
+        5985,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        11081,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        11081,
+        13328,
+        10703,
+        125018,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        21737,
+        267,
+        7420,
+        6189,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902,
+        125019,
+        207,
+        125021,
+        13981,
+        106095,
+        703,
+        125023,
+        11081,
+        703,
+        51492,
+        207,
+        125024,
+        207,
+        125022,
+        207,
+        125020,
+        124900,
+        207,
+        124899,
+        46765,
+        207,
+        125025,
+        207,
+        125027,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        1265,
+        71,
+        51492,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        4997,
+        7420,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        47749,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        47749,
+        13328,
+        10703,
+        125028,
+        207,
+        125026,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        12108,
+        4741,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "multi_tool_calls",
+      "system": "Use the tools.",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Check Paris and search"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": {
+                  "city": "Paris"
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": {
+                  "query": "weather"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Summarize"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          }
+        }
+      ],
+      "thinking": false,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>system\nUse the tools.\n\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Get weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"]}}\n{\"name\": \"search_tools\", \"description\": \"Find tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n</tools><|im_end|>\n<|im_start|>user\nCheck Paris and search<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>\n\n<tool_call>\n<function=search_tools>\n<parameter=query>\nweather\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\nSummarize<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        23630,
+        207,
+        14374,
+        278,
+        5985,
+        63908,
+        125017,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        1265,
+        71,
+        51492,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        4997,
+        7420,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        47749,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        47749,
+        13328,
+        10703,
+        38184,
+        2554,
+        6380,
+        496,
+        13981,
+        106095,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        21737,
+        5985,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        11081,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        11081,
+        13328,
+        10703,
+        125018,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        12108,
+        4741,
+        309,
+        5009,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902,
+        125019,
+        207,
+        125021,
+        1265,
+        71,
+        51492,
+        703,
+        125023,
+        47749,
+        703,
+        41176,
+        207,
+        125024,
+        207,
+        125022,
+        207,
+        125020,
+        8,
+        125019,
+        207,
+        125021,
+        13981,
+        106095,
+        703,
+        125023,
+        11081,
+        703,
+        51492,
+        207,
+        125024,
+        207,
+        125022,
+        207,
+        125020,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        59,
+        2673,
+        63515,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "typed_json_arguments",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Record measurements"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "type": "function",
+              "function": {
+                "name": "record_metrics",
+                "arguments": {
+                  "temperature": 22.5,
+                  "count": 3,
+                  "active": true,
+                  "metadata": {
+                    "zone": "N",
+                    "level": 2
+                  },
+                  "samples": [
+                    1,
+                    2,
+                    3
+                  ],
+                  "none": null
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Done?"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "record_metrics",
+            "description": "Record metrics",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "temperature": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "metadata": {
+                  "type": "object"
+                },
+                "samples": {
+                  "type": "array"
+                },
+                "none": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "thinking": false,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"record_metrics\", \"description\": \"Record metrics\", \"parameters\": {\"type\": \"object\", \"properties\": {\"temperature\": {\"type\": \"number\"}, \"count\": {\"type\": \"integer\"}, \"active\": {\"type\": \"boolean\"}, \"metadata\": {\"type\": \"object\"}, \"samples\": {\"type\": \"array\"}, \"none\": {\"type\": \"null\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nRecord measurements<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=record_metrics>\n<parameter=temperature>\n22.5\n</parameter>\n<parameter=count>\n3\n</parameter>\n<parameter=active>\ntrue\n</parameter>\n<parameter=metadata>\n{\"zone\": \"N\", \"level\": 2}\n</parameter>\n<parameter=samples>\n[1, 2, 3]\n</parameter>\n<parameter=none>\nnull\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\nDone?<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        23630,
+        207,
+        125017,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        25133,
+        65516,
+        8230,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        17505,
+        28221,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        116418,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        19047,
+        65916,
+        496,
+        15866,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        58502,
+        65916,
+        496,
+        5816,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        27626,
+        65916,
+        496,
+        39655,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        65916,
+        496,
+        91,
+        12543,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        5087,
+        65916,
+        496,
+        31304,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        17797,
+        87919,
+        10703,
+        125018,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        17505,
+        11589,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902,
+        125019,
+        207,
+        125021,
+        25133,
+        65516,
+        8230,
+        703,
+        125023,
+        116418,
+        703,
+        1518,
+        22,
+        29,
+        207,
+        125024,
+        207,
+        125023,
+        15866,
+        703,
+        27,
+        207,
+        125024,
+        207,
+        125023,
+        5816,
+        703,
+        10066,
+        207,
+        125024,
+        207,
+        125023,
+        39655,
+        703,
+        38184,
+        11990,
+        6380,
+        496,
+        54,
+        1377,
+        496,
+        21322,
+        6380,
+        229,
+        26,
+        604,
+        125024,
+        207,
+        125023,
+        91,
+        12543,
+        703,
+        67,
+        25,
+        20,
+        229,
+        26,
+        20,
+        229,
+        27,
+        2347,
+        125024,
+        207,
+        125023,
+        31304,
+        703,
+        17797,
+        207,
+        125024,
+        207,
+        125022,
+        207,
+        125020,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        95642,
+        39,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "merged_tool_results",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Calculate and summarize"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": {
+                  "city": "Paris"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_7",
+          "content": "Paris: 18C"
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_7",
+          "content": "Clear skies"
+        },
+        {
+          "role": "user",
+          "content": "Thanks"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "thinking": false,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Get weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"]}}\n</tools><|im_end|>\n<|im_start|>user\nCalculate and summarize<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nParis: 18C\nClear skies\n</tool_response><|im_end|>\n<|im_start|>user\nThanks<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        23630,
+        207,
+        125017,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        1265,
+        71,
+        51492,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        4997,
+        7420,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        47749,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        47749,
+        13328,
+        10703,
+        125018,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        91130,
+        309,
+        47275,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902,
+        125019,
+        207,
+        125021,
+        1265,
+        71,
+        51492,
+        703,
+        125023,
+        47749,
+        703,
+        41176,
+        207,
+        125024,
+        207,
+        125022,
+        207,
+        125020,
+        124900,
+        207,
+        124899,
+        46765,
+        207,
+        125025,
+        207,
+        41176,
+        34,
+        229,
+        632,
+        43,
+        207,
+        52795,
+        52378,
+        207,
+        125026,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        29163,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "multipart_tool_result",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Find relevant tools"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": {
+                  "query": "weather"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "text",
+              "text": "Found:"
+            },
+            {
+              "type": "tool_reference",
+              "name": "get_weather"
+            },
+            {
+              "type": "tool_reference",
+              "name": "search_tools"
+            },
+            {
+              "type": "text",
+              "text": "Ready."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Continue"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "thinking": false,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"search_tools\", \"description\": \"Find tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n</tools><|im_end|>\n<|im_start|>user\nFind relevant tools<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=search_tools>\n<parameter=query>\nweather\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nFound:\n<additional_tools>\n{\"name\": \"get_weather\", \"description\": \"Get weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"]}}\n{\"name\": \"search_tools\", \"description\": \"Find tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n</additional_tools>\nReady.\n</tool_response><|im_end|>\n<|im_start|>user\nContinue<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        23630,
+        207,
+        125017,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        13981,
+        106095,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        21737,
+        5985,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        11081,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        11081,
+        13328,
+        10703,
+        125018,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        21737,
+        8110,
+        5985,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902,
+        125019,
+        207,
+        125021,
+        13981,
+        106095,
+        703,
+        125023,
+        11081,
+        703,
+        51492,
+        207,
+        125024,
+        207,
+        125022,
+        207,
+        125020,
+        124900,
+        207,
+        124899,
+        46765,
+        207,
+        125025,
+        207,
+        22221,
+        833,
+        125027,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        1265,
+        71,
+        51492,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        4997,
+        7420,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        47749,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        47749,
+        13328,
+        10703,
+        38184,
+        2554,
+        6380,
+        496,
+        13981,
+        106095,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        21737,
+        5985,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        11081,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        11081,
+        13328,
+        10703,
+        125028,
+        207,
+        52136,
+        318,
+        125026,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        48186,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "multipart_merged",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Get forecast"
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_z",
+          "content": [
+            {
+              "type": "text",
+              "text": "Temperature 18C"
+            },
+            {
+              "type": "tool_reference",
+              "name": "get_weather"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_z",
+          "content": "Clear"
+        },
+        {
+          "role": "user",
+          "content": "Thank you"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "thinking": false,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"search_tools\", \"description\": \"Find tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGet forecast<|im_end|>\n<|im_start|>tool\n<tool_response>\nTemperature 18C\n<additional_tools>\n{\"name\": \"get_weather\", \"description\": \"Get weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"]}}\n</additional_tools>\nClear\n</tool_response><|im_end|>\n<|im_start|>user\nThank you<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "token_ids": [
+        124894,
+        124899,
+        23630,
+        207,
+        125017,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        13981,
+        106095,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        21737,
+        5985,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        11081,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        11081,
+        13328,
+        10703,
+        125018,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        4997,
+        32828,
+        124900,
+        207,
+        124899,
+        46765,
+        207,
+        125025,
+        207,
+        99143,
+        229,
+        632,
+        43,
+        207,
+        125027,
+        207,
+        38184,
+        2554,
+        6380,
+        496,
+        1265,
+        71,
+        51492,
+        1377,
+        496,
+        19021,
+        6380,
+        496,
+        4997,
+        7420,
+        1377,
+        496,
+        29701,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        7022,
+        1377,
+        496,
+        38805,
+        6380,
+        36579,
+        47749,
+        6380,
+        36579,
+        5882,
+        6380,
+        496,
+        3987,
+        87961,
+        496,
+        34503,
+        6380,
+        34564,
+        47749,
+        13328,
+        10703,
+        125028,
+        207,
+        52795,
+        207,
+        125026,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        30905,
+        509,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902
+      ]
+    },
+    {
+      "name": "reasoning_stripped",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Two plus two?"
+        },
+        {
+          "role": "assistant",
+          "thinking": "I add two and two.",
+          "content": "4"
+        },
+        {
+          "role": "user",
+          "content": "And one more?"
+        }
+      ],
+      "tools": [],
+      "thinking": true,
+      "preserve": false,
+      "rendered": "<|startoftext|><|im_start|>user\nTwo plus two?<|im_end|>\n<|im_start|>assistant\n<think></think>4<|im_end|>\n<|im_start|>user\nAnd one more?<|im_end|>\n<|im_start|>assistant\n<think>",
+      "token_ids": [
+        124894,
+        124899,
+        5922,
+        207,
+        15279,
+        2228,
+        1046,
+        39,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        124902,
+        28,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        3982,
+        734,
+        708,
+        39,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901
+      ]
+    },
+    {
+      "name": "reasoning_preserved",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Two plus two?"
+        },
+        {
+          "role": "assistant",
+          "thinking": "I add two and two.",
+          "content": "4"
+        },
+        {
+          "role": "user",
+          "content": "And one more?"
+        }
+      ],
+      "tools": [],
+      "thinking": true,
+      "preserve": true,
+      "rendered": "<|startoftext|><|im_start|>user\nTwo plus two?<|im_end|>\n<|im_start|>assistant\n<think>I add two and two.</think>4<|im_end|>\n<|im_start|>user\nAnd one more?<|im_end|>\n<|im_start|>assistant\n<think>",
+      "token_ids": [
+        124894,
+        124899,
+        5922,
+        207,
+        15279,
+        2228,
+        1046,
+        39,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901,
+        49,
+        1113,
+        1046,
+        309,
+        1046,
+        22,
+        124902,
+        28,
+        124900,
+        207,
+        124899,
+        5922,
+        207,
+        3982,
+        734,
+        708,
+        39,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901
+      ]
+    }
+  ]
+}

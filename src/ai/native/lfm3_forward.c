@@ -47,6 +47,27 @@ static bool valid_model(const RudyLFM3ModelDescriptor* model) {
     return true;
 }
 
+/* Auditable memory admission before any allocation. In particular a
+ * 256K F32 six-global-layer KV cache exceeds six GiB; callers must supply
+ * a real, enforced per-session budget, not only an advertised context size. */
+bool rudy_lfm3_forward_required_cache_bytes(uint32_t global_capacity,
+                                             size_t* out_bytes) {
+    if (!out_bytes || global_capacity == 0 ||
+        global_capacity > RUDY_LFM3_CONTEXT_LENGTH) return false;
+    size_t total = sizeof(RudyLFM3ShortConvState);
+    for (uint32_t i=0; i<RUDY_LFM3_LAYER_COUNT; ++i) {
+        if (!rudy_lfm3_is_attn_layer(i)) continue;
+        const uint32_t capacity = rudy_lfm3_is_swa_layer(i)
+            ? RUDY_LFM3_SLIDING_WINDOW : global_capacity;
+        size_t current = 0;
+        if (!checked_cache_admission(capacity,&current) ||
+            current > SIZE_MAX - total) return false;
+        total += current;
+    }
+    *out_bytes = total;
+    return true;
+}
+
 void rudy_lfm3_forward_session_free(RudyLFM3ForwardSession* session) {
     if (!session) return;
     for (uint32_t i = 0; i < RUDY_LFM3_LAYER_COUNT; ++i)
@@ -67,19 +88,9 @@ bool rudy_lfm3_forward_session_init(RudyLFM3ForwardSession* session,
         global_capacity > RUDY_LFM3_CONTEXT_LENGTH) return false;
     /* Object must be zero initialized; do not initialize over active session. */
     memset(session, 0, sizeof(*session));
-    size_t total = sizeof(RudyLFM3ShortConvState);
-    for (uint32_t i = 0; i < RUDY_LFM3_LAYER_COUNT; ++i) {
-        if (!rudy_lfm3_is_attn_layer(i)) continue;
-        const uint32_t capacity = rudy_lfm3_is_swa_layer(i)
-            ? RUDY_LFM3_SLIDING_WINDOW : global_capacity;
-        size_t current = 0;
-        if (!checked_cache_admission(capacity, &current) ||
-            current > max_cache_bytes ||
-            total > max_cache_bytes - current)
-            return false;
-        total += current;
-    }
-    if (total > max_cache_bytes) return false;
+    size_t required = 0;
+    if (!rudy_lfm3_forward_required_cache_bytes(global_capacity, &required) ||
+        required > max_cache_bytes) return false;
     session->model = model;
     session->global_capacity = global_capacity;
     session->conv_state =
@@ -170,14 +181,14 @@ static bool save_kv_state(const RudyLFM3ForwardSession* session,
     return true;
 }
 
-bool rudy_lfm3_forward_token(RudyLFM3ForwardSession* session,
+static bool rudy_lfm3_forward_token_core(RudyLFM3ForwardSession* session,
                              uint64_t token_id,
                              float* out_last_hidden,
                              float* out_final_normed,
-                             float* per_layer_norms) {
+                             float* per_layer_norms, bool publish_outputs) {
     if (!session || session->magic != RUDY_LFM3_FORWARD_SESSION_MAGIC ||
         !valid_model(session->model) || !session->conv_state ||
-        !out_last_hidden || !out_final_normed ||
+        (publish_outputs && (!out_last_hidden || !out_final_normed)) ||
         token_id >= RUDY_LFM3_VOCAB_SIZE ||
         session->next_token >= session->global_capacity ||
         session->next_token >= RUDY_LFM3_CONTEXT_LENGTH)
@@ -225,11 +236,11 @@ bool rudy_lfm3_forward_token(RudyLFM3ForwardSession* session,
             sq += (double)next[j] * (double)next[j];
         }
         if (!ok || !isfinite(sq)) { ok = false; break; }
-        norms[i] = (float)sqrt(sq);
+        if (per_layer_norms) norms[i] = (float)sqrt(sq);
         memcpy(current, next, sizeof(current));
     }
     float final_hidden[RUDY_LFM3_EMBEDDING_DIM];
-    if (ok) {
+    if (ok && publish_outputs) {
         const RudyNativeTensorView* norm =
             &model->base.output_norm_view;
         if (!norm->is_valid || !norm->data_ptr || !norm->desc ||
@@ -243,19 +254,38 @@ bool rudy_lfm3_forward_token(RudyLFM3ForwardSession* session,
                 current, (const float*)norm->data_ptr, final_hidden,
                 RUDY_LFM3_EMBEDDING_DIM, model->layer_norm_rms_epsilon);
     }
-    if (ok) {
+    if (ok && publish_outputs) {
         for (uint32_t j = 0; j < RUDY_LFM3_EMBEDDING_DIM; ++j)
             if (!isfinite(final_hidden[j])) { ok = false; break; }
     }
     if (!ok) restore_state(session, conv_backup, kv_backup);
     else {
-        memcpy(out_last_hidden, current, sizeof(current));
-        memcpy(out_final_normed, final_hidden, sizeof(final_hidden));
-        if (per_layer_norms)
-            memcpy(per_layer_norms, norms, sizeof(norms));
+        if (publish_outputs) {
+            memcpy(out_last_hidden, current, sizeof(current));
+            memcpy(out_final_normed, final_hidden, sizeof(final_hidden));
+            if (per_layer_norms)
+                memcpy(per_layer_norms, norms, sizeof(norms));
+        }
         session->next_token++;
     }
     free(conv_backup);
     free(kv_backup);
     return ok;
+}
+
+/* Stateful, strictly causal prompt token without unused final RMSNorm output. */
+bool rudy_lfm3_forward_token_prefill(RudyLFM3ForwardSession* session,
+                                     uint64_t token_id) {
+    return rudy_lfm3_forward_token_core(session, token_id,
+                                        NULL, NULL, NULL, false);
+}
+
+bool rudy_lfm3_forward_token(RudyLFM3ForwardSession* session,
+                              uint64_t token_id,
+                              float* out_last_hidden,
+                              float* out_final_normed,
+                              float* per_layer_norms) {
+    return rudy_lfm3_forward_token_core(session, token_id,
+                                        out_last_hidden, out_final_normed,
+                                        per_layer_norms, true);
 }

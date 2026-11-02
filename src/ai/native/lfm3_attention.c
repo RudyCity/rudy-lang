@@ -114,6 +114,41 @@ bool rudy_lfm3_attention_apply_rope(float* head, uint32_t head_dim,
     return true;
 }
 
+/* One position has identical RoPE angles for every Q/K head. Precompute once
+ * per attention step rather than repeating 20 sets of pow/cos/sin calls.
+ * Keep the exported single-head implementation intact as a parity reference.
+ * The coefficient formula and FP32 rounding are intentionally identical. */
+static bool prepare_rope_coefficients(uint32_t head_dim, uint64_t position,
+                                      float theta, RudyLFM3AttentionKind kind,
+                                      float co[64], float si[64]) {
+    const uint32_t half = head_dim / 2u;
+    const uint32_t pairs =
+        kind == RUDY_LFM3_ATTENTION_GLOBAL ? half / 2u : half;
+    for (uint32_t i = 0; i < pairs; ++i) {
+        const double angle = (double)position *
+            pow((double)theta, -(2.0 * (double)i / (double)head_dim));
+        co[i] = (float)cos(angle);
+        si[i] = (float)sin(angle);
+        if (!isfinite(co[i]) || !isfinite(si[i])) return false;
+    }
+    return true;
+}
+
+static bool apply_rope_coefficients(float* head, uint32_t head_dim,
+                                    RudyLFM3AttentionKind kind,
+                                    const float co[64], const float si[64]) {
+    const uint32_t half = head_dim / 2u;
+    const uint32_t pairs =
+        kind == RUDY_LFM3_ATTENTION_GLOBAL ? half / 2u : half;
+    for (uint32_t i = 0; i < pairs; ++i) {
+        const float left = head[i], right = head[i + half];
+        head[i] = left * co[i] - right * si[i];
+        head[i + half] = left * si[i] + right * co[i];
+        if (!isfinite(head[i]) || !isfinite(head[i + half])) return false;
+    }
+    return true;
+}
+
 bool rudy_lfm3_attention_step(RudyLFM3AttentionState* state,
                              const float* q, const float* k, const float* v,
                              const float* raw_head_gate,
@@ -136,12 +171,18 @@ bool rudy_lfm3_attention_step(RudyLFM3AttentionState* state,
     float next_out[16u * 128u];
     memcpy(qrot, q, qelems * sizeof(float));
     memcpy(krot, k, kele * sizeof(float));
+    float rope_co[64], rope_si[64];
+    if (!prepare_rope_coefficients(c->head_dim, absolute_position,
+                                   c->rope_theta, c->kind, rope_co, rope_si))
+        return false;
     for (uint32_t h = 0; h < c->query_heads; ++h)
-        if (!rudy_lfm3_attention_apply_rope(qrot + (size_t)h * c->head_dim,
-                c->head_dim, absolute_position, c->rope_theta, c->kind)) return false;
+        if (!apply_rope_coefficients(qrot + (size_t)h * c->head_dim,
+                                     c->head_dim, c->kind, rope_co, rope_si))
+            return false;
     for (uint32_t h = 0; h < c->kv_heads; ++h)
-        if (!rudy_lfm3_attention_apply_rope(krot + (size_t)h * c->head_dim,
-                c->head_dim, absolute_position, c->rope_theta, c->kind)) return false;
+        if (!apply_rope_coefficients(krot + (size_t)h * c->head_dim,
+                                     c->head_dim, c->kind, rope_co, rope_si))
+            return false;
 
     const size_t past = state->cached_tokens;
     /* existing cache is at most capacity-1: in SWA, oldest slot gets evicted

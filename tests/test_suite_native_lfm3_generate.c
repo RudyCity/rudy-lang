@@ -42,7 +42,7 @@ static void test_lfm3_first_party_token_id_generation(void) {
     float scores[4]={12345.f,12345.f,12345.f,12345.f};
     size_t count=999;
     assert(!rudy_lfm3_generate_greedy_ids(
-                session,prompt,1,33,false,ids,scores,4,&count));
+                session,prompt,1,RUDY_LFM3_GREEDY_GENERATION_MAX_TOKENS+1u,false,ids,scores,4,&count));
     assert(!rudy_lfm3_generate_greedy_ids(
                 session,prompt,1,1,false,ids,scores,0,&count));
     assert(count==999 && ids[0]==UINT64_MAX &&

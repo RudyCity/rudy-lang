@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define RUDY_LFM3_GREEDY_GENERATION_MAX_TOKENS 32u
+#define RUDY_LFM3_GREEDY_GENERATION_MAX_TOKENS 1024u
 
 /* First-party bounded raw-token greedy decoding (R8-E2).
  * The caller initializes a fresh per-request session with enough GLOBAL

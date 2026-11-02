@@ -48,6 +48,11 @@ static void test_lfm3_real_24_layer_one_token(void) {
     /* Budget denial must not leave live state or allocate an unbounded KV cache. */
     assert(!rudy_lfm3_forward_session_init(session, model, 2, 1024));
     assert(session->magic == 0 && session->conv_state == NULL);
+    /* Full 256K metadata must not trigger a multi-GiB allocation when the
+     * tenant admission budget is only 8MiB. Reject before cache allocation. */
+    assert(!rudy_lfm3_forward_session_init(
+        session,model,RUDY_LFM3_CONTEXT_LENGTH,8u*1024u*1024u));
+    assert(session->magic == 0 && session->conv_state == NULL);
     assert(rudy_lfm3_forward_session_init(
         session, model, 2, 8u * 1024u * 1024u));
     assert(session->next_token == 0);
@@ -363,10 +368,105 @@ static void test_lfm3_three_token_gguf_numpy_oracle(void) {
     free(session);free(model);
 }
 
+
+/* F1-lite: real GGUF prefill may discard intermediate final normalization
+ * only when 13 ShortConv histories + 11 attention caches are exactly equal. */
+static void test_lfm3_prefill_state_and_rollback(void) {
+    printf("[RUN ] F1 lightweight prefill causal/cache/rollback parity\n");
+    const char* file = real_lfm3_model_path();
+    if (access(file, 0) != 0) {
+        assert(!getenv("LFM3_REAL_GGUF_REQUIRED"));
+        printf("[SKIP] model missing\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor* model = calloc(1, sizeof(*model));
+    RudyLFM3ForwardSession* old = calloc(1, sizeof(*old));
+    RudyLFM3ForwardSession* lite = calloc(1, sizeof(*lite));
+    assert(model && old && lite);
+    rudy_lfm3_descriptor_init(model);
+    assert(rudy_lfm3_descriptor_load(file, model));
+    assert(rudy_lfm3_forward_session_init(old, model, 4u, 8u*1024u*1024u));
+    assert(rudy_lfm3_forward_session_init(lite, model, 4u, 8u*1024u*1024u));
+
+    /* First token is truly causal, so the next token must see same
+     * weight-dependent conv state and every KV slot. */
+    float old_last[2048], old_final[2048], new_last[2048], new_final[2048];
+    assert(!rudy_lfm3_forward_token_prefill(lite, 128000u));
+    assert(lite->next_token == 0);
+    assert(rudy_lfm3_forward_token(old, 0u, old_last, old_final, NULL));
+    assert(rudy_lfm3_forward_token_prefill(lite, 0u));
+    assert(lite->next_token == old->next_token);
+    assert(memcmp(old->conv_state, lite->conv_state, sizeof(*old->conv_state)) == 0);
+    for (uint32_t layer=0; layer<RUDY_LFM3_LAYER_COUNT; ++layer) {
+        if (!rudy_lfm3_is_attn_layer(layer)) continue;
+        const RudyLFM3AttentionState* a = &old->attention_states[layer];
+        const RudyLFM3AttentionState* b = &lite->attention_states[layer];
+        assert(a->cached_tokens == b->cached_tokens);
+        assert(a->next_position == b->next_position);
+        assert(memcmp(a->key_cache, b->key_cache, 512u*sizeof(float)) == 0);
+        assert(memcmp(a->value_cache, b->value_cache, 512u*sizeof(float)) == 0);
+    }
+
+    /* Malformed last-layer view must reject and roll back all earlier
+     * ShortConv/GQA/SWA updates, preserving previous committed token. */
+    RudyLFM3ShortConvState* save = malloc(sizeof(*save));
+    assert(save);
+    memcpy(save, lite->conv_state, sizeof(*save));
+    const bool valid = model->layers[23].conv.ffn_down.is_valid;
+    assert(valid);
+    model->layers[23].conv.ffn_down.is_valid = false;
+    assert(!rudy_lfm3_forward_token_prefill(lite, 1u));
+    model->layers[23].conv.ffn_down.is_valid = valid;
+    assert(lite->next_token == 1u);
+    assert(memcmp(lite->conv_state, save, sizeof(*save)) == 0);
+    for (uint32_t layer=0; layer<RUDY_LFM3_LAYER_COUNT; ++layer) {
+        if (rudy_lfm3_is_attn_layer(layer))
+            assert(lite->attention_states[layer].next_position == 1u);
+    }
+    free(save);
+    assert(rudy_lfm3_forward_token(old, 1u, old_last, old_final, NULL));
+    assert(rudy_lfm3_forward_token(lite, 1u, new_last, new_final, NULL));
+    assert(memcmp(old_last, new_last, sizeof(old_last)) == 0);
+    assert(memcmp(old_final, new_final, sizeof(old_final)) == 0);
+    assert(memcmp(old->conv_state, lite->conv_state, sizeof(*old->conv_state)) == 0);
+
+    float old_logit = 0.0f, new_logit = 0.0f;
+    assert(rudy_native_compute_logit(&model->base, old_final, 0u, &old_logit));
+    assert(rudy_native_compute_logit(&model->base, new_final, 0u, &new_logit));
+    assert(old_logit == new_logit);
+    rudy_lfm3_forward_session_free(old);
+    rudy_lfm3_forward_session_free(lite);
+    rudy_lfm3_descriptor_free(model);
+    free(old); free(lite); free(model);
+    printf("[PASS] lightweight prompt prefill exact 13 conv/11 KV state and logits\n");
+}
+
+
+static void test_lfm3_high_context_cache_admission(void) {
+    printf("[RUN ] LFM3 256K context cache memory budget estimator\n");
+    size_t low=0, medium=0, high=0, sentinel=9876u;
+    assert(!rudy_lfm3_forward_required_cache_bytes(0u,&sentinel));
+    assert(sentinel==9876u);
+    assert(!rudy_lfm3_forward_required_cache_bytes(
+        RUDY_LFM3_CONTEXT_LENGTH+1u,&sentinel));
+    assert(sentinel==9876u);
+    assert(!rudy_lfm3_forward_required_cache_bytes(64u,NULL));
+    assert(rudy_lfm3_forward_required_cache_bytes(64u,&low));
+    assert(rudy_lfm3_forward_required_cache_bytes(32768u,&medium));
+    assert(rudy_lfm3_forward_required_cache_bytes(
+        RUDY_LFM3_CONTEXT_LENGTH,&high));
+    assert(low<medium && medium<high);
+    assert(high > (size_t)6u*1024u*1024u*1024u);
+    printf("[PASS] KV admission 64=%zu bytes, 32K=%zu bytes, 256K=%zu bytes (about %.3f GiB)\n",
+            low,medium,high,(double)high/(1024.0*1024.0*1024.0));
+}
+
 void testNativeLFM3ForwardSuite(void) {
     printf("\n=== Native LFM3 R8-D3 24-Layer Forward Suite ===\n");
+    test_lfm3_high_context_cache_admission();
     test_lfm3_real_24_layer_one_token();
     test_lfm3_two_token_independent_full_model_oracle();
     test_lfm3_three_token_gguf_numpy_oracle();
+    test_lfm3_prefill_state_and_rollback();
     printf("=== Native LFM3 R8-D3 Forward Suite: PASS ===\n\n");
 }

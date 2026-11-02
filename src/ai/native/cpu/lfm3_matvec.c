@@ -9,6 +9,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <process.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
 #endif
 
 #define RUDY_LFM3_MATVEC_MAX_WORKERS 8u
@@ -40,6 +43,11 @@ static unsigned __stdcall lfm3_matvec_worker(void* arg) {
     execute_matvec_task((RudyLFM3MatvecTask*)arg);
     return 0u;
 }
+#else
+static void* lfm3_matvec_worker(void* arg) {
+    execute_matvec_task((RudyLFM3MatvecTask*)arg);
+    return NULL;
+}
 #endif
 
 bool rudy_lfm3_matvec_f32_checked(const RudyNativeTensorView* weight,
@@ -57,9 +65,6 @@ bool rudy_lfm3_matvec_f32_checked(const RudyNativeTensorView* weight,
     for (size_t j = 0; j < columns; ++j)
         if (!isfinite(input[j])) return false;
 
-#ifndef _WIN32
-    workers = 1u;
-#endif
     if (workers > rows) workers = (uint32_t)rows;
     float* temp = (float*)malloc(rows * sizeof(float));
     if (!temp) return false;
@@ -101,7 +106,22 @@ bool rudy_lfm3_matvec_f32_checked(const RudyNativeTensorView* weight,
         return false;
     }
 #else
-    execute_matvec_task(&task[0]);
+    pthread_t threads[RUDY_LFM3_MATVEC_MAX_WORKERS-1u];
+    uint32_t started = 0;
+    bool created = true;
+    for (uint32_t i = 1; i < workers; ++i) {
+        if (pthread_create(&threads[started], NULL, lfm3_matvec_worker,
+                           &task[i]) != 0) { created = false; break; }
+        ++started;
+    }
+    if (created) execute_matvec_task(&task[0]);
+    bool joined = true;
+    for (uint32_t i = 0; i < started; ++i)
+        if (pthread_join(threads[i], NULL) != 0) joined = false;
+    if (!created || !joined) {
+        free(temp);
+        return false;
+    }
 #endif
     for (uint32_t i = 0; i < workers; ++i) {
         if (!task[i].ok) { free(temp); return false; }
@@ -125,7 +145,8 @@ static uint32_t choose_matvec_workers(void) {
     const DWORD cores = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     return cores >= 4u ? 4u : (cores >= 2u ? 2u : 1u);
 #else
-    return 1u;
+    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    return cores >= 4 ? 4u : (cores >= 2 ? 2u : 1u);
 #endif
 }
 

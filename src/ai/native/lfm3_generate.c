@@ -3,6 +3,37 @@
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include <time.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+/* Profiling-only monotonic timer, disabled in production unless requested. */
+static double lfm3_perf_clock(void) {
+#ifdef _WIN32
+    LARGE_INTEGER count, freq;
+    if (!QueryPerformanceCounter(&count) || !QueryPerformanceFrequency(&freq) ||
+        freq.QuadPart <= 0) return 0.0;
+    return (double)count.QuadPart / (double)freq.QuadPart;
+#elif defined(CLOCK_MONOTONIC)
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t) != 0) return 0.0;
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+#else
+    struct timespec t;
+    if (timespec_get(&t, TIME_UTC) != TIME_UTC) return 0.0;
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+#endif
+}
+
+static bool lfm3_perf_enabled(void) {
+    const char* flag = getenv("RUDY_LFM3_PROFILE_PHASES");
+    return flag && strcmp(flag, "1") == 0;
+}
 
 bool rudy_lfm3_generate_greedy_ids(RudyLFM3ForwardSession* session,
                                    const uint64_t* prompt_tokens,
@@ -31,29 +62,49 @@ bool rudy_lfm3_generate_greedy_ids(RudyLFM3ForwardSession* session,
     float normed[RUDY_LFM3_EMBEDDING_DIM];
     size_t produced = 0;
     const RudyLFM3ModelDescriptor* model = session->model;
+    const bool perf = lfm3_perf_enabled();
+    double prefill_start = perf ? lfm3_perf_clock() : 0.0;
+    double prefill_ms = 0.0, sample_ms = 0.0, decode_ms = 0.0;
 
+    /* Preserve causal state for every token; only the last needs logits.
+     * An explicit legacy switch allows controlled numerical/perf A/B runs. */
+    const char* legacy = getenv("RUDY_LFM3_PREFILL_LEGACY");
+    const bool light = !(legacy && strcmp(legacy, "1") == 0);
     for (size_t i = 0; i < prompt_count; ++i) {
-        if (!rudy_lfm3_forward_token(session, prompt_tokens[i],
-                                    last_hidden, normed, NULL))
-            goto fail;
+        const bool full = !light || i + 1u == prompt_count;
+        const bool ok = full
+            ? rudy_lfm3_forward_token(session, prompt_tokens[i],
+                                      last_hidden, normed, NULL)
+            : rudy_lfm3_forward_token_prefill(session, prompt_tokens[i]);
+        if (!ok) goto fail;
     }
+    if (perf) prefill_ms = 1000.0 * (lfm3_perf_clock() - prefill_start);
     for (uint32_t t = 0; t < max_new_tokens; ++t) {
         uint64_t token_id = 0;
         float score = 0.0f;
+        double start_phase = perf ? lfm3_perf_clock() : 0.0;
         if (!rudy_lfm3_greedy_top1(model, normed, &token_id, &score) ||
             !isfinite(score)) goto fail;
+        if (perf) sample_ms += 1000.0 * (lfm3_perf_clock() - start_phase);
         next_ids[produced] = token_id;
         logits[produced] = score;
         produced++;
+        start_phase = perf ? lfm3_perf_clock() : 0.0;
         if (!rudy_lfm3_forward_token(session, token_id,
                                     last_hidden, normed, NULL))
             goto fail;
+        if (perf) decode_ms += 1000.0 * (lfm3_perf_clock() - start_phase);
         if (stop_on_eos && (int64_t)token_id == model->eos_token_id) break;
     }
     memcpy(output_token_ids, next_ids, produced * sizeof(uint64_t));
     if (output_logits)
         memcpy(output_logits, logits, produced * sizeof(float));
     *out_generated_count = produced;
+    if (perf) {
+        printf("[LFM3_PROFILE_V1] section=generation prompt_tokens=%zu generated_tokens=%zu prefill_ms=%.3f sample_ms=%.3f decode_ms=%.3f\n",
+               prompt_count, produced, prefill_ms, sample_ms, decode_ms);
+        fflush(stdout);
+    }
     return true;
 
 fail:
