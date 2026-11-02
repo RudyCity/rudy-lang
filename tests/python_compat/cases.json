@@ -1925,5 +1925,162 @@
     "grammar_rules": [
       "comparison"
     ]
+  },
+  {
+    "id": "m5_iterator_list_mutation",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "a=[1,2]; it=iter(a); print(next(it)); a.append(3); print(list(it))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_iterator_default_exhaustion",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "it=iter([]); print(next(it, 'end'), next(it, 'done'))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_iterator_independent",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "a=[1,2]; i=iter(a); j=iter(a); print(next(i),next(i),next(j))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_iterator_none",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "it=iter([None,3]); print(next(it),next(it))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_iterator_dict_keys",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(sorted(list(iter({2:'b',1:'a'}))))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_iterator_unicode",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(list(iter('éß')))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_zip_eager_consumption_guard",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "a=[1,2]; z=zip(a,[3,4,5]); a.append(6); print(list(z))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_zip_uneven",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(list(zip([1,2,3],[4])))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_zip_empty",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(list(zip()), next(zip(), 'done'))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_enumerate_empty",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(list(enumerate([])), next(enumerate([]), 'done'))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_enumerate_unicode",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "print(list(enumerate('éß',10)))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_zip_generator_none",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "def g():\n    yield None\n    yield 2\nprint(list(zip(g(),[3,4])))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_stop_default",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "i=iter([2]); print(next(i),next(i,'done'))",
+    "grammar_rules": [
+      "atom_expr",
+      "call"
+    ]
+  },
+  {
+    "id": "m5_for_zip_legacy",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "for a,b in zip([1,2],[3,4]):\n    print(a,b)",
+    "grammar_rules": [
+      "for_stmt"
+    ]
+  },
+  {
+    "id": "m5_for_iterator_legacy",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "for i in iter([1,2]):\n    print(i)",
+    "grammar_rules": [
+      "for_stmt"
+    ]
+  },
+  {
+    "id": "m5_for_enumerate_legacy",
+    "category": "iteration",
+    "mode": "positive",
+    "source": "for i,v in enumerate([10,20]):\n    print(i,v)",
+    "grammar_rules": [
+      "for_stmt"
+    ]
   }
 ]

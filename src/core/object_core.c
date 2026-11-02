@@ -958,6 +958,16 @@ ObjModule* newModule(ObjString* name) {
     return module;
 }
 
+ObjIterator* newIterator(RudyIteratorKind kind) {
+    ObjIterator* it = ALLOCATE_OBJ(ObjIterator, OBJ_ITERATOR);
+    it->kind = kind;
+    initValueArray(&it->sources);
+    it->cursor = 0;
+    it->ordinal = 0;
+    it->completed = false;
+    return it;
+}
+
 ObjGenerator* newGenerator(ObjClosure* closure) {
     ObjGenerator* gen = ALLOCATE_OBJ(ObjGenerator, OBJ_GENERATOR);
     gen->closure = closure;

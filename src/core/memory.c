@@ -412,6 +412,11 @@ static void blackenObject(Obj* object) {
             if (lc->model != NULL) markObject((Obj*)lc->model);
             break;
         }
+        case OBJ_ITERATOR: {
+            ObjIterator* it = (ObjIterator*)object;
+            markArray(&it->sources);
+            break;
+        }
         case OBJ_GENERATOR: {
             ObjGenerator* gen = (ObjGenerator*)object;
             markObject((Obj*)gen->closure);
@@ -879,6 +884,12 @@ static void freeObject(Obj* object) {
             FREE(ObjTensor, object);
             break;
         }
+        case OBJ_ITERATOR: {
+            ObjIterator* it = (ObjIterator*)object;
+            freeValueArray(&it->sources);
+            FREE(ObjIterator, object);
+            break;
+        }
         case OBJ_GENERATOR: {
             ObjGenerator* gen = (ObjGenerator*)object;
             if (gen->frameSlots) {
@@ -1153,7 +1164,7 @@ void freeObjects(void) {
         int prevType = (int)object->type;
         void* prevPtr = (void*)object;
         freeObject(object);
-        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_BIGINT)) {
+        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_ITERATOR)) {
             printf("CORRUPTED immediately after freeing obj %p (type %d)! next=%p (type %d)\n",
                    prevPtr, prevType, (void*)next, (int)next->type);
             fflush(stdout);
@@ -1178,7 +1189,7 @@ void validateObjects(const char* label) {
     Obj* o = vm.objects;
     int count = 0;
     while (o) {
-        if ((int)o->type < 0 || (int)o->type > (int)OBJ_BIGINT) {
+        if ((int)o->type < 0 || (int)o->type > (int)OBJ_ITERATOR) {
             printf("HEAP CORRUPTED at [%s]! obj=%p idx=%d type=%d next=%p\n",
                    label, (void*)o, count, (int)o->type, (void*)o->next);
             fflush(stdout);

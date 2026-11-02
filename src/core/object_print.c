@@ -292,6 +292,13 @@ void printObject(Value value) {
             }
             break;
         }
+        case OBJ_ITERATOR: {
+            ObjIterator* it = AS_ITERATOR(value);
+            const char* name = it->kind == RUDY_ITER_ENUMERATE ? "enumerate" :
+                               it->kind == RUDY_ITER_ZIP ? "zip" : "iterator";
+            printf("<%s object at %p>", name, (void*)it);
+            break;
+        }
         case OBJ_GENERATOR: {
             ObjGenerator* gen = AS_GENERATOR(value);
             printf("<generator object %s at %p>", gen->closure->function->name ? objStringChars(gen->closure->function->name) : "gen", (void*)gen);
@@ -736,6 +743,14 @@ char* objectToStringAlloc(Value value) {
         case OBJ_TENSOR: {
             /* KI-4 (P2-11): str() must agree with print() - same renderer. */
             return tensorToStringAlloc(AS_TENSOR(value));
+        }
+        case OBJ_ITERATOR: {
+            ObjIterator* it = AS_ITERATOR(value);
+            const char* name = it->kind == RUDY_ITER_ENUMERATE ? "enumerate" :
+                               it->kind == RUDY_ITER_ZIP ? "zip" : "iterator";
+            char* buffer = (char*)malloc(128);
+            if (buffer) snprintf(buffer, 128, "<%s object at %p>", name, (void*)it);
+            return buffer;
         }
         case OBJ_GENERATOR: {
             ObjGenerator* gen = AS_GENERATOR(value);

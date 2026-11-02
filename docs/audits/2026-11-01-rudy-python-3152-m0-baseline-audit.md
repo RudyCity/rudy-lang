@@ -1,15 +1,15 @@
 # M0 Audit — CPython 3.15.2 versus Rudy Native
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Decision:** M6-B OBJECT IDENTITY OPERATORS COMPLETED / G0 NO-GO (Full conformance not certified; 11 active semantic fixture gaps remain).
+**Decision:** M5-A NATIVE LAZY ITERATORS PARTIALLY COMPLETED / G0 NO-GO (Full conformance not certified; 7 active semantic fixture gaps remain).
 
 - **Oracle Binary:** CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`
 - **Oracle Binary SHA256:** `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd`
 - **Oracle Pinned Archive SHA256:** `d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62`
 - **Rudy Native Binary:** `G:\project\rudy-lang\build\Release\rudy.exe`
-- **Differential Cases Executed:** 195 (191 previous + 4 M6-B identity fixtures)
-  - **PASS:** 184 (improved from 179)
-  - **FAIL:** 11 (reduced from 12)
+- **Differential Cases Executed:** 211 (195 previous + 16 M5-A iterator fixtures)
+  - **PASS:** 204 (improved from 184)
+  - **FAIL:** 7 (reduced from 11)
   - **UNSUPPORTED:** 0
   - **TIMEOUT:** 0
   - **SKIPPED:** 0
@@ -80,7 +80,7 @@ Every inventory entry is UNVERIFIED until individually verified by differential 
 
 ## Next Batch Recommendation
 
-Since G0 certification is NO-GO (11 discrepancies remaining), full Python conformance must NOT be claimed.
+Since G0 certification is NO-GO (7 discrepancies remaining), full Python conformance must NOT be claimed.
 Next prioritized work:
 1. **M3 Unicode Codepoint Model:** Implement UTF-8 codepoint indexing and slicing in string object methods, unicode identifiers in the lexer, and unicode escape sequences.
 
@@ -142,3 +142,12 @@ Next prioritized work:
 - Unboxed numeric PyObject allocation identity not reproduced: integer identity value-equivalent approximation, floating values not guaranteed. Full JIT, serialized bytecode ABI and 225-suite regression not certified.
 - 11 remaining P1 fixture mismatches; full Python 3.15.2 G0 remains NO-GO.
 - Evidence docs/audits/python-compat-m6b-direct-check.json.
+
+## M5-A Native Iterator Runtime — 2026-11-02
+
+- GC-traced native ObjIterator with supported collection/enumerate/zip modes, retained source references and cursor; direct iter/next/list consuming iterators now lazy.
+- New native iterator types expose enumerate/zip names in type() reflection; Python StopIteration/default and unicode string iteration verified.
+- Legacy compiler for-loops still materialize finite iterator input through OP_ITER for backward compatibility; **not streaming for loops**. Infinite streams and large iterables therefore remain a correctness/performance gap.
+- Windows Release build exit 0; pinned CPython 3.15.2 differential 211 cases **204 PASS / 7 FAIL**, 0 skipped/timeout/unsupported; unittest **78/78 PASS**, Modern Expressions PASS.
+- 16 new edge differential fixtures and 4 historic iterator cases PASS. 7 remaining P1 mismatches plus unverified grammar/stdlib/JIT/GC stress. Full CPython compatibility G0 NO-GO.
+- Evidence docs/audits/python-compat-m5a-direct-check.json.

@@ -50,7 +50,8 @@ typedef enum {
     OBJ_PROPERTY,
     OBJ_REGEX_MATCH,
     OBJ_ARG_PARSER,
-    OBJ_BIGINT
+    OBJ_BIGINT,
+    OBJ_ITERATOR
 } ObjType;
 
 typedef struct ObjBigInt ObjBigInt;
@@ -331,6 +332,24 @@ typedef struct {
     bool isCompleted;
 } ObjGenerator;
 
+/* Native lazy iterator: GC owns the underlying source references.
+ * COLLECTION tracks its own cursor; ENUMERATE and ZIP wrap child iterators.
+ * Never infer exhaustion from None, which is a legal yielded value. */
+typedef enum {
+    RUDY_ITER_COLLECTION,
+    RUDY_ITER_ENUMERATE,
+    RUDY_ITER_ZIP
+} RudyIteratorKind;
+
+typedef struct {
+    Obj obj;
+    RudyIteratorKind kind;
+    ValueArray sources;
+    int64_t cursor;
+    int64_t ordinal;
+    bool completed;
+} ObjIterator;
+
 typedef struct {
     Obj obj;
     void* handle;
@@ -398,6 +417,7 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_MODULE(value)         isObjType(value, OBJ_MODULE)
 #define IS_TENSOR(value)         isObjType(value, OBJ_TENSOR)
 #define IS_GENERATOR(value)      isObjType(value, OBJ_GENERATOR)
+#define IS_ITERATOR(value)       isObjType(value, OBJ_ITERATOR)
 #define IS_FFI_LIB(value)        isObjType(value, OBJ_FFI_LIB)
 #define IS_FFI_FUNC(value)       isObjType(value, OBJ_FFI_FUNC)
 #define IS_SQLITE_DB(value)      isObjType(value, OBJ_SQLITE_DB)
@@ -439,6 +459,7 @@ static inline char* objStringChars(ObjString* string) {
 #define AS_MODULE(value)         ((ObjModule*)AS_OBJ(value))
 #define AS_TENSOR(value)         ((ObjTensor*)AS_OBJ(value))
 #define AS_GENERATOR(value)      ((ObjGenerator*)AS_OBJ(value))
+#define AS_ITERATOR(value)       ((ObjIterator*)AS_OBJ(value))
 #define AS_FFI_LIB(value)        ((ObjFfiLib*)AS_OBJ(value))
 #define AS_FFI_FUNC(value)       ((ObjFfiFunc*)AS_OBJ(value))
 #define AS_SQLITE_DB(value)      ((ObjSqliteDb*)AS_OBJ(value))
@@ -594,6 +615,7 @@ double tensorNorm(ObjTensor* a, double p);
 
 // Generator & FFI Objects
 ObjGenerator* newGenerator(ObjClosure* closure);
+ObjIterator* newIterator(RudyIteratorKind kind);
 ObjFfiLib* newFfiLib(void* handle, const char* path);
 ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, ObjList* argTypes);
 

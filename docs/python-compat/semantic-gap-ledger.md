@@ -1,14 +1,14 @@
-# Rudy Native versus CPython 3.15.2 — M0/M6-B Python Identity Discrepancy Ledger
+# Rudy Native versus CPython 3.15.2 — M0/M5-A Native Lazy Iteration Discrepancy Ledger
 
-**Status: OPEN / M6-B OBJECT IDENTITY BATCH COMPLETED; full compatibility NOT certified (G0 NO-GO).**
-**Test Execution:** 195 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
-- **PASS:** 184
-- **FAIL:** 11
+**Status: OPEN / M5-A NATIVE LAZY ITERATORS PARTIALLY COMPLETED; full compatibility NOT certified (G0 NO-GO).**
+**Test Execution:** 211 cases executed across official CPython 3.15.2 and Rudy native (`build/Release/rudy.exe`).
+- **PASS:** 204
+- **FAIL:** 7
 - **UNSUPPORTED:** 0
 - **TIMEOUT:** 0
 - **SKIPPED:** 0
 
-**Deficit Triage:** 0 P0, 11 P1, 0 P2 known fixture failures (11 total active gaps).
+**Deficit Triage:** 0 P0, 7 P1, 0 P2 known fixture failures (7 total active gaps).
 
 ## Remediated Discrepancies (Milestones M1, M2-A, M2-B, and M3-A)
 
@@ -59,7 +59,7 @@ P0 discrepancies directly violate fundamental Python language invariants (arbitr
 | Case ID | Category | CPython 3.15.2 | Rudy Native | Target Milestone | Description / Cause |
 |---|---|---|---|---|---|
 
-## P1 Discrepancies — Major Standard Semantics (11 Remaining)
+## P1 Discrepancies — Major Standard Semantics (7 Remaining)
 
 P1 discrepancies involve missing builtin types, lazy iterator protocols, object model dunders, set operators, and Python 3.15 additions.
 
@@ -67,10 +67,6 @@ P1 discrepancies involve missing builtin types, lazy iterator protocols, object 
 |---|---|---|---|---|---|
 | `grammar_lambda_multi_args` | grammar | `6` | `SyntaxError (65)` | M4 (Lambda Default Arguments) | Multiple default params in lambda |
 | `grammar_type_alias_stmt` | grammar | `MyInt` | `RuntimeError (70)` | M4 (PEP 695 Type Alias) | `type X = ...` statement parsing |
-| `enumerate_type` | iteration | `enumerate` | `list` | M5 (Lazy Iterator Objects) | Eagerly realized to list |
-| `zip_type` | iteration | `zip` | `list` | M5 (Lazy Iterator Objects) | Eagerly realized to list |
-| `iterator_iter_next` | iteration | `10 20` | `UNKNOWN_FAILURE (70)` | M5 (Iterator Protocol iter/next) | Missing `iter()`/`next()` builtins |
-| `iterator_stop_iteration` | iteration | `exhausted` | `UNKNOWN_FAILURE (70)` | M5 (StopIteration Exception) | `StopIteration` not catching generator end |
 | `iterator_map_filter` | iteration | `[4, 6]` | `SyntaxError (70)` | M5 (map/filter Builtins) | Builtin callable iteration |
 | `datamodel_mro_inheritance` | datamodel | `['B', 'A']` | `AttributeError (70)` | M8 (C3 MRO `__mro__`) | Class method resolution order |
 | `python_315_frozendict` | python_315 | `frozendict` | `NameError (70)` | M9 (PEP 814 frozendict) | Missing immutable dict type |
@@ -155,3 +151,14 @@ A PASS in this fixture suite is NOT a general compatibility certificate. G0 deci
 - Limitation: Rudy currently represents most ints/floats as unboxed Value numbers, so exact CPython PyObject allocation identity for non-singleton numeric objects is **NOT** guaranteed. Current integer identity uses value equality as a documented approximation; floats default non-identical. Boxed numeric identity or materialized object handles required before certification.
 - Existing Ruby/Rudy .rdy identity behavior for values may change to reference identity; regression smoke exercised, full native 225-suite and JIT specialization unverified. Full G0 NO-GO.
 - Evidence docs/audits/python-compat-m6b-direct-check.json. Remaining 11 fixture mismatches: grammar, iterators, class MRO, and Python 3.15 feature deltas.
+
+## M5-A Native Lazy Iterator Checkpoint — 2026-11-02
+
+- Implemented GC-traced ObjIterator native runtime object with collection, enumerate, and zip modes. Iterator holds source references and explicit cursor; no eager materialization for direct iter()/next()/list(iterator).
+- Reworked builtins iter(), next(), enumerate(), zip() for supported collections, generator-backed zip, StopIteration and default argument. Items may legitimately be None; exhaustion uses a separate boolean state.
+- 16 newly added fixtures cover independent cursors, mutable list iteration, unicode character iteration, zip uneven/empty, enumerate start, StopIteration default and existing legacy for-loop compatibility.
+- The old for/yield-from compiler still lowers to indexed length/getitem. Its OP_ITER path temporarily materializes ObjIterator into a list to preserve finite-loop compatibility. M5-B MUST implement streaming loop lowering before full laziness claims. This can consume memory or hang on infinite iterables.
+- Windows Release rudy build PASS; pinned CPython 3.15.2 strict differential **204 PASS / 7 FAIL** of **211 cases** (no skipped, timeout, unsupported). 4 previously failing iterator fixtures now PASS; all 16 added fixtures PASS; Python compatibility unittest **78/78 PASS**, Modern Expressions PASS, git diff check PASS.
+- Remaining 7 P1 fixture mismatches: grammar_lambda_multi_args, grammar_type_alias_stmt, iterator_map_filter, datamodel_mro_inheritance, python_315_frozendict, python_315_sentinel, python_315_lazy_import_syntax.
+- Missing/uncertified: lazy map/filter; typed iterator protocol on user classes; full iterator invalidation semantics, zip(strict=True), itertools; GC stress; full native 225-suite, JIT and cross-OS parity; comprehensive grammar/stdlib coverage. Full G0 NO-GO.
+- Evidence docs/audits/python-compat-m5a-direct-check.json. No Python bridge used by passing cases.

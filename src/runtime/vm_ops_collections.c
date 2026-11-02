@@ -816,6 +816,17 @@ bool vmExecuteIn(void) {
 
 bool vmExecuteIter(void) {
     Value v = peek(0);
+    if (IS_ITERATOR(v)) {
+        /* Existing for/yield-from compiler lowers iteration to indexed
+         * len/getitem access. Preserve finite for-loop compatibility while
+         * retaining true lazy semantics for iter()/next()/list(iter).
+         * Full streaming for-loop bytecode is tracked separately as M5-B. */
+        Value materialized = builtinList(1, &v);
+        if (vm.exceptionRaised) return false;
+        pop();
+        push(materialized);
+        return true;
+    }
     if (IS_INSTANCE(v)) {
         Value it = NONE_VAL;
         if (vmInvokeDunder0(v, "__iter__", &it)) {

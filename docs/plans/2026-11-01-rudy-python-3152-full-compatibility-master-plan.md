@@ -433,3 +433,10 @@ Next batch after G0 review: M2 arbitrary precision integers (BigInt heap path), 
 - Windows Release build PASS, CPython native differential **184 PASS / 11 FAIL** of 195, Python compatibility unittest 77/77 PASS, Modern Expressions PASS.
 - Exact CPython allocation identity for unboxed numeric values is still unsupported and not certified, despite the current mutable-object identity fixtures passing.
 - Remaining 11 P1 gaps in current manifest center on grammar, iterators, class MRO and Python 3.15 delta. Full G0 NO-GO.
+
+## M5-A native lazy iterators checkpoint — 2026-11-02
+
+- Added GC-marked ObjIterator with lazy collection/enumerate/zip modes; corrected iter/next/StopIteration/default/Unicode and partial generator support.
+- Native CPython3.15.2 differential **204 PASS / 7 FAIL of 211**, 16 new edge fixtures all PASS; Python compat unittest 78/78 PASS; Windows Release build and Modern Expressions PASS.
+- Strict limitation: existing compiler for/yield-from uses indexed len/getitem, so OP_ITER temporarily materializes an iterator into a list for finite loop compatibility. M5-B streaming compiler needed for truly lazy for-loops and infinite streams.
+- Next: M5-B streaming loop iterator lowering; M5-C lazy map/filter and user iterator protocol; M4 multi-param lambda/type-alias; M8 class MRO; M9 3.15 changes. Full gate G0 NO-GO.

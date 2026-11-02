@@ -170,6 +170,12 @@ static Value builtinType(int argCount, Value* args) {
                 case OBJ_TENSOR:       typeName = "tensor"; break;
                 case OBJ_BYTES:        typeName = "bytes"; break;
                 case OBJ_BYTEARRAY:    typeName = "bytearray"; break;
+                case OBJ_ITERATOR: {
+                    ObjIterator* it = AS_ITERATOR(val);
+                    typeName = it->kind == RUDY_ITER_ENUMERATE ? "enumerate" :
+                               it->kind == RUDY_ITER_ZIP ? "zip" : "list_iterator";
+                    break;
+                }
                 default:               typeName = "object"; break;
             }
             break;
@@ -283,18 +289,130 @@ static Value builtinAbs(int argCount, Value* args) {
  * suspended generators. Generator callers keep source GC-protected for the
  * lifetime of iteration. An exhausted generator is distinct from yielded None.
  * Container iteration is snapshot-free; callers must not mutate the source. */
+/* M5: concrete native collection/zip/enumerate iterator state.
+ * It is GC-traced (ObjIterator.sources) and preserves cursor across next().
+ * False denotes exhaustion, NOT a yielded None. */
+static bool nativeIteratorRead(ObjIterator* iterator, Value* out);
+
+static bool nativeIteratorReadValue(Value value, Value* out) {
+    if (IS_ITERATOR(value)) return nativeIteratorRead(AS_ITERATOR(value), out);
+    if (IS_GENERATOR(value)) {
+        ObjGenerator* gen = AS_GENERATOR(value);
+        if (gen->isCompleted) return false;
+        Value callArgs[2] = {value, NONE_VAL};
+        Value item = builtinNext(2, callArgs);
+        if (vm.exceptionRaised || gen->isCompleted) return false;
+        *out = item;
+        return true;
+    }
+    /* User instances implementing __next__ are handled by builtinNext
+       directly until the user-defined iterator protocol is generalized. */
+    return false;
+}
+
+static bool nativeIteratorRead(ObjIterator* iterator, Value* out) {
+    if (iterator->completed) return false;
+    if (iterator->kind == RUDY_ITER_ENUMERATE) {
+        Value item;
+        if (!nativeIteratorReadValue(iterator->sources.values[0], &item)) {
+            iterator->completed = true;
+            return false;
+        }
+        /* The input may be a freshly yielded object, not rooted outside C. */
+        gcProtectTemp(item);
+        ObjTuple* pair = newTuple(2);
+        push(OBJ_VAL(pair));
+        pair->items.values[0] = INT_VAL(iterator->ordinal++);
+        pair->items.values[1] = item;
+        *out = OBJ_VAL(pair);
+        pop();
+        gcPopTemps(1);
+        return true;
+    }
+    if (iterator->kind == RUDY_ITER_ZIP) {
+        int n = iterator->sources.count;
+        if (n == 0) { iterator->completed = true; return false; }
+        ObjTuple* row = newTuple(n);
+        push(OBJ_VAL(row));
+        for (int i = 0; i < n; ++i) {
+            Value value;
+            if (!nativeIteratorReadValue(iterator->sources.values[i], &value)) {
+                iterator->completed = true;
+                pop();
+                return false;
+            }
+            row->items.values[i] = value;
+        }
+        *out = OBJ_VAL(row);
+        pop();
+        return true;
+    }
+    if (iterator->sources.count != 1) {
+        iterator->completed = true; return false;
+    }
+    Value source = iterator->sources.values[0];
+    if (IS_LIST(source)) {
+        ObjList* list = AS_LIST(source);
+        if (iterator->cursor >= list->items.count) goto exhausted;
+        *out = list->items.values[iterator->cursor++];
+        return true;
+    }
+    if (IS_TUPLE(source)) {
+        ObjTuple* tuple = AS_TUPLE(source);
+        if (iterator->cursor >= tuple->items.count) goto exhausted;
+        *out = tuple->items.values[iterator->cursor++];
+        return true;
+    }
+    if (IS_DICT(source)) {
+        ObjDict* dict = AS_DICT(source);
+        while (iterator->cursor < dict->capacity) {
+            int idx = (int)iterator->cursor++;
+            if (dict->entries[idx].isOccupied && !dict->entries[idx].isTombstone) {
+                *out = dict->entries[idx].key;
+                return true;
+            }
+        }
+        goto exhausted;
+    }
+    if (IS_SET(source)) {
+        ObjSet* set = AS_SET(source);
+        while (iterator->cursor < set->capacity) {
+            int idx = (int)iterator->cursor++;
+            if (set->entries[idx].isOccupied && !set->entries[idx].isTombstone) {
+                *out = set->entries[idx].key;
+                return true;
+            }
+        }
+        goto exhausted;
+    }
+    if (IS_STRING(source)) {
+        ObjString* str = AS_STRING(source);
+        int pos = (int)iterator->cursor;
+        if (pos >= str->length) goto exhausted;
+        const char* raw = objStringChars(str);
+        int length = rudyUtf8Span(raw + pos, str->length - pos);
+        *out = OBJ_VAL(copyString(raw + pos, length));
+        iterator->cursor += length;
+        return true;
+    }
+exhausted:
+    iterator->completed = true;
+    return false;
+}
+
 typedef struct {
     Value source;
     int cursor;
 } RudyExpressionIterator;
 
 static bool expressionIterSupported(Value source) {
-    return IS_GENERATOR(source) || IS_LIST(source) || IS_TUPLE(source) ||
-           IS_SET(source) || IS_DICT(source) || IS_STRING(source);
+    return IS_GENERATOR(source) || IS_ITERATOR(source) || IS_LIST(source) ||
+           IS_TUPLE(source) || IS_SET(source) || IS_DICT(source) || IS_STRING(source);
 }
 
 static bool expressionIterNext(RudyExpressionIterator* it, Value* out) {
     Value source = it->source;
+    if (IS_ITERATOR(source)) return nativeIteratorRead(AS_ITERATOR(source), out);
     if (IS_GENERATOR(source)) {
         ObjGenerator* gen = AS_GENERATOR(source);
         if (gen->isCompleted) return false;
@@ -646,7 +764,18 @@ static Value builtinExit(int argCount, Value* args) {
 }
 
 Value builtinNext(int argc, Value* args) {
-    if (argc < 1) { runtimeError("next() requires at least 1 argument."); return NONE_VAL; }
+    if (argc < 1 || argc > 2) {
+        runtimeError("TypeError: next() takes 1 or 2 arguments.");
+        return NONE_VAL;
+    }
+    if (IS_ITERATOR(args[0])) {
+        Value item = NONE_VAL;
+        if (nativeIteratorRead(AS_ITERATOR(args[0]), &item)) return item;
+        if (vm.exceptionRaised) return NONE_VAL;
+        if (argc == 2) return args[1];
+        runtimeError("StopIteration: iterator is exhausted.");
+        return NONE_VAL;
+    }
     if (IS_INSTANCE(args[0])) {
         ObjInstance* inst = AS_INSTANCE(args[0]);
         ObjString* nextName = copyString("__next__", 8);
@@ -726,14 +855,28 @@ Value builtinNext(int argc, Value* args) {
 }
 
 static Value builtinIter(int argc, Value* args) {
-    if (argc < 1) { runtimeError("iter() requires at least 1 argument."); return NONE_VAL; }
+    if (argc != 1) {
+        runtimeError("TypeError: iter() requires exactly 1 argument.");
+        return NONE_VAL;
+    }
     Value v = args[0];
-    if (IS_GENERATOR(v)) return v;
+    if (IS_GENERATOR(v) || IS_ITERATOR(v)) return v;
     if (IS_INSTANCE(v)) {
         Value it = NONE_VAL;
         if (vmInvokeDunder0(v, "__iter__", &it)) return it;
+        if (vm.exceptionRaised) return NONE_VAL;
+        runtimeError("TypeError: object is not iterable.");
+        return NONE_VAL;
     }
-    return v;
+    if (IS_LIST(v) || IS_TUPLE(v) || IS_DICT(v) || IS_SET(v) || IS_STRING(v)) {
+        ObjIterator* it = newIterator(RUDY_ITER_COLLECTION);
+        push(OBJ_VAL(it));
+        writeValueArray(&it->sources, v);
+        pop();
+        return OBJ_VAL(it);
+    }
+    runtimeError("TypeError: object is not iterable.");
+    return NONE_VAL;
 }
 
 Value builtinBytes(int argCount, Value* args) {
@@ -848,6 +991,14 @@ Value builtinList(int argCount, Value* args) {
                 if (source->entries[i].isOccupied && !source->entries[i].isTombstone) {
                     listAppend(list, source->entries[i].key);
                 }
+            }
+        } else if (IS_ITERATOR(v)) {
+            ObjIterator* it = AS_ITERATOR(v);
+            Value item = NONE_VAL;
+            while (nativeIteratorRead(it, &item)) {
+                gcProtectTemp(item);
+                listAppend(list, item);
+                gcPopTemps(1);
             }
         } else if (IS_GENERATOR(v)) {
             ObjGenerator* gen = AS_GENERATOR(v);
@@ -1006,80 +1157,40 @@ static Value builtinSet(int argCount, Value* args) {
 }
 
 static Value builtinEnumerate(int argCount, Value* args) {
-    if (argCount < 1 || argCount > 2 || !expressionIterSupported(args[0]) ||
+    if (argCount < 1 || argCount > 2 ||
         (argCount == 2 && !IS_INT(args[1]))) {
-        runtimeError("enumerate() requires an iterable and optional integer start.");
+        runtimeError("TypeError: enumerate() requires iterable and optional integer start.");
         return NONE_VAL;
     }
-    int64_t ordinal = (argCount == 2) ? AS_INT(args[1]) : 0;
-    RudyExpressionIterator it = {.source = args[0], .cursor = 0};
-    bool rooted = IS_GENERATOR(args[0]) || IS_STRING(args[0]);
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    if (rooted) gcProtectTemp(args[0]);
-    Value item;
-    while (expressionIterNext(&it, &item)) {
-        /* Yielded heap values must stay rooted across pair allocation. */
-        gcProtectTemp(item);
-        ObjList* pair = newList();
-        push(OBJ_VAL(pair));
-        listAppend(pair, INT_VAL(ordinal));
-        listAppend(pair, item);
-        listAppend(res, OBJ_VAL(pair));
-        pop();
-        gcPopTemps(1);
-        ordinal = (int64_t)((uint64_t)ordinal + 1);
-    }
-    if (rooted) gcPopTemps(1);
+    Value source = builtinIter(1, args);
+    if (vm.exceptionRaised) return NONE_VAL;
+    gcProtectTemp(source);
+    ObjIterator* result = newIterator(RUDY_ITER_ENUMERATE);
+    push(OBJ_VAL(result));
+    writeValueArray(&result->sources, source);
+    result->ordinal = argCount == 2 ? AS_INT(args[1]) : 0;
     pop();
-    return OBJ_VAL(res);
+    gcPopTemps(1);
+    return OBJ_VAL(result);
 }
 
 static Value builtinZip(int argCount, Value* args) {
-    if (argCount == 0) return OBJ_VAL(newList());
     if (argCount > 32) {
-        runtimeError("zip() currently supports at most 32 iterables.");
+        runtimeError("TypeError: zip() supports up to 32 iterables.");
         return NONE_VAL;
     }
-    RudyExpressionIterator it[32];
-    int rooted = 0;
-    for (int i=0; i<argCount; ++i) {
-        if (!expressionIterSupported(args[i])) {
-            runtimeError("zip() expects iterable arguments.");
+    ObjIterator* result = newIterator(RUDY_ITER_ZIP);
+    push(OBJ_VAL(result));
+    for (int i = 0; i < argCount; ++i) {
+        Value source = builtinIter(1, &args[i]);
+        if (vm.exceptionRaised) {
+            pop();
             return NONE_VAL;
         }
-        it[i] = (RudyExpressionIterator){.source = args[i], .cursor = 0};
+        writeValueArray(&result->sources, source);
     }
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    /* Protect all potentially resumable or temporary string iterables. */
-    for (int i=0; i<argCount; ++i) {
-        if (IS_GENERATOR(args[i]) || IS_STRING(args[i])) {
-            gcProtectTemp(args[i]);
-            ++rooted;
-        }
-    }
-    for (;;) {
-        ObjList* row = newList();
-        push(OBJ_VAL(row));
-        bool complete = true;
-        for (int i=0; i<argCount; ++i) {
-            Value item;
-            if (!expressionIterNext(&it[i], &item)) {
-                complete = false;
-                break;
-            }
-            gcProtectTemp(item);
-            listAppend(row, item);
-            gcPopTemps(1);
-        }
-        if (complete) listAppend(res, OBJ_VAL(row));
-        pop();
-        if (!complete) break;
-    }
-    if (rooted) gcPopTemps(rooted);
     pop();
-    return OBJ_VAL(res);
+    return OBJ_VAL(result);
 }
 
 static Value builtinAny(int argCount, Value* args) {
