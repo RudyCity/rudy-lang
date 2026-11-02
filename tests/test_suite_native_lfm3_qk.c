@@ -85,8 +85,67 @@ static void test_fixtures(void) {
                t->name, (double)max_delta, dot_delta);
     }
 }
+
+static uint32_t to_bits(float x) {
+    uint32_t u;
+    memcpy(&u, &x, sizeof(u));
+    return u;
+}
+
+/* Reference is the previous (slow) libm-based fp16 reader. Compare every
+ * binary16 bit pattern through a true packed Q6_K block, exercising the
+ * optimized private converter rather than copying its new implementation. */
+static float reference_fp16(const uint16_t h) {
+    const float sign = (h & UINT16_C(0x8000)) ? -1.0f : 1.0f;
+    const unsigned e = (h >> 10) & 31u;
+    const unsigned mant = h & 1023u;
+    if (e == 0) return sign * ldexpf((float)mant, -24);
+    if (e == 31) {
+        uint32_t bits = (h & UINT16_C(0x8000)) ?
+            UINT32_C(0xFF800000) : UINT32_C(0x7F800000);
+        if (mant) bits |= UINT32_C(0x00400000) | ((uint32_t)mant << 13);
+        return from_bits(bits);
+    }
+    return sign * ldexpf((float)(1024u+mant), (int)e-25);
+}
+
+static void test_exhaustive_binary16_q6_conversion(void) {
+    uint8_t block[210] = {0};
+    float decoded[256];
+    /* 0 quantized Q6_K -> (0 - 32) with all scales 1, so the first
+     * dequantized float is (fp16_value * 1.f) * -32.f. */
+    memset(block + 192, 1, 16);
+    unsigned finite_count = 0, nonfinite_count = 0;
+    for (unsigned u = 0; u < 65536u; ++u) {
+        block[208] = (uint8_t)u;
+        block[209] = (uint8_t)(u >> 8);
+        const float ref = reference_fp16((uint16_t)u);
+        const bool ok = rudy_lfm3_qk_dequantize_checked(
+            RUDY_LFM3_Q6_K_TYPE, block, sizeof(block),
+            decoded, 256, 256);
+        if (!isfinite(ref)) {
+            ++nonfinite_count;
+            assert(!ok);
+            continue;
+        }
+        ++finite_count;
+        assert(ok);
+        const float expected = (ref * 1.0f) * -32.0f;
+        if (to_bits(decoded[0]) != to_bits(expected)) {
+            fprintf(stderr, "fp16 mismatch 0x%04x actual=0x%08x expected=0x%08x\n",
+                    u, to_bits(decoded[0]), to_bits(expected));
+            assert(0);
+        }
+    }
+    assert(finite_count == 63488u && nonfinite_count == 2048u);
+    printf("[PASS] all 65536 binary16 patterns through real Q6_K decoder, "
+           "%u finite exact, %u NaN/Inf rejected\n",
+           finite_count, nonfinite_count);
+}
+
 int main(void) {
     test_fixtures();
+    test_exhaustive_binary16_q6_conversion();
     puts("R8-D0 Q4_K/Q6_K five real-model fixtures PASS");
     return 0;
 }

@@ -5,20 +5,37 @@
 #include <stdint.h>
 #include <string.h>
 
+/* IEEE-754 binary16 -> binary32 via bit operations. This exact conversion
+ * avoids libm ldexpf per quantized block; preserves signed zero, subnormal
+ * values, infinities and quiet NaNs. All valid fp16 values are representable
+ * exactly in F32; caller still rejects non-finite scales. */
 static float qk_fp16_to_f32(const uint8_t *p) {
-    const uint16_t h = (uint16_t)((uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8));
-    const float sign = (h & UINT16_C(0x8000)) ? -1.0f : 1.0f;
-    const unsigned exponent = (h >> 10) & 31u;
-    const unsigned mantissa = h & 1023u;
-    if (exponent == 0) return sign * ldexpf((float)mantissa, -24);
-    if (exponent == 31) {
-        uint32_t bits = (h & UINT16_C(0x8000)) ? UINT32_C(0xFF800000) : UINT32_C(0x7F800000);
-        if (mantissa) bits |= UINT32_C(0x00400000) | ((uint32_t)mantissa << 13);
-        float result;
-        memcpy(&result, &bits, sizeof(result));
-        return result;
+    const uint16_t h = (uint16_t)((uint16_t)p[0] |
+                                  ((uint16_t)p[1] << 8));
+    const uint32_t sign = ((uint32_t)h & 0x8000u) << 16;
+    const unsigned exp = (unsigned)(h >> 10) & 31u;
+    uint32_t mant = (uint32_t)h & 1023u;
+    uint32_t bits;
+    if (exp == 0u) {
+        if (!mant) bits = sign;
+        else {
+            int e = -14;
+            while ((mant & 0x400u) == 0u) {
+                mant <<= 1;
+                --e;
+            }
+            bits = sign | ((uint32_t)(e + 127) << 23) |
+                   ((mant & 1023u) << 13);
+        }
+    } else if (exp == 31u) {
+        bits = sign | UINT32_C(0x7F800000) | (mant << 13);
+        if (mant) bits |= UINT32_C(0x00400000);
+    } else {
+        bits = sign | ((uint32_t)(exp + 112u) << 23) | (mant << 13);
     }
-    return sign * ldexpf((float)(1024u + mantissa), (int)exponent - 25);
+    float result;
+    memcpy(&result, &bits, sizeof(result));
+    return result;
 }
 
 static bool qk_capacity(uint32_t qt, size_t bytes, size_t elems_cap, uint64_t n,

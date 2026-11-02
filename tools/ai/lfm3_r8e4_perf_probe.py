@@ -25,6 +25,8 @@ def main() -> int:
     p.add_argument("--workers",choices=[1,2,4,8],type=int,default=4)
     p.add_argument("--tokens",choices=[1,8,32],type=int,default=8)
     p.add_argument("--output",type=Path)
+    p.add_argument("--affinity-logical-cpus",type=int,choices=[2,4,8],
+                   help="Constrain child process to N logical CPU IDs as a proxy, not a VPS benchmark")
     a=p.parse_args()
     target=Path("build/Release/rudy_test.exe")
     if not target.is_file(): raise SystemExit(f"Missing MSVC Release executable: {target}")
@@ -38,6 +40,18 @@ def main() -> int:
         stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
         text=True,encoding="utf-8",errors="replace")
     process=psutil.Process(proc.pid)
+    selected_cpus=None
+    if a.affinity_logical_cpus is not None:
+        try:
+            allowed=process.cpu_affinity()
+            if len(allowed)<a.affinity_logical_cpus:
+                raise ValueError("Fewer allowed logical CPUs than requested")
+            selected_cpus=allowed[:a.affinity_logical_cpus]
+            process.cpu_affinity(selected_cpus)
+        except (psutil.Error, ValueError) as exc:
+            proc.terminate()
+            proc.communicate()
+            raise SystemExit(f"Cannot apply CPU affinity; refusing unconstrained benchmark: {exc}")
     peak_rss=0
     peak_wset=0
     while proc.poll() is None:
@@ -61,7 +75,8 @@ def main() -> int:
         "windows_peak_wset_mib":round(peak_wset/1024**2,2),
         "host_physical_cores":psutil.cpu_count(logical=False),
         "host_logical_cores":psutil.cpu_count(),
-        "note":"Single process, sampled RSS + OS peak working set; not maximum committed RAM and not Instabox deployment.",
+        "affinity_logical_cpu_ids":selected_cpus,
+        "note":"Single process, sampled RSS + OS peak working set; CPU affinity applied after child start. Not max committed RAM and not a real Instabox deployment or 4-vCPU-equivalent hardware.",
     }
     print(json.dumps(result,indent=2),flush=True)
     if a.output:
