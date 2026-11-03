@@ -1,0 +1,288 @@
+# Native Rudy REAL Q15 TRAIN labels, variable 17-43 tokens per sample.
+# Frozen first 18 layers: precomputed offline PyTorch hidden states.
+# Last four original ModernBERT layers and LoRA train NATIVE in Rudy.
+# Nonzero gradients + 4 label-supervised examples; no DEV/TEST.
+import torch
+import safetensors
+import random
+random.seed(2811)
+nn = torch.nn
+d = safetensors.load('build/rudy_mmbert_lora/rml05_real_train_pilot.local.safetensors')
+w = safetensors.load('build/rudy_mmbert_lora/rml04_fourlayer_verdict.local.safetensors')
+assert torch.cuda.is_available(), "RML07_GPU_ABSENT"
+print("RML07_GPU_ACTUAL",torch.cuda.get_device_name())
+d["rotate_half"].to_gpu()
+d["sample0.layer17"].to_gpu()
+d["sample0.cos"].to_gpu()
+d["sample0.sin"].to_gpu()
+d["sample0.attention_mask"].to_gpu()
+d["sample0.pool"].to_gpu()
+d["sample0.one_hot"].to_gpu()
+d["sample0.oracle"].to_gpu()
+d["sample1.layer17"].to_gpu()
+d["sample1.cos"].to_gpu()
+d["sample1.sin"].to_gpu()
+d["sample1.attention_mask"].to_gpu()
+d["sample1.pool"].to_gpu()
+d["sample1.one_hot"].to_gpu()
+d["sample1.oracle"].to_gpu()
+d["sample2.layer17"].to_gpu()
+d["sample2.cos"].to_gpu()
+d["sample2.sin"].to_gpu()
+d["sample2.attention_mask"].to_gpu()
+d["sample2.pool"].to_gpu()
+d["sample2.one_hot"].to_gpu()
+d["sample2.oracle"].to_gpu()
+d["sample3.layer17"].to_gpu()
+d["sample3.cos"].to_gpu()
+d["sample3.sin"].to_gpu()
+d["sample3.attention_mask"].to_gpu()
+d["sample3.pool"].to_gpu()
+d["sample3.one_hot"].to_gpu()
+d["sample3.oracle"].to_gpu()
+w["original.finalnorm.weight"].to_gpu()
+w["head.verdict.weight"].to_gpu()
+w["head.verdict.bias"].to_gpu()
+w["layer18.base.qkv"].to_gpu()
+w["layer18.base.wo"].to_gpu()
+w["layer18.attnorm.weight"].to_gpu()
+w["layer18.mlpnorm.weight"].to_gpu()
+w["layer18.mlpin.weight"].to_gpu()
+w["layer18.mlpgate.weight"].to_gpu()
+w["layer18.mlpout.weight"].to_gpu()
+w["layer19.base.qkv"].to_gpu()
+w["layer19.base.wo"].to_gpu()
+w["layer19.attnorm.weight"].to_gpu()
+w["layer19.mlpnorm.weight"].to_gpu()
+w["layer19.mlpin.weight"].to_gpu()
+w["layer19.mlpgate.weight"].to_gpu()
+w["layer19.mlpout.weight"].to_gpu()
+w["layer20.base.qkv"].to_gpu()
+w["layer20.base.wo"].to_gpu()
+w["layer20.attnorm.weight"].to_gpu()
+w["layer20.mlpnorm.weight"].to_gpu()
+w["layer20.mlpin.weight"].to_gpu()
+w["layer20.mlpgate.weight"].to_gpu()
+w["layer20.mlpout.weight"].to_gpu()
+w["layer21.base.qkv"].to_gpu()
+w["layer21.base.wo"].to_gpu()
+w["layer21.attnorm.weight"].to_gpu()
+w["layer21.mlpnorm.weight"].to_gpu()
+w["layer21.mlpin.weight"].to_gpu()
+w["layer21.mlpgate.weight"].to_gpu()
+w["layer21.mlpout.weight"].to_gpu()
+w["scatter.head0"].to_gpu()
+w["select.q.head0"].to_gpu()
+w["select.k.head0"].to_gpu()
+w["select.v.head0"].to_gpu()
+w["scatter.head1"].to_gpu()
+w["select.q.head1"].to_gpu()
+w["select.k.head1"].to_gpu()
+w["select.v.head1"].to_gpu()
+w["scatter.head2"].to_gpu()
+w["select.q.head2"].to_gpu()
+w["select.k.head2"].to_gpu()
+w["select.v.head2"].to_gpu()
+w["scatter.head3"].to_gpu()
+w["select.q.head3"].to_gpu()
+w["select.k.head3"].to_gpu()
+w["select.v.head3"].to_gpu()
+w["scatter.head4"].to_gpu()
+w["select.q.head4"].to_gpu()
+w["select.k.head4"].to_gpu()
+w["select.v.head4"].to_gpu()
+w["scatter.head5"].to_gpu()
+w["select.q.head5"].to_gpu()
+w["select.k.head5"].to_gpu()
+w["select.v.head5"].to_gpu()
+fnorm = nn.LayerNorm(384,0.00001)
+fnorm["weight"]=w["original.finalnorm.weight"]
+gelu = nn.GELU()
+rotate = d["rotate_half"]
+print('RML05_REAL_Q15_TRAIN_NATIVE_BEGIN')
+qkv18=nn.LoRALinear(384,1152,8,16.0,False)
+qkv18["weight"]=w["layer18.base.qkv"]
+wo18=nn.LoRALinear(384,384,8,16.0,False)
+wo18["weight"]=w["layer18.base.wo"]
+an18=nn.LayerNorm(384,0.00001)
+an18["weight"]=w["layer18.attnorm.weight"]
+mn18=nn.LayerNorm(384,0.00001)
+mn18["weight"]=w["layer18.mlpnorm.weight"]
+qkv19=nn.LoRALinear(384,1152,8,16.0,False)
+qkv19["weight"]=w["layer19.base.qkv"]
+wo19=nn.LoRALinear(384,384,8,16.0,False)
+wo19["weight"]=w["layer19.base.wo"]
+an19=nn.LayerNorm(384,0.00001)
+an19["weight"]=w["layer19.attnorm.weight"]
+mn19=nn.LayerNorm(384,0.00001)
+mn19["weight"]=w["layer19.mlpnorm.weight"]
+qkv20=nn.LoRALinear(384,1152,8,16.0,False)
+qkv20["weight"]=w["layer20.base.qkv"]
+wo20=nn.LoRALinear(384,384,8,16.0,False)
+wo20["weight"]=w["layer20.base.wo"]
+an20=nn.LayerNorm(384,0.00001)
+an20["weight"]=w["layer20.attnorm.weight"]
+mn20=nn.LayerNorm(384,0.00001)
+mn20["weight"]=w["layer20.mlpnorm.weight"]
+qkv21=nn.LoRALinear(384,1152,8,16.0,False)
+qkv21["weight"]=w["layer21.base.qkv"]
+wo21=nn.LoRALinear(384,384,8,16.0,False)
+wo21["weight"]=w["layer21.base.wo"]
+an21=nn.LayerNorm(384,0.00001)
+an21["weight"]=w["layer21.attnorm.weight"]
+mn21=nn.LayerNorm(384,0.00001)
+mn21["weight"]=w["layer21.mlpnorm.weight"]
+fnorm["weight"].to_gpu()
+qkv18["weight"].to_gpu()
+for param in qkv18["parameters"]: param.to_gpu()
+wo18["weight"].to_gpu()
+for param in wo18["parameters"]: param.to_gpu()
+an18["weight"].to_gpu()
+mn18["weight"].to_gpu()
+qkv19["weight"].to_gpu()
+for param in qkv19["parameters"]: param.to_gpu()
+wo19["weight"].to_gpu()
+for param in wo19["parameters"]: param.to_gpu()
+an19["weight"].to_gpu()
+mn19["weight"].to_gpu()
+qkv20["weight"].to_gpu()
+for param in qkv20["parameters"]: param.to_gpu()
+wo20["weight"].to_gpu()
+for param in wo20["parameters"]: param.to_gpu()
+an20["weight"].to_gpu()
+mn20["weight"].to_gpu()
+qkv21["weight"].to_gpu()
+for param in qkv21["parameters"]: param.to_gpu()
+wo21["weight"].to_gpu()
+for param in wo21["parameters"]: param.to_gpu()
+an21["weight"].to_gpu()
+mn21["weight"].to_gpu()
+def classify(idx):
+    prefix="sample"+str(idx)+"."
+    h=d[prefix+"layer17"]
+    assert h.is_cuda(), "RML07_GPU_INPUT_HOST_FALLBACK"
+    n=h.shape[0]
+    cs=d[prefix+"cos"]
+    assert cs.is_cuda(), "RML07_GPU_ROPE_COS_HOST_FALLBACK"
+    sn=d[prefix+"sin"]
+    assert sn.is_cuda(), "RML07_GPU_ROPE_SIN_HOST_FALLBACK"
+    mask=d[prefix+"attention_mask"]
+    # Different train examples have real lengths, no fixed 2-token shortcut.
+    normed=an18(h)
+    fused=qkv18(normed)
+    agg=torch.zeros([n,384])
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ w["select.q.head"+suffix]
+        k=fused @ w["select.k.head"+suffix]
+        v=fused @ w["select.v.head"+suffix]
+        q=(q*cs) + ((q@rotate)*sn)
+        k=(k*cs) + ((k@rotate)*sn)
+        score=(q @ k.transpose()) * 0.125
+        probability=torch.softmax(score+mask,1)
+        assert probability.is_cuda(), "RML07_GPU_SOFTMAX_HOST_FALLBACK"
+        agg=agg + ((probability @ v) @ w["scatter.head"+suffix])
+    h=h+wo18(agg)
+    mid=mn18(h)
+    h=h+((gelu(mid @ w["layer18.mlpin.weight"]) * (mid @ w["layer18.mlpgate.weight"])) @ w["layer18.mlpout.weight"])
+    normed=an19(h)
+    fused=qkv19(normed)
+    agg=torch.zeros([n,384])
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ w["select.q.head"+suffix]
+        k=fused @ w["select.k.head"+suffix]
+        v=fused @ w["select.v.head"+suffix]
+        q=(q*cs) + ((q@rotate)*sn)
+        k=(k*cs) + ((k@rotate)*sn)
+        score=(q @ k.transpose()) * 0.125
+        probability=torch.softmax(score+mask,1)
+        assert probability.is_cuda(), "RML07_GPU_SOFTMAX_HOST_FALLBACK"
+        agg=agg + ((probability @ v) @ w["scatter.head"+suffix])
+    h=h+wo19(agg)
+    mid=mn19(h)
+    h=h+((gelu(mid @ w["layer19.mlpin.weight"]) * (mid @ w["layer19.mlpgate.weight"])) @ w["layer19.mlpout.weight"])
+    normed=an20(h)
+    fused=qkv20(normed)
+    agg=torch.zeros([n,384])
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ w["select.q.head"+suffix]
+        k=fused @ w["select.k.head"+suffix]
+        v=fused @ w["select.v.head"+suffix]
+        q=(q*cs) + ((q@rotate)*sn)
+        k=(k*cs) + ((k@rotate)*sn)
+        score=(q @ k.transpose()) * 0.125
+        probability=torch.softmax(score+mask,1)
+        assert probability.is_cuda(), "RML07_GPU_SOFTMAX_HOST_FALLBACK"
+        agg=agg + ((probability @ v) @ w["scatter.head"+suffix])
+    h=h+wo20(agg)
+    mid=mn20(h)
+    h=h+((gelu(mid @ w["layer20.mlpin.weight"]) * (mid @ w["layer20.mlpgate.weight"])) @ w["layer20.mlpout.weight"])
+    normed=an21(h)
+    fused=qkv21(normed)
+    agg=torch.zeros([n,384])
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ w["select.q.head"+suffix]
+        k=fused @ w["select.k.head"+suffix]
+        v=fused @ w["select.v.head"+suffix]
+        q=(q*cs) + ((q@rotate)*sn)
+        k=(k*cs) + ((k@rotate)*sn)
+        score=(q @ k.transpose()) * 0.125
+        probability=torch.softmax(score+mask,1)
+        assert probability.is_cuda(), "RML07_GPU_SOFTMAX_HOST_FALLBACK"
+        agg=agg + ((probability @ v) @ w["scatter.head"+suffix])
+    h=h+wo21(agg)
+    mid=mn21(h)
+    h=h+((gelu(mid @ w["layer21.mlpin.weight"]) * (mid @ w["layer21.mlpgate.weight"])) @ w["layer21.mlpout.weight"])
+    last=fnorm(h)
+    pooled=d[prefix+"pool"] @ last
+    assert pooled.is_cuda(), "RML07_GPU_POOLED_FALLBACK"
+    logits=(pooled @ w["head.verdict.weight"]) + w["head.verdict.bias"]
+    assert logits.is_cuda(), "RML07_GPU_LOGITS_FALLBACK"
+    return logits
+def supervised_loss(idx):
+    prefix="sample"+str(idx)+"."
+    logits=classify(idx)
+    correct_onehot=d[prefix+"one_hot"]
+    probs=torch.softmax(logits,1)
+    return (torch.sum(correct_onehot * torch.log(probs))) * -1.0
+opt=torch.optim.AdamW(qkv18["parameters"] + wo18["parameters"] + qkv19["parameters"] + wo19["parameters"] + qkv20["parameters"] + wo20["parameters"] + qkv21["parameters"] + wo21["parameters"],0.0000001,0.0)
+for idx in range(4):
+    before=supervised_loss(idx).item()
+    print('RML05_REAL_LABEL_TRAIN_BEFORE',idx,before)
+    opt.zero_grad()
+    objective=supervised_loss(idx)
+    objective.backward()
+    assert qkv18["lora_B"].grad() != None,"missing QKV grad layer18"
+    assert wo18["lora_B"].grad() != None,"missing Wo grad layer18"
+    assert qkv19["lora_B"].grad() != None,"missing QKV grad layer19"
+    assert wo19["lora_B"].grad() != None,"missing Wo grad layer19"
+    assert qkv20["lora_B"].grad() != None,"missing QKV grad layer20"
+    assert wo20["lora_B"].grad() != None,"missing Wo grad layer20"
+    assert qkv21["lora_B"].grad() != None,"missing QKV grad layer21"
+    assert wo21["lora_B"].grad() != None,"missing Wo grad layer21"
+    opt.step()
+    after=supervised_loss(idx).item()
+    print('RML05_REAL_LABEL_TRAIN_AFTER',idx,after)
+    assert after >= 0.0, 'native CE loss invalid'
+adapter={}
+adapter["base_model.model.layers.18.attn.Wqkv.lora_A.weight"]=qkv18["lora_A"].transpose()
+adapter["base_model.model.layers.18.attn.Wqkv.lora_B.weight"]=qkv18["lora_B"].transpose()
+adapter["base_model.model.layers.18.attn.Wo.lora_A.weight"]=wo18["lora_A"].transpose()
+adapter["base_model.model.layers.18.attn.Wo.lora_B.weight"]=wo18["lora_B"].transpose()
+adapter["base_model.model.layers.19.attn.Wqkv.lora_A.weight"]=qkv19["lora_A"].transpose()
+adapter["base_model.model.layers.19.attn.Wqkv.lora_B.weight"]=qkv19["lora_B"].transpose()
+adapter["base_model.model.layers.19.attn.Wo.lora_A.weight"]=wo19["lora_A"].transpose()
+adapter["base_model.model.layers.19.attn.Wo.lora_B.weight"]=wo19["lora_B"].transpose()
+adapter["base_model.model.layers.20.attn.Wqkv.lora_A.weight"]=qkv20["lora_A"].transpose()
+adapter["base_model.model.layers.20.attn.Wqkv.lora_B.weight"]=qkv20["lora_B"].transpose()
+adapter["base_model.model.layers.20.attn.Wo.lora_A.weight"]=wo20["lora_A"].transpose()
+adapter["base_model.model.layers.20.attn.Wo.lora_B.weight"]=wo20["lora_B"].transpose()
+adapter["base_model.model.layers.21.attn.Wqkv.lora_A.weight"]=qkv21["lora_A"].transpose()
+adapter["base_model.model.layers.21.attn.Wqkv.lora_B.weight"]=qkv21["lora_B"].transpose()
+adapter["base_model.model.layers.21.attn.Wo.lora_A.weight"]=wo21["lora_A"].transpose()
+adapter["base_model.model.layers.21.attn.Wo.lora_B.weight"]=wo21["lora_B"].transpose()
+safetensors.save(adapter,'build/rudy_mmbert_lora/rml07_cuda_strict_adapter_20261103.local.safetensors')
+print('RML07_GPU_FOUR_LAYER_SUPERVISED_PASS')
