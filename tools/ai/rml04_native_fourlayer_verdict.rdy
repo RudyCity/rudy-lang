@@ -1,0 +1,163 @@
+# Native Rudy C11 four real Q15 ModernBERT blocks with rank8 LoRA.
+# Full six-head QKV RoPE softmax/MLP gradient from SunGuard verdict.
+# Frozen layer0-17 hidden input, synthetic target (NO dataset/gold).
+import torch
+import safetensors
+import random
+random.seed(2188)
+nn = torch.nn
+d = safetensors.load('build/rudy_mmbert_lora/rml04_fourlayer_verdict.local.safetensors')
+x=d["input.layer17"]
+target=d["target.synthetic_verdict"]
+mse=nn.MSELoss()
+gelu=nn.GELU()
+fnorm=nn.LayerNorm(384,0.00001)
+fnorm["weight"]=d["original.finalnorm.weight"]
+qkv18=nn.LoRALinear(384,1152,8,16.0,False)
+qkv18["weight"]=d["layer18.base.qkv"]
+wo18=nn.LoRALinear(384,384,8,16.0,False)
+wo18["weight"]=d["layer18.base.wo"]
+an18=nn.LayerNorm(384,0.00001)
+an18["weight"]=d["layer18.attnorm.weight"]
+mn18=nn.LayerNorm(384,0.00001)
+mn18["weight"]=d["layer18.mlpnorm.weight"]
+qkv19=nn.LoRALinear(384,1152,8,16.0,False)
+qkv19["weight"]=d["layer19.base.qkv"]
+wo19=nn.LoRALinear(384,384,8,16.0,False)
+wo19["weight"]=d["layer19.base.wo"]
+an19=nn.LayerNorm(384,0.00001)
+an19["weight"]=d["layer19.attnorm.weight"]
+mn19=nn.LayerNorm(384,0.00001)
+mn19["weight"]=d["layer19.mlpnorm.weight"]
+qkv20=nn.LoRALinear(384,1152,8,16.0,False)
+qkv20["weight"]=d["layer20.base.qkv"]
+wo20=nn.LoRALinear(384,384,8,16.0,False)
+wo20["weight"]=d["layer20.base.wo"]
+an20=nn.LayerNorm(384,0.00001)
+an20["weight"]=d["layer20.attnorm.weight"]
+mn20=nn.LayerNorm(384,0.00001)
+mn20["weight"]=d["layer20.mlpnorm.weight"]
+qkv21=nn.LoRALinear(384,1152,8,16.0,False)
+qkv21["weight"]=d["layer21.base.qkv"]
+wo21=nn.LoRALinear(384,384,8,16.0,False)
+wo21["weight"]=d["layer21.base.wo"]
+an21=nn.LayerNorm(384,0.00001)
+an21["weight"]=d["layer21.attnorm.weight"]
+mn21=nn.LayerNorm(384,0.00001)
+mn21["weight"]=d["layer21.mlpnorm.weight"]
+def classify():
+    h=x
+    normed=an18(h)
+    fused=qkv18(normed)
+    agg=torch.zeros([2,384])
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ d["select.q.head"+suffix]
+        k=fused @ d["select.k.head"+suffix]
+        v=fused @ d["select.v.head"+suffix]
+        q=(q.reshape([1,128]) @ d["layer18.rope.matrix"]).reshape([2,64])
+        k=(k.reshape([1,128]) @ d["layer18.rope.matrix"]).reshape([2,64])
+        probs=torch.softmax((q @ k.transpose()) * 0.125,1)
+        agg=agg + ((probs @ v) @ d["scatter.head"+suffix])
+    h=h+wo18(agg)
+    mid=mn18(h)
+    h=h+((gelu(mid @ d["layer18.mlpin.weight"]) * (mid @ d["layer18.mlpgate.weight"])) @ d["layer18.mlpout.weight"])
+    normed=an19(h)
+    fused=qkv19(normed)
+    agg=torch.zeros([2,384])
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ d["select.q.head"+suffix]
+        k=fused @ d["select.k.head"+suffix]
+        v=fused @ d["select.v.head"+suffix]
+        q=(q.reshape([1,128]) @ d["layer19.rope.matrix"]).reshape([2,64])
+        k=(k.reshape([1,128]) @ d["layer19.rope.matrix"]).reshape([2,64])
+        probs=torch.softmax((q @ k.transpose()) * 0.125,1)
+        agg=agg + ((probs @ v) @ d["scatter.head"+suffix])
+    h=h+wo19(agg)
+    mid=mn19(h)
+    h=h+((gelu(mid @ d["layer19.mlpin.weight"]) * (mid @ d["layer19.mlpgate.weight"])) @ d["layer19.mlpout.weight"])
+    normed=an20(h)
+    fused=qkv20(normed)
+    agg=torch.zeros([2,384])
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ d["select.q.head"+suffix]
+        k=fused @ d["select.k.head"+suffix]
+        v=fused @ d["select.v.head"+suffix]
+        q=(q.reshape([1,128]) @ d["layer20.rope.matrix"]).reshape([2,64])
+        k=(k.reshape([1,128]) @ d["layer20.rope.matrix"]).reshape([2,64])
+        probs=torch.softmax((q @ k.transpose()) * 0.125,1)
+        agg=agg + ((probs @ v) @ d["scatter.head"+suffix])
+    h=h+wo20(agg)
+    mid=mn20(h)
+    h=h+((gelu(mid @ d["layer20.mlpin.weight"]) * (mid @ d["layer20.mlpgate.weight"])) @ d["layer20.mlpout.weight"])
+    normed=an21(h)
+    fused=qkv21(normed)
+    agg=torch.zeros([2,384])
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ d["select.q.head"+suffix]
+        k=fused @ d["select.k.head"+suffix]
+        v=fused @ d["select.v.head"+suffix]
+        q=(q.reshape([1,128]) @ d["layer21.rope.matrix"]).reshape([2,64])
+        k=(k.reshape([1,128]) @ d["layer21.rope.matrix"]).reshape([2,64])
+        probs=torch.softmax((q @ k.transpose()) * 0.125,1)
+        agg=agg + ((probs @ v) @ d["scatter.head"+suffix])
+    h=h+wo21(agg)
+    mid=mn21(h)
+    h=h+((gelu(mid @ d["layer21.mlpin.weight"]) * (mid @ d["layer21.mlpgate.weight"])) @ d["layer21.mlpout.weight"])
+    h=fnorm(h)
+    pool=d["pool"] @ h
+    return (pool @ d["head.verdict.weight"]) + d["head.verdict.bias"]
+logits=classify()
+parity=mse(logits,d["oracle.verdict"]).item()
+print('RML04_FOURLAYER_ORACLE_MSE',parity)
+assert parity < 0.001,"RML04_FOURLAYER_ORIGINAL_Q15_MISMATCH"
+initial=mse(logits,target).item()
+print('RML04_FOURLAYER_INITIAL_LOSS',initial)
+opt=torch.optim.AdamW(qkv18["parameters"] + wo18["parameters"] + qkv19["parameters"] + wo19["parameters"] + qkv20["parameters"] + wo20["parameters"] + qkv21["parameters"] + wo21["parameters"],0.0000001,0.0)
+for step in range(5):
+    opt.zero_grad()
+    prediction=classify()
+    loss=mse(prediction,target)
+    loss.backward()
+    assert qkv18["lora_B"].grad() != None,"missing fused QKV grad layer18"
+    assert wo18["lora_B"].grad() != None,"missing Wo grad layer18"
+    assert qkv19["lora_B"].grad() != None,"missing fused QKV grad layer19"
+    assert wo19["lora_B"].grad() != None,"missing Wo grad layer19"
+    assert qkv20["lora_B"].grad() != None,"missing fused QKV grad layer20"
+    assert wo20["lora_B"].grad() != None,"missing Wo grad layer20"
+    assert qkv21["lora_B"].grad() != None,"missing fused QKV grad layer21"
+    assert wo21["lora_B"].grad() != None,"missing Wo grad layer21"
+    opt.step()
+final=mse(classify(),target).item()
+print('RML04_FOURLAYER_FINAL_LOSS',final)
+assert final < initial,"RML04_FOURLAYER_LOSS_NOT_IMPROVED"
+assert mse(qkv18["weight"],d["layer18.base.qkv"]).item() == 0.0,"RML04_BASE_QKV_DRIFT_18"
+assert mse(wo18["weight"],d["layer18.base.wo"]).item() == 0.0,"RML04_BASE_WO_DRIFT_18"
+assert mse(qkv19["weight"],d["layer19.base.qkv"]).item() == 0.0,"RML04_BASE_QKV_DRIFT_19"
+assert mse(wo19["weight"],d["layer19.base.wo"]).item() == 0.0,"RML04_BASE_WO_DRIFT_19"
+assert mse(qkv20["weight"],d["layer20.base.qkv"]).item() == 0.0,"RML04_BASE_QKV_DRIFT_20"
+assert mse(wo20["weight"],d["layer20.base.wo"]).item() == 0.0,"RML04_BASE_WO_DRIFT_20"
+assert mse(qkv21["weight"],d["layer21.base.qkv"]).item() == 0.0,"RML04_BASE_QKV_DRIFT_21"
+assert mse(wo21["weight"],d["layer21.base.wo"]).item() == 0.0,"RML04_BASE_WO_DRIFT_21"
+adapter={}
+adapter["base_model.model.layers.18.attn.Wqkv.lora_A.weight"] = qkv18["lora_A"].transpose()
+adapter["base_model.model.layers.18.attn.Wqkv.lora_B.weight"] = qkv18["lora_B"].transpose()
+adapter["base_model.model.layers.18.attn.Wo.lora_A.weight"] = wo18["lora_A"].transpose()
+adapter["base_model.model.layers.18.attn.Wo.lora_B.weight"] = wo18["lora_B"].transpose()
+adapter["base_model.model.layers.19.attn.Wqkv.lora_A.weight"] = qkv19["lora_A"].transpose()
+adapter["base_model.model.layers.19.attn.Wqkv.lora_B.weight"] = qkv19["lora_B"].transpose()
+adapter["base_model.model.layers.19.attn.Wo.lora_A.weight"] = wo19["lora_A"].transpose()
+adapter["base_model.model.layers.19.attn.Wo.lora_B.weight"] = wo19["lora_B"].transpose()
+adapter["base_model.model.layers.20.attn.Wqkv.lora_A.weight"] = qkv20["lora_A"].transpose()
+adapter["base_model.model.layers.20.attn.Wqkv.lora_B.weight"] = qkv20["lora_B"].transpose()
+adapter["base_model.model.layers.20.attn.Wo.lora_A.weight"] = wo20["lora_A"].transpose()
+adapter["base_model.model.layers.20.attn.Wo.lora_B.weight"] = wo20["lora_B"].transpose()
+adapter["base_model.model.layers.21.attn.Wqkv.lora_A.weight"] = qkv21["lora_A"].transpose()
+adapter["base_model.model.layers.21.attn.Wqkv.lora_B.weight"] = qkv21["lora_B"].transpose()
+adapter["base_model.model.layers.21.attn.Wo.lora_A.weight"] = wo21["lora_A"].transpose()
+adapter["base_model.model.layers.21.attn.Wo.lora_B.weight"] = wo21["lora_B"].transpose()
+safetensors.save(adapter,'build/rudy_mmbert_lora/rml04_fourlayer_native_peft.local.safetensors')
+print('RML04_FOUR_REAL_LAYERS_SUNGUARD_LORA_BACKWARD_PASS')

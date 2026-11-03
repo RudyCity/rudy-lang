@@ -1,0 +1,75 @@
+# RML04 native Rudy real layer21 LoRA training from frozen Q15 SunGuard
+# verdict HEAD logits. Layer0-20 pretrained hidden is frozen input.
+# All six Q/K/V heads + RoPE + differentiable softmax, LoRA Wqkv/Wo,
+# residuals, LayerNorm, gated GELU FFN, final norm, pooling and head
+# execute inside Rudy C11. Target is synthetic logits (NOT Q15 gold).
+import torch
+import safetensors
+import random
+random.seed(2188)
+nn = torch.nn
+d = safetensors.load('build/rudy_mmbert_lora/rml04_lastlayer_classification.local.safetensors')
+x = d["input.layer20"]
+target = d["synthetic.logits_target"]
+mse = nn.MSELoss()
+gelu = nn.GELU()
+attnorm = nn.LayerNorm(384,0.00001)
+attnorm["weight"] = d["attnorm.weight"]
+mlpnorm = nn.LayerNorm(384,0.00001)
+mlpnorm["weight"] = d["mlpnorm.weight"]
+finalnorm = nn.LayerNorm(384,0.00001)
+finalnorm["weight"] = d["finalnorm.weight"]
+qkv = nn.LoRALinear(384,1152,8,16.0,False)
+qkv["weight"] = d["base.qkv"]
+wo = nn.LoRALinear(384,384,8,16.0,False)
+wo["weight"] = d["base.wo"]
+
+def classify():
+    normed = attnorm(x)
+    fused = qkv(normed)
+    aggregate = torch.zeros([2,384])
+    for head in range(6):
+        suffix = str(head)
+        q = fused @ d["select.q.head"+suffix]
+        k = fused @ d["select.k.head"+suffix]
+        v = fused @ d["select.v.head"+suffix]
+        q = (q.reshape([1,128]) @ d["rope.matrix"]).reshape([2,64])
+        k = (k.reshape([1,128]) @ d["rope.matrix"]).reshape([2,64])
+        prob = torch.softmax((q @ k.transpose()) * 0.125,1)
+        a = prob @ v
+        aggregate = aggregate + (a @ d["scatter.head"+suffix])
+    after_attention = x + wo(aggregate)
+    mid = mlpnorm(after_attention)
+    feedforward = (gelu(mid @ d["mlpin.weight"]) * (mid @ d["mlpgate.weight"])) @ d["mlpout.weight"]
+    last = after_attention + feedforward
+    normalized = finalnorm(last)
+    pooled = d["pooling"] @ normalized
+    return (pooled @ d["classifier.weight"]) + d["classifier.bias"]
+
+baseline = classify()
+parity = mse(baseline,d["oracle.logits"]).item()
+print("RML04_LAST_LAYER_SUNGUARD_ORACLE_MSE",parity)
+assert parity < 0.001,"RML04 original Q15 SunGuard parity failed"
+initial = mse(baseline,target).item()
+print("RML04_LAST_LAYER_SUNGUARD_INITIAL_LOSS",initial)
+optim = torch.optim.AdamW(qkv["parameters"] + wo["parameters"],0.0000001,0.0)
+for step in range(5):
+    optim.zero_grad()
+    logits = classify()
+    loss = mse(logits,target)
+    loss.backward()
+    assert qkv["lora_B"].grad() != None, "no fused QKV LoRA gradient"
+    assert wo["lora_B"].grad() != None, "no attention Wo LoRA gradient"
+    optim.step()
+final = mse(classify(),target).item()
+print("RML04_LAST_LAYER_SUNGUARD_FINAL_LOSS",final)
+assert final < initial, "RML04 last layer classifier gradient did not improve"
+assert mse(qkv["weight"],d["base.qkv"]).item() == 0.0, "base QKV modified"
+assert mse(wo["weight"],d["base.wo"]).item() == 0.0, "base Wo modified"
+safetensors.save({
+ "base_model.model.layers.21.attn.Wqkv.lora_A.weight":qkv["lora_A"].transpose(),
+ "base_model.model.layers.21.attn.Wqkv.lora_B.weight":qkv["lora_B"].transpose(),
+ "base_model.model.layers.21.attn.Wo.lora_A.weight":wo["lora_A"].transpose(),
+ "base_model.model.layers.21.attn.Wo.lora_B.weight":wo["lora_B"].transpose()
+},"build/rudy_mmbert_lora/rml04_lastlayer_sunguard_native_adapter.local.safetensors")
+print("RML04_LAST_LAYER_SUNGUARD_LOGIT_BACKWARD_PASS")
