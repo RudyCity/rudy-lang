@@ -1,0 +1,9 @@
+import torch
+a=torch.tensor([[1.0,2.0],[3.0,4.0]])
+print("RML_TEST_SHAPE",a.shape)
+print("RML_MEAN",a.mean(0))
+print("RML_SUM",a.sum(0))
+print("RML_INDEX",a[0])
+print("RML_TRANSPOSE",a.transpose())
+b=torch.tensor([[0.5],[0.5]])
+print("RML_MATMUL_MEAN",b.transpose()@a)

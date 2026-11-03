@@ -1,0 +1,57 @@
+# RML-04 REAL Q15 layer21 Q/K attention + native autograd proof.
+# Pretrained Wqkv; V path fixed, so LoRA gradient must flow through
+# Q,K -> RoPE -> QK scores -> SOFTMAX -> weighted V -> target MSE.
+# No Q15 labels, no human data, no full 22-layer supervised training.
+import torch
+import safetensors
+import random
+random.seed(2026)
+nn = torch.nn
+d = safetensors.load('build/rudy_mmbert_lora/rml04_qk_gradient.local.safetensors')
+layer = nn.LoRALinear(384,1152,8,16.0,False)
+layer["weight"] = d["Wqkv.weight"]
+norm = nn.LayerNorm(384,0.00001)
+norm["weight"] = d["attnorm.weight"]
+mse = nn.MSELoss()
+x = d["input"]
+target = d["synthetic.target"]
+def attention_forward():
+    h = norm(x)
+    qkv = layer(h)
+    q = ((qkv @ d["select.q"]).reshape([1,128]) @ d["rope"]).reshape([2,64])
+    k = ((qkv @ d["select.k"]).reshape([1,128]) @ d["rope"]).reshape([2,64])
+    scores = (q @ k.transpose()) * 0.125
+    scores = torch.softmax(scores,1)
+    return scores @ d["fixed.v"]
+
+before = attention_forward()
+parity = mse(before,d["oracle.attention"]).item()
+print("RML04_REAL_QK_ATTENTION_ORACLE_MSE",parity)
+assert parity < 0.00000001, "Pretrained Rudy attention oracle mismatch"
+initial = mse(before,target).item()
+print("RML04_REAL_QK_ATTENTION_INITIAL_LOSS",initial)
+opt = torch.optim.AdamW(layer["parameters"],0.000001,0.0)
+for step in range(5):
+    opt.zero_grad()
+    prediction = attention_forward()
+    loss = mse(prediction,target)
+    print("RML04_STEP_LOSS",step,loss.item())
+    loss.backward()
+    assert layer["lora_B"].grad() != None, "Missing Q/K LoRA-B gradient"
+    if step == 0:
+        safetensors.save({
+          "native.initial_A":layer["lora_A"].transpose(),
+          "native.initial_B":layer["lora_B"].transpose(),
+          "native.first_step_grad_B":layer["lora_B"].grad().transpose()
+        },"build/rudy_mmbert_lora/rml04_native_first_gradient.local.safetensors")
+    opt.step()
+after = attention_forward()
+final = mse(after,target).item()
+print("RML04_REAL_QK_ATTENTION_FINAL_LOSS",final)
+assert final < initial, "LoRA through attention did not improve loss"
+assert mse(layer["weight"],d["Wqkv.weight"]).item() == 0.0, "Original base weights unexpectedly changed"
+safetensors.save({
+ "base_model.model.layers.21.attn.Wqkv.lora_A.weight":layer["lora_A"].transpose(),
+ "base_model.model.layers.21.attn.Wqkv.lora_B.weight":layer["lora_B"].transpose()
+},"build/rudy_mmbert_lora/rml04_attention_qk_native_adapter.local.safetensors")
+print("RML04_REAL_QK_ROPE_SOFTMAX_LORA_BACKWARD_PASS")

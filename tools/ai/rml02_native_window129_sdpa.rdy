@@ -1,0 +1,53 @@
+# RML02: REAL Q15 mmBERT local/global 129-token attention.
+# Original fused-QKV values pre-rotated by independent oracle;
+# attention softmax, masking, concatenation and Wo run NATIVE IN RUDY.
+import torch
+import safetensors
+F=torch.nn.functional
+mse=torch.nn.MSELoss()
+d=safetensors.load('build/rudy_mmbert_lora/rml02_window129.local.safetensors')
+print('RML02_NATIVE_WINDOW129_BEGIN')
+q0=d["head0.q_rope"]
+k0=d["head0.k_rope"]
+v0=d["head0.v"]
+loc0=F.scaled_dot_product_attention(q0,k0,v0,d["mask.local"])
+glob0=F.scaled_dot_product_attention(q0,k0,v0,d["mask.global"])
+q1=d["head1.q_rope"]
+k1=d["head1.k_rope"]
+v1=d["head1.v"]
+loc1=F.scaled_dot_product_attention(q1,k1,v1,d["mask.local"])
+glob1=F.scaled_dot_product_attention(q1,k1,v1,d["mask.global"])
+q2=d["head2.q_rope"]
+k2=d["head2.k_rope"]
+v2=d["head2.v"]
+loc2=F.scaled_dot_product_attention(q2,k2,v2,d["mask.local"])
+glob2=F.scaled_dot_product_attention(q2,k2,v2,d["mask.global"])
+q3=d["head3.q_rope"]
+k3=d["head3.k_rope"]
+v3=d["head3.v"]
+loc3=F.scaled_dot_product_attention(q3,k3,v3,d["mask.local"])
+glob3=F.scaled_dot_product_attention(q3,k3,v3,d["mask.global"])
+q4=d["head4.q_rope"]
+k4=d["head4.k_rope"]
+v4=d["head4.v"]
+loc4=F.scaled_dot_product_attention(q4,k4,v4,d["mask.local"])
+glob4=F.scaled_dot_product_attention(q4,k4,v4,d["mask.global"])
+q5=d["head5.q_rope"]
+k5=d["head5.k_rope"]
+v5=d["head5.v"]
+loc5=F.scaled_dot_product_attention(q5,k5,v5,d["mask.local"])
+glob5=F.scaled_dot_product_attention(q5,k5,v5,d["mask.global"])
+local_heads=torch.cat([loc0,loc1,loc2,loc3,loc4,loc5],1)
+global_heads=torch.cat([glob0,glob1,glob2,glob3,glob4,glob5],1)
+local_out=local_heads @ d["attout.weight"]
+global_out=global_heads @ d["attout.weight"]
+local_mse=mse(local_out,d["oracle.local"]).item()
+global_mse=mse(global_out,d["oracle.global"]).item()
+local_global_mse=mse(local_out,global_out).item()
+print('RML02_NATIVE_WINDOW129_LOCAL_MSE',local_mse)
+print('RML02_NATIVE_WINDOW129_GLOBAL_MSE',global_mse)
+print('RML02_NATIVE_WINDOW129_LOCAL_V_GLOBAL_MSE',local_global_mse)
+assert local_mse < 0.00001, "local sliding-window attention differs from PyTorch"
+assert global_mse < 0.00001, "global attention differs from PyTorch"
+assert local_global_mse > 0.00001, "local mask does not affect 129-token attention"
+print('RML02_NATIVE_WINDOW129_LOCAL_GLOBAL_SDPA_PASS')
