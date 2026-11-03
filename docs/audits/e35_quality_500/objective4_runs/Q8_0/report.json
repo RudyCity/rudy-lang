@@ -1,0 +1,77 @@
+{
+  "schema": "rudy.e35v3.objective4-native.v1",
+  "status": "COMPLETE_SCOPED_OBJECTIVE_PROBE",
+  "quant": "Q8_0",
+  "source_type": "synthetic",
+  "human_gold": false,
+  "original_e33f_gate": "FAIL Q6/Q8 9/12; not touched",
+  "source_dataset_sha256": "c95bce0d5dc78393792470a0d27e8273c050edb467b5b3a86cb7365492ab6927",
+  "policy_sha256": "0c2a6504892c34310f5b4378d476fa27814f29ffe5e4be0b0ff057b834311cea",
+  "native_executable_sha256": "dec160f4133ab35bf31868162a0e4f13042a195cea96ea569d481f547906ef65",
+  "model_sha256": "8f6b24182258205e9e01e21f1f24a1f208c1e8115578825d202ce39976af20b6",
+  "max_new_tokens": 48,
+  "expected_cases": 4,
+  "completed_cases": 4,
+  "objective_passed": 3,
+  "elapsed_wall_seconds": 161.469,
+  "cases": [
+    {
+      "case_id": "e35v3-id-calculation-05-01",
+      "category": "calculation",
+      "language": "id",
+      "objective_success": false,
+      "eos": false,
+      "input_tokens": 122,
+      "output_tokens": 48,
+      "seconds": 87.973,
+      "wall_seconds": 89.079,
+      "text": "Setiap barang: Rp75.000 − Rp5.000 = Rp70.000.  \n6 barang: 6 × Rp70.000 = Rp420.000.  \nTotal akhir: Rp420.000.Setiap",
+      "log_sha256": "1c8defdc54a655e73544b9369393a286c125f8d5ca7fa4ae42a56587119f71ea"
+    },
+    {
+      "case_id": "e35v3-id-unicode-05-01",
+      "category": "unicode",
+      "language": "id",
+      "objective_success": true,
+      "eos": false,
+      "input_tokens": 120,
+      "output_tokens": 48,
+      "seconds": 86.892,
+      "wall_seconds": 87.797,
+      "text": "Tentu, saya akan menulis isi tanda kutip «Miyuki 🌸 — déjà vu» tanpa mengubah Unicode. Contoh: \"Miyuki 🌸 — déjà vu\". Tidak ada data tambahan yang saya invent",
+      "log_sha256": "4acde505cba31eb48dee7d4ca535edf2062647c2111d79211ecf96bcbdd9ff46"
+    },
+    {
+      "case_id": "e35v3-en-calculation-05-01",
+      "category": "calculation",
+      "language": "en",
+      "objective_success": true,
+      "eos": true,
+      "input_tokens": 114,
+      "output_tokens": 24,
+      "seconds": 70.407,
+      "wall_seconds": 73.641,
+      "text": "6 × 26 = 156  \n156 − 2 = 154  \nFinal total: USD 154.",
+      "log_sha256": "7397e7f4aa16b6f81fbb742711872044c8c7984004ef6abf7293d5492a3d692d"
+    },
+    {
+      "case_id": "e35v3-en-unicode-05-01",
+      "category": "unicode",
+      "language": "en",
+      "objective_success": true,
+      "eos": true,
+      "input_tokens": 113,
+      "output_tokens": 11,
+      "seconds": 62.922,
+      "wall_seconds": 64.062,
+      "text": "«Miyuki 🌸 — déjà vu»",
+      "log_sha256": "4dbd0a21144761fda5316a1b5d289a761d756962bdeb3fcd91fe0d34bafb3465"
+    }
+  ],
+  "limitations": [
+    "Four selected synthetic objective tasks, 2 per language; 496 other v3 records not run.",
+    "The 100-case v3 holdout and human blinded review remain open.",
+    "This exact text matching is not independent human semantic adjudication.",
+    "One process per case causes 4 model loads; process wall cannot be compared directly with persistent batching or 4-vCPU host TTFT."
+  ]
+}

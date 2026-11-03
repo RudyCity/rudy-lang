@@ -1,0 +1,350 @@
+{
+  "schema": "rudy.e33f2.full-vocab-comparison.v2",
+  "status": "DESCRIPTIVE_DIAGNOSTIC",
+  "original_gate": "E33-F Q6=FAIL 9/12 Q8=FAIL 9/12 minimum=10/12; unchanged",
+  "cases": [
+    {
+      "case_id": "en_payment",
+      "official_bf16_reported_top1": 1798,
+      "official_bf16_max_tied_ids": [
+        49,
+        1798
+      ],
+      "bf16_recorded_top1_tie_count": 2,
+      "official_bf16_head_rounding_vs_f32_with_bf16_weights": {
+        "top1_ref": 49,
+        "top1_candidate": 49,
+        "top1_match": true,
+        "top5_overlap": 5,
+        "kl_ref_candidate_nats": 0.00013667418804985456,
+        "tv_distance": 0.0064374968549418335,
+        "max_abs_logit_error": 0.048923492431640625,
+        "mean_abs_logit_error": 0.004234889221610501,
+        "max_scaled_logit_error": 0.003420644702961206,
+        "ref_top2_margin": 0.0145111083984375,
+        "candidate_top2_margin": 0.0
+      },
+      "native": {
+        "Q6_K": {
+          "top1_ref": 49,
+          "top1_candidate": 49,
+          "top1_match": true,
+          "top5_overlap": 5,
+          "kl_ref_candidate_nats": 0.0260384140874336,
+          "tv_distance": 0.08154109873938295,
+          "max_abs_logit_error": 1.7429320812225342,
+          "mean_abs_logit_error": 0.25919660376491266,
+          "max_scaled_logit_error": 1.2439758263677811,
+          "ref_top2_margin": 0.0,
+          "candidate_top2_margin": 0.0313262939453125,
+          "top1_match_official_torch_topk": false,
+          "top1_matches_any_exact_bf16_max_tie": true
+        },
+        "Q8_0": {
+          "top1_ref": 49,
+          "top1_candidate": 49,
+          "top1_match": true,
+          "top5_overlap": 4,
+          "kl_ref_candidate_nats": 0.01413812162531005,
+          "tv_distance": 0.07963552253022797,
+          "max_abs_logit_error": 0.6374406814575195,
+          "mean_abs_logit_error": 0.0911813990088076,
+          "max_scaled_logit_error": 0.4660571679971798,
+          "ref_top2_margin": 0.0,
+          "candidate_top2_margin": 0.32363128662109375,
+          "top1_match_official_torch_topk": false,
+          "top1_matches_any_exact_bf16_max_tie": true
+        }
+      }
+    },
+    {
+      "case_id": "en_shipping",
+      "official_bf16_reported_top1": 20315,
+      "official_bf16_max_tied_ids": [
+        20315
+      ],
+      "bf16_recorded_top1_tie_count": 1,
+      "official_bf16_head_rounding_vs_f32_with_bf16_weights": {
+        "top1_ref": 20315,
+        "top1_candidate": 20315,
+        "top1_match": true,
+        "top5_overlap": 5,
+        "kl_ref_candidate_nats": 0.0002020019639710112,
+        "tv_distance": 0.009288554513294136,
+        "max_abs_logit_error": 0.03106975555419922,
+        "mean_abs_logit_error": 0.0039279660264146515,
+        "max_scaled_logit_error": 0.0033932170862160855,
+        "ref_top2_margin": 0.11405181884765625,
+        "candidate_top2_margin": 0.0625
+      },
+      "native": {
+        "Q6_K": {
+          "top1_ref": 20315,
+          "top1_candidate": 92022,
+          "top1_match": false,
+          "top5_overlap": 4,
+          "kl_ref_candidate_nats": 0.2928418794099716,
+          "tv_distance": 0.31985870288840856,
+          "max_abs_logit_error": 1.641905665397644,
+          "mean_abs_logit_error": 0.24325511192639734,
+          "max_scaled_logit_error": 1.2417366332106259,
+          "ref_top2_margin": 0.0625,
+          "candidate_top2_margin": 0.7351799011230469,
+          "top1_match_official_torch_topk": false,
+          "top1_matches_any_exact_bf16_max_tie": false
+        },
+        "Q8_0": {
+          "top1_ref": 20315,
+          "top1_candidate": 92022,
+          "top1_match": false,
+          "top5_overlap": 4,
+          "kl_ref_candidate_nats": 0.01775436347286947,
+          "tv_distance": 0.07701298943493037,
+          "max_abs_logit_error": 0.619308590888977,
+          "mean_abs_logit_error": 0.09591688914714815,
+          "max_scaled_logit_error": 0.4541271221537461,
+          "ref_top2_margin": 0.0625,
+          "candidate_top2_margin": 0.033303260803222656,
+          "top1_match_official_torch_topk": false,
+          "top1_matches_any_exact_bf16_max_tie": false
+        }
+      }
+    },
+    {
+      "case_id": "en_stock",
+      "official_bf16_reported_top1": 49,
+      "official_bf16_max_tied_ids": [
+        49
+      ],
+      "bf16_recorded_top1_tie_count": 1,
+      "official_bf16_head_rounding_vs_f32_with_bf16_weights": {
+        "top1_ref": 49,
+        "top1_candidate": 49,
+        "top1_match": true,
+        "top5_overlap": 5,
+        "kl_ref_candidate_nats": 7.409162504404953e-06,
+        "tv_distance": 0.00017980697484969873,
+        "max_abs_logit_error": 0.058315277099609375,
+        "mean_abs_logit_error": 0.0034014384534675627,
+        "max_scaled_logit_error": 0.0034553333590989143,
+        "ref_top2_margin": 7.613674163818359,
+        "candidate_top2_margin": 7.5
+      },
+      "native": {
+        "Q6_K": {
+          "top1_ref": 49,
+          "top1_candidate": 49,
+          "top1_match": true,
+          "top5_overlap": 4,
+          "kl_ref_candidate_nats": 0.00022833995931890948,
+          "tv_distance": 0.0010395699747488083,
+          "max_abs_logit_error": 1.452796459197998,
+          "mean_abs_logit_error": 0.20666627222347034,
+          "max_scaled_logit_error": 1.0353242806847365,
+          "ref_top2_margin": 7.5,
+          "candidate_top2_margin": 7.059019088745117,
+          "top1_match_official_torch_topk": true,
+          "top1_matches_any_exact_bf16_max_tie": true
+        },
+        "Q8_0": {
+          "top1_ref": 49,
+          "top1_candidate": 49,
+          "top1_match": true,
+          "top5_overlap": 5,
+          "kl_ref_candidate_nats": 4.1582478286873325e-05,
+          "tv_distance": 0.0003184232363745475,
+          "max_abs_logit_error": 0.4070042073726654,
+          "mean_abs_logit_error": 0.05929445485310134,
+          "max_scaled_logit_error": 0.3933669734304949,
+          "ref_top2_margin": 7.5,
+          "candidate_top2_margin": 7.428125381469727,
+          "top1_match_official_torch_topk": true,
+          "top1_matches_any_exact_bf16_max_tie": true
+        }
+      }
+    },
+    {
+      "case_id": "id_cancel",
+      "official_bf16_reported_top1": 56,
+      "official_bf16_max_tied_ids": [
+        56
+      ],
+      "bf16_recorded_top1_tie_count": 1,
+      "official_bf16_head_rounding_vs_f32_with_bf16_weights": {
+        "top1_ref": 56,
+        "top1_candidate": 56,
+        "top1_match": true,
+        "top5_overlap": 5,
+        "kl_ref_candidate_nats": 0.00014051597474511074,
+        "tv_distance": 0.007677469197310251,
+        "max_abs_logit_error": 0.03122234344482422,
+        "mean_abs_logit_error": 0.002546178727352526,
+        "max_scaled_logit_error": 0.0034189724708795855,
+        "ref_top2_margin": 0.03233623504638672,
+        "candidate_top2_margin": 0.0625
+      },
+      "native": {
+        "Q6_K": {
+          "top1_ref": 56,
+          "top1_candidate": 56,
+          "top1_match": true,
+          "top5_overlap": 5,
+          "kl_ref_candidate_nats": 0.007931348718169973,
+          "tv_distance": 0.045397852583538026,
+          "max_abs_logit_error": 0.9052743911743164,
+          "mean_abs_logit_error": 0.10964846409064642,
+          "max_scaled_logit_error": 0.651319308331493,
+          "ref_top2_margin": 0.0625,
+          "candidate_top2_margin": 0.14829540252685547,
+          "top1_match_official_torch_topk": true,
+          "top1_matches_any_exact_bf16_max_tie": true
+        },
+        "Q8_0": {
+          "top1_ref": 56,
+          "top1_candidate": 79635,
+          "top1_match": false,
+          "top5_overlap": 5,
+          "kl_ref_candidate_nats": 0.003958652914191696,
+          "tv_distance": 0.035977325756633136,
+          "max_abs_logit_error": 0.33373498916625977,
+          "mean_abs_logit_error": 0.043608933957519184,
+          "max_scaled_logit_error": 0.2252412532716488,
+          "ref_top2_margin": 0.0625,
+          "candidate_top2_margin": 0.0812692642211914,
+          "top1_match_official_torch_topk": false,
+          "top1_matches_any_exact_bf16_max_tie": false
+        }
+      }
+    },
+    {
+      "case_id": "id_refund",
+      "official_bf16_reported_top1": 79635,
+      "official_bf16_max_tied_ids": [
+        79635
+      ],
+      "bf16_recorded_top1_tie_count": 1,
+      "official_bf16_head_rounding_vs_f32_with_bf16_weights": {
+        "top1_ref": 79635,
+        "top1_candidate": 79635,
+        "top1_match": true,
+        "top5_overlap": 5,
+        "kl_ref_candidate_nats": 0.00014932349828887938,
+        "tv_distance": 0.006984161957355024,
+        "max_abs_logit_error": 0.031177520751953125,
+        "mean_abs_logit_error": 0.0026224542171112263,
+        "max_scaled_logit_error": 0.003420853731576822,
+        "ref_top2_margin": 0.40429210662841797,
+        "candidate_top2_margin": 0.375
+      },
+      "native": {
+        "Q6_K": {
+          "top1_ref": 79635,
+          "top1_candidate": 962,
+          "top1_match": false,
+          "top5_overlap": 5,
+          "kl_ref_candidate_nats": 0.032628737367984405,
+          "tv_distance": 0.11139427626976443,
+          "max_abs_logit_error": 1.140974998474121,
+          "mean_abs_logit_error": 0.1538648488639655,
+          "max_scaled_logit_error": 0.7664986268967962,
+          "ref_top2_margin": 0.375,
+          "candidate_top2_margin": 0.015779495239257812,
+          "top1_match_official_torch_topk": false,
+          "top1_matches_any_exact_bf16_max_tie": false
+        },
+        "Q8_0": {
+          "top1_ref": 79635,
+          "top1_candidate": 79635,
+          "top1_match": true,
+          "top5_overlap": 5,
+          "kl_ref_candidate_nats": 0.0033264571268900845,
+          "tv_distance": 0.03392499935168895,
+          "max_abs_logit_error": 0.36410951614379883,
+          "mean_abs_logit_error": 0.04951840974121115,
+          "max_scaled_logit_error": 0.25617178335064733,
+          "ref_top2_margin": 0.375,
+          "candidate_top2_margin": 0.3197202682495117,
+          "top1_match_official_torch_topk": true,
+          "top1_matches_any_exact_bf16_max_tie": true
+        }
+      }
+    },
+    {
+      "case_id": "id_stock",
+      "official_bf16_reported_top1": 113743,
+      "official_bf16_max_tied_ids": [
+        113743
+      ],
+      "bf16_recorded_top1_tie_count": 1,
+      "official_bf16_head_rounding_vs_f32_with_bf16_weights": {
+        "top1_ref": 113743,
+        "top1_candidate": 113743,
+        "top1_match": true,
+        "top5_overlap": 4,
+        "kl_ref_candidate_nats": 0.0001758715054573075,
+        "tv_distance": 0.008384876441562307,
+        "max_abs_logit_error": 0.031220436096191406,
+        "mean_abs_logit_error": 0.0026269506832468322,
+        "max_scaled_logit_error": 0.003409751470498937,
+        "ref_top2_margin": 0.4021568298339844,
+        "candidate_top2_margin": 0.4375
+      },
+      "native": {
+        "Q6_K": {
+          "top1_ref": 113743,
+          "top1_candidate": 113743,
+          "top1_match": true,
+          "top5_overlap": 5,
+          "kl_ref_candidate_nats": 0.04280013034853062,
+          "tv_distance": 0.09282779840579893,
+          "max_abs_logit_error": 2.0799261331558228,
+          "mean_abs_logit_error": 0.242504526951928,
+          "max_scaled_logit_error": 1.334899772019573,
+          "ref_top2_margin": 0.4375,
+          "candidate_top2_margin": 0.6672496795654297,
+          "top1_match_official_torch_topk": true,
+          "top1_matches_any_exact_bf16_max_tie": true
+        },
+        "Q8_0": {
+          "top1_ref": 113743,
+          "top1_candidate": 113743,
+          "top1_match": true,
+          "top5_overlap": 4,
+          "kl_ref_candidate_nats": 0.0050564267913720245,
+          "tv_distance": 0.04256693629012773,
+          "max_abs_logit_error": 0.51324462890625,
+          "mean_abs_logit_error": 0.05434675157944548,
+          "max_scaled_logit_error": 0.314661847400499,
+          "ref_top2_margin": 0.4375,
+          "candidate_top2_margin": 0.559269905090332,
+          "top1_match_official_torch_topk": true,
+          "top1_matches_any_exact_bf16_max_tie": true
+        }
+      }
+    }
+  ],
+  "aggregate": {
+    "Q6_K": {
+      "top1_official_torch_topk": 3,
+      "top1_numeric_numpy_argmax": 4,
+      "top1_any_exact_bf16_max_tie": 4,
+      "mean_kl_nats": 0.06707814164856819,
+      "mean_tv": 0.10867654981027362,
+      "mean_max_abs_logit_error": 1.4939682881037395
+    },
+    "Q8_0": {
+      "top1_official_torch_topk": 3,
+      "top1_numeric_numpy_argmax": 4,
+      "top1_any_exact_bf16_max_tie": 4,
+      "mean_kl_nats": 0.0073792674014867,
+      "mean_tv": 0.04490603276666379,
+      "mean_max_abs_logit_error": 0.47914043565591175
+    }
+  },
+  "limitations": [
+    "Only six selected synthetic cases; no preregistered promotion threshold or independent holdout.",
+    "Official model is BF16; auxiliary FP32 head uses BF16 weights and BF16 activations, not an FP32 pretrained checkpoint.",
+    "Entire vocabulary compared at the first prompt step; long teacher-forced sequences and task-level quality are separate.",
+    "Native full-logit C binary is a research-only runner and not evidence of a production change."
+  ]
+}

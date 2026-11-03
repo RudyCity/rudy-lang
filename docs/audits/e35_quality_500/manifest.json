@@ -1,0 +1,36 @@
+{
+  "schema": "rudy.e35.synthetic500.v3",
+  "status": "DATASET_PREP_COMPLETE_NOT_SCORED",
+  "source_type": "synthetic",
+  "human_gold": false,
+  "records": 500,
+  "languages": {
+    "id": 250,
+    "en": 250
+  },
+  "categories": {
+    "shipping": 50,
+    "refund": 50,
+    "stock": 50,
+    "payment": 50,
+    "calculation": 50,
+    "tools": 50,
+    "follow_up": 50,
+    "ambiguity": 50,
+    "unicode": 50,
+    "untrusted_input": 50
+  },
+  "splits": {
+    "dev": 400,
+    "holdout": 100
+  },
+  "template_family_overlap_dev_holdout": 0,
+  "exact_legacy_prompt_overlap": 0,
+  "dataset_sha256": "c95bce0d5dc78393792470a0d27e8273c050edb467b5b3a86cb7365492ab6927",
+  "limitations": [
+    "No real customer examples; no human gold or independent annotator.",
+    "Template variations may overestimate generalization.",
+    "No 500-case native inference or blinded scoring has been run.",
+    "Existing E33-F gate remains FAIL; v3 is not a replacement gate."
+  ]
+}

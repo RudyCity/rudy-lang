@@ -1,0 +1,15 @@
+{
+  "schema": "rudy.e35v3.blinded-human-review-packet.v1",
+  "status": "PREPARED_NOT_REVIEWED",
+  "items": 8,
+  "source_data": "500 synthetic prompts; 4 held-out scenarios x 2 candidate models",
+  "reviewer_count": 0,
+  "human_gold": false,
+  "packet_sha256": "7ed8e15004a99f7c3abaf7cd2fe0e8f69a49492f30c2f0eccd2559dbbf3a852f",
+  "private_map_location": "build/e35v3_obj4_replay/objective4_review_mapping.json",
+  "limitations": [
+    "Blinding model labels does not make the generated synthetic dataset representative.",
+    "No independent human reviewer has submitted scores or checked rubrics.",
+    "No model-quality gate or human-gold release claim is valid from preparation alone."
+  ]
+}

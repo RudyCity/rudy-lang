@@ -1,0 +1,9 @@
+# Preserve exact evidence bytes: SHA-256 references must survive checkout.
+2026-11-02-rudy-r8e30-12case-official-bf16-first-token.json -text
+2026-11-03-rudy-lfm3-e33f-12case-distribution-gate.json -text
+2026-11-03-rudy-lfm3-e33f-12case-q8-distribution-gate.json -text
+2026-11-03-rudy-lfm3-e33f-paired-posthoc-diagnostic.json -text
+2026-11-03-rudy-lfm3-e33f2-full-vocab-comparison.json -text
+2026-11-03-rudy-lfm3-e33f3-bf16-tied-head-precision-ablation.json -text
+2026-11-03-rudy-lfm3-e35v3-objective4-paired-audit.json -text
+2026-11-03-rudy-lfm3-e33f-e35-release-interlock-no-go.json -text

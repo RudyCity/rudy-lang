@@ -1,0 +1,239 @@
+{
+  "schema": "rudy.e33f.paired-posthoc-diagnostic.v1",
+  "classification": "POSTHOC_DESCRIPTIVE_NOT_A_NEW_GATE",
+  "original_e33f_status": {
+    "Q6_K": "FAIL",
+    "Q8_0": "FAIL",
+    "production": "NO_GO"
+  },
+  "predeclared_gate_unchanged": {
+    "prompt_exact_required": 12,
+    "top1_min_matches": 10,
+    "bf16_top1_in_native_top5_required": 12,
+    "mean_top5_overlap_min": 4.0,
+    "native_failures_max": 0
+  },
+  "top1": {
+    "Q6_K": {
+      "matches": 9,
+      "cases": 12,
+      "wilson_95": [
+        0.467695,
+        0.911058
+      ]
+    },
+    "Q8_0": {
+      "matches": 9,
+      "cases": 12,
+      "wilson_95": [
+        0.467695,
+        0.911058
+      ]
+    },
+    "paired_contingency": {
+      "both_match": 8,
+      "q6_only": 1,
+      "q8_only": 1,
+      "neither": 2
+    },
+    "net_q8_improvement_in_cases": 0
+  },
+  "top5": {
+    "q6_overlap_total": 55,
+    "q8_overlap_total": 57,
+    "q8_minus_q6_mean_overlap": 0.166667,
+    "bf16_top1_in_both_quant_top5": 12
+  },
+  "near_tie_exploration": {
+    "rule": "BF16 recorded top2 margin <= 0.125, selected after seeing results; descriptive only",
+    "cases": [
+      "en_checkout",
+      "en_payment",
+      "en_shipping",
+      "id_cancel"
+    ],
+    "q6_top1_mismatch_count": 2,
+    "q8_top1_mismatch_count": 3
+  },
+  "per_case": [
+    {
+      "case_id": "en_cancel",
+      "language": "en",
+      "bf16_top2_margin": 2.625,
+      "q6_top1_match": true,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 2.4995136000000002,
+      "q8_native_top2_margin": 2.685050999999998,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 4,
+      "q8_top5_overlap": 5,
+      "paired_state": "both_match"
+    },
+    {
+      "case_id": "en_checkout",
+      "language": "en",
+      "bf16_top2_margin": 0.0,
+      "q6_top1_match": true,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 0.10144989999999865,
+      "q8_native_top2_margin": 0.05150790000000072,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 4,
+      "q8_top5_overlap": 5,
+      "paired_state": "both_match"
+    },
+    {
+      "case_id": "en_payment",
+      "language": "en",
+      "bf16_top2_margin": 0.0,
+      "q6_top1_match": false,
+      "q8_top1_match": false,
+      "q6_native_top2_margin": 0.03132629999999992,
+      "q8_native_top2_margin": 0.3236275000000006,
+      "q6_bf16_top1_native_rank": 2,
+      "q8_bf16_top1_native_rank": 2,
+      "q6_top5_overlap": 5,
+      "q8_top5_overlap": 4,
+      "paired_state": "neither"
+    },
+    {
+      "case_id": "en_refund",
+      "language": "en",
+      "bf16_top2_margin": 2.75,
+      "q6_top1_match": true,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 2.6160794000000003,
+      "q8_native_top2_margin": 2.6200600000000023,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 5,
+      "q8_top5_overlap": 5,
+      "paired_state": "both_match"
+    },
+    {
+      "case_id": "en_shipping",
+      "language": "en",
+      "bf16_top2_margin": 0.0625,
+      "q6_top1_match": false,
+      "q8_top1_match": false,
+      "q6_native_top2_margin": 0.7351731999999984,
+      "q8_native_top2_margin": 0.033304199999999895,
+      "q6_bf16_top1_native_rank": 3,
+      "q8_bf16_top1_native_rank": 3,
+      "q6_top5_overlap": 4,
+      "q8_top5_overlap": 4,
+      "paired_state": "neither"
+    },
+    {
+      "case_id": "en_stock",
+      "language": "en",
+      "bf16_top2_margin": 7.5,
+      "q6_top1_match": true,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 7.0590171999999995,
+      "q8_native_top2_margin": 7.428125399999999,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 4,
+      "q8_top5_overlap": 5,
+      "paired_state": "both_match"
+    },
+    {
+      "case_id": "id_cancel",
+      "language": "id",
+      "bf16_top2_margin": 0.0625,
+      "q6_top1_match": true,
+      "q8_top1_match": false,
+      "q6_native_top2_margin": 0.1482954000000003,
+      "q8_native_top2_margin": 0.08127689999999888,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 2,
+      "q6_top5_overlap": 5,
+      "q8_top5_overlap": 5,
+      "paired_state": "q6_only"
+    },
+    {
+      "case_id": "id_checkout",
+      "language": "id",
+      "bf16_top2_margin": 0.5625,
+      "q6_top1_match": true,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 0.6926641,
+      "q8_native_top2_margin": 0.6204453000000001,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 5,
+      "q8_top5_overlap": 5,
+      "paired_state": "both_match"
+    },
+    {
+      "case_id": "id_payment",
+      "language": "id",
+      "bf16_top2_margin": 2.4375,
+      "q6_top1_match": true,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 2.711973199999999,
+      "q8_native_top2_margin": 2.4427480999999993,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 5,
+      "q8_top5_overlap": 5,
+      "paired_state": "both_match"
+    },
+    {
+      "case_id": "id_refund",
+      "language": "id",
+      "bf16_top2_margin": 0.375,
+      "q6_top1_match": false,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 0.015778500000001472,
+      "q8_native_top2_margin": 0.3197288999999994,
+      "q6_bf16_top1_native_rank": 2,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 5,
+      "q8_top5_overlap": 5,
+      "paired_state": "q8_only"
+    },
+    {
+      "case_id": "id_shipping",
+      "language": "id",
+      "bf16_top2_margin": 0.5,
+      "q6_top1_match": true,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 0.7381657999999991,
+      "q8_native_top2_margin": 0.41070850000000014,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 4,
+      "q8_top5_overlap": 5,
+      "paired_state": "both_match"
+    },
+    {
+      "case_id": "id_stock",
+      "language": "id",
+      "bf16_top2_margin": 0.4375,
+      "q6_top1_match": true,
+      "q8_top1_match": true,
+      "q6_native_top2_margin": 0.6672507000000003,
+      "q8_native_top2_margin": 0.5592794000000012,
+      "q6_bf16_top1_native_rank": 1,
+      "q8_bf16_top1_native_rank": 1,
+      "q6_top5_overlap": 5,
+      "q8_top5_overlap": 4,
+      "paired_state": "both_match"
+    }
+  ],
+  "limitations": [
+    "Small, synthetic and selected 12-case set; Wilson intervals assume independent binomial draws and are descriptive, not population claims.",
+    "Near-tie cutoff was chosen post-hoc and is not an acceptance criterion.",
+    "BF16 zero recorded margin may represent rounded/tied logits; no ties are rescored or excluded.",
+    "No full-vocabulary logits here: do not claim KL divergence or max logit error.",
+    "No native regeneration or independent human/gold answer evaluation is performed."
+  ],
+  "evidence_sha256": {
+    "Q6_K": "41e11d580a4d9be369c6774155725919a542a48fb272e8d192a6ce30792a2677",
+    "Q8_0": "8e149eb6fa27060f3bb776ccd614607af1bfa06c63f82cd9be2dab3799b4746a"
+  }
+}

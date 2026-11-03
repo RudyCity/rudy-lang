@@ -1,0 +1,3 @@
+READY model_load_seconds=0.878 cache_budget_bytes=21758012 max_new=48
+RESULT	e35v3-en-calculation-05-01	input_tokens=114	output_tokens=24	eos=1	seconds=53.679	text_hex=3620c397203236203d2031353620200a31353620e288922032203d2031353420200a46696e616c20746f74616c3a20555344203135342e
+EXIT_OK served=1 model_loads=1

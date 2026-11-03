@@ -1,0 +1,5 @@
+# These source files feed SHA-256 and holdout integrity checks.
+pilot-100.jsonl -text
+holdout-v2-20.jsonl -text
+thresholds-v1.json -text
+full-answer-policy-v1.json -text

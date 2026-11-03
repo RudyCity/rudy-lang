@@ -1,0 +1,4 @@
+# Corpus, raw transcripts and manifests use exact bytewise SHA-256.
+*.json -text
+*.jsonl -text
+*.log -text

@@ -1,0 +1,96 @@
+{
+  "schema": "rudy.e35v3.objective4-paired-audit.v1",
+  "status": "COMPLETE_SCOPED_POSTHOC_NO_RELEASE_GATE",
+  "source": "4 deterministic synthetic cases, 2 languages x (calculation, unicode)",
+  "original_e33f": "Q6=9/12 FAIL, Q8=9/12 FAIL, min 10/12 unchanged",
+  "human_gold": false,
+  "objective": {
+    "Q6_K": {
+      "objective_inclusion_or_numeric_exact": 3,
+      "objective_cases": 4,
+      "unicode_preserved_inclusion": 2,
+      "unicode_strict_copy_output_posthoc": 1,
+      "eos_count": 2,
+      "max_token_without_eos": 2,
+      "wall_seconds": 122.984
+    },
+    "Q8_0": {
+      "objective_inclusion_or_numeric_exact": 3,
+      "objective_cases": 4,
+      "unicode_preserved_inclusion": 2,
+      "unicode_strict_copy_output_posthoc": 1,
+      "eos_count": 2,
+      "max_token_without_eos": 2,
+      "wall_seconds": 161.469
+    }
+  },
+  "cases": [
+    {
+      "case_id": "e35v3-en-calculation-05-01",
+      "language": "en",
+      "category": "calculation",
+      "Q6_K": {
+        "objective_success": true,
+        "eos": true,
+        "output_tokens": 24
+      },
+      "Q8_0": {
+        "objective_success": true,
+        "eos": true,
+        "output_tokens": 24
+      }
+    },
+    {
+      "case_id": "e35v3-en-unicode-05-01",
+      "language": "en",
+      "category": "unicode",
+      "Q6_K": {
+        "objective_success": true,
+        "eos": true,
+        "output_tokens": 11
+      },
+      "Q8_0": {
+        "objective_success": true,
+        "eos": true,
+        "output_tokens": 11
+      }
+    },
+    {
+      "case_id": "e35v3-id-calculation-05-01",
+      "language": "id",
+      "category": "calculation",
+      "Q6_K": {
+        "objective_success": false,
+        "eos": false,
+        "output_tokens": 48
+      },
+      "Q8_0": {
+        "objective_success": false,
+        "eos": false,
+        "output_tokens": 48
+      }
+    },
+    {
+      "case_id": "e35v3-id-unicode-05-01",
+      "language": "id",
+      "category": "unicode",
+      "Q6_K": {
+        "objective_success": true,
+        "eos": false,
+        "output_tokens": 48
+      },
+      "Q8_0": {
+        "objective_success": true,
+        "eos": false,
+        "output_tokens": 48
+      }
+    }
+  ],
+  "limitations": [
+    "Only 4 synthetic samples from 100 v3 holdout; no independent human or real-world gold.",
+    "Original objective Unicode inclusion labels are retained even if the answer is verbose or truncated.",
+    "Strict Unicode-only response is a newly added descriptive metric, not an earlier preregistered gate.",
+    "EOS=0 at max_new=48 means bounded output cannot certify complete response.",
+    "The 100-case new holdout and existing full answer E35 gates are NOT satisfied."
+  ]
+}

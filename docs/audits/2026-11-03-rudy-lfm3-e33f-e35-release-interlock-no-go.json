@@ -1,0 +1,61 @@
+{
+  "schema": "rudy.lfm3.e33f-e35-release-interlock.v1",
+  "status": "NO_GO",
+  "production_eligible": false,
+  "quality_evidence_kind": "SYNTHETIC_DIAGNOSTIC",
+  "independent_human_gold_verified": false,
+  "top1_gates": {
+    "Q6_K": {
+      "matches": 9,
+      "cases": 12,
+      "top1_min_matches": 10,
+      "top1_qualified": false,
+      "saved_verdict": "FAIL",
+      "source_sha256": "41e11d580a4d9be369c6774155725919a542a48fb272e8d192a6ce30792a2677"
+    },
+    "Q8_0": {
+      "matches": 9,
+      "cases": 12,
+      "top1_min_matches": 10,
+      "top1_qualified": false,
+      "saved_verdict": "FAIL",
+      "source_sha256": "8e149eb6fa27060f3bb776ccd614607af1bfa06c63f82cd9be2dab3799b4746a"
+    }
+  },
+  "e35_objective4": {
+    "cohort": "4 of 100 synthetic v3 holdout prompts per quant",
+    "native_Q6": {
+      "objective_inclusion_or_numeric_exact": 3,
+      "objective_cases": 4,
+      "unicode_preserved_inclusion": 2,
+      "unicode_strict_copy_output_posthoc": 1,
+      "eos_count": 2,
+      "max_token_without_eos": 2,
+      "wall_seconds": 122.984
+    },
+    "native_Q8": {
+      "objective_inclusion_or_numeric_exact": 3,
+      "objective_cases": 4,
+      "unicode_preserved_inclusion": 2,
+      "unicode_strict_copy_output_posthoc": 1,
+      "eos_count": 2,
+      "max_token_without_eos": 2,
+      "wall_seconds": 161.469
+    },
+    "full_100case_scored": false,
+    "blinded_review_pack": "PREPARED_NOT_REVIEWED",
+    "human_reviewer_count": 0
+  },
+  "e35_dataset_sha256": "c95bce0d5dc78393792470a0d27e8273c050edb467b5b3a86cb7365492ab6927",
+  "blocking_gates": [
+    "E33-F Q6 top1 under original locked 10/12 minimum",
+    "E33-F Q8 top1 under original locked 10/12 minimum",
+    "E35 full-answer independent blind/human evaluation unavailable",
+    "E34 real 4-vCPU/8-GiB production-host telemetry not certified",
+    "E32 deadline/admission, E36/E37 isolation and E38 clean-source regressions pending"
+  ],
+  "limitations": [
+    "This safety interlock cannot issue production GO even if future quality scores improve.",
+    "Independent human review and operational certification must be verified by separate sign-off."
+  ]
+}
