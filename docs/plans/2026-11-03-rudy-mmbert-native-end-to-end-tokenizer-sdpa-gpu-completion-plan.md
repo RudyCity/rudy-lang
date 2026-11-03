@@ -272,3 +272,37 @@ M1 dan M2 dapat dikembangkan paralel **di file berbeda**, tetapi penggabungan ha
 - Gunakan dua release gates: **technical Rudy runtime** dan **model Senopati Q15**. Fail-closed dan jujur tentang incomplete/NO-GO.
 
 **Prioritas berikutnya yang paling layak mulai:** **M0 → M1 tokenizer Metaspace BPE** dan **M2 fused SDPA backward**. Integrasikan 22 layer (M3–M4) hanya setelah kedua kontrak benar; GPU 8 GiB dioptimasi dari baseline numerik yang sudah dibekukan.
+
+---
+
+## RML22 update — CUDA deterministik, Linux GPU, dan instalasi global (2026-11-03)
+
+**Status:** Rudy runtime production **NO-GO**; Senopati Q15 model **NO-GO**. Tambahan ini memperbarui status pencapaian di atas tanpa mengubah catatan historis milestone.
+
+| Gate | Bukti terverifikasi | Status |
+|---|---|---|
+| Rust native LoRA Windows / Linux | 12/12 unit tests pada masing-masing OS | PASS |
+| CUDA FP32 operator, 17/129 token | Windows 3/3 dan GPU WSL Ubuntu 3/3 | PASS |
+| CUDA FP32 operator 256/512 token, local/global | GPU WSL nyata 4/4; NumPy independent | PASS operator-only |
+| Backward CUDA deterministik | Dua kernel, tanpa `atomicAdd` K/V; 12 training kontinu vs 1+11 resume SHA **identik** | PASS 12-step |
+| Full encoder mmBERT 22-layer final-hidden parity 256 dan 512 | Threshold tetap `0.001`, kandidat frozen + unseen belum lulus | **FAIL** |
+| GPU-resident full graph, peak VRAM proses dan real driver OOM | SDPA masih hybrid CPU/GPU | **NOT CERTIFIED** |
+| 432-step replay dan clean-current-source 232/232 | Belum diuji lengkap pada source saat ini | **NOT CERTIFIED** |
+| Human-gold independen + safety review Q15 | Belum ada review manusia eksternal yang sah | **NO-GO** |
+
+Checkpoint 12-step kontinu dan 1+11 resume menghasilkan SHA-256 `2c56d57eeec55b159b49c802e010c52e29b80461394e22fd9ef4c9405613360f`, loss delta 0, TRAIN-only, 73.728 LoRA trainable parameters. Ini membuktikan replay yang diuji, **bukan** seluruh 432-step atau portabilitas semua GPU.
+
+### Instalasi CLI Windows secara global (scope user)
+
+Rudy C CLI dari build Release terisolasi saat workspace masih **dirty** telah dipasang ke user PATH: `%LOCALAPPDATA%\Programs\rudy\rudy.exe`, `%USERPROFILE%\bin\rudy.exe`, `%USERPROFILE%\.local\bin\rudy.exe`. Versi `Rudy 7.256.1 (Windows x64)` dan SHA-256 `983a776d4edb0882710608b30bfb7808ef74407945ce74c4e5a6a61c8c1b58d2` terverifikasi pada tiga salinan. `rudy --version` PASS dari direktori TEMP di luar repo.
+
+Binary ini **developer install**, bukan clean-source production release; user-global bukan machine-global, tidak memasang Rust LoRA trainer atau backend CUDA Linux ke dalam Rudy C CLI. Binary sebelumnya dicadangkan di ignored `build/rml22-global-install/backups`, bukti detail di ignored `build/rml22-global-install/global-install-verified.json`.
+
+### Prioritas yang masih wajib
+
+1. Perbaiki full-encoder strict 256 dan 512 token pada frozen dan unseen inputs tanpa pelonggaran threshold.
+2. Real OOM recovery, GPU-resident optimizer/encoder, whole-process VRAM peak, dan 8 GiB admission.
+3. 432-step deterministic GPU replay, snapshot clean, exact binary Windows/Linux regression 232-suite.
+4. Human-gold Q15 asli, blind reviewer manusia independen, provenance, lisensi, safety metric, manual approval.
+
+**Audit:** `docs/audits/2026-11-03-rudy-rml22-deterministic-cuda-real-linux-training-replay.md`. **Instalasi:** `docs/audits/2026-11-03-rudy-rml22-global-user-cli-install-verification.md`.

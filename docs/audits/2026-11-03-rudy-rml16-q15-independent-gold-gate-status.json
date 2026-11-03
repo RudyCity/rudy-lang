@@ -1,0 +1,17 @@
+{
+  "schema": "rudy.rml16.q15-independent-human-gold-status.v1",
+  "external_case_count": 0,
+  "independent_signed_review_count": 0,
+  "reviewer_public_keys": 0,
+  "minimum_external_case_count_required": 60,
+  "structural_gold_gate_passed": false,
+  "structural_gate_failure": "RML08_NO_ENOUGH_NEW_BLINDED_EVAL_CASES",
+  "two_independent_real_human_reviewers_verified": false,
+  "independent_adjudicator_verified": false,
+  "provenance_licensing_consent_verified": false,
+  "independent_blind_model_predictions_verified": false,
+  "independent_safety_evaluation_complete": false,
+  "q15_model_production_approved": false,
+  "release_decision": "NO_GO",
+  "note": "AI cannot claim human identity or independent annotation. Blank packet intentionally contains no invented labels."
+}

@@ -1,0 +1,21 @@
+[package]
+name = "rudy-mmbert-tokenizer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "rudy_mmbert_tokenizer"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "rudy-mmbert-tokenize"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "=1.0.154"
+sha2 = "=0.10.9"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

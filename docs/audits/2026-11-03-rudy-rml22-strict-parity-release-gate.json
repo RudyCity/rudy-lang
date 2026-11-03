@@ -1,0 +1,107 @@
+{
+  "schema": "rudy.rml22.mmbert-strict-no-cherrypick-parity-gate.v1",
+  "model_sha256": "cff7069f6308a4de749347e20d29f6f570d90387753bd69853269662b4295fb6",
+  "fp32_hidden_abs_tolerance": 0.001,
+  "fp32_head_abs_tolerance": 0.001,
+  "thresholds_changed": false,
+  "must_pass_both_frozen_and_unseen": true,
+  "tested_sequence_lengths": [
+    256,
+    512
+  ],
+  "candidate_src_sha256": "4637e8a98e126405f2d66a75bcdaa02f8ce7acd3e14d61dff782303d70314342",
+  "original_main_src_sha256": "6ed7503fe4a21dd68796dce06c979d910dabce043a9735a3064f9e4d76e7b9c9",
+  "candidate_matches_original_source": false,
+  "candidate_numerics_ready": false,
+  "tested": {
+    "baseline_frozen": {
+      "path": "build/rml12-mmbert/full-forward-parity-256-512.json",
+      "sha256": "5de11e07d4008b993b636ff1dd4648d38e5100a6e7fc92d7ca3c06f3cbba205a",
+      "rows": [
+        {
+          "length": 256,
+          "hidden_maxabs": 0.0032694339752197266,
+          "head_maxabs": 1.0609626770019531e-05,
+          "pass": false
+        },
+        {
+          "length": 512,
+          "hidden_maxabs": 0.0009298324584960938,
+          "head_maxabs": 4.5299530029296875e-06,
+          "pass": true
+        }
+      ],
+      "both_pass": false
+    },
+    "baseline_unseen": {
+      "path": "build/rml22-parity/seed8112026-baseline-256-512.json",
+      "sha256": "d9fca691cd405eef99a8ec099895a7f7ad8b321b6a47cb6e2b24f367d5173e40",
+      "rows": [
+        {
+          "length": 256,
+          "hidden_maxabs": 0.00025081634521484375,
+          "head_maxabs": 3.0994415283203125e-06,
+          "pass": true
+        },
+        {
+          "length": 512,
+          "hidden_maxabs": 0.0015659332275390625,
+          "head_maxabs": 2.637505531311035e-05,
+          "pass": false
+        }
+      ],
+      "both_pass": false
+    },
+    "candidate_frozen": {
+      "path": "build/rml21-parity/f64-f32gelu-256-512.json",
+      "sha256": "3c415c0bcf51a2da291f14f6f222e5fc5023395ad3417db83a178f27d0f64735",
+      "rows": [
+        {
+          "length": 256,
+          "hidden_maxabs": 0.0013051033020019531,
+          "head_maxabs": 8.344650268554688e-06,
+          "pass": false
+        },
+        {
+          "length": 512,
+          "hidden_maxabs": 0.00176239013671875,
+          "head_maxabs": 4.976987838745117e-06,
+          "pass": false
+        }
+      ],
+      "both_pass": false
+    },
+    "candidate_unseen": {
+      "path": "build/rml22-parity/seed8112026-f64f32gelu-256-512.json",
+      "sha256": "ed3fc50578aec2d4966cc087285955fcf960af9c72dfa004a7273eadff9df51c",
+      "rows": [
+        {
+          "length": 256,
+          "hidden_maxabs": 0.00011587142944335938,
+          "head_maxabs": 1.2516975402832031e-06,
+          "pass": true
+        },
+        {
+          "length": 512,
+          "hidden_maxabs": 0.0009903907775878906,
+          "head_maxabs": 1.9073486328125e-05,
+          "pass": true
+        }
+      ],
+      "both_pass": true
+    }
+  },
+  "human_gold_receipt": {
+    "path": "docs/audits/2026-11-03-rudy-rml16-q15-independent-gold-gate-status.json",
+    "sha256": "62fea1db23fcc58023c99b595d4efa5f306e5d838b5e7f7b03d0cdce681a541f",
+    "external_case_count": 0,
+    "signed_review_count": 0,
+    "independent_safety_ready": false
+  },
+  "full_gpu_residency_certified": false,
+  "real_driver_oom_and_recovery_certified": false,
+  "clean_current_source_232_certified": false,
+  "technical_runtime_release": "NO_GO",
+  "q15_model_release": "NO_GO",
+  "reason": "STRICT_256_512_FROZEN_AND_UNSEEN_GATES_FAILED"
+}
