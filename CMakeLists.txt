@@ -42,11 +42,9 @@ else()
     # breaks the language runtime's NaN semantics (getNumberArg, NaN checks).
     # MSVC /fp:fast does not take that liberty with the C library, so only
     # GCC/Clang need this guard.
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "(x86_64|AMD64|i[3-6]86)")
-        add_compile_options("$<$<CONFIG:Release>:-O3;-flto;-fomit-frame-pointer;-mavx2;-mfma;-mf16c>")
-    else()
-        add_compile_options("$<$<CONFIG:Release>:-O3;-flto;-fomit-frame-pointer>")
-    endif()
+    # Portable x86-64 baseline: ISA-specific kernels must opt in locally
+    # and dispatch only after runtime CPU feature detection.
+    add_compile_options("$<$<CONFIG:Release>:-O3;-flto;-fomit-frame-pointer>")
 
     # The MSVC build runs the AI kernels with /openmp; match that on GCC/Clang
     # when the toolchain provides OpenMP. Without it (e.g. macOS without libomp)
@@ -67,6 +65,18 @@ endif()
 
 include_directories(include third_party/llama.cpp/include third_party/llama.cpp/ggml/include third_party/onnxruntime/include)
 
+# Unicode normalization is a Rudy compiler/runtime dependency, not a QuickJS
+# feature. Keep it available even in minimal RUDY_QUICKJS=OFF builds.
+if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/quickjs/libunicode.c")
+    add_library(rudy_unicode STATIC third_party/quickjs/libunicode.c)
+    target_include_directories(rudy_unicode PRIVATE third_party/quickjs)
+    if(MSVC)
+        target_compile_options(rudy_unicode PRIVATE /w)
+    else()
+        target_compile_options(rudy_unicode PRIVATE -Wno-error -Wno-unused-parameter)
+    endif()
+endif()
+
 # QuickJS-NG — modern ECMAScript engine (vendored in third_party/quickjs/).
 option(RUDY_QUICKJS "Build with QuickJS-NG (modern JavaScript engine)" ON)
 if(RUDY_QUICKJS AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/quickjs/quickjs.c")
@@ -75,9 +85,11 @@ if(RUDY_QUICKJS AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/quickjs/quickjs.c")
         third_party/quickjs/quickjs.c
         third_party/quickjs/quickjs-libc.c
         third_party/quickjs/libregexp.c
-        third_party/quickjs/libunicode.c
         third_party/quickjs/dtoa.c)
     add_library(quickjs STATIC ${QUICKJS_SOURCES})
+    if(TARGET rudy_unicode)
+        target_link_libraries(quickjs PUBLIC rudy_unicode)
+    endif()
     target_compile_definitions(quickjs PRIVATE
         _CRT_SECURE_NO_WARNINGS
         _CRT_SECURE_NO_DEPRECATE
@@ -262,6 +274,7 @@ set(RUDY_CORE_SOURCES
     src/ai/native/cpu/scalar.c
     src/ai/native/cpu/lfm3_qk.c
     src/ai/native/cpu/lfm3_qk_avx2.c
+    src/ai/native/cpu/lfm3_qk_neon.c
     src/ai/native/cpu/lfm3_matvec.c
     src/ai/native/bitnet.c
     src/ai/native/generation.c
@@ -399,6 +412,17 @@ set(RUDY_CORE_SOURCES
     src/tooling/flutter_engine.c
 )
 
+# In minimal Linux builds the QuickJS bridge needs an explicit disabled
+# implementation; its normal sources include quickjs.h and link QuickJS APIs.
+if(NOT TARGET quickjs)
+    list(REMOVE_ITEM RUDY_CORE_SOURCES
+        src/polyglot/quickjs_bridge.c
+        src/polyglot/quickjs_bridge_core.c
+        src/polyglot/quickjs_bridge_eval.c
+        src/polyglot/quickjs_bridge_node.c)
+    list(APPEND RUDY_CORE_SOURCES src/polyglot/quickjs_disabled.c)
+endif()
+
 # Main CLI executable.
 add_executable(rudy ${RUDY_CORE_SOURCES} src/tooling/main.c)
 
@@ -485,6 +509,10 @@ if(TARGET quickjs)
     target_link_libraries(rudy quickjs)
     target_link_libraries(rudy_test quickjs)
 endif()
+if(TARGET rudy_unicode)
+    target_link_libraries(rudy rudy_unicode)
+    target_link_libraries(rudy_test rudy_unicode)
+endif()
 
 if(TARGET llama)
     target_link_libraries(rudy llama ggml)
@@ -531,6 +559,9 @@ if(RUDY_BUILD_BENCH)
     endif()
     if(TARGET quickjs)
         target_link_libraries(rudy_bench_runner quickjs)
+    endif()
+    if(TARGET rudy_unicode)
+        target_link_libraries(rudy_bench_runner rudy_unicode)
     endif()
 endif()
 

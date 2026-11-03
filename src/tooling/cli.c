@@ -752,11 +752,35 @@ int executeCli(const RudyCliOptions* opts) {
 
 void printCliVersion(bool verbose) {
 #if defined(_WIN32) || defined(_WIN64)
+# if defined(_M_ARM64) || defined(__aarch64__)
+    const char* osName = "Windows arm64";
+# else
     const char* osName = "Windows x64";
+# endif
 #elif defined(__APPLE__) && defined(__MACH__)
-    const char* osName = "Darwin (macOS)";
+# if defined(__aarch64__) || defined(__arm64__)
+    const char* osName = "Darwin arm64 (macOS)";
+# else
+    const char* osName = "Darwin x86_64 (macOS)";
+# endif
 #elif defined(__linux__)
+# if defined(__aarch64__)
+    const char* osName = "Linux aarch64";
+# elif defined(__x86_64__)
     const char* osName = "Linux x86_64";
+# elif defined(__i386__)
+    const char* osName = "Linux x86";
+# elif defined(__arm__)
+    const char* osName = "Linux arm";
+# elif defined(__riscv) && (__riscv_xlen == 64)
+    const char* osName = "Linux riscv64";
+# elif defined(__powerpc64__)
+    const char* osName = "Linux ppc64";
+# elif defined(__s390x__)
+    const char* osName = "Linux s390x";
+# else
+    const char* osName = "Linux unknown-arch";
+# endif
 #else
     const char* osName = "ANSI C11 Generic";
 #endif

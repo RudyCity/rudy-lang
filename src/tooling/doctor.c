@@ -119,9 +119,19 @@ static void checkRudyCore(RudyDoctorCategory* cat, const RudyDoctorOptions* opts
 #if defined(_M_X64) || defined(__x86_64__)
     const char* archName = "x86_64";
 #elif defined(_M_ARM64) || defined(__aarch64__)
-    const char* archName = "arm64";
-#else
+    const char* archName = "aarch64";
+#elif defined(_M_IX86) || defined(__i386__)
     const char* archName = "x86";
+#elif defined(__arm__)
+    const char* archName = "arm";
+#elif defined(__riscv) && (__riscv_xlen == 64)
+    const char* archName = "riscv64";
+#elif defined(__powerpc64__)
+    const char* archName = "ppc64";
+#elif defined(__s390x__)
+    const char* archName = "s390x";
+#else
+    const char* archName = "unknown";
 #endif
 #if defined(NDEBUG) || defined(_NDEBUG)
     const char* buildType = "Release";

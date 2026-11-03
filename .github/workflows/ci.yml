@@ -58,6 +58,131 @@ jobs:
         run: ./build/rudy examples/01_hello.rdy
 
   # ---------------------------------------------------------------------------
+  # Linux AI runtime portability gates (PR/manual: avoids doubling push quota)
+  # ---------------------------------------------------------------------------
+  linux-portable-runtime:
+    name: Linux x86_64 portable runtime (QuickJS OFF + scalar AI)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+
+      - name: Configure portable runtime
+        run: |
+          cmake -B build-portable \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DRUDY_QUICKJS=OFF \
+            -DRUDY_BUILD_LLAMA_CPP=OFF
+
+      - name: Build Rudy without QuickJS
+        run: cmake --build build-portable --target rudy --parallel 2
+
+      - name: Portable CLI smoke and fail-closed JS gate
+        run: |
+          ./build-portable/rudy --version
+          ./build-portable/rudy examples/01_hello.rdy
+          set +e
+          ./build-portable/rudy examples/31_polyglot_js_and_flutter.rdy >/tmp/rudy-qjs-off.out 2>/tmp/rudy-qjs-off.err
+          rc=$?
+          set -e
+          cat /tmp/rudy-qjs-off.err
+          test "$rc" -eq 70
+          grep -q "requires QuickJS support" /tmp/rudy-qjs-off.err
+
+      - name: Verify AVX2 runtime disable and scalar numeric parity
+        run: |
+          cc -O2 -Iinclude \
+            tools/ai/lfm3_posix_avx2_probe.c \
+            src/ai/native/cpu/lfm3_qk_avx2.c \
+            -lm -o /tmp/lfm3_avx2_probe
+          RUDY_LFM3_DISABLE_AVX2=1 /tmp/lfm3_avx2_probe
+          cc -O2 -Iinclude -Itests \
+            tests/test_suite_native_lfm3_qk.c \
+            src/ai/native/cpu/lfm3_qk.c \
+            src/ai/native/cpu/lfm3_qk_avx2.c \
+            src/ai/native/cpu/lfm3_qk_neon.c \
+            -lm -o /tmp/test_lfm3_qk
+          RUDY_LFM3_DISABLE_AVX2=1 /tmp/test_lfm3_qk
+
+  linux-arm64-runtime:
+    name: Linux ARM64 cross-build + QEMU smoke
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install AArch64 toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
+
+      - name: Configure ARM64 portable runtime
+        run: |
+          cmake -B build-arm64 \
+            -DCMAKE_TOOLCHAIN_FILE=platforms/linux/aarch64-linux-gnu.cmake \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DRUDY_QUICKJS=OFF \
+            -DRUDY_BUILD_LLAMA_CPP=OFF
+
+      - name: Build ARM64 Rudy
+        run: cmake --build build-arm64 --target rudy --parallel 2
+
+      - name: QEMU ARM64 smoke
+        run: |
+          file build-arm64/rudy
+          qemu-aarch64 -L /usr/aarch64-linux-gnu ./build-arm64/rudy --version
+          qemu-aarch64 -L /usr/aarch64-linux-gnu ./build-arm64/rudy examples/01_hello.rdy
+
+      - name: ARM64 NEON and scalar numeric parity
+        run: |
+          aarch64-linux-gnu-gcc -O2 -Iinclude -Itests \
+            tests/test_suite_native_lfm3_qk.c \
+            src/ai/native/cpu/lfm3_qk.c \
+            src/ai/native/cpu/lfm3_qk_avx2.c \
+            src/ai/native/cpu/lfm3_qk_neon.c \
+            -lm -o /tmp/test_lfm3_qk_arm64
+          qemu-aarch64 -L /usr/aarch64-linux-gnu /tmp/test_lfm3_qk_arm64
+          RUDY_LFM3_DISABLE_NEON=1 \
+            qemu-aarch64 -L /usr/aarch64-linux-gnu /tmp/test_lfm3_qk_arm64
+
+  linux-musl-runtime:
+    name: Linux musl (Alpine) portable build
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build and smoke inside Alpine/musl
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" \
+            -w /src \
+            alpine:3.20 sh -lc '
+              apk add --no-cache build-base cmake linux-headers &&
+              cmake -B build-musl \
+                -DCMAKE_BUILD_TYPE=Debug \
+                -DRUDY_QUICKJS=OFF \
+                -DRUDY_BUILD_LLAMA_CPP=OFF &&
+              cmake --build build-musl --target rudy --parallel 2 &&
+              ./build-musl/rudy --version &&
+              ./build-musl/rudy examples/01_hello.rdy
+            '
+
+  # ---------------------------------------------------------------------------
   # Single Source of Truth guard (Sub-second runtime)
   # ---------------------------------------------------------------------------
   version-sync:

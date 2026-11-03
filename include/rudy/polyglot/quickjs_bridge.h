@@ -38,7 +38,8 @@ Value qjsCallValue(QuickJSRuntime* rt, Value func, int argc, Value* args);
 // Get last error message (set when eval fails). Thread-unsafe per runtime.
 const char* qjsGetLastError(QuickJSRuntime* rt);
 
-// Get engine version
+// Engine availability/version. Availability is false in RUDY_QUICKJS=OFF builds.
+bool qjsIsAvailable(void);
 const char* qjsGetVersion(void);
 
 // Get the raw JSContext pointer (for advanced use, e.g. module loader callbacks).

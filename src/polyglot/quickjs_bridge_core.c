@@ -109,6 +109,10 @@ const char* qjsGetLastError(QuickJSRuntime* qrt) {
     return qrt ? qrt->lastError : "QuickJS runtime not initialized";
 }
 
+bool qjsIsAvailable(void) {
+    return true;
+}
+
 const char* qjsGetVersion(void) {
     return "QuickJS-NG-0.8.0 (ES2023+)";
 }

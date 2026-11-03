@@ -37,8 +37,12 @@ static double wall_clock_ms(void) {
 static const char* get_model_path(void) {
     const char* s = getenv("RUDY_LFM3_GGUF_PATH");
     if (!s || !s[0]) s=getenv("LFM3_GGUF_PATH");
-    return (s && *s) ? s :
-        "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
+    if (s && *s) return s;
+#ifdef _WIN32
+    return "G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf";
+#else
+    return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
+#endif
 }
 
 static void test_128k_tied_head_greedy(void) {

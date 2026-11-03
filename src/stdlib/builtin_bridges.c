@@ -75,7 +75,7 @@ static Value v8RequireNative(int argCount, Value* args) {
 
 static Value v8IsAvailableNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    return BOOL_VAL(true);
+    return BOOL_VAL(qjsIsAvailable());
 }
 
 static Value v8VersionNative(int argCount, Value* args) {
@@ -166,6 +166,10 @@ static Value qjsEvalAsyncNative(int argCount, Value* args) {
 }
 
 static Value quickjsRuntimeNative(int argCount, Value* args) {
+    if (!qjsIsAvailable()) {
+        runtimeError("QuickJS runtime support is disabled in this Rudy build; rebuild with RUDY_QUICKJS=ON.");
+        return NONE_VAL;
+    }
     int memoryLimitMB = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
     QuickJSRuntime* rt = qjsRuntimeNew();
     if (!rt) {

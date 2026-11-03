@@ -52,8 +52,12 @@ static bool lfm3_perf_enabled(void) {
 static const char* lfm3_gguf_file(void) {
     const char* env=getenv("RUDY_LFM3_GGUF_PATH");
     if (!env || !*env) env=getenv("LFM3_GGUF_PATH");
-    return (env && *env) ? env :
-        "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
+    if (env && *env) return env;
+#ifdef _WIN32
+    return "G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf";
+#else
+    return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
+#endif
 }
 
 static void assert_exact_hf(const RudyNativeTokenizer* tokenizer,
