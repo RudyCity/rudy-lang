@@ -21,6 +21,7 @@
 #include <unistd.h>
 #ifdef __linux__
 #include <sched.h>
+#include <time.h>
 #endif
 #endif
 
@@ -772,10 +773,73 @@ static unsigned bitnet_linux_cgroup_budget_from(
     }
     return budget;
 }
+/* E30: re-read cgroup metadata at most once per 50 ms per calling thread.
+ * Cgroup quota is sampled independently of affinity/manual caps, since
+ * both of those constraints are evaluated on EVERY invocation. Unlike a
+ * process-global TTL, a thread-local cache requires no hot-path locks and
+ * cannot create shared-state data races between independent tenant callers.
+ * A dynamic quota reduction can be reflected up to 50ms later; this is not
+ * instantaneous cgroup enforcement, which remains the Linux scheduler's job. */
+#define BITNET_LINUX_QUOTA_CACHE_NS UINT64_C(50000000)
+typedef struct RudyBitNetLinuxQuotaCache {
+    uint64_t last_sample_ns;
+    unsigned quota_budget;
+    bool valid;
+} RudyBitNetLinuxQuotaCache;
+
+static unsigned bitnet_linux_cached_quota_from(
+        const char* group_file, const char* mount_file,
+        uint64_t now_ns, RudyBitNetLinuxQuotaCache* cache) {
+    if (cache->valid && now_ns>=cache->last_sample_ns &&
+        now_ns-cache->last_sample_ns<BITNET_LINUX_QUOTA_CACHE_NS)
+        return cache->quota_budget;
+    const unsigned fresh=bitnet_linux_cgroup_budget_from(
+        group_file,mount_file,4u);
+    cache->quota_budget=fresh;
+    cache->last_sample_ns=now_ns;
+    cache->valid=true;
+    return fresh;
+}
+
+static _Thread_local RudyBitNetLinuxQuotaCache g_bitnet_linux_quota_cache;
+static unsigned bitnet_linux_cached_runtime_quota(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC,&now)!=0 ||
+        now.tv_sec<0 || now.tv_nsec<0 || now.tv_nsec>=1000000000L) {
+        /* A broken clock never authorizes using a potentially old quota. */
+        return bitnet_linux_cgroup_budget_from(
+            "/proc/self/cgroup","/proc/self/mountinfo",4u);
+    }
+    const uint64_t seconds=(uint64_t)now.tv_sec;
+    if (seconds>(UINT64_MAX-(uint64_t)now.tv_nsec)/UINT64_C(1000000000))
+        return bitnet_linux_cgroup_budget_from(
+            "/proc/self/cgroup","/proc/self/mountinfo",4u);
+    const uint64_t now_ns=seconds*UINT64_C(1000000000)+
+                          (uint64_t)now.tv_nsec;
+    return bitnet_linux_cached_quota_from(
+        "/proc/self/cgroup","/proc/self/mountinfo",
+        now_ns,&g_bitnet_linux_quota_cache);
+}
 #ifdef RUDY_BITNET_E28_FAULT_TEST
 unsigned rudy_bitnet_e29_test_budget_from(const char* group_file,
         const char* mount_file,unsigned max_budget) {
     return bitnet_linux_cgroup_budget_from(group_file,mount_file,max_budget);
+}
+static RudyBitNetLinuxQuotaCache g_bitnet_e30_fixture_cache;
+void rudy_bitnet_e30_test_reset_quota_cache(void) {
+    memset(&g_bitnet_e30_fixture_cache,0,sizeof(g_bitnet_e30_fixture_cache));
+}
+unsigned rudy_bitnet_e30_test_cached_quota_from(
+        const char* group_file,const char* mount_file,uint64_t now_ns) {
+    return bitnet_linux_cached_quota_from(group_file,mount_file,
+        now_ns,&g_bitnet_e30_fixture_cache);
+}
+unsigned rudy_bitnet_e30_test_uncached_runtime_quota(void) {
+    return bitnet_linux_cgroup_budget_from(
+        "/proc/self/cgroup","/proc/self/mountinfo",4u);
+}
+unsigned rudy_bitnet_e30_test_cached_runtime_quota(void) {
+    return bitnet_linux_cached_runtime_quota();
 }
 #endif
 #endif
@@ -805,8 +869,8 @@ static unsigned bitnet_posix_cpu_budget(void) {
         if (effective>0 && (unsigned)effective<budget)
             budget=(unsigned)effective;
     }
-    budget=bitnet_linux_cgroup_budget_from(
-        "/proc/self/cgroup","/proc/self/mountinfo",budget);
+    const unsigned quota_budget=bitnet_linux_cached_runtime_quota();
+    if (quota_budget<budget) budget=quota_budget;
 #endif
     return requested < budget ? requested : budget;
 }

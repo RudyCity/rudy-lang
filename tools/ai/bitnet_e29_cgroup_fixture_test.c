@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef _WIN32
 #error "Linux-only E29 cgroup fixture harness"
@@ -27,6 +28,11 @@ bool rudy_native_compute_logit(const RudyNativeModelBinding* model,
 unsigned rudy_bitnet_e29_test_budget_from(const char* groups,
     const char* mounts,unsigned cap);
 unsigned rudy_bitnet_e29_test_effective_budget(void);
+void rudy_bitnet_e30_test_reset_quota_cache(void);
+unsigned rudy_bitnet_e30_test_cached_quota_from(
+    const char* groups,const char* mounts,uint64_t now_ns);
+unsigned rudy_bitnet_e30_test_uncached_runtime_quota(void);
+unsigned rudy_bitnet_e30_test_cached_runtime_quota(void);
 
 static void make_dir(const char* dir) {
     if (mkdir(dir,0700)!=0 && errno!=EEXIST) {perror(dir);abort();}
@@ -73,6 +79,31 @@ int main(void) {
     assert(rudy_bitnet_e29_test_budget_from(groups,mounts,4)==2);
     puts("[PASS] E29 cgroup v2 nested parent quota 2 overrides leaf 4");
 
+    /* E30 synthetic nanosecond clock: changes to a live container quota
+     * must become visible no later than 50 ms, including reductions AND
+     * relaxation. Explicit clock regression causes synchronous refresh. */
+    const uint64_t t0=UINT64_C(1000000000);
+    rudy_bitnet_e30_test_reset_quota_cache();
+    assert(rudy_bitnet_e30_test_cached_quota_from(groups,mounts,t0)==2);
+    write_text(file,"100000 100000\n");
+    assert(rudy_bitnet_e30_test_cached_quota_from(
+        groups,mounts,t0+UINT64_C(49999999))==2);
+    assert(rudy_bitnet_e30_test_cached_quota_from(
+        groups,mounts,t0+UINT64_C(50000000))==1);
+    puts("[PASS] E30 nested cgroup tightens from 2 to 1 within 50ms");
+
+    write_text(file,"300000 100000\n");
+    assert(rudy_bitnet_e30_test_cached_quota_from(
+        groups,mounts,t0+UINT64_C(75000000))==1);
+    assert(rudy_bitnet_e30_test_cached_quota_from(
+        groups,mounts,t0+UINT64_C(100000000))==3);
+    puts("[PASS] E30 nested cgroup relaxes from 1 to 3 within 50ms");
+
+    write_text(file,"200000 100000\n");
+    assert(rudy_bitnet_e30_test_cached_quota_from(
+        groups,mounts,t0-UINT64_C(1))==2);
+    puts("[PASS] E30 regressed monotonic timestamp forces immediate refresh");
+
     /* v1 cgroup is /parent/child, but mount root already /parent.
      * A correct resolver appends only /child to the mountpoint. */
     join(file,sizeof(file),v1,"cpu.cfs_quota_us");
@@ -109,5 +140,32 @@ int main(void) {
     assert(real_budget>=1u && real_budget<=4u);
     printf("[PASS] E29 effective online+affinity+cgroup CPU budget=%u\n",
            real_budget);
+    const unsigned fresh=rudy_bitnet_e30_test_uncached_runtime_quota();
+    assert(fresh>=1u && fresh<=4u);
+    printf("[PASS] E30 uncached live cgroup quota budget=%u\n",fresh);
+    assert(rudy_bitnet_e30_test_cached_runtime_quota()==fresh);
+
+    /* Diagnostic comparison on the same host. Cache miss refresh is
+     * included; performance is not a standardized benchmark. */
+    const unsigned iterations=1000u;
+    struct timespec t_start,t_end;
+    volatile unsigned checksum=0;
+    assert(clock_gettime(CLOCK_MONOTONIC,&t_start)==0);
+    for(unsigned i=0;i<iterations;++i)
+        checksum+=rudy_bitnet_e30_test_uncached_runtime_quota();
+    assert(clock_gettime(CLOCK_MONOTONIC,&t_end)==0);
+    const double uncached_ms=(double)(t_end.tv_sec-t_start.tv_sec)*1000.0+
+        (double)(t_end.tv_nsec-t_start.tv_nsec)/1e6;
+    assert(clock_gettime(CLOCK_MONOTONIC,&t_start)==0);
+    for(unsigned i=0;i<iterations;++i)
+        checksum+=rudy_bitnet_e30_test_cached_runtime_quota();
+    assert(clock_gettime(CLOCK_MONOTONIC,&t_end)==0);
+    const double cached_ms=(double)(t_end.tv_sec-t_start.tv_sec)*1000.0+
+        (double)(t_end.tv_nsec-t_start.tv_nsec)/1e6;
+    assert(checksum>=iterations*2u);
+    printf("[E30_CGROUP_CACHE_AB] calls=%u uncached_wall_ms=%.4f "
+           "cached_wall_ms=%.4f ratio=%.3f checksum=%u\n",
+           iterations,uncached_ms,cached_ms,
+           cached_ms>0.0 ? uncached_ms/cached_ms : 0.0,(unsigned)checksum);
     return 0;
 }

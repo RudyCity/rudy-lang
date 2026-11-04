@@ -43,6 +43,7 @@ def main() -> int:
     p.add_argument("--first",type=Path,required=True)
     p.add_argument("--full-223-log",type=Path,required=True)
     p.add_argument("--last",type=Path,required=True)
+    p.add_argument("--phase",choices=("E29","E30"),default="E29")
     p.add_argument("--output",type=Path,required=True)
     a=p.parse_args()
     first, first_bytes, first_log=check_regular(a.first,1,222)
@@ -76,14 +77,16 @@ def main() -> int:
             "raw_runner_footer_verified":True,
         })
     report={
-        "status":"PASS_232_LINUX_E29_IN_THREE_PROCESSES",
+        "status":f"PASS_232_LINUX_{a.phase}_IN_THREE_PROCESSES",
         "passed":232,"failed":0,"processes":3,
         "full_unpartitioned_suite_223_pass":True,
         "is_monolithic_232_suite_execution":False,
         "is_clean_tree_ci_certification":False,
         "is_instabox_4vcpu_8gib_certification":False,
         "native_model_oracle":True,
-        "source_revision": "dirty working tree; HEAD observed 898c662",
+        "source_revision": "dirty working tree; exact compiled source snapshot not independently certified",
+        "full_223_exit_code_captured_independently": False,
+        "full_223_status_evidence": "raw successful suite footer, explicit PASS assertion and finished process",
         "run_configuration":"BitNet fullblock=1 parallel workers=4 CPU budget=4, LFM3 official GGUF present",
         "shards":records
     }

@@ -56,6 +56,7 @@ typedef struct {
     float scale;
     atomic_bool* start;
     bool passed;
+    double elapsed_ms;
 } Call;
 static void* caller(void* context) {
     Call* call=(Call*)context;
@@ -65,6 +66,7 @@ static void* caller(void* context) {
         /* Intentional short-lived synchronization for deterministic
          * simultaneous start; no shared intermediate output. */
     }
+    const double start_ms=ms();
     call->passed=true;
     for (int rep=0;rep<5;++rep) {
         if (!rudy_native_scalar_matvec_i2_s_scale(
@@ -75,8 +77,52 @@ static void* caller(void* context) {
             break;
         }
     }
+    call->elapsed_ms=ms()-start_ms;
     free(output);
     return NULL;
+}
+
+/* E30: baseline tenant-admission proxy. Matvec only has helper-slot
+ * arbitration; it does not schedule the caller threads or enforce fairness.
+ * Report per-caller completion times instead of claiming a nonexistent SLA. */
+static void measure_multiclient(
+        const uint8_t* packed,const float* input,const float* expected,
+        uint64_t rows,uint64_t cols,float scale,unsigned client_count) {
+    assert(client_count>=1u && client_count<=8u);
+    config("RUDY_BITNET_PARALLEL_CPU_BUDGET","4");
+    config("RUDY_BITNET_EXPERIMENTAL_PARALLEL_F32","4");
+    rudy_bitnet_e28_test_reset_metrics();
+    Call calls[8]={0};
+    pthread_t threads[8];
+    atomic_bool start=ATOMIC_VAR_INIT(false);
+    for (unsigned i=0;i<client_count;++i) {
+        calls[i].packed=packed;
+        calls[i].input=input;
+        calls[i].expected=expected;
+        calls[i].rows=rows;
+        calls[i].cols=cols;
+        calls[i].scale=scale;
+        calls[i].start=&start;
+        assert(pthread_create(&threads[i],NULL,caller,&calls[i])==0);
+    }
+    atomic_store_explicit(&start,true,memory_order_release);
+    double min_ms=1e15,max_ms=0.0,sum_ms=0.0;
+    for(unsigned i=0;i<client_count;++i) {
+        assert(pthread_join(threads[i],NULL)==0);
+        assert(calls[i].passed);
+        if(calls[i].elapsed_ms<min_ms) min_ms=calls[i].elapsed_ms;
+        if(calls[i].elapsed_ms>max_ms) max_ms=calls[i].elapsed_ms;
+        sum_ms+=calls[i].elapsed_ms;
+    }
+    assert(rudy_bitnet_e28_test_active_helpers()==0);
+    assert(rudy_bitnet_e28_test_peak_helpers()<=3);
+    assert(min_ms>0.0 && max_ms>=min_ms);
+    printf("[E30_MULTICLIENT] clients=%u projections_each=5 budget=4 "
+           "min_ms=%.3f mean_ms=%.3f max_ms=%.3f max_over_min=%.3f "
+           "peak_helpers=%d serial_fallbacks=%d exact_parity=PASS\n",
+           client_count,min_ms,sum_ms/(double)client_count,max_ms,
+           max_ms/min_ms,rudy_bitnet_e28_test_peak_helpers(),
+           rudy_bitnet_e28_test_serial_fallbacks());
 }
 static void test_shape(uint64_t rows,uint64_t cols) {
     const size_t rb=(size_t)((cols+127u)/128u)*32u;
@@ -222,6 +268,13 @@ static void test_shape(uint64_t rows,uint64_t cols) {
                "posix2_ms=%.4f posix4_ms=%.4f\n",
                (unsigned long long)rows,(unsigned long long)cols,
                total[0]/samples[0],total[1]/samples[1],total[2]/samples[2]);
+        /* Only run the 1/2/4/8-caller pressure matrix for the larger FFN
+         * projection to keep this test bounded and repeatable. */
+        if(rows==6912u && cols==2560u) {
+            for(unsigned clients=1u;clients<=8u;clients*=2u)
+                measure_multiclient(
+                    packed,input,expected,rows,cols,scale,clients);
+        }
     }
     free(packed);free(input);free(bias);free(expected);free(got);free(biased);
 }
