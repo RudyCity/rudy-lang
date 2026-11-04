@@ -1,0 +1,117 @@
+{
+  "schema": "rudy.rml26.lfm3.locked-quantized-divergence-replay-analysis.v1",
+  "source_replay_sha256": "8ee8037284ab51b37904ae8f2bc833e8c05b15f83ca2eff03dedc8c6763eeeec",
+  "source_git_head": "51858369add30878950a65791c675681779c0bf8",
+  "source_binary_sha256": "3adb5fea2ec04719853809af7a623e42f94faac223789f13a0c4a334a3217b15",
+  "original_gate_source": "E33F-E35 pinned 12-case gate",
+  "original_full_gate_status": "FAIL (Q6_K 9/12, Q8_0 9/12; required >=10/12)",
+  "replay_kind": "only six formerly failed first-token cases, no new full 12-case gate",
+  "full_12_case_new_gate_run": false,
+  "rows": [
+    {
+      "quant": "Q6_K",
+      "case": "id_refund",
+      "official_bf16_first": 79635,
+      "quantized_native_first": 962,
+      "top1_match": false,
+      "official_bf16_top2_margin": 0.375,
+      "native_top2_margin": 0.0157785,
+      "official_bf16_first_in_native_top5": true,
+      "official_top5_set_overlap": 5,
+      "quantized_trace_sha256": "87c7ee44646000394236b55b08c4f03b43b6e24f3ac0b44b05e24a98432c4b58",
+      "native_log_sha256": "9b92ce74b34584a4eeff56d484f69c27e8850533ff6d235a56883ea77bfc7a32"
+    },
+    {
+      "quant": "Q6_K",
+      "case": "en_shipping",
+      "official_bf16_first": 20315,
+      "quantized_native_first": 92022,
+      "top1_match": false,
+      "official_bf16_top2_margin": 0.0625,
+      "native_top2_margin": 0.7351732,
+      "official_bf16_first_in_native_top5": true,
+      "official_top5_set_overlap": 4,
+      "quantized_trace_sha256": "a9460d8e3225377b374093a6795a3148d0da4331fa5a69447931901ef3617073",
+      "native_log_sha256": "8551c829bfb6b4f313ed40d9dc0771745f7f3952676a91a35357ed79d9128a58"
+    },
+    {
+      "quant": "Q6_K",
+      "case": "en_payment",
+      "official_bf16_first": 1798,
+      "quantized_native_first": 49,
+      "top1_match": false,
+      "official_bf16_top2_margin": 0.0,
+      "native_top2_margin": 0.0313263,
+      "official_bf16_first_in_native_top5": true,
+      "official_top5_set_overlap": 5,
+      "quantized_trace_sha256": "c1e161c92b2c22bb5fd30369f5641a52330adf76d60275b403066a49e93693be",
+      "native_log_sha256": "6b07fd15e1ca464e6514ef9d8d2b2b4add04b10afcbf296a42f1b1b0f956253c"
+    },
+    {
+      "quant": "Q8_0",
+      "case": "id_cancel",
+      "official_bf16_first": 56,
+      "quantized_native_first": 79635,
+      "top1_match": false,
+      "official_bf16_top2_margin": 0.0625,
+      "native_top2_margin": 0.0812769,
+      "official_bf16_first_in_native_top5": true,
+      "official_top5_set_overlap": 5,
+      "quantized_trace_sha256": "b2db690d6afcc419c864875f94fe620ce4c07940ad22fc352aeb5dc9ee1be511",
+      "native_log_sha256": "63926822a1c6ae22933fea0df90c85f236c443817f6d286357008cd3cb9b6ee1"
+    },
+    {
+      "quant": "Q8_0",
+      "case": "en_shipping",
+      "official_bf16_first": 20315,
+      "quantized_native_first": 92022,
+      "top1_match": false,
+      "official_bf16_top2_margin": 0.0625,
+      "native_top2_margin": 0.0333042,
+      "official_bf16_first_in_native_top5": true,
+      "official_top5_set_overlap": 4,
+      "quantized_trace_sha256": "cf3bc696c04a79584d8e3ea405441746bf0af8dc39e52ba648d55ebd762e947e",
+      "native_log_sha256": "a3047f3e6bf69781503556cf50b023e08ce89ae3777ec46cfbff2c5d9acc8d52"
+    },
+    {
+      "quant": "Q8_0",
+      "case": "en_payment",
+      "official_bf16_first": 1798,
+      "quantized_native_first": 49,
+      "top1_match": false,
+      "official_bf16_top2_margin": 0.0,
+      "native_top2_margin": 0.3236275,
+      "official_bf16_first_in_native_top5": true,
+      "official_top5_set_overlap": 4,
+      "quantized_trace_sha256": "16f5e0272750f921cb32a597007d4ac6798e0aa7403c6823341a82c60b21ed05",
+      "native_log_sha256": "76f95f85f6d67534bef1bf876bb0e06372a82519f11ba60fc4b151cd64266740"
+    }
+  ],
+  "summary": {
+    "Q6_K": {
+      "replayed": 3,
+      "repeated_top1_mismatches": 3,
+      "bf16_first_retained_in_native_top5": 3,
+      "bf16_reported_exact_ties": 1
+    },
+    "Q8_0": {
+      "replayed": 3,
+      "repeated_top1_mismatches": 3,
+      "bf16_first_retained_in_native_top5": 3,
+      "bf16_reported_exact_ties": 1
+    }
+  },
+  "interpretation_limits": [
+    "An identical first-token top-1 is not equivalent to full-answer task quality.",
+    "A BF16 logit margin recorded as zero at BF16 precision does not prove a tie in FP32.",
+    "No benchmark threshold was relaxed, no logit/token correction was introduced.",
+    "Data alone cannot distinguish quantization ranking perturbation from upstream model error."
+  ],
+  "release": "NO_GO",
+  "raw_evidence_bundle": {
+    "path": "docs/audits/2026-11-04-rudy-rml26-locked-replay-raw.zip",
+    "sha256": "f770e4242fb93591b46ebbeb2b50c54fd13831b745f66bf3b867c800da343992",
+    "files": 13,
+    "archive_preserves_crlf_and_lf_exactly": true
+  }
+}
