@@ -39,7 +39,7 @@ static const char* get_model_path(void) {
     if (!s || !s[0]) s=getenv("LFM3_GGUF_PATH");
     if (s && *s) return s;
 #ifdef _WIN32
-    return "G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf";
+    return "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
 #else
     return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
 #endif
@@ -104,6 +104,42 @@ static void test_128k_tied_head_greedy(void) {
     assert(tok==k_lfm3_top1_token_id);
     assert(fabs((double)score-k_lfm3_top1_logit) <=
            2e-4*(1.0+fabs(k_lfm3_top1_logit)));
+
+    /* E33-D: deterministic full-vocabulary top-5 must be identical across
+     * worker counts and keep caller outputs unchanged on invalid inputs. */
+    uint64_t serial_top5[5]={0};
+    float serial_top5_scores[5]={0};
+    assert(rudy_lfm3_top5_workers(desc,norm,serial_top5,serial_top5_scores,1u));
+    assert(serial_top5[0]==serial_id && serial_top5_scores[0]==serial_score);
+    for(uint32_t workers=2u;workers<=8u;workers*=2u) {
+        uint64_t ids[5]={0};
+        float scores[5]={0};
+        assert(rudy_lfm3_top5_workers(desc,norm,ids,scores,workers));
+        assert(memcmp(ids,serial_top5,sizeof(ids))==0);
+        assert(memcmp(scores,serial_top5_scores,sizeof(scores))==0);
+    }
+    uint64_t invalid_top5[5]={11,12,13,14,15};
+    float invalid_top5_scores[5]={1,2,3,4,5};
+    uint64_t saved_ids[5];
+    float saved_scores[5];
+    memcpy(saved_ids,invalid_top5,sizeof(saved_ids));
+    memcpy(saved_scores,invalid_top5_scores,sizeof(saved_scores));
+    assert(!rudy_lfm3_top5_workers(desc,norm,invalid_top5,invalid_top5_scores,0u));
+    assert(memcmp(invalid_top5,saved_ids,sizeof(saved_ids))==0);
+    assert(memcmp(invalid_top5_scores,saved_scores,sizeof(saved_scores))==0);
+    printf("[PASS] E33 deterministic top5 serial=2=4=8 workers exact and failure-atomic\n");
+    /* E34: an incomplete head cannot use the opt-in direct row offsets.
+     * The legacy checked path must reject it without changing public
+     * outputs. Run both with and without the optimization env enabled. */
+    const size_t intact_bytes=desc->base.output_view.byte_length;
+    desc->base.output_view.byte_length=0u;
+    uint64_t invalid_tok=UINT64_MAX;
+    float invalid_score=12345.f;
+    assert(!rudy_lfm3_greedy_top1_workers(
+        desc,norm,&invalid_tok,&invalid_score,4u));
+    assert(invalid_tok==UINT64_MAX && invalid_score==12345.f);
+    desc->base.output_view.byte_length=intact_bytes;
+    printf("[PASS] E34 incomplete tied head is rejected with unchanged caller output\n");
     printf("[PASS] Q6_K 128k/128k candidates: top1 token=%llu logit=%.8g (serial=2=4=8 workers exact, independent NumPy parity)\n",
            (unsigned long long)tok, (double)score);
     rudy_lfm3_descriptor_free(desc);

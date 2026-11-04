@@ -1,0 +1,17 @@
+{
+  "tokenizer_sha256": "7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701",
+  "fixtures": {
+    "prompt_512": {
+      "file": "tests/fixtures/lfm3_e36_prompt_512.txt",
+      "bytes": 3007,
+      "user_tokens": 512,
+      "sha256": "68440786dc6ca139d1eba9f29b27858baf15aaa945364bfa10a8024631d8175e"
+    },
+    "prompt_2048": {
+      "file": "tests/fixtures/lfm3_e36_prompt_2048.txt",
+      "bytes": 12199,
+      "user_tokens": 2048,
+      "sha256": "95a93efbc8e8dffe9008fa6c3abeb1575be57a61611cb0dc7e2e199a90932732"
+    }
+  }
+}

@@ -22,9 +22,11 @@ bool rudy_lfm3_matvec_f32_checked(const RudyNativeTensorView* weight,
                                   size_t rows,
                                   uint32_t workers);
 
-/* Default CPU policy is bounded to <=4 logical workers on Windows/POSIX; caller can
- * request 1,2,4,8 via RUDY_LFM3_MATVEC_WORKERS or use checked API.
- * Caller should provide tenant-wide scheduling around model sessions.
+/* Default CPU policy <=4 workers on Windows and POSIX; Linux also uses
+ * cgroup v2 cpu.max + cpuset.cpus.effective. Explicit 1,2,4,8 via
+ * RUDY_LFM3_MATVEC_WORKERS and checked APIs are caller controlled and may
+ * oversubscribe container quotas. Tenant concurrency must be scheduled above
+ * this function. CPU policy is captured once per worker subsystem.
  */
 bool rudy_lfm3_matvec_f32_default(const RudyNativeTensorView* weight,
                                   const float* input,

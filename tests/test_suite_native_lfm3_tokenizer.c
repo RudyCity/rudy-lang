@@ -28,7 +28,7 @@ static const char* get_real_lfm3_gguf_path(void) {
         return env_path;
     }
 #ifdef _WIN32
-    return "G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf";
+    return "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
 #else
     return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
 #endif

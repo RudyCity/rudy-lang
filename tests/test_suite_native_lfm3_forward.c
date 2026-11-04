@@ -1,4 +1,6 @@
 #include "rudy/ai/native/lfm3_forward.h"
+#include "rudy/ai/native/lfm3_sampling.h"
+#include "rudy/ai/native/lfm3_chat.h"
 #include "rudy/ai/native/model.h"
 #include "test_suites.h"
 #include "fixtures/lfm3_full24_token0_reference.inc"
@@ -25,7 +27,7 @@ static const char* real_lfm3_model_path(void) {
     if (!s || !s[0]) s = getenv("LFM3_GGUF_PATH");
     if (s && s[0]) return s;
 #ifdef _WIN32
-    return "G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf";
+    return "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
 #else
     return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
 #endif
@@ -465,6 +467,309 @@ static void test_lfm3_high_context_cache_admission(void) {
             low,medium,high,(double)high/(1024.0*1024.0*1024.0));
 }
 
+/* Experimental R8-E15B full-model 24-layer paged FP16 KV opt-in.
+ * Compare the same real GGUF sequence with current F32, then independently
+ * induce a late-layer failure to certify cross-layer KV/ShortConv rollback. */
+static void test_lfm3_paged_fp16_full_model(void) {
+    printf("[RUN ] R8-E15B real 24-layer paged FP16 KV forward parity and rollback\n");
+    const char* path=real_lfm3_model_path();
+    if(access(path,0)!=0) {
+        assert(!getenv("LFM3_REAL_GGUF_REQUIRED"));
+        printf("[SKIP] GGUF absent\n");
+        return;
+    }
+    RudyLFM3ModelDescriptor* model=calloc(1,sizeof(*model));
+    RudyLFM3ForwardSession* f32=calloc(1,sizeof(*f32));
+    RudyLFM3ForwardSession* fp16=calloc(1,sizeof(*fp16));
+    RudyLFM3ForwardSession* long_context=calloc(1,sizeof(*long_context));
+    assert(model && f32 && fp16 && long_context);
+    rudy_lfm3_descriptor_init(model);
+    assert(rudy_lfm3_descriptor_load(path,model));
+    /* Long-causal inference is opt-in so the regular full suite retains its
+     * short, deterministic baseline. The 32-token gate must pass on demand. */
+    const char* const long_mode=getenv("RUDY_LFM3_FP16_32_REQUIRED");
+    const bool require_32=long_mode && strcmp(long_mode,"1")==0;
+    const uint32_t token_capacity=require_32?32u:8u;
+    assert(rudy_lfm3_forward_session_init(
+        f32,model,token_capacity,8u*1024u*1024u));
+    assert(rudy_lfm3_forward_session_init_paged_fp16(
+        fp16,model,token_capacity,16u*1024u*1024u));
+    /* R8-E18: explicit experiment flag, with the existing FP32
+     * two-pass session as a numerical reference. */
+    const char* streaming=getenv("RUDY_LFM3_STREAMING_REQUIRED");
+    const bool streaming_requested=streaming && strcmp(streaming,"1")==0;
+    if(streaming_requested) {
+        assert(rudy_lfm3_forward_session_set_streaming(fp16,true));
+        for(uint32_t layer=0;layer<RUDY_LFM3_LAYER_COUNT;++layer)
+            if(rudy_lfm3_is_attn_layer(layer))
+                assert(fp16->attention_states[layer].experimental_streaming);
+        assert(!f32->attention_states[2u].experimental_streaming);
+    }
+    assert(rudy_lfm3_forward_session_init_paged_fp16(
+        long_context,model,RUDY_LFM3_CONTEXT_LENGTH,16u*1024u*1024u));
+    if(streaming_requested)
+        assert(rudy_lfm3_forward_session_set_streaming(long_context,true));
+    const size_t initially=rudy_lfm3_forward_paged_fp16_charged_bytes(
+        long_context);
+    assert(initially>0u && initially<2u*1024u*1024u);
+    float long_hidden[2048],long_final[2048];
+    assert(rudy_lfm3_forward_token(
+        long_context,0u,long_hidden,long_final,NULL));
+    assert(long_context->next_token==1u);
+    assert(rudy_lfm3_forward_paged_fp16_charged_bytes(long_context)
+           <16u*1024u*1024u);
+    printf("[PASS] 256K logical context commits first full 24-layer token "
+           "with page-on-demand KV under 16MiB session budget\n");
+    rudy_lfm3_forward_session_free(long_context);
+
+    /* A constrained allocation can admit page tables but deny the FIRST
+     * actual page. The failed token must roll back ShortConv state and all
+     * previously admitted layers. No late page debt may remain. */
+    const size_t short_budget=sizeof(RudyLFM3ShortConvState)+11u*9000u;
+    assert(rudy_lfm3_forward_session_init_paged_fp16(
+        long_context,model,RUDY_LFM3_CONTEXT_LENGTH,short_budget));
+    if(streaming_requested)
+        assert(rudy_lfm3_forward_session_set_streaming(long_context,true));
+    const size_t admitted=rudy_lfm3_forward_paged_fp16_charged_bytes(long_context);
+    assert(admitted>0u && admitted<short_budget);
+    float denied_hidden[2048],denied_final[2048];
+    for(size_t i=0;i<2048u;++i)
+        denied_hidden[i]=5.0f,denied_final[i]=-5.0f;
+    assert(!rudy_lfm3_forward_token(
+        long_context,0u,denied_hidden,denied_final,NULL));
+    assert(long_context->next_token==0u);
+    assert(rudy_lfm3_forward_paged_fp16_charged_bytes(long_context)==admitted);
+    for(size_t i=0;i<2048u;++i)
+        assert(denied_hidden[i]==5.0f && denied_final[i]==-5.0f);
+    rudy_lfm3_forward_session_free(long_context);
+
+    /* A budget below per-layer table cost fails before allocating KV pages. */
+    assert(!rudy_lfm3_forward_session_init_paged_fp16(
+        long_context,model,RUDY_LFM3_CONTEXT_LENGTH,1024u));
+    assert(long_context->magic==0u);
+    const size_t base=rudy_lfm3_forward_paged_fp16_charged_bytes(fp16);
+    assert(base && base<2u*1024u*1024u);
+    /* Token zero rollback must release ALL newly allocated first pages,
+     * not only restore a preexisting SWA slot. */
+    {
+        const bool prior=model->layers[23].conv.ffn_down.is_valid;
+        assert(prior);
+        model->layers[23].conv.ffn_down.is_valid=false;
+        float output1[2048]={0},output2[2048]={0};
+        assert(!rudy_lfm3_forward_token(fp16,0u,output1,output2,NULL));
+        model->layers[23].conv.ffn_down.is_valid=prior;
+        assert(fp16->next_token==0u);
+        assert(rudy_lfm3_forward_paged_fp16_charged_bytes(fp16)==base);
+        for(uint32_t layer=0;layer<RUDY_LFM3_LAYER_COUNT;++layer)
+            if(rudy_lfm3_is_attn_layer(layer)) {
+                const RudyLFM3AttentionState* a=&fp16->attention_states[layer];
+                assert(a->next_position==0u && a->cached_tokens==0u);
+            }
+        printf("[PASS] failed first token released all 11 newly created FP16 KV pages\n");
+    }
+    float hidden32[2048],norm32[2048],hidden16[2048],norm16[2048];
+    double worst=0.0;
+    for(uint64_t token=0;token<3u;++token) {
+        if(token==1u) {
+            const size_t before=rudy_lfm3_forward_paged_fp16_charged_bytes(fp16);
+            const bool prior=model->layers[23].conv.ffn_down.is_valid;
+            assert(prior);
+            model->layers[23].conv.ffn_down.is_valid=false;
+            float sentinel32[2048],sentinel16[2048];
+            for(size_t j=0;j<2048u;++j) {
+                sentinel32[j]=3.25f;
+                sentinel16[j]=-7.5f;
+            }
+            assert(!rudy_lfm3_forward_token(
+                fp16,token,sentinel32,sentinel16,NULL));
+            model->layers[23].conv.ffn_down.is_valid=prior;
+            assert(fp16->next_token==1u);
+            assert(rudy_lfm3_forward_paged_fp16_charged_bytes(fp16)==before);
+            for(uint32_t layer=0;layer<RUDY_LFM3_LAYER_COUNT;++layer)
+                if(rudy_lfm3_is_attn_layer(layer)) {
+                    const RudyLFM3AttentionState* a=&fp16->attention_states[layer];
+                    assert(a->next_position==1u && a->cached_tokens==1u);
+                }
+            for(size_t j=0;j<2048u;++j)
+                assert(sentinel32[j]==3.25f && sentinel16[j]==-7.5f);
+            printf("[PASS] failed token preserved all 11 FP16 KV caches, budget and outputs\n");
+        }
+        assert(rudy_lfm3_forward_token(f32,token,hidden32,norm32,NULL));
+        assert(rudy_lfm3_forward_token(fp16,token,hidden16,norm16,NULL));
+        double delta=0.0;
+        for(size_t j=0;j<2048u;++j) {
+            assert(isfinite(hidden16[j]) && isfinite(norm16[j]));
+            double d=fabs((double)norm32[j]-(double)norm16[j]);
+            if(d>delta) delta=d;
+        }
+        if(delta>worst) worst=delta;
+        float score32=0.f,score16=0.f;
+        assert(rudy_native_compute_logit(&model->base,norm32,0u,&score32));
+        assert(rudy_native_compute_logit(&model->base,norm16,0u,&score16));
+        printf("[LFM3_FP16] token=%llu max_final_abs_delta=%.9g logit0_delta=%.9g charged=%zu\n",
+               (unsigned long long)token,delta,
+               fabs((double)score32-(double)score16),
+               rudy_lfm3_forward_paged_fp16_charged_bytes(fp16));
+        assert(delta<=0.25);
+        assert(fabs((double)score32-(double)score16)<=0.25);
+        uint64_t token32=UINT64_MAX,token16=UINT64_MAX;
+        float top32=0.f,top16=0.f;
+        assert(rudy_lfm3_greedy_top1_workers(
+            model,norm32,&token32,&top32,2u));
+        assert(rudy_lfm3_greedy_top1_workers(
+            model,norm16,&token16,&top16,2u));
+        printf("[LFM3_FP16] selected_token=%llu vs_f32=%llu top_logit_delta=%.9g\n",
+            (unsigned long long)token16,(unsigned long long)token32,
+            fabs((double)top32-(double)top16));
+        assert(token32==token16);
+    }
+    /* Extend GGUF quality evidence to 8 sequential causal tokens.
+     * This is still a local sample, not independent 8/32-token PyTorch parity. */
+    unsigned top1_disagreements=0u;
+    for(uint64_t t=3u;t<token_capacity;++t) {
+        assert(rudy_lfm3_forward_token(f32,t,hidden32,norm32,NULL));
+        assert(rudy_lfm3_forward_token(fp16,t,hidden16,norm16,NULL));
+        double delta=0.0;
+        for(size_t j=0;j<2048u;++j) {
+            assert(isfinite(norm16[j]));
+            const double d=fabs((double)norm32[j]-(double)norm16[j]);
+            if(d>delta) delta=d;
+        }
+        if(delta>worst) worst=delta;
+        /* Full-vocabulary top-1 on all eight baseline tokens, then
+         * checkpoints 15/23/31 during the extended 32-token oracle. */
+        if(t<8u || t==15u || t==23u || t==31u) {
+            uint64_t id32=UINT64_MAX,id16=UINT64_MAX;
+            float score32=0.f,score16=0.f;
+            assert(rudy_lfm3_greedy_top1_workers(
+                model,norm32,&id32,&score32,2u));
+            assert(rudy_lfm3_greedy_top1_workers(
+                model,norm16,&id16,&score16,2u));
+            if(id32!=id16) ++top1_disagreements;
+            printf("[LFM3_FP16_%u] t=%llu max_abs_delta=%.9g "
+                   "top1_f32=%llu top1_fp16=%llu top1_delta=%.9g\n",
+                token_capacity,(unsigned long long)t,delta,
+                (unsigned long long)id32,(unsigned long long)id16,
+                fabs((double)score32-(double)score16));
+        } else if(t%4u==0u) {
+            printf("[LFM3_FP16_%u] t=%llu max_abs_delta=%.9g\n",
+                   token_capacity,(unsigned long long)t,delta);
+        }
+        assert(delta<0.25);
+    }
+    assert(top1_disagreements==0u);
+    assert(fp16->next_token==f32->next_token);
+    assert(fp16->next_token==token_capacity);
+    if(streaming_requested) {
+        /* Changing algorithm halfway through an active conversation must
+         * fail without toggling any of the 11 attention layer policies. */
+        assert(!rudy_lfm3_forward_session_set_streaming(fp16,false));
+        for(uint32_t layer=0;layer<RUDY_LFM3_LAYER_COUNT;++layer)
+            if(rudy_lfm3_is_attn_layer(layer))
+                assert(fp16->attention_states[layer].experimental_streaming);
+    }
+    assert(rudy_lfm3_forward_paged_fp16_charged_bytes(fp16)
+           <16u*1024u*1024u);
+    assert(rudy_lfm3_forward_session_reset(fp16));
+    assert(fp16->next_token==0u);
+    const size_t after_reset=rudy_lfm3_forward_paged_fp16_charged_bytes(fp16);
+    assert(after_reset==base);
+    assert(rudy_lfm3_forward_token(fp16,0u,hidden16,norm16,NULL));
+    assert(rudy_lfm3_forward_session_reset(f32));
+    assert(rudy_lfm3_forward_token(f32,0u,hidden32,norm32,NULL));
+    assert(memcmp(norm16,norm32,sizeof(norm16))==0);
+    rudy_lfm3_forward_session_free(f32);
+    rudy_lfm3_forward_session_free(fp16);
+    rudy_lfm3_forward_session_free(long_context);
+    rudy_lfm3_descriptor_free(model);
+    free(f32);free(fp16);free(long_context);free(model);
+    printf("[PASS] R8-E18 real GGUF full-model %u-token paged FP16 "
+           "streaming=%d, worst_final_abs_delta=%.9g\n",
+           token_capacity,(int)streaming_requested,worst);
+}
+
+/* R8-E20 diagnostic: real LiquidAI chat-tokenized bilingual prompts instead
+ * of the synthetic 0..31 token-ID sequence. This is independent of a model
+ * "quality" claim: record drift and greedy differences without hiding any
+ * divergence. Runs only if RUDY_LFM3_E20_REAL_PROMPTS=1.
+ */
+static void test_lfm3_e20_real_prompt_quality(void) {
+    const char* enable=getenv("RUDY_LFM3_E20_REAL_PROMPTS");
+    if(!enable || strcmp(enable,"1")!=0) return;
+    const char* path=real_lfm3_model_path();
+    assert(access(path,0)==0 && "E20 requires authentic GGUF");
+    RudyLFM3ModelDescriptor* model=calloc(1,sizeof(*model));
+    RudyNativeTokenizer* tok=calloc(1,sizeof(*tok));
+    RudyLFM3ForwardSession* f32=calloc(1,sizeof(*f32));
+    RudyLFM3ForwardSession* f16=calloc(1,sizeof(*f16));
+    assert(model && tok && f32 && f16);
+    rudy_lfm3_descriptor_init(model);
+    assert(rudy_lfm3_descriptor_load(path,model));
+    assert(rudy_lfm3_tokenizer_load_descriptor(model,tok));
+    const char* prompts[]={"Hi","Berapa hasil 12 dikali 7?",
+                            "What is the capital of Indonesia?"};
+    const char* labels[]={"en_hi","id_math","en_capital"};
+    unsigned mismatch_count=0u;
+    double worst=0.0;
+    for(size_t case_id=0;case_id<3u;++case_id) {
+        uint64_t tokens[128]={0};
+        size_t n=0;
+        assert(rudy_lfm3_chat_encode_user_prompt(
+            tok,NULL,prompts[case_id],false,tokens,128,&n));
+        assert(n>0u && n<128u);
+        assert(rudy_lfm3_forward_session_init(
+            f32,model,128u,32u*1024u*1024u));
+        assert(rudy_lfm3_forward_session_init_paged_fp16(
+            f16,model,128u,16u*1024u*1024u));
+        assert(rudy_lfm3_forward_session_set_streaming(f16,true));
+        float hidden32[2048],hidden16[2048],norm32[2048],norm16[2048];
+        const clock_t t0=clock();
+        for(size_t j=0;j<n;++j) {
+            const bool is_last=j+1u==n;
+            if(is_last) {
+                assert(rudy_lfm3_forward_token(
+                    f32,tokens[j],hidden32,norm32,NULL));
+                assert(rudy_lfm3_forward_token(
+                    f16,tokens[j],hidden16,norm16,NULL));
+            } else {
+                assert(rudy_lfm3_forward_token_prefill(f32,tokens[j]));
+                assert(rudy_lfm3_forward_token_prefill(f16,tokens[j]));
+            }
+        }
+        const double cpu_sec=(double)(clock()-t0)/CLOCKS_PER_SEC;
+        double max_delta=0.0;
+        for(size_t j=0;j<2048u;++j) {
+            assert(isfinite(norm32[j]) && isfinite(norm16[j]));
+            const double delta=fabs((double)norm32[j]-(double)norm16[j]);
+            if(delta>max_delta) max_delta=delta;
+        }
+        if(max_delta>worst) worst=max_delta;
+        uint64_t id32=UINT64_MAX,id16=UINT64_MAX;
+        float score32=0.0f,score16=0.0f;
+        assert(rudy_lfm3_greedy_top1_workers(
+            model,norm32,&id32,&score32,2u));
+        assert(rudy_lfm3_greedy_top1_workers(
+            model,norm16,&id16,&score16,2u));
+        if(id32!=id16) ++mismatch_count;
+        printf("[E20_NATURAL] prompt=%s tokens=%zu cpu_seconds=%.3f "
+               "max_abs_final=%.9g top1_f32=%llu top1_fp16=%llu "
+               "top_logit_delta=%.9g cache_bytes=%zu\n",
+            labels[case_id],n,cpu_sec,max_delta,
+            (unsigned long long)id32,(unsigned long long)id16,
+            fabs((double)score32-(double)score16),
+            rudy_lfm3_forward_paged_fp16_charged_bytes(f16));
+        assert(f32->next_token==n && f16->next_token==n);
+        assert(max_delta<2.0 && "Unexpectedly large FP16 error");
+        rudy_lfm3_forward_session_free(f32);
+        rudy_lfm3_forward_session_free(f16);
+    }
+    printf("[E20_NATURAL_SUMMARY] prompts=3 top1_disagreements=%u "
+           "worst_abs_final=%.9g\n",mismatch_count,worst);
+    rudy_native_tokenizer_free(tok);
+    rudy_lfm3_descriptor_free(model);
+    free(f32);free(f16);free(tok);free(model);
+}
+
 void testNativeLFM3ForwardSuite(void) {
     printf("\n=== Native LFM3 R8-D3 24-Layer Forward Suite ===\n");
     test_lfm3_high_context_cache_admission();
@@ -472,5 +777,7 @@ void testNativeLFM3ForwardSuite(void) {
     test_lfm3_two_token_independent_full_model_oracle();
     test_lfm3_three_token_gguf_numpy_oracle();
     test_lfm3_prefill_state_and_rollback();
+    test_lfm3_paged_fp16_full_model();
+    test_lfm3_e20_real_prompt_quality();
     printf("=== Native LFM3 R8-D3 Forward Suite: PASS ===\n\n");
 }

@@ -96,13 +96,19 @@ static void dequantize_q6_k(const uint8_t *src, float *dst) {
         const int chunk = group / 4;
         const unsigned low_shift = nibble_group >= 2 ? 4u : 0u;
         const unsigned high_shift = (unsigned)(2 * nibble_group);
-        for (int i = 0; i < 32; ++i) {
-            const uint8_t lo = ql[chunk * 64 + (nibble_group % 2) * 32 + i];
-            const uint8_t hi = qh[chunk * 32 + i];
-            const int value = (int)(((lo >> low_shift) & 15u) |
-                                  (((hi >> high_shift) & 3u) << 4)) - 32;
-            const int8_t scale = scales[group * 2 + (i / 16)];
-            dst[group * 32 + i] = (d * (float)scale) * (float)value;
+        /* One Q6_K scale applies to 16 consecutive activations.
+         * Compute it once per subgroup rather than per element, preserving
+         * the exact two-stage F32 multiply and original packed indexing. */
+        for (int half=0; half<2; ++half) {
+            const float multiplier = d * (float)scales[group*2+half];
+            for (int k=0; k<16; ++k) {
+                const int i=half*16+k;
+                const uint8_t lo=ql[chunk*64+(nibble_group%2)*32+i];
+                const uint8_t hi=qh[chunk*32+i];
+                const int value=(int)(((lo>>low_shift)&15u) |
+                                      (((hi>>high_shift)&3u)<<4))-32;
+                dst[group*32+i]=multiplier*(float)value;
+            }
         }
     }
 }
@@ -141,17 +147,34 @@ bool rudy_lfm3_qk_row_dot_checked(uint32_t quant_type,
     if (!qk_capacity(quant_type, src_bytes, activation_capacity, elements,
                      &block_bytes, &blocks)) return false;
     const uint8_t *p = (const uint8_t*)src;
-    if (!qk_scales_are_finite(quant_type, p, block_bytes, blocks)) return false;
+    /* Preserve the faster established Q4_K preflight, which also protects
+     * the no-partial-publication contract for every row. Q6_K validates
+     * each scale in its compute pass, avoiding a second whole-row scan. */
+    if (quant_type == RUDY_LFM3_Q4_K_TYPE &&
+        !qk_scales_are_finite(quant_type,p,block_bytes,blocks)) return false;
     double sum = 0.0;
     float scratch[RUDY_LFM3_QK_ELEMENTS_PER_BLOCK];
     const bool use_avx2 = rudy_lfm3_qk_avx2_available();
     const bool use_neon = !use_avx2 && rudy_lfm3_qk_neon_available();
+    const bool direct_q6 =
+        quant_type == RUDY_LFM3_Q6_K_TYPE &&
+        rudy_lfm3_q6_k_direct_avx2_enabled();
     for (size_t b = 0; b < blocks; ++b) {
-        if (quant_type == RUDY_LFM3_Q4_K_TYPE)
-            dequantize_q4_k(p + b * block_bytes, scratch);
-        else
-            dequantize_q6_k(p + b * block_bytes, scratch);
+        const uint8_t *block = p + b * block_bytes;
         const float *x = activation + b * RUDY_LFM3_QK_ELEMENTS_PER_BLOCK;
+        if (direct_q6) {
+            double chunk = 0.0;
+            if (!rudy_lfm3_q6_k_avx2_dot256_packed(block, x, &chunk))
+                return false;
+            sum += chunk;
+            continue;
+        }
+        if (quant_type == RUDY_LFM3_Q4_K_TYPE) {
+            dequantize_q4_k(block, scratch);
+        } else {
+            if (!isfinite(qk_fp16_to_f32(block+208))) return false;
+            dequantize_q6_k(block, scratch);
+        }
         if (use_avx2) {
             double chunk = 0.0;
             if (!rudy_lfm3_qk_avx2_dot256(scratch, x, &chunk)) return false;

@@ -22,6 +22,7 @@ import time
 MODEL_DIR=Path("build/lfm3_r8e8_official")
 SNAPSHOT=Path.home()/".cache/huggingface/hub/models--LiquidAI--LFM3-1.7B/snapshots/ac2586a34f1a1c03329dbdcdefabd8b6478ddaa7"
 ORACLE=Path("docs/audits/2026-11-02-rudy-r8e7-upstream-jinja-chat-oracle.json")
+CUSTOMER_ORACLE=Path("docs/audits/2026-11-02-rudy-r8e30-12case-official-bf16-first-token.json")
 # Verified actual lfs.oid from HuggingFace /api/models/.../tree/main
 SHA256="135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330"
 BYTES=3457635448
@@ -53,8 +54,10 @@ def main():
     import torch
     from transformers import AutoModelForCausalLM, __version__ as version
     ap=argparse.ArgumentParser()
-    ap.add_argument("--tokens",type=int,choices=[1,8,32],default=8)
-    ap.add_argument("--case",choices=["hi","math_id","utf8_system","system_halo"],
+    ap.add_argument("--tokens",type=int,choices=[1,8,32,128,256],default=8)
+    ap.add_argument("--case",choices=["hi","math_id","utf8_system","system_halo","multiline","empty_system",
+                    "id_shipping","id_refund","id_stock","id_checkout","id_cancel","id_payment",
+                    "en_shipping","en_refund","en_stock","en_checkout","en_cancel","en_payment"],
                     default="hi")
     ap.add_argument("--layer-vectors-file",type=Path,default=None,
                     help="Binary 24x2048 little-endian F32 last prompt-token activations, build/ only")
@@ -79,11 +82,21 @@ def main():
     gpu_free,gpu_total=torch.cuda.mem_get_info(0)
     if gpu_free<4.5*2**30:
         raise RuntimeError(f"Insufficient free GPU VRAM ({gpu_free/2**30:.2f}GiB)")
-    official=json.loads(ORACLE.read_text(encoding="utf-8"))
-    case=next(x for x in official["cases"] if x["name"]==opts.case)
+    customer_cases={"id_shipping","id_refund","id_stock","id_checkout","id_cancel","id_payment",
+                    "en_shipping","en_refund","en_stock","en_checkout","en_cancel","en_payment"}
+    if opts.case in customer_cases:
+        customer=json.loads(CUSTOMER_ORACLE.read_text(encoding="utf-8"))
+        if customer.get("official_bf16_sha256_reverified")!=SHA256:
+            raise RuntimeError("Customer BF16 oracle checkpoint identity mismatch")
+        source=next(x for x in customer["cases"] if x["id"]==opts.case)
+        case={"name":opts.case,"user":source["user_prompt"],"thinking":False,
+              "token_ids":source["official_prompt_token_ids"]}
+    else:
+        official=json.loads(ORACLE.read_text(encoding="utf-8"))
+        case=next(x for x in official["cases"] if x["name"]==opts.case)
     prompt_ids=case["token_ids"]
     if not (0<len(prompt_ids)<=512) or (opts.case=="hi" and len(prompt_ids)!=12):
-        raise ValueError("Official Jinja prompt changed; refuse to compare")
+        raise ValueError("Official prompt changed; refuse to compare")
     torch.set_num_threads(4)
     began=time.monotonic()
     print("loading OFFICIAL BF16 24-layer LiquidAI checkpoint",chk,flush=True)

@@ -116,7 +116,7 @@ def attn_layer(x,t,w,key,layer):
             context[pos,head]=np.asarray(out,dtype=np.float32)*sigmoid(gates[pos,head])
     return batch_dot(t(key+".attn_output.weight"),context.reshape(s,DIM))
 
-def run_case(ids):
+def run_case(ids, probe_ids=None):
     if MODEL.stat().st_size not in (1099627808,1427638304,1846238496):
         raise ValueError("GGUF size differs from verified LiquidAI variants")
     ts={x.name:x for x in gguf.GGUFReader(str(MODEL)).tensors}
@@ -152,7 +152,9 @@ def run_case(ids):
         print(f"layer {layer:02d}/23 L2={n:.9g}",flush=True)
     final=rms(hidden[-1],w("output_norm.weight"))
     logits={}
-    for idx in [873,24359,124900]:
+    if probe_ids is None:
+        probe_ids=[873,24359,124900]
+    for idx in probe_ids:
         row=np.asarray(dequantize(emb.data[idx],emb.tensor_type),
                        dtype=np.float32).reshape(DIM)
         logits[str(idx)]=float(np.float32(np.sum(

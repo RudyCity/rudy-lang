@@ -92,18 +92,13 @@ bool rudy_lfm3_attention_block_step(const RudyLFM3AttnLayerWeights* weights,
 
     /* Cache rollback record for exactly one slot. No allocation, state stays
      * unchanged when projection fails after the causal attention step. */
-    const size_t kv_elements = (size_t)state->config.kv_heads *
-                               state->config.head_dim;
-    if (kv_elements != NK || !state->config.capacity) return false;
-    const size_t slot = (size_t)(state->next_position % state->config.capacity);
-    const uint64_t prior_position = state->positions[slot];
-    const uint64_t prior_next = state->next_position;
-    const size_t prior_cached = state->cached_tokens;
-    float saved_k[NK], saved_v[NK];
-    memcpy(saved_k, state->key_cache + slot * NK, sizeof(saved_k));
-    memcpy(saved_v, state->value_cache + slot * NK, sizeof(saved_v));
+    const size_t kv_elements=(size_t)state->config.kv_heads *
+                             state->config.head_dim;
+    RudyLFM3AttentionCheckpoint before={0};
+    if(kv_elements!=NK || !rudy_lfm3_attention_checkpoint(state,&before))
+        return false;
 
-    if (!rudy_lfm3_attention_step(state, q, k, v, gate, prior_next,
+    if (!rudy_lfm3_attention_step(state, q, k, v, gate, before.next_position,
                                   attended, D))
         return false;
 
@@ -119,10 +114,6 @@ bool rudy_lfm3_attention_block_step(const RudyLFM3AttnLayerWeights* weights,
     return true;
 
 rollback:
-    memcpy(state->key_cache + slot * NK, saved_k, sizeof(saved_k));
-    memcpy(state->value_cache + slot * NK, saved_v, sizeof(saved_v));
-    state->positions[slot] = prior_position;
-    state->next_position = prior_next;
-    state->cached_tokens = prior_cached;
+    (void)rudy_lfm3_attention_rollback(state,&before);
     return false;
 }

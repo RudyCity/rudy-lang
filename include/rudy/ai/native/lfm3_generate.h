@@ -1,6 +1,7 @@
 #ifndef RUDY_AI_NATIVE_LFM3_GENERATE_H
 #define RUDY_AI_NATIVE_LFM3_GENERATE_H
 #include "rudy/ai/native/lfm3_forward.h"
+#include "rudy/ai/native/tokenizer.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -64,6 +65,36 @@ typedef enum RudyLFM3StreamEvent {
 } RudyLFM3StreamEvent;
 
 typedef bool (*RudyLFM3StreamCallback)(
+    RudyLFM3StreamEvent event, uint64_t token_id, float logit,
+    size_t token_index, void* user_data);
+
+/* UTF-8 adapter for raw token streaming. TOKEN chunks are provisional;
+ * clients discard them if generation returns false or ABORT is delivered.
+ * COMMIT may contain a trailing UTF-8 replacement glyph (incomplete suffix).
+ * Terminal event callbacks cannot cancel committed generation. All chunks
+ * are byte spans, not necessarily NUL-terminated. Callers must initialize
+ * the adapter and keep its tokenizer alive until generation completes. */
+typedef bool (*RudyLFM3TextStreamCallback)(
+    RudyLFM3StreamEvent event, const char* utf8, size_t utf8_len,
+    size_t token_index, void* user_data);
+
+typedef struct RudyLFM3TextStreamAdapter {
+    RudyNativeStreamingDetokenizer decoder;
+    RudyLFM3TextStreamCallback on_text;
+    void* user_data;
+    size_t next_token_index;
+    bool initialized;
+    bool terminal;
+} RudyLFM3TextStreamAdapter;
+
+bool rudy_lfm3_text_stream_adapter_init(
+    RudyLFM3TextStreamAdapter* adapter,
+    const RudyNativeTokenizer* tokenizer, bool skip_special,
+    RudyLFM3TextStreamCallback on_text, void* user_data);
+
+/* Pass as on_event with adapter as event_user_data to the stream API.
+ * A false result on a TOKEN asks the generator to roll back all caches. */
+bool rudy_lfm3_text_stream_adapter_event(
     RudyLFM3StreamEvent event, uint64_t token_id, float logit,
     size_t token_index, void* user_data);
 

@@ -1,4 +1,5 @@
 #include "rudy/ai/native/lfm3_generate.h"
+#include "rudy/ai/native/lfm3.h"
 #include "test_suites.h"
 #include <assert.h>
 #include <math.h>
@@ -19,7 +20,7 @@ static const char* get_real_path(void) {
     if(!s || !s[0]) s=getenv("LFM3_GGUF_PATH");
     if (s && s[0]) return s;
 #ifdef _WIN32
-    return "G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf";
+    return "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
 #else
     return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
 #endif
@@ -56,6 +57,90 @@ static bool record_lfm3_stream_event(RudyLFM3StreamEvent event,
     return !(event==RUDY_LFM3_STREAM_TOKEN &&
              p->reject_token_index>=0 &&
              token_index==(size_t)p->reject_token_index);
+}
+
+typedef struct RudyLFM3TextProbe {
+    char text[512];
+    size_t length;
+    unsigned token_chunks;
+    unsigned commits;
+    unsigned aborts;
+    bool reject_first_chunk;
+} RudyLFM3TextProbe;
+
+static bool collect_lfm3_text(RudyLFM3StreamEvent event, const char* utf8,
+                              size_t bytes, size_t token_index,
+                              void* user_data) {
+    RudyLFM3TextProbe* p = (RudyLFM3TextProbe*)user_data;
+    (void)token_index;
+    assert(p && bytes < sizeof(p->text) - p->length);
+    if (bytes) {
+        assert(utf8);
+        memcpy(p->text + p->length, utf8, bytes);
+        p->length += bytes;
+        p->text[p->length] = '\0';
+    }
+    if (event == RUDY_LFM3_STREAM_TOKEN) {
+        p->token_chunks++;
+        return !(p->reject_first_chunk && p->token_chunks == 1);
+    }
+    if (event == RUDY_LFM3_STREAM_COMMIT) p->commits++;
+    if (event == RUDY_LFM3_STREAM_ABORT) p->aborts++;
+    return true;
+}
+
+static void test_lfm3_text_adapter_unicode(void) {
+    const char* path = get_real_path();
+    if (access(path, 0) != 0) {
+        assert(!getenv("LFM3_REAL_GGUF_REQUIRED"));
+        printf("[SKIP] LFM3 text adapter real tokenizer fixture missing\n");
+        return;
+    }
+    RudyNativeTokenizer tokenizer;
+    memset(&tokenizer, 0, sizeof(tokenizer));
+    assert(rudy_lfm3_tokenizer_load(path, &tokenizer));
+    const uint64_t emoji_ids[] = {
+        71778, 231, 89611, 231, 88456, 262, 23304,
+        238, 115, 115684, 111, 90160, 107
+    };
+    RudyLFM3TextProbe p = {0};
+    RudyLFM3TextStreamAdapter adapter;
+    assert(!rudy_lfm3_text_stream_adapter_init(
+        NULL, &tokenizer, true, collect_lfm3_text, &p));
+    assert(rudy_lfm3_text_stream_adapter_init(
+        &adapter, &tokenizer, true, collect_lfm3_text, &p));
+    for (size_t i = 0; i < sizeof(emoji_ids)/sizeof(emoji_ids[0]); ++i)
+        assert(rudy_lfm3_text_stream_adapter_event(
+            RUDY_LFM3_STREAM_TOKEN, emoji_ids[i], 0.f, i, &adapter));
+    assert(rudy_lfm3_text_stream_adapter_event(
+        RUDY_LFM3_STREAM_COMMIT, 0, 0.f,
+        sizeof(emoji_ids)/sizeof(emoji_ids[0]), &adapter));
+    assert(p.commits == 1 && p.aborts == 0);
+    assert(strcmp(p.text, "😀 🚀 🌟 🇮🇩 🔥") == 0);
+    assert(!rudy_lfm3_text_stream_adapter_event(
+        RUDY_LFM3_STREAM_TOKEN, 0, 0.f, 13, &adapter));
+
+    p = (RudyLFM3TextProbe){0};
+    p.reject_first_chunk = true;
+    assert(rudy_lfm3_text_stream_adapter_init(
+        &adapter, &tokenizer, true, collect_lfm3_text, &p));
+    assert(!rudy_lfm3_text_stream_adapter_event(
+        RUDY_LFM3_STREAM_TOKEN, 35808, 0.f, 0, &adapter));
+    assert(rudy_lfm3_text_stream_adapter_event(
+        RUDY_LFM3_STREAM_ABORT, 0, 0.f, 1, &adapter));
+    assert(p.token_chunks == 1 && p.aborts == 1 && p.commits == 0);
+    assert(adapter.terminal);
+
+    p = (RudyLFM3TextProbe){0};
+    assert(rudy_lfm3_text_stream_adapter_init(
+        &adapter, &tokenizer, true, collect_lfm3_text, &p));
+    assert(!rudy_lfm3_text_stream_adapter_event(
+        RUDY_LFM3_STREAM_TOKEN, UINT64_MAX, 0.f, 0, &adapter));
+    assert(rudy_lfm3_text_stream_adapter_event(
+        RUDY_LFM3_STREAM_ABORT, 0, 0.f, 0, &adapter));
+    assert(p.aborts == 1 && p.token_chunks == 0);
+    rudy_native_tokenizer_free(&tokenizer);
+    printf("[PASS] LFM3 text adapter: emoji UTF-8, abort, invalid ID\n");
 }
 
 static void test_lfm3_first_party_token_id_generation(void) {
@@ -185,6 +270,24 @@ static void test_lfm3_first_party_token_id_generation(void) {
     assert(stream.indices[3]==3);
     printf("[PASS] native LFM3 streaming token/abort/commit with transactional rollback\n");
 
+    /* Same native 24-layer GGUF generation through UTF-8 stream adapter. */
+    RudyNativeTokenizer tokenizer;
+    memset(&tokenizer, 0, sizeof(tokenizer));
+    assert(rudy_lfm3_tokenizer_load_descriptor(model, &tokenizer));
+    RudyLFM3TextStreamAdapter text_adapter;
+    RudyLFM3TextProbe text_probe = {0};
+    assert(rudy_lfm3_text_stream_adapter_init(
+        &text_adapter, &tokenizer, true, collect_lfm3_text, &text_probe));
+    assert(rudy_lfm3_forward_session_reset(session));
+    count = 999;
+    assert(rudy_lfm3_generate_greedy_ids_stream(
+        session, prompt, 1, 3, false, ids, scores, 4, &count,
+        NULL, NULL, rudy_lfm3_text_stream_adapter_event, &text_adapter));
+    assert(count == 3 && text_probe.commits == 1 &&
+           text_probe.aborts == 0 && text_adapter.terminal);
+    rudy_native_tokenizer_free(&tokenizer);
+    printf("[PASS] LFM3 GGUF generation with UTF-8 event adapter\n");
+
     /* Re-entry into an already decoded session must fail without
      * altering output or cached positions. */
     uint64_t oldnext=session->next_token;
@@ -202,6 +305,7 @@ static void test_lfm3_first_party_token_id_generation(void) {
 
 void testNativeLFM3GenerateSuite(void) {
     printf("\n=== LFM3 R8-E2 Native Token-ID Generation Suite ===\n");
+    test_lfm3_text_adapter_unicode();
     test_lfm3_first_party_token_id_generation();
     printf("=== LFM3 R8-E2 Native Token-ID Generation Suite: PASS ===\n\n");
 }

@@ -136,6 +136,70 @@ fail:
     return false;
 }
 
+/* Adapter converts provisional raw IDs to complete UTF-8 byte chunks without
+ * allocating per token or assuming token boundaries align with codepoints.
+ * Retains the raw stream's transactional TOKEN/COMMIT/ABORT semantics. */
+bool rudy_lfm3_text_stream_adapter_init(
+    RudyLFM3TextStreamAdapter* adapter,
+    const RudyNativeTokenizer* tokenizer, bool skip_special,
+    RudyLFM3TextStreamCallback on_text, void* user_data) {
+    if (!adapter || !tokenizer || !tokenizer->is_loaded || !on_text)
+        return false;
+    memset(adapter, 0, sizeof(*adapter));
+    rudy_native_streaming_detokenizer_init(
+        &adapter->decoder, tokenizer, skip_special);
+    adapter->on_text = on_text;
+    adapter->user_data = user_data;
+    adapter->initialized = true;
+    return true;
+}
+
+bool rudy_lfm3_text_stream_adapter_event(
+    RudyLFM3StreamEvent event, uint64_t token_id, float logit,
+    size_t token_index, void* user_data) {
+    RudyLFM3TextStreamAdapter* a = (RudyLFM3TextStreamAdapter*)user_data;
+    (void)logit;
+    if (!a || !a->initialized || a->terminal)
+        return false;
+
+    if (event == RUDY_LFM3_STREAM_TOKEN) {
+        char utf8[8192];
+        size_t n = 0;
+        if (token_index != a->next_token_index ||
+            token_id > INT32_MAX ||
+            !rudy_native_streaming_detokenizer_feed(
+                &a->decoder, (int32_t)token_id, utf8, sizeof(utf8), &n))
+            return false;
+        a->next_token_index++;
+        /* No callback on an incomplete UTF-8 codepoint. */
+        return n == 0 || a->on_text(
+            RUDY_LFM3_STREAM_TOKEN, utf8, n, token_index, a->user_data);
+    }
+
+    if (event == RUDY_LFM3_STREAM_ABORT) {
+        a->terminal = true;
+        (void)a->on_text(RUDY_LFM3_STREAM_ABORT, NULL, 0,
+                         token_index, a->user_data);
+        return true;
+    }
+    if (event == RUDY_LFM3_STREAM_COMMIT) {
+        /* Existing detokenizer flush requires at most 3 replacement bytes.
+         * Publication of raw IDs has already occurred, so terminal callbacks
+         * are notifications (their return is deliberately ignored). */
+        char tail[4];
+        size_t n = 0;
+        bool ok = token_index == a->next_token_index &&
+                  rudy_native_streaming_detokenizer_flush(
+                      &a->decoder, tail, sizeof(tail), &n);
+        a->terminal = true;
+        (void)a->on_text(RUDY_LFM3_STREAM_COMMIT,
+                         ok && n ? tail : NULL, ok ? n : 0,
+                         token_index, a->user_data);
+        return ok;
+    }
+    return false;
+}
+
 /* Opt-in synchronous raw-token streaming; TOKEN output is provisional. */
 bool rudy_lfm3_generate_greedy_ids_stream(
                                     RudyLFM3ForwardSession* session,

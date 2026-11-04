@@ -2,6 +2,7 @@
 #error "Numerical oracle assertions must remain enabled in Release"
 #endif
 #include "rudy/ai/native/cpu/lfm3_qk.h"
+#include "rudy/ai/native/cpu/lfm3_qk_avx2.h"
 #include <assert.h>
 #include <math.h>
 #include <stdint.h>
@@ -46,6 +47,23 @@ static void test_fixtures(void) {
                     t->packed_len, activation, 256, 256, &dot));
         double dot_delta = fabs((double)dot - t->reference_dot_f64);
         assert(dot_delta <= 1e-4 * (1.0 + fabs(t->reference_dot_f64)));
+        if (t->quant_type == RUDY_LFM3_Q6_K_TYPE &&
+            rudy_lfm3_qk_avx2_available()) {
+            double direct = 98765.0;
+            assert(t->packed_len == RUDY_LFM3_Q6_K_BLOCK_BYTES);
+            assert(rudy_lfm3_q6_k_avx2_dot256_packed(
+                t->packed, activation, &direct));
+            /* The experiment must retain the shipping F32 publication result
+             * before it is allowed into a full-model A/B benchmark. */
+            assert((float)direct == dot);
+            const float saved = activation[29];
+            activation[29] = NAN;
+            direct = 98765.0;
+            assert(!rudy_lfm3_q6_k_avx2_dot256_packed(
+                t->packed, activation, &direct));
+            assert(direct == 98765.0);
+            activation[29] = saved;
+        }
         /* Both AVX2 and scalar paths must fail closed on malformed activations,
          * never publishing a partial dot result to the caller. */
         float original = activation[17];
@@ -81,6 +99,29 @@ static void test_fixtures(void) {
         assert(rudy_lfm3_qk_dequantize_checked(t->quant_type,
                     paired, 2 * t->packed_len, got, 512, 512));
         for (size_t i = 0; i < 256; ++i) assert(got[i] == got[i + 256]);
+        /* E33: a corrupt scale in the LAST block must not publish a dot
+         * from the first valid block. This exercises the new Q6_K fused
+         * decode/validation path and the unchanged Q4_K path alike. */
+        float two_activation[512];
+        for (size_t i=0;i<512;i++)
+            two_activation[i]=(float)(((int)((i*17u)%23u)-11)/10.0);
+        float two_dot=12345.0f;
+        assert(rudy_lfm3_qk_row_dot_checked(t->quant_type,paired,
+                 2*t->packed_len,two_activation,512,512,&two_dot));
+        const size_t bad_offset=t->packed_len+
+            (t->quant_type==RUDY_LFM3_Q4_K_TYPE ? 0u : 208u);
+        paired[bad_offset]=0u;
+        paired[bad_offset+1u]=0x7cu; /* Binary16 infinity, second block */
+        two_dot=12345.0f;
+        assert(!rudy_lfm3_qk_row_dot_checked(t->quant_type,paired,
+                  2*t->packed_len,two_activation,512,512,&two_dot));
+        assert(two_dot==12345.0f);
+        paired[bad_offset+1u]=0x7eu; /* Binary16 NaN, second block */
+        assert(!rudy_lfm3_qk_row_dot_checked(t->quant_type,paired,
+                  2*t->packed_len,two_activation,512,512,&two_dot));
+        assert(two_dot==12345.0f);
+        printf("[PASS] E33 late-block FP16 inf/NaN failure atomic: %s\n",
+               t->name);
         printf("[PASS] %s, max-error %.8g, dot-error %.8g\n",
                t->name, (double)max_delta, dot_delta);
     }

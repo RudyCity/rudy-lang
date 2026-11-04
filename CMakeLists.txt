@@ -281,6 +281,7 @@ set(RUDY_CORE_SOURCES
     src/ai/native/lfm3.c
     src/ai/native/lfm3_shortconv.c
     src/ai/native/lfm3_attention.c
+    src/ai/native/lfm3_kv_fp16.c
     src/ai/native/lfm3_attention_model.c
     src/ai/native/lfm3_ffn.c
     src/ai/native/lfm3_forward.c
@@ -580,4 +581,3 @@ add_executable(rudy_version_check
 
 # Installation rules
 install(TARGETS rudy DESTINATION bin)
-

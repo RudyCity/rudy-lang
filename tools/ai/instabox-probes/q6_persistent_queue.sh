@@ -12,7 +12,7 @@ gcc -O3 -std=c11 -D_POSIX_C_SOURCE=200809L -pthread \
   -Iinclude -Isrc/ai/native -o "$OUT/rudy_lfm3_queue" \
   "$OUT/runner.o" \
   src/ai/rudy_tensor_mmap_adapter.c \
-  src/ai/native/{model,tensor,tokenizer,lfm3,lfm3_shortconv,lfm3_attention,lfm3_attention_model,lfm3_ffn,lfm3_forward,lfm3_sampling,lfm3_generate,lfm3_chat}.c \
+  src/ai/native/{model,tensor,tokenizer,lfm3,lfm3_shortconv,lfm3_attention,lfm3_kv_fp16,lfm3_attention_model,lfm3_ffn,lfm3_forward,lfm3_sampling,lfm3_generate,lfm3_chat}.c \
   src/ai/native/cpu/{scalar,lfm3_qk,lfm3_qk_avx2,lfm3_matvec}.c \
   -lm
 python3 tools/ai/lfm3_persistent_queue_contract.py "$OUT/rudy_lfm3_queue"

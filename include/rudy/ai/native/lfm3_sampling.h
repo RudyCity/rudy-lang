@@ -24,6 +24,15 @@ bool rudy_lfm3_greedy_top1(const RudyLFM3ModelDescriptor* model,
                            const float* final_normed,
                            uint64_t* out_token,
                            float* out_logit);
+
+/* Deterministic diagnostic top-5 over the full tied vocabulary. Workers scan
+ * disjoint ranges and publish only after every shard succeeds. Scores sort
+ * descending; exact ties prefer the lower token ID. */
+bool rudy_lfm3_top5_workers(const RudyLFM3ModelDescriptor* model,
+                            const float* final_normed,
+                            uint64_t out_tokens[5],
+                            float out_logits[5],
+                            uint32_t workers);
 #ifdef __cplusplus
 }
 #endif

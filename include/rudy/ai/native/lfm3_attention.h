@@ -16,7 +16,9 @@ extern "C" {
 #define RUDY_LFM3_ATTN_MAGIC UINT32_C(0x4C334154)
 
 /* One sequence, one attention layer. All float arrays are caller-owned inputs;
- * cache buffers are owned by this state and zeroed on free. */
+ * cache buffers are owned by this state. Successfully written KV slots are
+ * securely cleared on reset/free; untouched calloc-zero pages are not faulted
+ * into RSS merely to clear the unused configured capacity. */
 typedef enum RudyLFM3AttentionKind {
     RUDY_LFM3_ATTENTION_GLOBAL = 1,
     RUDY_LFM3_ATTENTION_SWA = 2
@@ -32,6 +34,7 @@ typedef struct RudyLFM3AttentionConfig {
     float rope_theta;     /* global: 1e6, SWA: 1e4 */
 } RudyLFM3AttentionConfig;
 
+struct RudyLFM3PagedFp16KVCache;
 typedef struct RudyLFM3AttentionState {
     RudyLFM3AttentionConfig config;
     float* key_cache;     /* [capacity,kv_heads,head_dim], RoPE already applied */
@@ -40,15 +43,49 @@ typedef struct RudyLFM3AttentionState {
     uint64_t next_position;
     size_t cached_tokens;
     uint32_t magic;
+    struct RudyLFM3PagedFp16KVCache* paged_fp16; /* opt-in only, owned */
+    bool experimental_streaming; /* opt-in, reset preserves policy */
 } RudyLFM3AttentionState;
+
+typedef struct RudyLFM3AttentionCheckpoint {
+    uint64_t next_position;
+    uint64_t position_at_slot;
+    size_t cached_tokens;
+    float key[512], value[512];
+    uint16_t key_half[512], value_half[512];
+    bool had_page;
+    bool paged_mode;
+} RudyLFM3AttentionCheckpoint;
+/* One-token transactional state, including any newly allocated page.
+ * Caller should snapshot before a token and restore after any later failure. */
+bool rudy_lfm3_attention_checkpoint(
+    const RudyLFM3AttentionState* state,RudyLFM3AttentionCheckpoint* out);
+bool rudy_lfm3_attention_rollback(
+    RudyLFM3AttentionState* state,const RudyLFM3AttentionCheckpoint* before);
+
 
 /* Zero-init the state before first use. Never init over live state: free first.
  * max_cache_bytes is an explicit admission budget; no hidden huge global cache. */
 bool rudy_lfm3_attention_state_init(RudyLFM3AttentionState* state,
                                    const RudyLFM3AttentionConfig* config,
                                    size_t max_cache_bytes);
+bool rudy_lfm3_attention_state_init_paged_fp16(
+    RudyLFM3AttentionState* state,const RudyLFM3AttentionConfig* config,
+    size_t max_cache_bytes);
+/* Experimental online softmax: no scores buffer and one chronological
+ * K/V pass. Changes floating-point rounding. May only enable or disable
+ * while the sequence is empty; regular two-pass attention is the default. */
+bool rudy_lfm3_attention_set_streaming(
+    RudyLFM3AttentionState* state,bool enable);
 bool rudy_lfm3_attention_state_reset(RudyLFM3AttentionState* state);
 void rudy_lfm3_attention_state_free(RudyLFM3AttentionState* state);
+
+/* Auditable branch execution counters for long-context E35/E36 telemetry */
+void rudy_lfm3_attention_get_branch_stats(uint64_t* out_total_steps,
+                                         uint64_t* out_time_major_steps,
+                                         uint64_t* out_legacy_f32_steps,
+                                         uint64_t* out_paged_fp16_steps);
+void rudy_lfm3_attention_reset_branch_stats(void);
 
 /* RoPE pairs at indices (j, j + head_dim/2).
  * GLOBAL applies first quarter of such pairs (half of total dimensions).

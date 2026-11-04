@@ -10,6 +10,9 @@
 
 #ifdef _WIN32
 #include <io.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <process.h>
 #define access _access
 #else
 #include <unistd.h>
@@ -24,7 +27,7 @@ static const char* get_real_lfm3_gguf_path(void) {
         return env_path;
     }
 #ifdef _WIN32
-    return "G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf";
+    return "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
 #else
     return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
 #endif
@@ -902,6 +905,34 @@ static void test_lfm3_real_ffn_gguf_oracle(void) {
     printf("[PASS] test_lfm3_real_ffn_gguf_oracle (8192-F32 + fail-closed)\n");
 }
 
+#ifdef _WIN32
+typedef struct RudyLFM3ConcurrentMatvecProbe {
+    const RudyNativeTensorView* weight;
+    const float* input;
+    const float* expected;
+    bool passed;
+} RudyLFM3ConcurrentMatvecProbe;
+
+static unsigned __stdcall concurrent_lfm3_matvec_probe(void* opaque) {
+    RudyLFM3ConcurrentMatvecProbe* probe =
+        (RudyLFM3ConcurrentMatvecProbe*)opaque;
+    float* output = (float*)malloc(7680u * sizeof(float));
+    if (!output) return 0u;
+    bool passed = true;
+    for (size_t i=0; i<3u; ++i) {
+        if (!rudy_lfm3_matvec_f32_checked(probe->weight, probe->input,
+                                          2048u, output, 7680u, 4u) ||
+            memcmp(output, probe->expected, 7680u*sizeof(float)) != 0) {
+            passed = false;
+            break;
+        }
+    }
+    probe->passed = passed;
+    free(output);
+    return 0u;
+}
+#endif
+
 static void test_lfm3_parallel_matvec_real_gguf(void) {
     printf("[RUN ] test_lfm3_parallel_matvec_real_gguf (1/2/4/8 workers, all 7680 rows)\n");
     const char* path = get_real_lfm3_gguf_path();
@@ -937,6 +968,79 @@ static void test_lfm3_parallel_matvec_real_gguf(void) {
     for(size_t i=0;i<7680;++i)
         assert(parallel[i]==12345.f);
     printf("[PASS] 7680 native real Q4_K rows exact across serial / 2 / 4 / 8 workers, failure atomic\n");
+
+    /* The 128K tied head exceeds the bounded 8192-row stack scratch, so
+     * even with stack scratch enabled it must use the heap fallback and
+     * match a serial independent computation without partial publication. */
+    if (getenv("RUDY_LFM3_MATVEC_HEAP_FALLBACK_TEST")) {
+        const RudyNativeTensorView* wide = &desc->base.output_view;
+        const size_t vocab = RUDY_LFM3_VOCAB_SIZE;
+        float* large_serial = (float*)malloc(vocab * sizeof(float));
+        float* large_parallel = (float*)malloc(vocab * sizeof(float));
+        assert(large_serial && large_parallel);
+        assert(rudy_lfm3_matvec_f32_checked(
+            wide,input,2048,large_serial,vocab,1));
+        assert(rudy_lfm3_matvec_f32_checked(
+            wide,input,2048,large_parallel,vocab,4));
+        assert(memcmp(large_serial,large_parallel,vocab*sizeof(float))==0);
+        for(size_t j=0;j<vocab;++j) large_parallel[j]=12345.f;
+        RudyNativeTensorView bad=*wide;
+        bad.byte_length=0;
+        assert(!rudy_lfm3_matvec_f32_checked(
+            &bad,input,2048,large_parallel,vocab,4));
+        for(size_t j=0;j<vocab;++j) assert(large_parallel[j]==12345.f);
+        free(large_serial);
+        free(large_parallel);
+        printf("[PASS] LFM3 128K tied-head heap fallback exact and failure-atomic\n");
+    }
+#ifdef _WIN32
+    /* Opt-in repeated real-quantized workload for comparing native threads
+     * with the new OS threadpool path; no fabricated benchmark values. */
+    if (getenv("RUDY_LFM3_MATVEC_BENCH")) {
+        LARGE_INTEGER freq, begin, end;
+        assert(QueryPerformanceFrequency(&freq) && freq.QuadPart > 0);
+        for (unsigned rep=0; rep<3; ++rep) {
+            double total_ms=0;
+            for (unsigned i=0; i<12; ++i) {
+                assert(QueryPerformanceCounter(&begin));
+                assert(rudy_lfm3_matvec_f32_checked(
+                    weight,input,2048,parallel,7680,4u));
+                assert(QueryPerformanceCounter(&end));
+                total_ms += (double)(end.QuadPart-begin.QuadPart) *
+                            1000.0 / (double)freq.QuadPart;
+                assert(memcmp(serial,parallel,7680*sizeof(float))==0);
+            }
+            printf("[LFM3_MATVEC_AB] winpool=%s rep=%u workers=4 "
+                   "real_q4_rows=7680 iterations=12 avg_ms=%.6f\n",
+                   getenv("RUDY_LFM3_EXPERIMENTAL_WINPOOL") ? "optin" : "legacy",
+                   rep, total_ms/12.0);
+        }
+    }
+#endif
+#ifdef _WIN32
+    if (getenv("RUDY_LFM3_EXPERIMENTAL_WINPOOL") &&
+        strcmp(getenv("RUDY_LFM3_EXPERIMENTAL_WINPOOL"), "1") == 0) {
+        /* Three independent clients dispatch pool jobs simultaneously.
+         * Each job's stack task storage must survive until full join. */
+        HANDLE h[3] = {0};
+        RudyLFM3ConcurrentMatvecProbe probes[3] = {0};
+        for (size_t i=0; i<3u; ++i) {
+            probes[i].weight = weight;
+            probes[i].input = input;
+            probes[i].expected = serial;
+            uintptr_t handle = _beginthreadex(
+                NULL, 0, concurrent_lfm3_matvec_probe, &probes[i], 0, NULL);
+            assert(handle);
+            h[i] = (HANDLE)handle;
+        }
+        for (size_t i=0; i<3u; ++i) {
+            assert(WaitForSingleObject(h[i], INFINITE)==WAIT_OBJECT_0);
+            CloseHandle(h[i]);
+            assert(probes[i].passed);
+        }
+        printf("[PASS] LFM3 WinPool concurrent 3 clients x 3 projections, exact parity\n");
+    }
+#endif
     free(serial);free(parallel);
     rudy_lfm3_descriptor_free(desc);
     free(desc);

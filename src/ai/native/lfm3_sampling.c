@@ -1,5 +1,9 @@
 #include "rudy/ai/native/lfm3_sampling.h"
+#ifndef _WIN32
+#include "rudy/ai/native/cpu/lfm3_worker_policy.h"
+#endif
 
+#include <float.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -24,6 +28,16 @@ typedef struct RudyLFM3GreedyTask {
     uint64_t best_token;
     bool ok;
 } RudyLFM3GreedyTask;
+
+typedef struct RudyLFM3Top5Task {
+    const RudyLFM3ModelDescriptor* model;
+    const float* hidden;
+    uint64_t start;
+    uint64_t end;
+    float score[5];
+    uint64_t token[5];
+    bool ok;
+} RudyLFM3Top5Task;
 
 static bool valid_sampling_input(const RudyLFM3ModelDescriptor* model,
                                  const float* norm, uint64_t* token, float* score) {
@@ -67,14 +81,58 @@ static void run_task(RudyLFM3GreedyTask* task) {
     task->ok = true;
 }
 
+static void top5_insert(float score, uint64_t token,
+                        float out_score[5], uint64_t out_token[5]) {
+    size_t pos = 5u;
+    for (size_t i = 0; i < 5u; ++i) {
+        if (score > out_score[i] ||
+            (score == out_score[i] && token < out_token[i])) {
+            pos = i;
+            break;
+        }
+    }
+    if (pos == 5u) return;
+    for (size_t i = 4u; i > pos; --i) {
+        out_score[i] = out_score[i - 1u];
+        out_token[i] = out_token[i - 1u];
+    }
+    out_score[pos] = score;
+    out_token[pos] = token;
+}
+
+static void run_top5_task(RudyLFM3Top5Task* task) {
+    task->ok = false;
+    for (size_t i = 0; i < 5u; ++i) {
+        task->score[i] = -FLT_MAX;
+        task->token[i] = UINT64_MAX;
+    }
+    for (uint64_t token = task->start; token < task->end; ++token) {
+        float score = 0.f;
+        if (!rudy_native_compute_logit(&task->model->base,
+                                       task->hidden, token, &score) ||
+            !isfinite(score))
+            return;
+        top5_insert(score, token, task->score, task->token);
+    }
+    task->ok = task->token[0] != UINT64_MAX;
+}
+
 #ifdef _WIN32
 static unsigned __stdcall greedy_worker_thread(void* arg) {
     run_task((RudyLFM3GreedyTask*)arg);
     return 0u;
 }
+static unsigned __stdcall top5_worker_thread(void* arg) {
+    run_top5_task((RudyLFM3Top5Task*)arg);
+    return 0u;
+}
 #else
 static void* greedy_worker_thread(void* arg) {
     run_task((RudyLFM3GreedyTask*)arg);
+    return NULL;
+}
+static void* top5_worker_thread(void* arg) {
+    run_top5_task((RudyLFM3Top5Task*)arg);
     return NULL;
 }
 #endif
@@ -156,9 +214,76 @@ bool rudy_lfm3_greedy_top1(const RudyLFM3ModelDescriptor* model,
     const DWORD cores = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     const uint32_t nworkers = cores >= 4u ? 4u : (cores >= 2u ? 2u : 1u);
 #else
-    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
-    const uint32_t nworkers = cores >= 4 ? 4u : (cores >= 2 ? 2u : 1u);
+    const uint32_t nworkers = rudy_lfm3_default_posix_workers();
 #endif
     return rudy_lfm3_greedy_top1_workers(model, final_normed, out_token,
                                         out_logit, nworkers);
+}
+
+bool rudy_lfm3_top5_workers(const RudyLFM3ModelDescriptor* model,
+                            const float* final_normed,
+                            uint64_t out_tokens[5],
+                            float out_logits[5],
+                            uint32_t workers) {
+    uint64_t dummy_token = 0;
+    float dummy_score = 0.f;
+    if (!out_tokens || !out_logits ||
+        !valid_sampling_input(model, final_normed, &dummy_token, &dummy_score) ||
+        workers == 0 || workers > RUDY_LFM3_GREEDY_MAX_WORKERS)
+        return false;
+    RudyLFM3Top5Task task[RUDY_LFM3_GREEDY_MAX_WORKERS] = {0};
+    const uint64_t vocab = RUDY_LFM3_VOCAB_SIZE;
+    for (uint32_t i = 0; i < workers; ++i) {
+        task[i].model = model;
+        task[i].hidden = final_normed;
+        task[i].start = (vocab * i) / workers;
+        task[i].end = (vocab * (i + 1u)) / workers;
+    }
+#ifdef _WIN32
+    HANDLE handles[RUDY_LFM3_GREEDY_MAX_WORKERS-1u] = {0};
+    uint32_t started = 0;
+    bool launched = true;
+    for (uint32_t i = 1; i < workers; ++i) {
+        uintptr_t handle = _beginthreadex(
+            NULL, 0, top5_worker_thread, &task[i], 0, NULL);
+        if (!handle) { launched = false; break; }
+        handles[started++] = (HANDLE)handle;
+    }
+    if (launched) run_top5_task(&task[0]);
+    bool joined = true;
+    for (uint32_t i = 0; i < started; ++i) {
+        if (WaitForSingleObject(handles[i], INFINITE) != WAIT_OBJECT_0)
+            joined = false;
+        CloseHandle(handles[i]);
+    }
+    if (!launched || !joined) return false;
+#else
+    pthread_t threads[RUDY_LFM3_GREEDY_MAX_WORKERS-1u];
+    uint32_t started = 0;
+    bool launched = true;
+    for (uint32_t i = 1; i < workers; ++i) {
+        if (pthread_create(&threads[started], NULL, top5_worker_thread,
+                           &task[i]) != 0) { launched = false; break; }
+        ++started;
+    }
+    if (launched) run_top5_task(&task[0]);
+    bool joined = true;
+    for (uint32_t i = 0; i < started; ++i)
+        if (pthread_join(threads[i], NULL) != 0) joined = false;
+    if (!launched || !joined) return false;
+#endif
+    float merged_score[5] = {-FLT_MAX,-FLT_MAX,-FLT_MAX,-FLT_MAX,-FLT_MAX};
+    uint64_t merged_token[5] = {UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX};
+    for (uint32_t w = 0; w < workers; ++w) {
+        if (!task[w].ok) return false;
+        for (size_t i = 0; i < 5u; ++i)
+            top5_insert(task[w].score[i], task[w].token[i],
+                        merged_score, merged_token);
+    }
+    if (merged_token[4] == UINT64_MAX) return false;
+    for (size_t i = 0; i < 5u; ++i) {
+        out_tokens[i] = merged_token[i];
+        out_logits[i] = merged_score[i];
+    }
+    return true;
 }

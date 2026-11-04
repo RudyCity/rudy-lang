@@ -42,6 +42,15 @@ int main(int argc, char** argv) {
     }
     if (expected != 0u || fabsf(expected_score-14.623276f) > 1e-3f)
         return 9;
+    /* Crucial: exercise the *default* quota-aware worker policy on the real
+     * tied 128k GGUF head, not only explicit 1/2/4/8 worker APIs. */
+    uint64_t chosen=UINT64_MAX;
+    float chosen_score=NAN;
+    if (!rudy_lfm3_greedy_top1(model,final,&chosen,&chosen_score))
+        return 11;
+    if (chosen!=expected || chosen_score!=expected_score) return 12;
+    printf("default-policy token=%llu logit=%.9g\\n",
+           (unsigned long long)chosen,(double)chosen_score);
     if (session->next_token != 1u || session->attention_states[2].cached_tokens != 1u)
         return 10;
     rudy_lfm3_forward_session_free(session);

@@ -121,6 +121,78 @@ static void test_real_geometry_swa_wrap(void) {
     rudy_lfm3_attention_state_free(&state);
 }
 
+
+/* The reset/free contract must scrub only successfully populated slots.
+ * Global capacity can be vastly larger than a short live conversation.
+ * Caller-visible KV content after reset must match a new empty session. */
+static void test_live_kv_reset_and_reuse(void) {
+    const RudyLFM3AttentionConfig config={
+        4u,2u,8u,64u,0u,RUDY_LFM3_ATTENTION_GLOBAL,1000000.0f
+    };
+    RudyLFM3AttentionState state={0}, fresh={0};
+    assert(rudy_lfm3_attention_state_init(&state,&config,16384u));
+    assert(rudy_lfm3_attention_state_init(&fresh,&config,16384u));
+    float q[32], k[16], v[16], gate[4], result[32], expected[32];
+    for (unsigned t=0;t<7u;++t) {
+        make_small(t,q,k,v,gate);
+        assert(rudy_lfm3_attention_step(&state,q,k,v,gate,t,result,32u));
+    }
+    assert(state.cached_tokens==7u);
+    assert(state.key_cache[0]!=0.0f);
+    assert(state.value_cache[0]!=0.0f);
+    assert(rudy_lfm3_attention_state_reset(&state));
+    assert(state.cached_tokens==0u && state.next_position==0u);
+    for (size_t j=0;j<7u*16u;++j) {
+        assert(state.key_cache[j]==0.0f);
+        assert(state.value_cache[j]==0.0f);
+    }
+    for (size_t j=0;j<7u;++j) assert(state.positions[j]==0u);
+    make_small(0,q,k,v,gate);
+    assert(rudy_lfm3_attention_step(&state,q,k,v,gate,0u,result,32u));
+    assert(rudy_lfm3_attention_step(&fresh,q,k,v,gate,0u,expected,32u));
+    assert(memcmp(result,expected,sizeof(result))==0);
+    /* Invalid live-slot metadata fails reset without mutating valid KV. */
+    state.positions[0]=9000u;
+    const float saved=state.key_cache[0];
+    assert(!rudy_lfm3_attention_state_reset(&state));
+    assert(state.next_position==1u && state.key_cache[0]==saved);
+    state.positions[0]=0u;
+    assert(rudy_lfm3_attention_state_reset(&state));
+    rudy_lfm3_attention_state_free(&state);
+    rudy_lfm3_attention_state_free(&fresh);
+    printf("[PASS] live-slot scrub, empty-sequence reuse and invalid-ring rejection\n");
+}
+
+static void test_wrap_reset_and_replay(void) {
+    RudyLFM3AttentionConfig cfg={4u,2u,8u,4u,4u,
+                                 RUDY_LFM3_ATTENTION_SWA,10000.0f};
+    RudyLFM3AttentionState state={0}, fresh={0};
+    assert(rudy_lfm3_attention_state_init(&state,&cfg,4096u));
+    assert(rudy_lfm3_attention_state_init(&fresh,&cfg,4096u));
+    float q[32],k[16],v[16],gate[4],out[32],other[32];
+    for (unsigned t=0;t<11;++t) {
+        make_small(t,q,k,v,gate);
+        assert(rudy_lfm3_attention_step(&state,q,k,v,gate,t,out,32u));
+    }
+    assert(state.cached_tokens==4 && state.next_position==11u);
+    for (unsigned i=0;i<4u;++i) assert(state.positions[i]>=7u);
+    assert(rudy_lfm3_attention_state_reset(&state));
+    for (unsigned i=0;i<4u;++i) {
+        assert(state.positions[i]==0u);
+        for (unsigned j=0;j<16u;++j) {
+            assert(state.key_cache[i*16+j]==0.0f);
+            assert(state.value_cache[i*16+j]==0.0f);
+        }
+    }
+    make_small(0,q,k,v,gate);
+    assert(rudy_lfm3_attention_step(&state,q,k,v,gate,0u,out,32u));
+    assert(rudy_lfm3_attention_step(&fresh,q,k,v,gate,0u,other,32u));
+    assert(memcmp(out,other,sizeof(out))==0);
+    rudy_lfm3_attention_state_free(&state);
+    rudy_lfm3_attention_state_free(&fresh);
+    printf("[PASS] sliding-window ring wrap scrubs and replays identically\n");
+}
+
 static void test_capacity_guards(void) {
     RudyLFM3AttentionState s = {0};
     RudyLFM3AttentionConfig bad = {16, 3, 128, 256, 256,
@@ -146,6 +218,8 @@ int main(void) {
     test_seven_step_python_oracle(RUDY_LFM3_ATTENTION_GLOBAL, k_lfm3_attn_ref_global);
     test_seven_step_python_oracle(RUDY_LFM3_ATTENTION_SWA, k_lfm3_attn_ref_swa);
     test_real_geometry_swa_wrap();
+    test_live_kv_reset_and_reuse();
+    test_wrap_reset_and_replay();
     test_capacity_guards();
     printf("LFM3 R8-D2A ATTENTION PRIMITIVES: ALL TESTS PASSED\n");
     return 0;

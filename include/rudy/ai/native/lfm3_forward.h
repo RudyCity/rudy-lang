@@ -42,6 +42,17 @@ bool rudy_lfm3_forward_session_init(RudyLFM3ForwardSession* session,
                                     const RudyLFM3ModelDescriptor* model,
                                     uint32_t global_capacity,
                                     size_t max_cache_bytes);
+/* Experimental opt-in paged FP16 KV; FP32 remains default.
+ * Each attention layer owns a conservative fixed share of the total budget. */
+bool rudy_lfm3_forward_session_init_paged_fp16(
+    RudyLFM3ForwardSession* session,const RudyLFM3ModelDescriptor* model,
+    uint32_t global_capacity,size_t max_cache_bytes);
+size_t rudy_lfm3_forward_paged_fp16_charged_bytes(
+    const RudyLFM3ForwardSession* session);
+/* Switch all attention layers together while the session is empty;
+ * requires explicit opt-in and preserves the default two-pass algorithm. */
+bool rudy_lfm3_forward_session_set_streaming(
+    RudyLFM3ForwardSession* session,bool enable);
 bool rudy_lfm3_forward_session_reset(RudyLFM3ForwardSession* session);
 void rudy_lfm3_forward_session_free(RudyLFM3ForwardSession* session);
 
