@@ -1,0 +1,99 @@
+{
+  "schema": "rudy.rml25.bitnet-test-concurrency-and-pinned-source.verification.v1",
+  "date": "2026-11-04",
+  "main_repo_baseline_git_sha": "d1c7523fc7a3e789df934d01c72ecf12df1837bc",
+  "change_scope": "only test suite KV contention, stress harness and audit",
+  "real_model_bitnet_i2s_sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+  "real_model_lfm3_q4_sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+  "linux_new_binary_sha256": "1b278277706148b045add8075b8ed36be0d2c8468028ae6c5259a6b92ae9ee9e",
+  "windows_new_binary_sha256": "924c2a0da2c1de7a004a87edc559cd6c064cde94726f824cb38a54c2209a5e37",
+  "linux_native": {
+    "first222": {
+      "log": "build/rml25-bitnet-tests/linux-first222.log",
+      "sha256": "e2d51a4d80fb976935183b64269bc3633931df9ea20b1fdf79c27353c9c2d471",
+      "reported_suites": 222,
+      "pass_marker_count": 50,
+      "skips": 2
+    },
+    "first222_numeric_exit": "RML25_LINUX_FIRST222_EXIT=0",
+    "full_bitnet_223": {
+      "log": "build/rml25-bitnet-tests/linux-full223-verified.log",
+      "sha256": "7270eb855cdb5586f1f39e6e2af52574b21788e0a93d3bdb34088a1abe84e2ce",
+      "reported_suites": 1,
+      "pass_marker_count": 41,
+      "skips": 0
+    },
+    "full_bitnet_223_receipt": {
+      "schema": "rudy.rml25.full.bitnet.223.v1",
+      "exit_code": 0,
+      "elapsed_seconds": 192,
+      "suite": 223,
+      "diagnostic_part": false,
+      "executable_sha256": "1b278277706148b045add8075b8ed36be0d2c8468028ae6c5259a6b92ae9ee9e",
+      "gguf_sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"
+    },
+    "tail9": {
+      "log": "build/rml25-bitnet-tests/linux-tail9.log",
+      "sha256": "d293439e7daeae9443e76c289c8aa780ba090ea18a97368285befdb31b484f71",
+      "reported_suites": 9,
+      "pass_marker_count": 61,
+      "skips": 0
+    },
+    "tail9_numeric_exit": "RML25_LINUX_TAIL9_EXIT=0",
+    "all_232_suites_in_three_disjoint_processes": true,
+    "monolithic_232_executed": false
+  },
+  "windows_native": {
+    "core223_smoke": {
+      "log_sha256": "ec114b1d2c915106b96b03048b1da66012365a4ce2cb555f9ddefe34cce1db6f",
+      "pass_log_footer": true,
+      "full_bitnet223_run_this_phase": false
+    }
+  },
+  "concurrency_regression": {
+    "prior_rml24_one_flake_assertion": "main_resets_succeeded > 0",
+    "new_test_sync": "TestBarrier start and end handoff; no unsynchronized volatile flags in this test",
+    "linux_core_30_runs": {
+      "passed": 30,
+      "total": 30,
+      "raw_sha256": "14cbc026e9c7188a9eb0d3c30e2e1e4e80b52e3d73a84813842d5eef819cbd20",
+      "zero_main_wins": 30,
+      "post_handoff_main_worker_passed": true
+    },
+    "generic_tracked_tool_smoke": {
+      "status": "PASS",
+      "raw_sha256": "3ae47587674cd6e21d689e50c21bdbd68817f12bfee83a1a7fb5d2ce2af3acda"
+    },
+    "production_fairness_claimed": false,
+    "tsan_coverage_claimed": false
+  },
+  "clean_source_export": {
+    "main_git_archive": "d1c7523fc7a3e789df934d01c72ecf12df1837bc",
+    "submodules": {
+      "third_party/quickjs": "47bf4c164faf43bf8c6c5168181e000f1e2a2e82",
+      "third_party/llama.cpp": "b96806d96061049a5b574269b049bf6241d63d46"
+    },
+    "pinned_submodule_build": true,
+    "registered_suites": 232,
+    "lfm3_9_suites": {
+      "log": "build/rml25-bitnet-tests/clean-git-archive-lfm3-tail9-verified.log",
+      "sha256": "c48f9ed4475b3b9cd1ded8e579354820211bab742ec1c9bedceaef3660520a54",
+      "reported_suites": 9,
+      "pass_marker_count": 60,
+      "skips": 1
+    },
+    "lfm3_numeric_exit": 0,
+    "clean_archive_only_without_submodules_builds": false,
+    "original_worktree_or_source_files_modified_by_export": false
+  },
+  "test_source_sha256": "cb826b0dccbfdee50e5e76808d4a5dd3099bb2b8ad709be17a8997698b956525",
+  "tracked_runner_source_sha256": "d080c1aa9fdd2634f6af699b4975cb209b0ab561f5967c05d1d77678728db769",
+  "quality_gates": {
+    "lfm3_Q6_K_top1": "9/12 FAIL required 10/12",
+    "lfm3_Q8_0_top1": "9/12 FAIL required 10/12",
+    "human_independent_gold": false,
+    "Instabox_4vCPU_8GiB_certified": false,
+    "production": "NO_GO"
+  },
+  "commit_push_this_followup": "not performed at evidence generation"
+}

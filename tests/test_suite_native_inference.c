@@ -150,11 +150,18 @@ static void* kv_concurrency_worker(void* arg)
 #endif
 }
 
+/* A bounded two-party reset stress test. Do not use volatile as an
+ * inter-thread signal and do not require a thread to win an arbitrary
+ * number of scheduling races: neither property is guaranteed by C11. */
+enum { SAME_CACHE_RACE_STEPS = 200 };
 typedef struct {
     RudyBitNetKVCache* shared_kv;
-    volatile int start_signal;
-    volatile int stop_signal;
+    TestBarrier* start_barrier;
+    TestBarrier* end_barrier;
+    int attempted_resets;
+    int successful_resets;
     int conflict_rejected_resets;
+    bool post_handoff_reset_succeeded;
 } SameCacheContentionCtx;
 
 #ifdef _WIN32
@@ -164,16 +171,13 @@ static void* same_cache_contention_worker(void* arg)
 #endif
 {
     SameCacheContentionCtx* ctx = (SameCacheContentionCtx*)arg;
-    while (!ctx->start_signal) {
-#ifdef _WIN32
-        Sleep(0);
-#else
-        sched_yield();
-#endif
-    }
-    while (!ctx->stop_signal) {
-        // Attempt to reset the cache while another thread contends for it
-        if (!rudy_bitnet_kv_cache_reset(ctx->shared_kv)) {
+    /* Barrier synchronizes both threads without a cross-thread data race. */
+    test_barrier_wait(ctx->start_barrier);
+    for (int step = 0; step < SAME_CACHE_RACE_STEPS; ++step) {
+        ctx->attempted_resets++;
+        if (rudy_bitnet_kv_cache_reset(ctx->shared_kv)) {
+            ctx->successful_resets++;
+        } else {
             ctx->conflict_rejected_resets++;
         }
 #ifdef _WIN32
@@ -182,6 +186,11 @@ static void* same_cache_contention_worker(void* arg)
         sched_yield();
 #endif
     }
+    /* The second phase proves eventual reset success after the main thread
+     * has ended its racing attempts, independent of OS scheduler fairness. */
+    test_barrier_wait(ctx->end_barrier);
+    ctx->post_handoff_reset_succeeded =
+        rudy_bitnet_kv_cache_reset(ctx->shared_kv);
 #ifdef _WIN32
     return 0;
 #else
@@ -1938,10 +1947,14 @@ static void testBitNetKVCacheConcurrency(void) {
     assert(rudy_bitnet_kv_cache_init(&shared_kv, 64));
     assert(rudy_bitnet_kv_cache_is_live(&shared_kv));
 
+    TestBarrier s_start_barrier, s_end_barrier;
+    test_barrier_init(&s_start_barrier, 2);
+    test_barrier_init(&s_end_barrier, 2);
+
     SameCacheContentionCtx s_ctx = {0};
     s_ctx.shared_kv = &shared_kv;
-    s_ctx.start_signal = 0;
-    s_ctx.stop_signal = 0;
+    s_ctx.start_barrier = &s_start_barrier;
+    s_ctx.end_barrier = &s_end_barrier;
 
     NativeTestThread s_thread;
 #ifdef _WIN32
@@ -1951,11 +1964,13 @@ static void testBitNetKVCacheConcurrency(void) {
     assert(pthread_create(&s_thread, NULL, same_cache_contention_worker, &s_ctx) == 0);
 #endif
 
-    // Main thread contends for reset alongside worker thread on the same cache
-    s_ctx.start_signal = 1;
+    /* Both threads start together. Rejected concurrent resets must leave
+     * the cache live and recoverable; the worker gets a controlled handoff
+     * after the main thread finishes, not a 200-attempt scheduling lottery. */
+    test_barrier_wait(&s_start_barrier);
     int main_resets_attempted = 0;
     int main_resets_succeeded = 0;
-    for (int step = 0; step < 200; ++step) {
+    for (int step = 0; step < SAME_CACHE_RACE_STEPS; ++step) {
         main_resets_attempted++;
         if (rudy_bitnet_kv_cache_reset(&shared_kv)) {
             main_resets_succeeded++;
@@ -1966,18 +1981,33 @@ static void testBitNetKVCacheConcurrency(void) {
         sched_yield();
 #endif
     }
-    s_ctx.stop_signal = 1;
+    test_barrier_wait(&s_end_barrier);
 #ifdef _WIN32
     assert(WaitForSingleObject(s_thread, INFINITE) == WAIT_OBJECT_0);
     CloseHandle(s_thread);
 #else
     assert(pthread_join(s_thread, NULL) == 0);
 #endif
+    test_barrier_destroy(&s_end_barrier);
+    test_barrier_destroy(&s_start_barrier);
 
-    // Verify both threads executed safely with mutual exclusion, no corruption
-    assert(main_resets_succeeded > 0);
-    // At least one thread experienced conflict rejection during race
-    assert(s_ctx.conflict_rejected_resets > 0 || main_resets_succeeded < main_resets_attempted);
+    /* A zero in-race win count for either thread is legal: racing is
+     * nonblocking and scheduling alone does not guarantee lock ownership. */
+    assert(main_resets_attempted == SAME_CACHE_RACE_STEPS);
+    assert(s_ctx.attempted_resets == SAME_CACHE_RACE_STEPS);
+    assert(s_ctx.successful_resets + s_ctx.conflict_rejected_resets ==
+           s_ctx.attempted_resets);
+    /* Preserve the original proof that a real competing reset was rejected,
+     * without assuming which scheduler participant wins the lock. */
+    assert(s_ctx.conflict_rejected_resets > 0 ||
+           main_resets_succeeded < main_resets_attempted);
+    assert(s_ctx.post_handoff_reset_succeeded);
+    assert(rudy_bitnet_kv_cache_reset(&shared_kv));
+    printf("  [PASS] BitNet same-cache stress: main=%d/%d, worker=%d/%d, "
+           "worker_conflict_rejections=%d; both post-handoff resets succeeded\n",
+           main_resets_succeeded, main_resets_attempted,
+           s_ctx.successful_resets, s_ctx.attempted_resets,
+           s_ctx.conflict_rejected_resets);
 
     // Cache must remain completely uncorrupted and live
     assert(rudy_bitnet_kv_cache_is_live(&shared_kv));
