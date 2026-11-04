@@ -1,0 +1,164 @@
+{
+  "schema": "rudy.rml24.lfm3-bitnet-verification.v1",
+  "head": "3999440c56d607948489f3e8aeecd68b357b7f02",
+  "audit_date": "2026-11-04",
+  "source_snapshot": {
+    "files": 611,
+    "drift": [],
+    "head_same": true,
+    "working_tree_clean": false,
+    "sha256_receipt": "04278b7e8cc5601c1bae160bcfcd66c902b3409230cc5b1307fd4290f3c06b44"
+  },
+  "source_closure": {
+    "schema": "rudy.rml23.source-closure-head-v1",
+    "current_head": "3999440c56d607948489f3e8aeecd68b357b7f02",
+    "cmake_source_paths_checked": 261,
+    "cmake_paths_missing_at_head": [
+      "src/ai/native/lfm3_kv_fp16.c"
+    ],
+    "cmake_source_paths_missing_on_disk": [],
+    "untracked_lfm3_header_dependencies": [
+      {
+        "source": "src/ai/native/cpu/lfm3_matvec.c",
+        "header": "include/rudy/ai/native/cpu/lfm3_worker_policy.h"
+      },
+      {
+        "source": "src/ai/native/lfm3_attention.c",
+        "header": "include/rudy/ai/native/lfm3_kv_fp16.h"
+      },
+      {
+        "source": "src/ai/native/lfm3_forward.c",
+        "header": "include/rudy/ai/native/lfm3_kv_fp16.h"
+      },
+      {
+        "source": "src/ai/native/lfm3_kv_fp16.c",
+        "header": "include/rudy/ai/native/lfm3_kv_fp16.h"
+      },
+      {
+        "source": "src/ai/native/lfm3_sampling.c",
+        "header": "include/rudy/ai/native/cpu/lfm3_worker_policy.h"
+      }
+    ],
+    "classification": "INCOMPLETE_GIT_HEAD_CLEAN_CHECKOUT; CANDIDATE_PATCH_SET_NEEDS_INCLUDE_SOURCE_FILES",
+    "checked_snapshot": "working tree modified; no worktree created and no Git staging modified"
+  },
+  "bitnet_real_gguf_sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+  "win": {
+    "binary_sha256": "4319f3f482ad105f4e1a2329d2c240e2f526d3f3b1da7a776b26f2c180b94dc1",
+    "suite_1_222_224_232": 231,
+    "full_suite_223": {
+      "path": "build/rml23-lfm3-bitnet-audit/windows-suite223-full.stdout.log",
+      "sha256": "53257085b613ac41ff2deeec99537a29c1e660f3ef4fa330843ac7aad74a590b",
+      "bytes": 6349,
+      "runner_full_1_of_1_footer": true,
+      "native_suite_completion_assertion": true,
+      "skips": 0,
+      "pass_markers": 40,
+      "fail_markers": 0
+    },
+    "receipt": {
+      "exit_code": null,
+      "elapsed_seconds": 380.5594124,
+      "started_at": "2026-11-04T08:21:02.3685834+07:00",
+      "completed_at": "2026-11-04T08:27:22.9340478+07:00",
+      "executable_sha256": "4319f3f482ad105f4e1a2329d2c240e2f526d3f3b1da7a776b26f2c180b94dc1",
+      "test_suite": 223,
+      "full_run": true
+    },
+    "independent_numeric_exit_captured": false
+  },
+  "linux": {
+    "binary_sha256": "cd82511bdec62435722fc84c3f2bdf7762bf3aa12c2275735072eae7972055a0",
+    "suite_1_222_224_232": 231,
+    "native_ext4_full_suite223_receipt": {
+      "schema": "rudy.rml24.linux-ext4-realmodel-complete223.v1",
+      "exit_code": 0,
+      "elapsed_wall_seconds": 218,
+      "full_suite": true,
+      "test_suite": 223,
+      "binary_sha256": "cd82511bdec62435722fc84c3f2bdf7762bf3aa12c2275735072eae7972055a0",
+      "model_sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+      "fixture": "WSL ext4 readonly verified model"
+    },
+    "native_ext4_full_suite223_log": {
+      "path": "build/rml23-lfm3-bitnet-audit/linux-suite223-ext4-full.stdout.log",
+      "sha256": "0b4e9b8351ff630287964268def6523cde12f5db1ebf7d5fb76ffe2211141b96",
+      "bytes": 6229,
+      "runner_full_1_of_1_footer": true,
+      "native_suite_completion_assertion": true,
+      "skips": 0,
+      "pass_markers": 40,
+      "fail_markers": 0
+    },
+    "full_232_in_three_runs_pass_independent_exit": true,
+    "earlier_drvfs_aborted_exit_143": 143
+  },
+  "concurrency_flake": {
+    "test": "testBitNetKVCacheConcurrency",
+    "assertion": "main_resets_succeeded > 0",
+    "native_ext4_one_observed_failure": true,
+    "native_ext4_three_followups_passed": true,
+    "volatile_cross_thread_signals_present": true,
+    "root_cause_fully_proven": false,
+    "release_gate": "BLOCKED"
+  },
+  "sanitizers": {
+    "bitnet_cgroup": "PASS",
+    "bitnet_posix_parallel": "PASS",
+    "lfm3_worker_policy": "PASS"
+  },
+  "cross_platform_bitnet_forward_top10": {
+    "ACTUAL INDONESIAN PREFILL TOP 10 (I8_S):": {
+      "top10_ids_exact": true,
+      "logits_maxabs": 0.0,
+      "token_ids": [
+        42,
+        40,
+        1451,
+        64690,
+        33,
+        26489,
+        34,
+        1,
+        93315,
+        7189
+      ]
+    },
+    "ACTUAL INDONESIAN PREFILL TOP 10 (F32):": {
+      "top10_ids_exact": true,
+      "logits_maxabs": 4.999999999810711e-06,
+      "token_ids": [
+        42,
+        40,
+        1451,
+        64690,
+        33,
+        26489,
+        34,
+        1,
+        93315,
+        47
+      ]
+    }
+  },
+  "lfm3_quality": {
+    "Q6_K_top1_matches": 9,
+    "Q8_0_top1_matches": 9,
+    "required": 10,
+    "cases": 12,
+    "human_gold": false,
+    "gate": "FAIL"
+  },
+  "release": {
+    "production": "NO_GO",
+    "lfm3_quality": "NO_GO",
+    "bitnet_regression_test_reliability": "NO_GO",
+    "clean_source_distribution": "OPEN"
+  },
+  "actions": {
+    "committed": false,
+    "pushed": false,
+    "global_cli_reinstalled": false,
+    "worktree_created": false
+  }
+}

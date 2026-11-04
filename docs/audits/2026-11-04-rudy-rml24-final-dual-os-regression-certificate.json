@@ -1,0 +1,84 @@
+{
+  "schema": "rudy.rml24.final.dual-os-232-suite-evidence.v1",
+  "date": "2026-11-04",
+  "head": "3999440c56d607948489f3e8aeecd68b357b7f02",
+  "scope": "Windows MSVC and Ubuntu WSL GCC fresh binaries from current dirty source, three disjoint suite ranges per OS, no clean CI",
+  "source_snapshot": {
+    "count": 611,
+    "manifest_sha256": "04278b7e8cc5601c1bae160bcfcd66c902b3409230cc5b1307fd4290f3c06b44",
+    "drift_count": 0,
+    "drift_files": [],
+    "working_tree_clean": false
+  },
+  "windows": {
+    "executable_sha256": "4319f3f482ad105f4e1a2329d2c240e2f526d3f3b1da7a776b26f2c180b94dc1",
+    "other_231_suites_from_rml23": 231,
+    "suite223_process": {
+      "schema": "rudy.rml24.windows-complete-suite223-replay.v1",
+      "full_run": true,
+      "test_suite": 223,
+      "exit_code": 0,
+      "started_at": "2026-11-04T08:45:32.6729452+07:00",
+      "completed_at": "2026-11-04T08:51:12.2553628+07:00",
+      "elapsed_seconds": 339.5854255,
+      "executable_sha256": "4319f3f482ad105f4e1a2329d2c240e2f526d3f3b1da7a776b26f2c180b94dc1",
+      "captured_from": "Start-Process -Wait -PassThru native Process.ExitCode"
+    },
+    "suite223_stdout": {
+      "source": "build/rml23-lfm3-bitnet-audit/windows-suite223-independent.stdout.log",
+      "sha256": "d7a2f9517b696fe5d0c6c9c022f0c2b3f81e6922ba344e13c30d4d24f241a9bb",
+      "pass_markers": 40,
+      "skips": 0,
+      "complete_runner_footer": true,
+      "native_full_test_assertions": true
+    },
+    "complete_232_scoped": true
+  },
+  "linux": {
+    "executable_sha256": "cd82511bdec62435722fc84c3f2bdf7762bf3aa12c2275735072eae7972055a0",
+    "other_231_suites_from_rml23": 231,
+    "suite223_process": {
+      "schema": "rudy.rml24.linux-ext4-realmodel-complete223.v1",
+      "exit_code": 0,
+      "elapsed_wall_seconds": 218,
+      "full_suite": true,
+      "test_suite": 223,
+      "binary_sha256": "cd82511bdec62435722fc84c3f2bdf7762bf3aa12c2275735072eae7972055a0",
+      "model_sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+      "fixture": "WSL ext4 readonly verified model"
+    },
+    "suite223_stdout": {
+      "source": "build/rml23-lfm3-bitnet-audit/linux-suite223-ext4-full.stdout.log",
+      "sha256": "0b4e9b8351ff630287964268def6523cde12f5db1ebf7d5fb76ffe2211141b96",
+      "pass_markers": 40,
+      "skips": 0,
+      "complete_runner_footer": true,
+      "native_full_test_assertions": true
+    },
+    "complete_232_scoped": true,
+    "ext4_model_sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"
+  },
+  "result": "PASS_SCOPED_232_BOTH_OS",
+  "negative_control": {
+    "linux_ext4_core_first_attempt_fail": true,
+    "original_core_failure_assertion": "main_resets_succeeded > 0",
+    "core_repeats_passed": 3,
+    "root_cause_discriminated": false,
+    "source_test_uses_non_atomic_cross_thread_volatiles": true,
+    "test_reliability": "NOT_CERTIFIED"
+  },
+  "other_gates": {
+    "LFM3_Q6_K_top1": "9/12 FAIL required >=10/12",
+    "LFM3_Q8_0_top1": "9/12 FAIL required >=10/12",
+    "human_gold": "MISSING",
+    "LFM3_clean_git_source_closure": "MISSING 3 REQUIRED FILES",
+    "Instabox_4vCPU_8GiB": "NOT_VERIFIED",
+    "production": "NO_GO"
+  },
+  "actions": {
+    "git_commit": false,
+    "git_push": false,
+    "global_install_modified": false,
+    "new_worktree": false
+  }
+}

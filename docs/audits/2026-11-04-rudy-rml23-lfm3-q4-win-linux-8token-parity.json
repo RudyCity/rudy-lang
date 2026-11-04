@@ -1,0 +1,40 @@
+{
+  "schema": "rudy.rml23.lfm3.real-q4-windows-linux-token-parity.v1",
+  "source": "two independently executed native testNativeLFM3OfficialTraceSuite runs, current dirty source snapshot",
+  "model": "original LiquidAI LFM3-1.7B Q4_K_M GGUF",
+  "model_sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+  "windows_binary_sha256": "4319f3f482ad105f4e1a2329d2c240e2f526d3f3b1da7a776b26f2c180b94dc1",
+  "linux_binary_sha256": "cd82511bdec62435722fc84c3f2bdf7762bf3aa12c2275735072eae7972055a0",
+  "windows_trace_sha256": "82755a8268d84f922ca99231f1633502ea993d75cd90c152b5ff4e93eda007b0",
+  "linux_trace_sha256": "bf675e884f07bb58d9afa78722ce5f01c15be088a1f2e6d4d1026893656f52c2",
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    41619,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    124902
+  ],
+  "generated_token_ids": [
+    35808,
+    9,
+    1712,
+    510,
+    358,
+    1300,
+    509,
+    3507
+  ],
+  "identical_generated_tokens": true,
+  "generated_token_count": 8,
+  "top1_logit_maxabs_cross_os": 5.699999999109195e-06,
+  "full_bf16_parity_claimed": false,
+  "multilingual_long_context_quality_certified": false,
+  "release": "NO_GO"
+}
