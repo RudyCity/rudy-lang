@@ -491,6 +491,7 @@ add_executable(rudy_test
     tests/test_suite_native_lfm3_generate.c
     tests/test_suite_native_lfm3_chat.c
     tests/test_suite_native_lfm3_official_trace.c
+    tests/test_suite_security_p0.c # security P0 regressions (Workstream A)
     tests/test_version_sync.c)
 
 if(MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|X86")

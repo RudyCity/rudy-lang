@@ -613,8 +613,10 @@ int executeCli(const RudyCliOptions* opts) {
         compilerSetStrictPython(true);
     }
 
-    /* Run user startup init script (RUDY_INIT / ~/.rudy/init.rdy / rudy.config.rdy) */
-    runDefaultInitScript(opts);
+    /* Run user startup init script (RUDY_INIT / ~/.rudy/init.rdy / rudy.config.rdy).
+     * FIX-05: --dry-run means "parse and type-check only"; it must never execute
+     * code from the current directory (a checkout could ship rudy.config.rdy). */
+    if (!opts->dryRun) runDefaultInitScript(opts);
 
     /* 1. Inline command (-c or -e) */
     if (opts->commandStr != NULL) {

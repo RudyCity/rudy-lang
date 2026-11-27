@@ -2,6 +2,7 @@
 #include "rudy/ai/autograd.h"
 #include "rudy/ai/cuda_autograd.h"
 #include "rudy/core/memory.h"
+#include "rudy/core/safe_arith.h"
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_quant_pack.h"
@@ -2542,6 +2543,7 @@ Value safetensorsLoadNative(int argCount, Value* args) {
     p = stSkipWs(p, end);
     if (p < end && *p == '{') p++;
 
+    const char* stReject = NULL;
     while (p < end) {
         p = stSkipWs(p, end);
         if (p >= end || *p == '}') break;
@@ -2590,7 +2592,12 @@ Value safetensorsLoadNative(int argCount, Value* args) {
                 while (p < end && *p != ']') {
                     int64_t dval = 0;
                     if (stParseInt64(&p, end, &dval)) {
-                        if (ndim < 8) shape[ndim++] = dval;
+                        /* Count every declared dimension; only the first 8 can
+                         * be stored. A rank > 8 used to be silently truncated
+                         * here while `total` kept multiplying, so the reader
+                         * below copied more elements than were allocated. */
+                        if (ndim < 8) shape[ndim] = dval;
+                        ndim++;
                         total *= (uint64_t)dval;
                     }
                     p = stSkipWs(p, end);
@@ -2608,6 +2615,39 @@ Value safetensorsLoadNative(int argCount, Value* args) {
             }
         }
         if (p < end && *p == '}') p++;
+
+        /* FIX-04: the tensor allocation is derived from shape[], so the
+         * declared rank and the shape product must agree with both the payload
+         * span and the element count read below. Reject the file instead of
+         * copying a payload into an undersized tensor. */
+        {
+            uint64_t expectedElemBytes = (strcmp(dtype, "F64") == 0) ? 8u
+                                       : (strcmp(dtype, "F32") == 0) ? 4u
+                                       : (strcmp(dtype, "F16") == 0 || strcmp(dtype, "BF16") == 0) ? 2u
+                                       : 4u; /* anything else is decoded as int32 */
+            uint64_t shapeProduct = 1;
+            uint64_t payloadBytes = 0;
+            bool ok = (ndim > 0 && ndim <= 8 && offStart >= 0 && offEnd >= offStart);
+            for (int s = 0; ok && s < ndim; s++) {
+                if (shape[s] <= 0 ||
+                    !rudy_ck_mul_u64(shapeProduct, (uint64_t)shape[s], &shapeProduct)) {
+                    ok = false;
+                }
+            }
+            if (ok && shapeProduct != total) ok = false;
+            if (ok && !rudy_ck_mul_u64(total, expectedElemBytes, &payloadBytes)) ok = false;
+            if (ok && payloadBytes != (uint64_t)(offEnd - offStart)) ok = false;
+
+            if (stReject == NULL && !ok) {
+                fprintf(stderr,
+                        "[SafeTensors] Rejecting tensor '%s': rank=%d, elements=%llu, "
+                        "data_offsets=[%lld,%lld], dtype=%s\n",
+                        tName, ndim, (unsigned long long)total,
+                        (long long)offStart, (long long)offEnd, dtype);
+                stReject = "a tensor shape does not match its payload";
+            }
+        }
+        if (stReject != NULL) break;
 
         ObjTensor* t = newTensor(ndim > 0 ? ndim : 1, shape);
         push(OBJ_VAL(t));
@@ -2650,6 +2690,14 @@ Value safetensorsLoadNative(int argCount, Value* args) {
 
         dictSet(d, OBJ_VAL(copyString(tName, (int)strlen(tName))), OBJ_VAL(t));
         pop(); // tensor
+    }
+
+    if (stReject != NULL) {
+        free(jsonBuf);
+        fclose(f);
+        pop(); // d
+        runtimeError("Refusing malformed SafeTensors file '%s': %s.", path, stReject);
+        return NONE_VAL;
     }
 
     free(jsonBuf);

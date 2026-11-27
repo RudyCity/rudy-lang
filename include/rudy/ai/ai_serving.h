@@ -25,6 +25,10 @@ bool servingDispatchMethod(Value receiver, const char* methodName, int argCount,
 // CLI handler for `rudy serve <model.rmdl> [--port 8080]`
 int handleServeCommand(int argc, const char** argv);
 
+// Test seam: runs the ChatML prompt assembler without a live socket. Used by
+// tests/test_suite_security_p0.c to pin the bounded-offset behaviour (FIX-03).
+bool rudyTestExtractChatMLPrompt(const char* json, char* outPrompt, size_t maxPromptLen);
+
 // Core HTTP & SSE Streaming Server Runner
 int runAiHttpServer(const char* modelPath, int port, const char* host, const char* modelName,
                     int nGpuLayers, int nCtx, int nThreads);

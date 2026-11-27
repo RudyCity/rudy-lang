@@ -1,0 +1,50 @@
+# Security regression fixtures
+
+Tiny, deliberately hostile containers used by
+[`tests/security/p0_regressions.rdy`](../../security/p0_regressions.rdy) and the
+CI "ASan + UBSan" job. They are committed (despite the repository-wide
+`*.gguf` / `*.safetensors` ignores) because each one is the minimal input that
+reproduces a specific defect from the security audit.
+
+Every fixture must be refused with a clear diagnostic, a non-zero exit, and no
+leftover output file. The two `valid_*` controls prove the same code paths still
+accept legitimate input.
+
+| Fixture | Pins | Expected behaviour |
+|---|---|---|
+| `bad_tensorcount.gguf` | FIX-01 | `tensor_count = 2^63` is rejected before the tensor table is allocated. Captured from the audit run. |
+| `bad_blockcount.gguf` | FIX-02 | `general.block_count = 0xFFFFFFFF` is rejected instead of wrapping `block_count + 2` into a one-element layer table. Captured from the audit run. |
+| `gguf_typebytes.gguf` | VAL-03 | `dims[0] = 2^62` with an `F32` tensor; the byte count would wrap `size_t`. Generated. |
+| `gguf_short_payload.gguf` | VAL-03 | Declares 16 KiB of weights but the file ends 4 bytes after the header. Generated. |
+| `valid_tiny.gguf` | control | Structurally valid single-tensor GGUF; must still convert to RMDL. Generated. |
+| `t_9dim.safetensors` | FIX-04 | Rank 9 with 1,024 elements: the shape used to be truncated to 8 slots while the copy length kept the full product. Captured from the audit run. |
+| `t_valid_8d.safetensors` | control | Highest supported rank (8) with matching `data_offsets`; must still load. Generated. |
+| `dryrun/` | FIX-05 | `rudy.config.rdy` in the working directory prints an observable marker. `rudy --dry-run ok.rdy` must not execute it; a normal run must. |
+
+## Regenerating
+
+The generated fixtures are reproducible from source:
+
+```bash
+python tests/fixtures/security/generate_fixtures.py
+```
+
+The three captured fixtures are kept verbatim from the audit artifacts
+(`agents/runner/artifacts/` in the audit run) because they are the exact bytes
+that reproduced the defects; the generator intentionally does not rewrite them.
+
+## Running the suite
+
+```bash
+RUDY_BIN=./build-asan/rudy ./build-asan/rudy tests/security/p0_regressions.rdy
+```
+
+On Windows:
+
+```powershell
+$env:RUDY_BIN = "build-sec/Release/rudy.exe"
+.\build-sec\Release\rudy.exe tests/security/p0_regressions.rdy
+```
+
+The driver writes its scratch conversions to `security-test-output/` in the
+current working directory (git-ignored) and removes them as it goes.

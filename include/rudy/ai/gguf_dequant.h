@@ -133,6 +133,13 @@ typedef struct {
 size_t ggufTypeBytes(uint32_t ggufType, uint64_t numElements);
 
 /**
+ * Overflow-checked form of ggufTypeBytes(): returns false when the byte count
+ * does not fit in size_t, or when the block arithmetic would wrap. Use this
+ * whenever `numElements` comes from a file header.
+ */
+bool ggufTypeBytesChecked(uint32_t ggufType, uint64_t numElements, size_t* outBytes);
+
+/**
  * Returns the block size (number of scalar weights per block) for a GGUF type.
  */
 int ggufTypeBlockSize(uint32_t ggufType);

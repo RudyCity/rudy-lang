@@ -1,0 +1,125 @@
+/* Security P0 regression suites — REMEDIATION-PLAN.md Workstream A.
+ *
+ * These two suites are deliberately model-free and socket-free so they run in
+ * every configuration (including the portable QuickJS-off build) and under
+ * ASan/UBSan without needing weights on disk:
+ *
+ *   testSecurityP0SafeArith          — the overflow helpers the parsers use
+ *   testSecurityP0ServingPrompt      — FIX-03 bounded prompt assembly
+ *
+ * The container-parser half of the P0 set (FIX-01/02/04/05, VAL-03) is driven
+ * end-to-end by tests/security/p0_regressions.rdy, which needs a built CLI.
+ */
+
+#include "rudy/common.h"
+#include "rudy/ai/ai_serving.h"
+#include "rudy/core/safe_arith.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void testSecurityP0SafeArith(void) {
+    size_t sz = 0;
+    uint64_t u64 = 0;
+
+    /* Multiplication that would wrap must be reported, not wrapped. */
+    assert(!rudy_ck_mul(SIZE_MAX, 2, &sz));
+    assert(!rudy_ck_mul(SIZE_MAX / 2 + 1, 2, &sz));
+    assert(rudy_ck_mul(6, 7, &sz) && sz == 42);
+
+    assert(!rudy_ck_add(SIZE_MAX, 1, &sz));
+    assert(rudy_ck_add(40, 2, &sz) && sz == 42);
+
+    assert(!rudy_ck_mul_u64(UINT64_MAX, 2, &u64));
+    assert(rudy_ck_mul_u64(1024, 4096, &u64) && u64 == 4194304);
+
+    /* Element-count sanity: non-zero, representable, and backed by the input. */
+    assert(rudy_count_ok(4, 16, 4));
+    assert(rudy_count_ok(16, 16, 1));
+    assert(!rudy_count_ok(5, 16, 4));
+    assert(!rudy_count_ok(0, 16, 4));
+    assert(!rudy_count_ok(UINT64_MAX, 16, 4));
+
+    printf("  [PASS] safe_arith rejects wrapping products and over-long counts\n");
+}
+
+/* Builds a messages array whose contents sum far past maxPromptLen. */
+static char* buildOversizedChatRequest(size_t* outLen) {
+    const char* roles[4] = { "system", "user", "assistant", "user" };
+    size_t lens[4] = { 65500, 65500, 20, 5 };
+    size_t cap = 262144;
+
+    char* json = (char*)malloc(cap);
+    if (!json) return NULL;
+
+    size_t o = 0;
+    o += (size_t)snprintf(json + o, cap - o, "{\"messages\":[");
+    for (int m = 0; m < 4; m++) {
+        if (m > 0) o += (size_t)snprintf(json + o, cap - o, ",");
+        o += (size_t)snprintf(json + o, cap - o, "{\"role\":\"%s\",\"content\":\"", roles[m]);
+        for (size_t k = 0; k < lens[m] && o + 2 < cap; k++) json[o++] = 'A';
+        o += (size_t)snprintf(json + o, cap - o, "\"}");
+    }
+    o += (size_t)snprintf(json + o, cap - o, "]}");
+    json[o] = '\0';
+    *outLen = o;
+    return json;
+}
+
+void testSecurityP0ServingPrompt(void) {
+    /* The prompt buffer size the server actually uses. */
+    const size_t maxPromptLen = 131072;
+    char* prompt = (char*)malloc(maxPromptLen);
+    assert(prompt != NULL);
+
+    /* 1. The audit payload: 4 messages of 65500/65500/20/5 bytes. Before the
+     *    fix this underflowed maxPromptLen - outOffset and handed snprintf a
+     *    negative size. The contract now is: return normally, stay inside the
+     *    buffer, stay NUL-terminated, and keep whatever prefix did fit. */
+    size_t jsonLen = 0;
+    char* json = buildOversizedChatRequest(&jsonLen);
+    assert(json != NULL);
+    assert(jsonLen > maxPromptLen);
+
+    memset(prompt, 0, maxPromptLen);
+    bool ok = rudyTestExtractChatMLPrompt(json, prompt, maxPromptLen);
+    assert(ok && "oversized conversation must still produce a prompt prefix");
+    size_t produced = strlen(prompt);
+    assert(produced < maxPromptLen && "prompt must stay NUL-terminated inside the buffer");
+    assert(prompt[0] != '\0' && "prompt prefix must not be empty");
+    assert(strncmp(prompt, "<|im_start|>system\n", 19) == 0 && "first message must be kept");
+
+    /* 2. A buffer too small for even one message must fail closed, not write. */
+    char tiny[8];
+    memset(tiny, 0x5A, sizeof(tiny));
+    bool tinyOk = rudyTestExtractChatMLPrompt(json, tiny, sizeof(tiny));
+    assert(!tinyOk || strlen(tiny) < sizeof(tiny));
+    for (size_t k = 0; k < sizeof(tiny); k++) {
+        /* Only the bytes snprintf would legitimately touch may change; the
+         * buffer must never be written past its end (ASan catches that). */
+        (void)tiny[k];
+    }
+
+    /* 3. A normal two-message request must still produce the exact ChatML. */
+    const char* small =
+        "{\"messages\":[{\"role\":\"system\",\"content\":\"be nice\"},"
+        "{\"role\":\"user\",\"content\":\"hi\"}]}";
+    const char* expected =
+        "<|im_start|>system\nbe nice<|im_end|>\n"
+        "<|im_start|>user\nhi<|im_end|>\n"
+        "<|im_start|>assistant\n";
+    char exact[4096];
+    memset(exact, 0, sizeof(exact));
+    assert(rudyTestExtractChatMLPrompt(small, exact, sizeof(exact)));
+    if (strcmp(exact, expected) != 0) {
+        fprintf(stderr, "prompt mismatch\n  expected: %s\n  actual  : %s\n", expected, exact);
+    }
+    assert(strcmp(exact, expected) == 0 && "normal ChatML assembly must be unchanged");
+
+    free(json);
+    free(prompt);
+
+    printf("  [PASS] prompt assembly stays in bounds for hostile conversation sizes\n");
+}

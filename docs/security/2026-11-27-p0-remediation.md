@@ -1,0 +1,79 @@
+# Remediasi P0 — Parser & Serving (Workstream A)
+
+**Tanggal:** 2026-11-27
+**Basis:** `REMEDIATION-PLAN.md` (audit `rudy-lang-run-1`, source ref `6d87040`)
+**Ruang lingkup commit ini:** Workstream A (FIX-01 … FIX-06) + helper B-1 + pengerasan VAL-03 + fixture/gate regresi.
+
+---
+
+## 1. Ringkasan perubahan
+
+| ID | Berkas | Perubahan |
+|---|---|---|
+| FIX-01 | `src/ai/ai_gguf_converter.c` | `tensor_count` divalidasi terhadap ukuran file nyata, cap 10.000.000, dan `SIZE_MAX` **sebelum** `calloc`. Tabel tensor dialokasikan dengan `calloc` dan loop dibatasi `tensorCapacity`, bukan nilai mentah header. |
+| FIX-02 | `src/ai/ai_gguf_converter.c` | `block_count` ditolak bila `> 4096` atau mendekati `UINT32_MAX`, sehingga `block_count + 2` tidak pernah wrap. `totalRmdlLayers` jadi `const` dan loop penulis dibatasi padanya. |
+| FIX-03 | `src/ai/ai_serving.c` | Prompt assembler berhenti ketika `outOffset + 1 >= maxPromptLen`, dan panjang hasil `snprintf` di-clamp ke `maxPromptLen - outOffset - 1`. `contentBuf`/`objStr` tetap dibebaskan pada jalur berhenti. |
+| FIX-04 | `src/ai/nn_extra.c` | Rank SafeTensors > 8 ditolak; produk shape, jumlah elemen, dan `data_offsets` harus konsisten sebelum tensor dialokasikan. Berkas ditolak dengan pesan jelas, bukan tensor rusak. |
+| FIX-05 | `src/tooling/cli.c`, `src/tooling/cli_init.c` | `--dry-run` tidak lagi memanggil `runDefaultInitScript()`; penjaga kedua ditambahkan di dalam loader init. |
+| FIX-06 | `src/ai/ai_serving.c` | Posisi akhir header disimpan sebagai **offset** (`hdrEndOff`), bukan pointer. Auth gate menurunkan pointer dari `rxBuf` saat ini (setelah `realloc`) dan men-NUL-kan terminator hanya selama pemindaian kredensial. |
+| VAL-03 | `src/ai/gguf_dequant.c`, `include/rudy/ai/gguf_dequant.h`, `src/ai/ai_gguf_converter.c` | `ggufTypeBytesChecked()` mendeteksi wrap aritmetika blok. Converter memakainya, memeriksa `offset + payload <= file size`, dan menghapus output parsial bila satu tensor ditolak. |
+| B-1 | `include/rudy/core/safe_arith.h` | Helper `rudy_ck_add`, `rudy_ck_mul`, `rudy_ck_mul_u64`, `rudy_count_ok`, `rudy_ck_calloc` + aturan pemakaian. |
+| — | `src/ai/ai_gguf_converter.c` | `static_assert` untuk `sizeof(GgufInternalTensor) == 232` dan `sizeof(GgufSerializedLayer) == 120`. |
+| — | `src/ai/ai_serving.c`, `include/rudy/ai/ai_serving.h` | Test seam `rudyTestExtractChatMLPrompt()` agar FIX-03 bisa diuji tanpa server + model. |
+
+Sifat perubahan: hanya validasi/pertahanan. Format GGUF/RMDL/SafeTensors tidak berubah; input valid menghasilkan output yang sama (diverifikasi oleh kontrol positif di suite regresi).
+
+Satu konsekuensi yang disengaja: tensor SafeTensors dengan `dtype` di luar `F32`/`F64`/`F16`/`BF16` yang lebarnya bukan 4 byte (mis. `I8`, `U8`, `BOOL`) kini **ditolak**. Loader memang selalu membacanya sebagai `int32` (4 byte per elemen), sehingga file seperti itu sebelumnya dibaca melebihi batas payload-nya; `U32`/`I32` dan dtype selebar 4 byte tetap diterima, dan round-trip `F16`/`BF16`/`U32` sudah diuji ulang.
+
+## 2. Bukti verifikasi
+
+Semua item di bawah dijalankan pada build `Release`, Windows x64:
+
+```
+build-sec/Release/rudy.exe tests/security/p0_regressions.rdy
+  -> 27 checks, ALL PASSED
+```
+
+| Temuan | Fixture | Hasil |
+|---|---|---|
+| FIX-01 | `bad_tensorcount.gguf` | ditolak: `implausible GGUF header … tensor_count=9223372036854775808`; exit ≠ 0; tidak ada `.rmdl` tersisa. |
+| FIX-02 | `bad_blockcount.gguf` | ditolak: `implausible block_count 4294967295 … (max 4096)`; kontrol `block_count=1` menghasilkan `layerCount = 3`. |
+| VAL-03 | `gguf_typebytes.gguf`, `gguf_short_payload.gguf` | ditolak: `unconvertible payload (2^62 elemen)` dan `payload runs past end of …`. |
+| FIX-04 | `t_9dim.safetensors` | ditolak: `rank=9 … Refusing malformed SafeTensors file`. |
+| FIX-05 | `dryrun/` | `--dry-run` → hanya `Syntax OK`, marker init tidak muncul; run normal tetap mengeksekusi init dan skrip. |
+| kontrol | `valid_tiny.gguf`, `t_valid_8d.safetensors` | konversi/pemuatan tetap sukses; header RMDL `layerCount = 3`. |
+
+Uji unit baru (tanpa model, tanpa socket):
+
+```
+build-sec/Release/rudy_test testSecurityP0SafeArith      -> PASSED
+build-sec/Release/rudy_test testSecurityP0ServingPrompt  -> PASSED
+```
+
+`testSecurityP0ServingPrompt` memakai payload audit (4 pesan 65500/65500/20/5 byte) pada buffer 131.072 byte dan memastikan prompt tetap NUL-terminated di dalam buffer, plus kontrol bahwa ChatML normal tidak berubah.
+
+Verifikasi jalur remote (server nyata, `rudy serve test_react_model.rmdl --api-key …`):
+
+| Skenario | Hasil |
+|---|---|
+| body 600.043 byte + Bearer salah | `401`, server tetap melayani request berikutnya (FIX-06) |
+| 4 pesan total 131.161 byte + Bearer benar | `200`, tanpa crash (FIX-03) |
+| Bearer benar, pesan pendek | `200` (kontrol) |
+
+## 3. Gate CI
+
+`.github/workflows/ci.yml`, job **ASan + UBSan**, dua step baru:
+
+1. `Run security P0 unit suites under ASan` — menjalankan kedua suite baru dengan `detect_leaks=1`.
+2. `Run security P0 container fixtures under ASan` — menjalankan driver regresi dengan `RUDY_BIN=build-asan/rudy`; kegagalan mematikan job.
+
+Checklist review di `CONTRIBUTING.md` diperluas dengan butir "Untrusted-length checklist".
+
+## 4. Yang belum dikerjakan (Workstream B–D)
+
+Perubahan ini menutup seluruh temuan **confirmed** (Workstream A). Item berikut tetap terbuka dan sengaja tidak dicampur agar diff P0 tetap dapat direview:
+
+- **B-2** porting bounded reader ke 7 parser lain (RMDL mmap/stream, LoRA, ONNX, MLX, vocab, `.rasm`, parser kedua `rudy model info`), termasuk pemeriksaan overflow `elems *= dims[d]` dan `totalElements` vs produk shape (VAL-02).
+- **B-3** urutan pipeline `rudy serve` (auth sebelum baca body), rate limit untuk semua request, tolak `--api-key ""`.
+- **B-4** temp file aman (`mkstemp`/`O_EXCL`), **B-5** web framework fail-closed (CSRF/JWT/CORS/`ip_filter`), **B-6** DLL search order, **B-7** init/import.
+- **VAL-01** (RDYPKG1 `off + sz`), **VAL-02**, **C-2/C-3**, serta libFuzzer target dan corpus nightly.

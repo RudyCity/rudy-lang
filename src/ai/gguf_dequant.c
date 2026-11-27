@@ -104,6 +104,26 @@ size_t ggufTypeBytes(uint32_t ggufType, uint64_t numElements) {
     return (size_t)(numBlocks * ggufBlockBytes(ggufType));
 }
 
+/* Overflow-checked variant of ggufTypeBytes(). The plain version truncates a
+ * 64-bit byte count into size_t, so a forged element count (e.g. dims[0]=2^62
+ * with an F32 tensor) wraps to a tiny size, sizes a buffer far below the real
+ * payload, and lets the dequantizer walk past it. Callers that size or read a
+ * buffer from container metadata must use this form and fail closed. */
+bool ggufTypeBytesChecked(uint32_t ggufType, uint64_t numElements, size_t* outBytes) {
+    if (!outBytes) return false;
+    int bs = ggufTypeBlockSize(ggufType);
+    uint64_t perBlock = (uint64_t)ggufBlockBytes(ggufType);
+    uint64_t blocks = numElements;
+    if (bs > 1) {
+        if (numElements > UINT64_MAX - (uint64_t)bs + 1u) return false;
+        blocks = (numElements + (uint64_t)bs - 1) / (uint64_t)bs;
+    }
+    if (perBlock != 0 && blocks > UINT64_MAX / perBlock) return false;
+    if (blocks * perBlock > (uint64_t)SIZE_MAX) return false;
+    *outBytes = (size_t)(blocks * perBlock);
+    return true;
+}
+
 bool ggufTypeIsBlockQuantized(uint32_t ggufType) {
     return ggufType >= GGUF_QT_Q4_0 && ggufType <= GGUF_QT_Q8_K
         && ggufType != GGUF_QT_I8 && ggufType != GGUF_QT_I16

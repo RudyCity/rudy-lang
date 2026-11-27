@@ -60,12 +60,15 @@ static void executeInitFile(const char* path) {
  * Skipped entirely when:
  *   - opts->noInit   (--no-init flag)
  *   - opts->isolated (-I flag, which also implies -E)
+ *   - opts->dryRun   (-n / --dry-run: check only, never execute)
  * The $RUDY_INIT lookup is additionally skipped when:
  *   - opts->ignoreEnvironment (-E flag)
  * ---------------------------------------------------------------------------*/
 void runDefaultInitScript(const RudyCliOptions* opts) {
-    /* Honour --no-init and -I (isolated mode) */
-    if (opts != NULL && (opts->noInit || opts->isolated)) return;
+    /* Honour --no-init, -I (isolated mode) and --dry-run.
+     * FIX-05: a syntax check must not execute anything, so --dry-run skips the
+     * init script here as well (belt and braces with the call site). */
+    if (opts != NULL && (opts->noInit || opts->isolated || opts->dryRun)) return;
 
     /* 1. $RUDY_INIT environment variable (skipped under -E / -I) */
     bool ignoreEnv = (opts != NULL && (opts->ignoreEnvironment || opts->isolated));

@@ -401,6 +401,27 @@ jobs:
           fi
           echo "ASan run completed (rc=$rc)"
 
+      - name: Run security P0 unit suites under ASan
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          LSAN_OPTIONS: suppressions=fuzz/lsan.supp
+        run: |
+          # Parser-safety suites: safe_arith overflow contract and the bounded
+          # ChatML prompt assembler (REMEDIATION-PLAN.md FIX-03).
+          ./build-asan/rudy_test testSecurityP0SafeArith
+          ./build-asan/rudy_test testSecurityP0ServingPrompt
+
+      - name: Run security P0 container fixtures under ASan
+        env:
+          RUDY_BIN: ${{ github.workspace }}/build-asan/rudy
+          RUDY_SECURITY_FIXTURES: tests/fixtures/security
+          # The fixtures gate memory corruption, not allocation hygiene: the
+          # converter's pre-existing one-shot buffers are tracked separately.
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          ./build-asan/rudy tests/security/p0_regressions.rdy 2>&1 | tee asan-security-p0.log
+
       - name: Upload ASan logs on failure
         if: failure()
         uses: actions/upload-artifact@v4

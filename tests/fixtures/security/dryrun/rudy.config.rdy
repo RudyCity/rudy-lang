@@ -1,0 +1,6 @@
+# Fixture init script — FIX-05 regression.
+#
+# Executing this file is observable in the process output. A `--dry-run`
+# (syntax check only) must never print the marker below, because it must never
+# run code that happens to sit in the current directory.
+print("RUDY_INIT_SCRIPT_EXECUTED")

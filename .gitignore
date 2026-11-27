@@ -33,6 +33,11 @@ rudy_test_bundle_input.rdy
 *.safetensors
 *.gguf
 *.rmdl
+# Security regression fixtures: tiny hostile containers, committed on purpose.
+# See tests/fixtures/security/README.md and tests/security/p0_regressions.rdy.
+!tests/fixtures/security/*.gguf
+!tests/fixtures/security/*.safetensors
+security-test-output/
 rudy.lock
 __pycache__/
 *.pyc
@@ -63,3 +68,6 @@ build_*/
 
 # Local AddressSanitizer build directory (Task 50 gate evidence)
 /build-asan/
+
+# Local security-remediation build (portable config used to verify Workstream A)
+/build-sec/

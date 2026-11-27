@@ -1,0 +1,2 @@
+# Fixture script — FIX-05 regression control.
+print("OK_SCRIPT_EXECUTED")

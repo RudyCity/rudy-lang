@@ -9,6 +9,7 @@
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/gguf_dequant.h"
 #include "rudy/core/memory.h"
+#include "rudy/core/safe_arith.h"
 #include "rudy/runtime/vm.h"
 
 #include <stdio.h>
@@ -54,6 +55,18 @@ typedef struct {
     uint64_t ggufOffset;
     uint64_t rmdlOffset;
 } GgufInternalTensor;
+
+/* The hostile-header regression fixtures and the RMDL writer both assume these
+ * layouts; pin them so a future field addition cannot silently break the
+ * size caps that guard them. */
+#if defined(__cplusplus) || (defined(_MSC_VER) && _MSC_VER >= 1920)
+#define RUDY_GGUF_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+#else
+#define RUDY_GGUF_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
+#endif
+RUDY_GGUF_STATIC_ASSERT(sizeof(GgufInternalTensor) == 232, "GgufInternalTensor layout changed");
+RUDY_GGUF_STATIC_ASSERT(sizeof(GgufSerializedLayer) == 120, "GgufSerializedLayer layout changed");
+
 
 /* Task 53: resolve a tensor table index by exact name (-1 when absent). */
 static int32_t ggufFindTensorIdx(const GgufInternalTensor* tensors, uint32_t count,
@@ -101,6 +114,20 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     char* inStreamBuf = (char*)malloc(GGUF_STREAM_IO_BUF);
     if (inStreamBuf) setvbuf(fIn, inStreamBuf, _IOFBF, GGUF_STREAM_IO_BUF);
 
+    /* Size is measured once, up front: header counts are validated against it
+     * (FIX-01) and every tensor payload is range-checked against it before a
+     * single byte is read (VAL-03). Negative means "not seekable" (pipe), in
+     * which case the count caps alone apply. */
+    int64_t fileSize = -1;
+    {
+        int64_t savedPos = FTELL64(fIn);
+        if (savedPos >= 0 && FSEEK64(fIn, 0, SEEK_END) == 0) {
+            fileSize = FTELL64(fIn);
+            if (fileSize < 0) fileSize = -1;
+            FSEEK64(fIn, savedPos, SEEK_SET);
+        }
+    }
+
     uint32_t magic = 0, version = 0;
     uint64_t tensorCount = 0, metadataCount = 0;
 
@@ -113,8 +140,34 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         fread(&tensorCount, sizeof(uint64_t), 1, fIn) != 1 ||
         fread(&metadataCount, sizeof(uint64_t), 1, fIn) != 1) {
         fclose(fIn);
+        if (inStreamBuf) free(inStreamBuf);
         return false;
     }
+
+    /* FIX-01: tensorCount sizes a heap table and bounds the descriptor loop.
+     * Reject a count that cannot possibly be backed by this file, or that would
+     * overflow the table size, BEFORE multiplying. A truncated/forged header
+     * must fail here, not scribble past the end of the table below.
+     *
+     * The per-descriptor floor is the smallest on-disk encoding possible
+     * (8-byte name length + 4-byte rank + 4-byte type + 8-byte offset), not
+     * sizeof(GgufInternalTensor): the in-memory struct is larger than the file
+     * record, so using it here would reject legitimately tiny models. */
+    const uint64_t kMinGgufTensorRecord = 24;
+    if (metadataCount > 10000000ULL || tensorCount == 0 ||
+        tensorCount > 10000000ULL ||
+        tensorCount > (uint64_t)(SIZE_MAX / sizeof(GgufInternalTensor)) ||
+        (fileSize > 0 && tensorCount > (uint64_t)fileSize / kMinGgufTensorRecord)) {
+        fprintf(stderr,
+                "[GGUF Converter] Error: implausible GGUF header in '%s' "
+                "(tensor_count=%llu, metadata_count=%llu, file_size=%lld)\n",
+                ggufPath, (unsigned long long)tensorCount,
+                (unsigned long long)metadataCount, (long long)fileSize);
+        fclose(fIn);
+        if (inStreamBuf) free(inStreamBuf);
+        return false;
+    }
+    const uint64_t tensorCapacity = tensorCount;
 
     // Extracted architecture metadata
     char arch[64] = "transformer";
@@ -187,7 +240,20 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         }
     }
 
+    /* FIX-02: blockCount comes from metadata (u32, or a truncated u64). Both
+     * "blockCount + 2" below and the layer table sizing depend on it, so an
+     * absurd value must be refused here instead of wrapping the +2 into a
+     * one-element table that the write loops then overrun. */
+    if (blockCount > 4096u || blockCount > UINT32_MAX - 2u) {
+        fprintf(stderr, "[GGUF Converter] Error: implausible block_count %u in '%s' (max 4096)\n",
+                blockCount, ggufPath);
+        fclose(fIn);
+        if (inStreamBuf) free(inStreamBuf);
+        return false;
+    }
+
     uint32_t originalBlockCount = blockCount;
+
     int keptLayerMap[1024];
     memset(keptLayerMap, -1, sizeof(keptLayerMap));
     bool doPrune = (maxLayers > 0 && (uint32_t)maxLayers < blockCount);
@@ -204,9 +270,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     }
 
     // Read tensor infos
-    GgufInternalTensor* tensors = (GgufInternalTensor*)malloc((size_t)tensorCount * sizeof(GgufInternalTensor));
+    GgufInternalTensor* tensors = (GgufInternalTensor*)calloc((size_t)tensorCapacity, sizeof(GgufInternalTensor));
     if (!tensors) {
         fclose(fIn);
+        if (inStreamBuf) free(inStreamBuf);
         return false;
     }
 
@@ -214,7 +281,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     uint64_t totalParams = 0;
     uint64_t currentRmdlOffset = 0;
 
-    for (uint64_t t = 0; t < tensorCount; t++) {
+    for (uint64_t t = 0; t < tensorCapacity && convertedTensors < (uint32_t)tensorCapacity; t++) {
         uint64_t nlen = 0;
         if (fread(&nlen, sizeof(uint64_t), 1, fIn) != 1) break;
         char nameBuf[128];
@@ -468,7 +535,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         }
     }
 
-    uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
+    const uint32_t totalRmdlLayers = blockCount + 2u; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
     if (sLayers) {
         /* Task 53: resolve layer->tensor indices by NAME. The old code wrote
@@ -482,7 +549,9 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         strcpy(sLayers[0].typeName, "Embedding"); sLayers[0].inFeatures = (int32_t)vocabSize; sLayers[0].outFeatures = (int32_t)embeddingLength;
         sLayers[0].weightTensorIdx = embIdx;
         sLayers[0].biasTensorIdx = -1; sLayers[0].meanTensorIdx = -1; sLayers[0].varTensorIdx = -1;
-        for (uint32_t b = 1; b <= blockCount; b++) {
+        /* Bound by the table that was actually allocated, not by the raw
+         * metadata value (FIX-02). */
+        for (uint32_t b = 1; b + 1 < totalRmdlLayers; b++) {
             strcpy(sLayers[b].typeName, "TransformerBlock"); sLayers[b].inFeatures = sLayers[b].outFeatures = (int32_t)embeddingLength;
             char wName[128];
             snprintf(wName, sizeof(wName), "blk.%d.attn_q.weight", (int)(b - 1));
@@ -591,12 +660,43 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         return false;
     }
 
+    bool tensorRejected = false;
     for (uint32_t t = 0; t < convertedTensors; t++) {
-        int64_t tensorAbsPos = tensorDataOffset + (int64_t)tensors[t].ggufOffset;
-        FSEEK64(fIn, tensorAbsPos, SEEK_SET);
-
         uint64_t elems = tensors[t].totalElements;
         uint32_t ggufType = tensors[t].ggufType;
+
+        /* VAL-03: element counts are 64-bit values from the file. Recompute the
+         * payload size with overflow checks and make sure it actually exists in
+         * the file before sizing/reading anything from this tensor. */
+        size_t checkedRawBytes = 0;
+        if (elems == 0 || !ggufTypeBytesChecked(ggufType, elems, &checkedRawBytes) ||
+            checkedRawBytes > (size_t)maxRawBytes) {
+            fprintf(stderr,
+                    "[GGUF Converter] Error: tensor '%s' declares an unconvertible payload "
+                    "(%llu elements, type %u) in '%s'\n",
+                    tensors[t].name, (unsigned long long)elems, ggufType, ggufPath);
+            tensorRejected = true;
+            break;
+        }
+        if (tensors[t].ggufOffset > (uint64_t)INT64_MAX - (uint64_t)tensorDataOffset) {
+            fprintf(stderr, "[GGUF Converter] Error: tensor '%s' offset overflows in '%s'\n",
+                    tensors[t].name, ggufPath);
+            tensorRejected = true;
+            break;
+        }
+        int64_t tensorAbsPos = tensorDataOffset + (int64_t)tensors[t].ggufOffset;
+        if (fileSize > 0 &&
+            (tensorAbsPos > fileSize || (int64_t)checkedRawBytes > fileSize - tensorAbsPos)) {
+            fprintf(stderr,
+                    "[GGUF Converter] Error: tensor '%s' payload (%llu bytes at offset %lld) "
+                    "runs past end of '%s' (%lld bytes)\n",
+                    tensors[t].name, (unsigned long long)checkedRawBytes,
+                    (long long)tensorAbsPos, ggufPath, (long long)fileSize);
+            tensorRejected = true;
+            break;
+        }
+        FSEEK64(fIn, tensorAbsPos, SEEK_SET);
+
         int ggufBlockSz = ggufTypeBlockSize(ggufType);
 
         /* --- STAGE 1: Read entire tensor GGUF data & dequantize to FP32 --- */
@@ -964,6 +1064,23 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 processedElems += chunkElems;
             }
         }
+    }
+
+    if (tensorRejected) {
+        /* A tensor payload that cannot be represented or does not exist in the
+         * file aborts the conversion; do not emit a half-written RMDL. */
+        if (rawBuf) free(rawBuf);
+        if (fp32Buf) free(fp32Buf);
+        if (writeBuf) free(writeBuf);
+        if (sampleBuf) free(sampleBuf);
+        if (vocab) rmdlVocabFree(vocab);
+        free(tensors);
+        fclose(fIn); fclose(fOut);
+        /* Never leave a truncated RMDL behind for a rejected input. */
+        remove(rmdlPath);
+        if (inStreamBuf) free(inStreamBuf);
+        if (outStreamBuf) free(outStreamBuf);
+        return false;
     }
 
     if (rawBuf) free(rawBuf);

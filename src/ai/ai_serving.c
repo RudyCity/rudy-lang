@@ -1268,9 +1268,21 @@ static bool extractChatMLPrompt(const char* json, char* outPrompt, size_t maxPro
                     }
                 }
 
+                /* FIX-03: maxPromptLen - outOffset underflows once a long
+                 * conversation fills the buffer, and a negative count makes
+                 * snprintf() run off the end of outPrompt. Stop cleanly instead:
+                 * drop the messages that no longer fit and keep what was built. */
+                if (outOffset + 1 >= maxPromptLen) {
+                    free(contentBuf);
+                    free(objStr);
+                    break;
+                }
                 int written = snprintf(outPrompt + outOffset, maxPromptLen - outOffset,
                                        "<|im_start|>%s\n%s<|im_end|>\n", role, contentBuf);
-                if (written > 0) outOffset += (size_t)written;
+                if (written > 0) {
+                    size_t avail = maxPromptLen - outOffset - 1;
+                    outOffset += ((size_t)written < avail) ? (size_t)written : avail;
+                }
 
                 free(contentBuf);
             }
@@ -1316,6 +1328,15 @@ static bool extractChatMLPrompt(const char* json, char* outPrompt, size_t maxPro
     }
 
     return outOffset > 0;
+}
+
+/* Test seam for the prompt assembler above. The only production caller lives in
+ * the socket accept loop, so without this wrapper the FIX-03 offset clamp could
+ * not be regression-tested without starting a server and loading a model.
+ * tests/test_suite_security_p0.c drives it with hostile conversation sizes. */
+bool rudyTestExtractChatMLPrompt(const char* json, char* outPrompt, size_t maxPromptLen) {
+    if (!json || !outPrompt || maxPromptLen == 0) return false;
+    return extractChatMLPrompt(json, outPrompt, maxPromptLen);
 }
 
 typedef struct {
@@ -2336,7 +2357,11 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         }
 
         int bytesRead = 0;
-        const char* bodyStart = NULL;
+        /* FIX-06: keep the header terminator as an OFFSET, never as a pointer.
+         * Completing a large body realloc()s rxBuf below; a cached pointer
+         * would then be used by the auth gate to write a NUL into freed
+         * memory. */
+        int hdrEndOff = -1;
         int headerLen = 0;
 
         while (bytesRead < rxCap - 1) {
@@ -2345,14 +2370,16 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             bytesRead += n;
             rxBuf[bytesRead] = '\0';
 
-            bodyStart = strstr(rxBuf, "\r\n\r\n");
-            if (bodyStart) {
-                headerLen = (int)(bodyStart + 4 - rxBuf);
+            const char* sep = strstr(rxBuf, "\r\n\r\n");
+            if (sep) {
+                hdrEndOff = (int)(sep - rxBuf);
+                headerLen = hdrEndOff + 4;
                 break;
             }
-            bodyStart = strstr(rxBuf, "\n\n");
-            if (bodyStart) {
-                headerLen = (int)(bodyStart + 2 - rxBuf);
+            sep = strstr(rxBuf, "\n\n");
+            if (sep) {
+                hdrEndOff = (int)(sep - rxBuf);
+                headerLen = hdrEndOff + 2;
                 break;
             }
         }
@@ -2478,7 +2505,11 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
 
         // Check API key authentication if enabled (SEC-11 & SEC-15)
         if (s_serveApiKey[0] != '\0') {
-            char* headerEnd = (char*)bodyStart;
+            /* FIX-06: derive the terminator from the CURRENT buffer (it may have
+             * moved during the body read), and NUL-terminate it while scanning
+             * so the credential searches below are bounded by the header and
+             * can never match bytes inside the body. */
+            char* headerEnd = (hdrEndOff >= 0) ? rxBuf + hdrEndOff : NULL;
             char savedHdrChar = '\0';
             if (headerEnd) {
                 savedHdrChar = *headerEnd;

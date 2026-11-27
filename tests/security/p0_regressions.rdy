@@ -1,0 +1,163 @@
+# P0 security regressions — REMEDIATION-PLAN.md, Workstream A.
+#
+# Drives the real CLI against the hostile-container fixtures captured by the
+# audit and asserts that every one of them is refused, that no partial output
+# file is left behind, and that a valid control input still converts.
+#
+# Run from the repository root:
+#   RUDY_BIN=./build-asan/rudy rudy tests/security/p0_regressions.rdy
+# On Windows:
+#   $env:RUDY_BIN="build-sec/Release/rudy.exe"; .\build-sec\Release\rudy.exe tests/security/p0_regressions.rdy
+#
+# Environment:
+#   RUDY_BIN                binary under test (default: "rudy" on PATH)
+#   RUDY_SECURITY_FIXTURES  fixture directory (default: tests/fixtures/security)
+
+import os
+import subprocess
+
+BASE = os.getenv("RUDY_SECURITY_FIXTURES")
+if BASE is None:
+    BASE = "tests/fixtures/security"
+
+RUDY = os.getenv("RUDY_BIN")
+if RUDY is None:
+    RUDY = "rudy"
+if "/" in RUDY or "\\" in RUDY:
+    RUDY = os.path.abspath(RUDY)
+
+OUT = "security-test-output"
+WIN = os.getenv("OS") is not None
+
+print("==============================================================")
+print("  Rudy P0 security regressions (FIX-01..FIX-06)")
+print("  binary  : " + RUDY)
+print("  fixtures: " + BASE)
+print("==============================================================")
+
+if os.path.exists(OUT) == False:
+    os.makedirs(OUT)
+
+
+def quoted(s):
+    return '"' + s + '"'
+
+
+# On Windows, cmd.exe strips the first and last quote when a command line both
+# starts with a quoted program path and carries more quoted arguments, which
+# mangles everything after the executable. A "call" prefix keeps the quotes
+# intact; POSIX shells need no such workaround.
+def shell_run(cmd):
+    if WIN:
+        return subprocess.run("call " + cmd)
+    return subprocess.run(cmd)
+
+
+def check(name, ok, detail):
+    if ok:
+        print("  [PASS] " + name)
+        return 0
+    print("  [FAIL] " + name + " :: " + detail)
+    return 1
+
+
+def reject_gguf(name, fixture, needle):
+    path = BASE + "/" + fixture
+    out = OUT + "/" + fixture + ".rmdl"
+    if os.path.exists(out):
+        os.remove(out)
+    r = shell_run(quoted(RUDY) + " gguf-to-rmdl " + quoted(path) + " -o " + quoted(out) + " 2>&1")
+    rc = r["returncode"]
+    text = r["stdout"]
+    bad = 0
+    bad = bad + check(name + ": non-zero exit", rc != 0, "exit=" + str(rc))
+    bad = bad + check(name + ": clear diagnostic", needle in text, "expected '" + needle + "' in output")
+    bad = bad + check(name + ": no partial output", os.path.exists(out) == False, "left behind " + out)
+    if os.path.exists(out):
+        os.remove(out)
+    return bad
+
+
+def reject_safetensors(name, fixture, needle):
+    path = os.path.abspath(BASE + "/" + fixture).replace("\\", "/")
+    cmd = quoted(RUDY) + " -c \"import safetensors; safetensors.load('" + path + "')\" 2>&1"
+    r = shell_run(cmd)
+    rc = r["returncode"]
+    text = r["stdout"]
+    bad = 0
+    bad = bad + check(name + ": non-zero exit", rc != 0, "exit=" + str(rc))
+    bad = bad + check(name + ": clear diagnostic", needle in text, "expected '" + needle + "' in output")
+    return bad
+
+
+failures = 0
+
+# ---------------------------------------------------------------- FIX-01/02
+print("\n[1] GGUF header validation")
+failures = failures + reject_gguf("FIX-01 tensor_count", "bad_tensorcount.gguf", "tensor_count")
+failures = failures + reject_gguf("FIX-02 block_count", "bad_blockcount.gguf", "block_count")
+
+# ------------------------------------------------------------------- VAL-03
+print("\n[2] GGUF payload validation")
+failures = failures + reject_gguf("VAL-03 wrapped byte count", "gguf_typebytes.gguf", "unconvertible payload")
+failures = failures + reject_gguf("VAL-03 short payload", "gguf_short_payload.gguf", "runs past end of")
+
+# ---------------------------------------------------------------- FIX-04
+print("\n[3] SafeTensors shape validation")
+failures = failures + reject_safetensors("FIX-04 rank > 8", "t_9dim.safetensors", "Refusing malformed SafeTensors")
+
+# ---------------------------------------------------------------- controls
+print("\n[4] Controls: valid inputs must still work")
+good_gguf = OUT + "/valid_tiny.rmdl"
+if os.path.exists(good_gguf):
+    os.remove(good_gguf)
+r = shell_run(quoted(RUDY) + " gguf-to-rmdl " + quoted(BASE + "/valid_tiny.gguf") + " -o " + quoted(good_gguf) + " 2>&1")
+failures = failures + check("valid GGUF still converts", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("valid GGUF output exists", os.path.exists(good_gguf), "missing " + good_gguf)
+if os.path.exists(good_gguf):
+    f = open(good_gguf, "rb")
+    magic = f.read(4)
+    header = f.read(64)
+    f.close()
+    failures = failures + check("valid GGUF output is RMDL", magic == "RMDL", "magic=" + magic)
+    # FIX-02: the RMDL header layer count must be block_count + 2 (1 + 2 here),
+    # i.e. derived from the table that was actually allocated.
+    layers = ord(header[16]) + 256 * ord(header[17]) + 65536 * ord(header[18]) + 16777216 * ord(header[19])
+    failures = failures + check("FIX-02 layer count is block_count+2", layers == 3, "layerCount=" + str(layers))
+    os.remove(good_gguf)
+
+good_st = os.path.abspath(BASE + "/t_valid_8d.safetensors").replace("\\", "/")
+cmd = quoted(RUDY) + " -c \"import safetensors; t = safetensors.load('" + good_st + "'); print('SAFETENSORS_LOADED')\" 2>&1"
+r = shell_run(cmd)
+failures = failures + check("valid rank-8 SafeTensors still loads", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("valid SafeTensors loader ran", "SAFETENSORS_LOADED" in r["stdout"], "loader did not complete")
+
+# ---------------------------------------------------------------- FIX-05
+print("\n[5] FIX-05: --dry-run must not execute rudy.config.rdy")
+dry_dir = os.path.abspath(BASE + "/dryrun")
+if WIN:
+    prefix = "cd /d " + quoted(dry_dir) + " && "
+else:
+    prefix = "cd " + quoted(dry_dir) + " && "
+
+r = shell_run(prefix + quoted(RUDY) + " --dry-run ok.rdy 2>&1")
+dry_text = r["stdout"]
+failures = failures + check("dry-run exit 0", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("dry-run reports Syntax OK", "Syntax OK" in dry_text, "no Syntax OK in output")
+failures = failures + check("dry-run skipped init script", "RUDY_INIT_SCRIPT_EXECUTED" not in dry_text, "init script executed")
+failures = failures + check("dry-run executed nothing", "OK_SCRIPT_EXECUTED" not in dry_text, "script executed")
+
+r = shell_run(prefix + quoted(RUDY) + " ok.rdy 2>&1")
+run_text = r["stdout"]
+failures = failures + check("normal run still executes init", "RUDY_INIT_SCRIPT_EXECUTED" in run_text, "init script did not run")
+failures = failures + check("normal run executes script", "OK_SCRIPT_EXECUTED" in run_text, "script did not run")
+
+# ---------------------------------------------------------------- summary
+print("\n==============================================================")
+if failures == 0:
+    print("  RESULT: ALL CHECKS PASSED")
+else:
+    print("  RESULT: " + str(failures) + " CHECK(S) FAILED")
+print("==============================================================")
+
+assert failures == 0, "P0 security regressions failed"

@@ -235,6 +235,10 @@ void testNativeLFM3GenerateSuite(void);
 void testNativeLFM3ChatSuite(void);
 void testNativeLFM3OfficialTraceSuite(void);
 
+/* Security P0 regressions (REMEDIATION-PLAN.md Workstream A). */
+void testSecurityP0SafeArith(void);
+void testSecurityP0ServingPrompt(void);
+
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);
 void testBytesByteArraySuite(void);

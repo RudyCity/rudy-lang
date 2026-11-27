@@ -78,6 +78,19 @@ needs an RFC, and how decisions escalate are defined in
 - [ ] **Conventional commit message.** `feat:`, `fix:`, `refactor:`,
       `perf:`, `docs:`, `test:`. The body should explain **why**, not
       **what** (the diff already shows the what).
+- [ ] **Untrusted-length checklist** for changes to a container parser
+      (`src/ai/**` loaders and converters, `src/tooling/pkg_registry.c`,
+      `src/ai/nn_extra.c` SafeTensors, ONNX/MLX importers):
+      - every count/size/offset read from the file passes through
+        `include/rudy/core/safe_arith.h` before it reaches
+        `malloc`/`calloc`/`memcpy` or becomes a loop bound;
+      - no pointer into a buffer survives a `realloc` of that buffer
+        (store offsets, re-derive the pointer);
+      - a new parser reuses the existing bounded reader rather than
+        starting a parallel one;
+      - a hostile-input fixture exists for every new header field and is
+        registered in `tests/security/p0_regressions.rdy` and
+        `tests/fixtures/security/README.md`.
 
 ## Code style
 
