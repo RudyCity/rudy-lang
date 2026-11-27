@@ -35,7 +35,7 @@ classifies each, and rewrites the double-fresh sites mechanically.
 """
 import sys
 
-REPO = "G:/project/rudy-lang" if sys.platform == "win32" else "/mnt/g/project/rudy-lang"
+REPO = "."
 import os
 os.chdir(REPO)
 

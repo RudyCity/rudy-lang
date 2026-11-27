@@ -2,7 +2,7 @@
 
 ## Scope
 
-In-place source changes on `G:\project\rudy-lang` branch `master`, without new worktree, reset, or push.
+In-place source changes on `<REPO>` branch `master`, without new worktree, reset, or push.
 
 1. **Dict/set iterator-size invariant:** native collection iterators capture initial container cardinality and raise catchable `RuntimeError` if it changes during `next()`. Existing-value replacement remains legal.
 2. **Python class root identity and C3 MRO:** create a GC-rooted builtin `object` class. Strict Python declarations without explicit bases emit `OP_INHERIT 0`, thereby entering the existing C3 implementation with the root object. Explicit `class A(object)` uses the same root. Rudy .rdy no-base behavior is preserved.

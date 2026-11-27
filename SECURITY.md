@@ -33,7 +33,7 @@ Use one of these private channels, in order of preference:
    report, discussion and fix coordinated privately and credits you on
    publication (unless you prefer otherwise).
 2. **Direct contact** — Rudy Hermawan
-   <hrudy715@gmail.com> with the subject prefix
+   <82188919+RudyCity@users.noreply.github.com> with the subject prefix
    `[security]`.
 
 Please include: affected version (`rudy --version` or the commit hash),

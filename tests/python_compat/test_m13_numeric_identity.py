@@ -5,7 +5,7 @@ range/slice indexes, bool/int caching, and legacy Rudy semantics.
 """
 import pathlib,subprocess,sys,unittest,os
 RUDY=pathlib.Path(__file__).resolve().parents[2]/"build"/"Release"/"rudy.exe"
-ORACLE=pathlib.Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe"))
+ORACLE=pathlib.Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r""))
 CASES=[
 ("identity_fresh", "a=int('999');b=int('999');c=a;print(a is b,a is c)"),
 ("identity_small_cache", "a=int('255');b=int('255');print(a is b)"),

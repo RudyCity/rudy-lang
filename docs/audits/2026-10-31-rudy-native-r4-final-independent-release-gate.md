@@ -1,7 +1,7 @@
 # Rudy Lang R4 — Independent Release-Gate Re-Audit
 
 Date: 2026-10-31 (Asia/Jakarta)
-Project: G:\project\rudy-lang; branch master; source review baseline 21a8ca8
+Project: <REPO>; branch master; source review baseline 21a8ca8
 
 ## Decision
 

@@ -1,7 +1,7 @@
 # Rudy Lang RML-02/RML-04 — Real multi-token mmBERT, sliding-window attention and differentiable LoRA Q/K
 
 **Date:** 2026-11-03 (Asia/Jakarta)  
-**Repository:** `G:\project\rudy-lang`, existing `master` worktree.  
+**Repository:** `<REPO>`, existing `master` worktree.  
 **Base implementation:** `05e397a41bef2a8e383f782fd01de0b6a73672c4`.  
 **Overall:** **PARTIAL RESEARCH PASS / PRODUCTION NO-GO**. No installed native full 22-layer Q15 training feature or human gold.
 

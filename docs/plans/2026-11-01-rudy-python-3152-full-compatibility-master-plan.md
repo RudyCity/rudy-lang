@@ -1,7 +1,7 @@
 # Rudy Lang — CPython 3.15.2 Full Compatibility Master Plan
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Repository:** G:\project\rudy-lang
+**Repository:** <REPO>
 **Branch:** master; source audit HEAD 7ecf770
 **Status:** MASTER PLAN — NOT IMPLEMENTED / GLOBAL NO-GO FOR “100% PYTHON COMPATIBLE”
 **Oracle:** CPython 3.15.2; Python 3.14.x as migration reference

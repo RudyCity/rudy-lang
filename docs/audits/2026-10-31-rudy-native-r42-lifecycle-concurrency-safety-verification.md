@@ -1,7 +1,7 @@
 # Rudy Native Inference Runtime — R4.2 Lifecycle & Concurrency Safety Verification Audit
 
 - **Date:** 2026-10-31
-- **Workspace:** `G:\project\rudy-lang`
+- **Workspace:** `<REPO>`
 - **Branch / Base Commit:** `master` at `a89f258`
 - **Canonical Master Plan:** `docs/plans/2026-10-31-rudy-native-r42-lifecycle-final-safety-hardening-master-plan.md`
 - **Implementing Agent:** Antigravity (Single-Writer In-Place)
@@ -91,12 +91,12 @@ A comprehensive failure-injection and concurrency test suite was implemented in 
 - **Log Extract:**
   ```text
   MSBuild version 17.14.60+43b635718 for .NET Framework
-    quickjs.vcxproj -> G:\project\rudy-lang\build\Release\quickjs.lib
+    quickjs.vcxproj -> <REPO>\build\Release\quickjs.lib
     bitnet.c
     test_suite_native_inference.c
     Generating code
     Finished generating code
-    rudy_test.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test.exe
+    rudy_test.vcxproj -> <REPO>\build\Release\rudy_test.exe
   ```
 
 ### 4.2 Targeted Native Inference Test Suite

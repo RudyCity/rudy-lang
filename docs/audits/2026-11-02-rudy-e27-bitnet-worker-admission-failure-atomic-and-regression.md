@@ -1,7 +1,7 @@
 # Rudy Lang E27 — Process-Wide BitNet Parallel Helper Admission, Fail-Closed Fault Injection, and Full Regression
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang` on `master`. Last checked HEAD `898c662`.
+Workspace: `<REPO>` on `master`. Last checked HEAD `898c662`.
 **No new worktree; no reset, stash, commit or push.** All E26 and unrelated dirty-tree changes preserved.
 
 ## Scope and outcome

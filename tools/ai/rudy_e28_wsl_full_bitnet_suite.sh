@@ -4,7 +4,7 @@
 set -uo pipefail
 exe="/tmp/rudy-e28-linux-build/rudy_test"
 model_dir="/tmp/rudy-e28-model-run"
-report="/mnt/g/project/rudy-lang/docs/audits/2026-11-02-rudy-e28-linux-full-suite-223.json"
+report="docs/audits/2026-11-02-rudy-e28-linux-full-suite-223.json"
 log="/tmp/rudy-e28-linux-full-suite-223.log"
 test -x "$exe" || exit 12
 test -s "$model_dir/models/ggml-model-i2_s.gguf" || exit 13

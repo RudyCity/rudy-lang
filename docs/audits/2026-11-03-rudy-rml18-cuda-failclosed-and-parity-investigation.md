@@ -1,6 +1,6 @@
 # Rudy Lang RML18 — CUDA FP32 fail-closed and parity investigation
 
-Date: 2026-11-03 Asia/Jakarta. Workspace: G:\project\rudy-lang, master, observed HEAD 8d07dac. Production decision: Rudy NO-GO, Q15 NO-GO.
+Date: 2026-11-03 Asia/Jakarta. Workspace: <REPO>, master, observed HEAD 8d07dac. Production decision: Rudy NO-GO, Q15 NO-GO.
 
 ## Changes
 - src/cuda/rudy_mmbert_sdpa_f32.cu: reject invalid masks, fully masked attention, nonfinite QKV and backward upstream dOut before GPU allocation; preserve caller output and telemetry on invalid input. Distinguish cudaMalloc error (-3) from other device error (-2) and invalid input (-1). No OOM certification claimed.

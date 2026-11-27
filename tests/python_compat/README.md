@@ -15,7 +15,7 @@ python tools/python_compat/differential_runner.py --cpython "$env:TEMP\rudy-cpyt
 If CPython 3.15.2 is unavailable, a **provisional only** run is allowed:
 
 ```powershell
-python tools/python_compat/differential_runner.py --cpython "C:\Users\USER\AppData\Local\Programs\Python\Python314\python.exe" --allow-provisional
+python tools/python_compat/differential_runner.py --cpython "<path-to-cpython-3.15>/python.exe" --allow-provisional
 ```
 
 A provisional run returns nonzero status by design, even if every test passes.

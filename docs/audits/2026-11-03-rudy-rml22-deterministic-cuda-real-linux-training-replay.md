@@ -1,7 +1,7 @@
 # Rudy Lang RML22 — deterministic CUDA FP32 and real Linux GPU training audit
 
 Date: 2026-11-03 Asia/Jakarta.
-Workspace: G:\project\rudy-lang, branch master, observed HEAD 8d07dac, shared dirty working directory.
+Workspace: <REPO>, branch master, observed HEAD 8d07dac, shared dirty working directory.
 Release decision: **Rudy runtime NO-GO; Senopati Q15 model NO-GO.**
 
 ## Defect found and fixed

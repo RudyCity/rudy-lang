@@ -2,10 +2,10 @@
 
 - **Date**: 2026-11-01 Asia/Jakarta
 - **Host / OS**: Windows x64 (MSVC 19.44 / Release Build)
-- **Target Repository**: `G:\project\rudy-lang`
+- **Target Repository**: `<REPO>`
 - **Target Branch**: `master` (in-place single-writer workspace, no worktree, no new branch)
 - **Audited Scope**: Remediation of findings `P0-B1`, `P1-B2`, `P1-B3`, `P1-B4`, `P2-B5`, `P2-B6` from `docs/audits/2026-11-01-rudy-r8b-independent-security-reaudit.md`
-- **Real Model Fixture**: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (1,099,627,808 bytes, SHA-256 verified)
+- **Real Model Fixture**: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (1,099,627,808 bytes, SHA-256 verified)
 
 ---
 
@@ -24,7 +24,7 @@ All six findings (`P0-B1`, `P1-B2`, `P1-B3`, `P1-B4`, `P2-B5`, `P2-B6`) identifi
 
 ## 2. GGUF Field Type Verification (Ground Truth)
 
-Before making assumptions, the real 1.1 GB Cika model (`G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`) was inspected via Python `gguf` reader:
+Before making assumptions, the real 1.1 GB Cika model (`<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`) was inspected via Python `gguf` reader:
 
 | Field Key | GGUF Type ID | Type Name | Element Type ID | Element Type Name | Verified Value |
 |---|---|---|---|---|---|
@@ -142,7 +142,7 @@ Before making assumptions, the real 1.1 GB Cika model (`G:\project\cika\build\lf
   [RUN ] test_lfm3_lifecycle_and_reload
   [PASS] test_lfm3_lifecycle_and_reload (P0-C1 0xA5-stack init, checked reload, explicit free, no leaks)
   [RUN ] test_lfm3_real_model_admission
-    Loading & validating real LFM3-1.7B-Q4_K_M descriptor from disk (G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf)...
+    Loading & validating real LFM3-1.7B-Q4_K_M descriptor from disk (<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf)...
   LFM3 Architecture Descriptor Diagnostics:
     Model Architecture    : lfm3
     Model Name            : LFM3 1.7B

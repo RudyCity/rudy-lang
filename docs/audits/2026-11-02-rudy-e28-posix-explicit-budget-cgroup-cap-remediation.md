@@ -1,7 +1,7 @@
 # Rudy E28 quota-safe POSIX BitNet worker admission — follow-up audit
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`, branch master, HEAD observed `898c662`.
+Workspace: `<REPO>`, branch master, HEAD observed `898c662`.
 No new worktree, commit, push or reset.
 
 ## Existing implementation discovered

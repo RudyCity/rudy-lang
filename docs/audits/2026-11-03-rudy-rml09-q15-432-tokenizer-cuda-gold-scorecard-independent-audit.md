@@ -1,7 +1,7 @@
 # Rudy Lang — RML09 independent evidence, Q15 full432, tokenizer oracle, CUDA Q/K and blind-gold scorecard
 
 **Date:** 2026-11-03 (Asia/Jakarta)  
-**Repository:** `G:\project\rudy-lang` on `master`; inspect existing worktrees only, **no new worktree**.  
+**Repository:** `<REPO>` on `master`; inspect existing worktrees only, **no new worktree**.  
 **Scope:** independent verification and hardening on top of existing Q15 432-step research artifacts. **NO-GO production.**
 
 ## Executive outcome

@@ -1,6 +1,6 @@
 # Rudy Lang RML-00–03 — Real mmBERT Q15 pretrained LoRA native proof and PEFT interoperability
 
-**Date:** 2026-11-03 (Asia/Jakarta). **Workspace:** `G:\project\rudy-lang`, `master`.  
+**Date:** 2026-11-03 (Asia/Jakarta). **Workspace:** `<REPO>`, `master`.  
 **Plan:** `docs/plans/2026-11-03-rudy-native-mmbert-small-lora-training-master-plan.md`.  
 **Scope:** Native Rudy C11 LoRA math, real frozen Q15 projection weights, checkpoint integrity, PEFT checkpoint export. No LFM3 changes, no Q16 or Smart Seller changes, no additional worktree.
 

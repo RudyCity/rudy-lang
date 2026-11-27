@@ -1,7 +1,7 @@
 # Rudy Lang E25 — BitNet Native Inference #223 Partitioned Verification and Layer Profiling Audit
 
 Date: 2026-11-02 (Asia/Jakarta)
-Project: `G:\project\rudy-lang` · branch `master` · HEAD observed `898c662`
+Project: `<REPO>` · branch `master` · HEAD observed `898c662`
 Scope: first-party Rudy native CPU inference, compiler/runtime test infrastructure only.
 **No additional worktree; no branch reset, git commit or git push.**
 

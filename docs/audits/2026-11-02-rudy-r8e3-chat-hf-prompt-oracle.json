@@ -1,5 +1,5 @@
 {
-  "official_tokenizer": "C:\\Users\\USER\\.cache\\huggingface\\hub\\models--LiquidAI--LFM3-1.7B\\snapshots\\ac2586a34f1a1c03329dbdcdefabd8b6478ddaa7\\tokenizer.json",
+  "official_tokenizer": "<HOME>\\.cache\\huggingface\\hub\\models--LiquidAI--LFM3-1.7B\\snapshots\\ac2586a34f1a1c03329dbdcdefabd8b6478ddaa7\\tokenizer.json",
   "sha256": "7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701",
   "source": "HuggingFace tokenizers.Tokenizer.from_file",
   "cases": [

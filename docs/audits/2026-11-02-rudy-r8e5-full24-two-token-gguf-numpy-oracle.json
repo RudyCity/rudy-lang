@@ -1,6 +1,6 @@
 {
   "reference": "Independent NumPy + gguf.quants full 24-layer causal 2-token reconstruction",
-  "source": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "source": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "source_bytes": 1099627808,
   "prompt_token_ids": [
     0,

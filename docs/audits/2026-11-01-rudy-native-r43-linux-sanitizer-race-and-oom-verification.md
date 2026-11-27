@@ -1,7 +1,7 @@
 # Rudy Lang Native BitNet R4.3 — Linux Sanitizer, Concurrency, and Allocation-Failure Verification
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang`
+**Workspace:** `<REPO>`
 **Verified native code HEAD:** `d6db53c` (`master`)
 **Execution:** Direct, in place; no delegation, branch, or new worktree
 **Decision:** Targeted Linux sanitizer gate **PASS**. Unrestricted production certification **NOT YET GRANTED**.

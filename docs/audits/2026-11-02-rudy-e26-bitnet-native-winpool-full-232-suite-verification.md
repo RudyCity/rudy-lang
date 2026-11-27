@@ -1,7 +1,7 @@
 # Rudy Lang E26 — Windows 2/4-Worker BitNet I2_S F32 Native Inference Optimization
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`, branch `master`, HEAD observed `898c662`
+Workspace: `<REPO>`, branch `master`, HEAD observed `898c662`
 Scope: first-party Rudy native inference only. **No worktree created, no reset, no commit, no push.**
 
 ## Result

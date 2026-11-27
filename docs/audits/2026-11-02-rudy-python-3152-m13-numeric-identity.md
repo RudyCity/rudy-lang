@@ -2,7 +2,7 @@
 
 ## Oracle-specific finding
 
-The pinned **CPython 3.15.2** binary from `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe` caches integer objects **-5 through 1024**, rather than the -5..256 range of CPython 3.12. Verified by repeatedly evaluating `int(str(value))` and checking object IDs. Reuse beyond 1024 is not guaranteed.
+The pinned **CPython 3.15.2** binary from `<HOME>\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe` caches integer objects **-5 through 1024**, rather than the -5..256 range of CPython 3.12. Verified by repeatedly evaluating `int(str(value))` and checking object IDs. Reuse beyond 1024 is not guaranteed.
 
 The previous adversarial script silently used local Python 3.12 for its oracle, so numeric identity results from that script were not appropriate release evidence for CPython 3.15.2. It now accepts explicit `--cpython` and `--report` flags; new independent evidence is `docs/audits/python-compat-m13-independent-cpython3152.json`.
 

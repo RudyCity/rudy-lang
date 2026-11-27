@@ -1,7 +1,7 @@
 # Rudy Lang — F3 POSIX Parallel Matvec & Greedy Sampling Remediation
 
 **Date:** 2026-11-02 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang`, branch `master`; in-place, no worktree.
+**Workspace:** `<REPO>`, branch `master`; in-place, no worktree.
 **Verdict:** **POSIX pthread paths implemented and verified for standalone safety, plus real LFM3 GGUF forward and 128k greedy output parity. Production/Instabox p95: NO-GO.**
 
 ## Confirmed gap before fix
@@ -28,7 +28,7 @@ Changed sources: `src/ai/native/cpu/lfm3_matvec.c`, `src/ai/native/lfm3_sampling
 - `gcc -std=c11 -Wall -Wextra -Werror -pthread -fsyntax-only -Iinclude ...lfm3_matvec.c ...lfm3_sampling.c`: exit 0.
 - `tools/ai/lfm3_posix_parallel_smoke.c` linked with the real POSIX source; deterministic stub rows show identical 1/2/4/8-worker output and correct rejection of dimensions/worker count. Injected late row error leaves all caller output untouched.
 - Same smoke tests 1/2/4/8 greedy argmax on 128k candidate IDs; injected scorer failure does not publish partial output.
-- `tools/ai/lfm3_posix_real_model_smoke.c` built from first-party native C11 source and immutable real `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (accessed via `/mnt/g/...`), with no llama.cpp/ggml runtime or Python inference. A real 24-layer token0 forward followed by all 128k LM-head rows scored with 1/2/4/8 workers yielded identical winner token `0` and score `14.6232767` for every worker count; matches prior independent Windows+NumPy reference to the previously certified tolerance. Exit 0.
+- `tools/ai/lfm3_posix_real_model_smoke.c` built from first-party native C11 source and immutable real `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (accessed via `/mnt/g/...`), with no llama.cpp/ggml runtime or Python inference. A real 24-layer token0 forward followed by all 128k LM-head rows scored with 1/2/4/8 workers yielded identical winner token `0` and score `14.6232767` for every worker count; matches prior independent Windows+NumPy reference to the previously certified tolerance. Exit 0.
 - WSL GCC AddressSanitizer + UndefinedBehaviorSanitizer \(ASAN_OPTIONS=detect_leaks=1:halt_on_error=1\) on the POSIX 1/2/4/8 deterministic failure-atomicity smoke suite: exit 0, no reported findings.
 - Tests use workstation WSL and local NTFS-mounted GGUF, **not** the 4-vCPU Instabox host and not memory-constrained container certification.
 - Two exploratory WSL `/usr/bin/time` runs (29.05s and 52.42s) were not accepted as A/B results: outer-shell interpolation stripped the worker-loop variable, while system contention was high. No validated speedup claim.

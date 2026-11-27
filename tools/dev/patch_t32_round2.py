@@ -5,9 +5,7 @@ import io
 import re
 import sys
 
-ROOT = r"G:\project\rudy-lang"
-
-
+ROOT = "."
 def rw(path, hunks=None, regexes=None):
     """Apply exact hunks [(old,new,expect)] and/or regexes [(pat,repl,expect)]."""
     p = ROOT + "\\" + path.replace("/", "\\")

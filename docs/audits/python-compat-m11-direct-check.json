@@ -4,13 +4,13 @@
   "target_cpython": "3.15.2",
   "oracle": {
     "version": "3.15.2",
-    "executable": "C:\\Users\\USER\\AppData\\Local\\Temp\\rudy-cpython3152-oracle\\embedded\\python.exe",
+    "executable": "<HOME>\\AppData\\Local\\Temp\\rudy-cpython3152-oracle\\embedded\\python.exe",
     "implementation": "cpython",
     "platform": "Windows-11-10.0.26300-SP0",
     "machine": "AMD64"
   },
   "oracle_sha256": "d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd",
-  "rudy_executable": "G:\\project\\rudy-lang\\build\\Release\\rudy.exe",
+  "rudy_executable": "<REPO>\\build\\Release\\rudy.exe",
   "rudy_sha256": "f195b6da7e8ced5f4e5fbf911c888a78ee84d31ab1214eaa8d925b0a884aa5b1",
   "machine": "Windows-11-10.0.26300-SP0",
   "backend": "rudy_native_cli_no_bridge",

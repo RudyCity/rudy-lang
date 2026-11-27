@@ -1,7 +1,7 @@
 # Rudy Lang — R8-E31–E38 Native Inference Optimization & Production Readiness Master Plan
 
 > **Tanggal:** 2026-11-03 (Asia/Jakarta)  
-> **Workspace:** `G:\project\rudy-lang`  
+> **Workspace:** `<REPO>`  
 > **Branch aktual saat checkpoint:** `master`, HEAD teramati `c1bf01907da5` pada 2026-11-03; working tree memiliki perubahan concurrent/untracked sehingga wajib diverifikasi ulang pada setiap release/build claim  
 > **Status dokumen:** ACTIVE IMPLEMENTATION CHECKPOINT — E31 local cert dan E33-E/E35 synthetic quality sudah memiliki bukti scoped PASS; E33-F distribution masih FAIL, E34 target-host BLOCKED, keseluruhan production **NO-GO**  
 > **Pemilik runtime:** Rudy Lang native inference engine; target awal LFM3-1.7B dengan GGUF Q4_K_M/Q6_K/Q8_0; kompatibilitas BitNet tetap dilindungi  

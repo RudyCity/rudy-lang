@@ -1,7 +1,7 @@
 # Rudy Lang E36 — Native LFM3 Long-Context (≥512 Tokens) Model Benchmark, Numerical Parity & Production-Memory Readiness Audit
 
 - **Date:** 2026-11-03 (Asia/Jakarta)
-- **Workspace:** `G:\project\rudy-lang`, branch `master`
+- **Workspace:** `<REPO>`, branch `master`
 - **Starting HEAD:** `3f4d042554f18fea09f8ba60cef614541e58f48b`
 - **Owner:** Delegated Antigravity AI Engineering Pair via SuperAgent CLI Bridge
 - **Scope:** First-party native Rudy LFM3 inference runtime exclusively (`src/ai/native/`). Strictly zero modifications to model weights, Smart Seller, Senopati, generic Python compiler, training pipelines, or unrelated serving.

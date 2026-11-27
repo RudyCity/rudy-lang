@@ -13,7 +13,7 @@
   "installed_transformers_version": "4.57.1",
   "config_transformers_version": "5.12.1",
   "versions_exact_match": false,
-  "gguf_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "gguf_path": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "gguf_size": 1099627808,
   "architecture_matches": true,
   "config_mismatches": {},

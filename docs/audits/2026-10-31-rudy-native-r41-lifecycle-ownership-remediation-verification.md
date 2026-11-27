@@ -1,7 +1,7 @@
 # Rudy Lang — Native BitNet R4→R4.1 Lifecycle Ownership & KV Cache Release-Gate Hardening Verification
 
 **Date:** 2026-10-31 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang`
+**Workspace:** `<REPO>`
 **Base HEAD:** `93fd18a` on branch `master`
 **Execution Context:** Native AI Engine BitNet b1.58 C11 Lifecycle Ownership & Concurrency Hardening (R4.1)
 **Status:** **VERIFIED PASS — ALL AUDIT FINDINGS CLOSED (1/1 TARGETED PASS; 224/224 FULL PASS)**

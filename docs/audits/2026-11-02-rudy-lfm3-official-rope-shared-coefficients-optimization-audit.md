@@ -1,7 +1,7 @@
 # Rudy Lang — LFM3 Official Architecture Review and Shared RoPE Coefficient Optimization
 
 **Date:** 2026-11-02 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang`, branch `master` (in-place, no worktree).
+**Workspace:** `<REPO>`, branch `master` (in-place, no worktree).
 **Scope:** one targeted native C11 optimization in `src/ai/native/lfm3_attention.c` and independent verification against the existing oracle. Not a model release.
 **Verdict:** **operator microbenchmark and scoped numerical parity PASS; full-model speedup, official full-sequence BF16/PyTorch parity and Instabox production release NOT CERTIFIED.**
 

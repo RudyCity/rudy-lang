@@ -1,6 +1,6 @@
 # Rudy Lang R8-C — Independent Native Tokenizer Security & Parity Reaudit
 
-Date: 2026-11-01 Asia/Jakarta. Project: G:\project\rudy-lang, branch master; audited commit `72d9ff9`. Scope: GGUF tokenizer loader, LFM2 pre-tokenizer, special tokens, native chat formatting, decoder. Source reviewed directly using @s009; no worktree or unrelated changes.
+Date: 2026-11-01 Asia/Jakarta. Project: <REPO>, branch master; audited commit `72d9ff9`. Scope: GGUF tokenizer loader, LFM2 pre-tokenizer, special tokens, native chat formatting, decoder. Source reviewed directly using @s009; no worktree or unrelated changes.
 
 ## Evidence and boundaries
 - Targeted `testNativeLFM3TokenizerSuite` was independently executed (exit 0) with actual Cika model; 7 subtests PASS and 18 embedded exact ID vectors PASS. Prior agent log confirms BitNet native suite (19 tokenizer oracles; exit 0, ~798 seconds).

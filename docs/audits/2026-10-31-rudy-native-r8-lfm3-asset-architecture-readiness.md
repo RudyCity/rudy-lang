@@ -1,7 +1,7 @@
 # Rudy Native Inference Runtime — Phase R8: LFM3 Asset & Architecture Readiness Audit
 
 - **Date**: 2026-10-31
-- **Workspace**: `G:\project\rudy-lang`
+- **Workspace**: `<REPO>`
 - **Branch**: `master`
 - **Expected Git HEAD**: `06f086d` (`feat(ai): native GGUF BitNet tokenizer and detokenizer (R2)`)
 - **Parent Plan**: [`docs/plans/2026-10-30-rudy-native-inference-runtime-master-plan.md`](file:///G:/project/rudy-lang/docs/plans/2026-10-30-rudy-native-inference-runtime-master-plan.md)
@@ -60,10 +60,10 @@ A systematic audit across local system drives, workspace directories, and cache 
 
 | Location Path | Target Pattern | Result | Notes |
 |---|---|---|---|
-| `G:\project\rudy-lang\models\` | `*lfm*`, `*liquid*`, `*.gguf` | **MISSING** | Contains only `ggml-model-i2_s.gguf` (BitNet 2B4T, 1.19 GB) and `qwen2.5-0.5b-instruct-q4_k_m.gguf` (491 MB). |
-| `G:\project\rudy-lang\src\`, `include\`, `tests\` | `*lfm*` | **MISSING** | No source files, headers, or test fixtures reference LFM3. |
-| `C:\Users\USER\.cache\huggingface\hub\` | `models--LiquidAI*`, `*lfm*` | **MISSING** | Cache contains models for `microsoft--bitnet-b1.58-2B-4T-bf16`, `Qwen2.5`, `Florence-2`, etc. Zero LiquidAI artifacts. |
-| `G:\project\cika\build\bitnet_b158_2b4t\models\` | `*lfm*`, `*liquid*` | **MISSING** | Contains only BitNet b1.58 2B4T GGUF and temporary RMDL buffers. |
+| `<REPO>\models\` | `*lfm*`, `*liquid*`, `*.gguf` | **MISSING** | Contains only `ggml-model-i2_s.gguf` (BitNet 2B4T, 1.19 GB) and `qwen2.5-0.5b-instruct-q4_k_m.gguf` (491 MB). |
+| `<REPO>\src\`, `include\`, `tests\` | `*lfm*` | **MISSING** | No source files, headers, or test fixtures reference LFM3. |
+| `<HOME>\.cache\huggingface\hub\` | `models--LiquidAI*`, `*lfm*` | **MISSING** | Cache contains models for `microsoft--bitnet-b1.58-2B-4T-bf16`, `Qwen2.5`, `Florence-2`, etc. Zero LiquidAI artifacts. |
+| `<MODELS>\build\bitnet_b158_2b4t\models\` | `*lfm*`, `*liquid*` | **MISSING** | Contains only BitNet b1.58 2B4T GGUF and temporary RMDL buffers. |
 | Host Local Drives (`G:\`, `C:\`) | `LFM3*` / `*lfm3*.gguf` | **MISSING** | No downloaded or cached LFM3 binaries exist on the machine. |
 
 ### 3.2 Formal Integrity Finding

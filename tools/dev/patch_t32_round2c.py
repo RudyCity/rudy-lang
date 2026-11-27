@@ -3,7 +3,7 @@
 import io
 import sys
 
-p = r"G:\project\rudy-lang\src\runtime\vm.c"
+p = "src/runtime/vm.c"
 data = io.open(p, "rb").read()
 old = (b'                    push(exVal); /* T32: root instance+cause across key copy + growth */\n'
        b'                    push(cause); /* T32 */\n'

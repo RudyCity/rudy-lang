@@ -1,7 +1,7 @@
 # Rudy Native Inference Runtime — R2 First-Party Tokenizer Certification
 
 Date: 2026-10-30  
-Workspace: `G:\project\rudy-lang`  
+Workspace: `<REPO>`  
 Branch: `master`  
 Commit Baseline: `49ed2d591f50879c43d6423f4a10fd213acf2c79` (Phase R1)  
 Parent Plan: `docs/plans/2026-10-30-rudy-native-inference-runtime-master-plan.md`  
@@ -157,14 +157,14 @@ cmake --build build --config Release
 Output:
 ```text
 MSBuild version 17.14.60+43b635718 for .NET Framework
-  quickjs.vcxproj -> G:\project\rudy-lang\build\Release\quickjs.lib
+  quickjs.vcxproj -> <REPO>\build\Release\quickjs.lib
   tokenizer.c
-  rudy.vcxproj -> G:\project\rudy-lang\build\Release\rudy.exe
+  rudy.vcxproj -> <REPO>\build\Release\rudy.exe
   tokenizer.c
-  rudy_test.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test.exe
-  rudy_test_socket_win.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test_socket_win.exe
-  rudy_test_threads.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test_threads.exe
-  rudy_version_check.vcxproj -> G:\project\rudy-lang\build\Release\rudy_version_check.exe
+  rudy_test.vcxproj -> <REPO>\build\Release\rudy_test.exe
+  rudy_test_socket_win.vcxproj -> <REPO>\build\Release\rudy_test_socket_win.exe
+  rudy_test_threads.vcxproj -> <REPO>\build\Release\rudy_test_threads.exe
+  rudy_version_check.vcxproj -> <REPO>\build\Release\rudy_version_check.exe
 Exit Code: 0
 ```
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import os,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[2]
 RUDY=ROOT/"build"/"Release"/"rudy.exe"
-ORACLE=Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe"))
+ORACLE=Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r""))
 CASES=[
  ("surrogate_low",r"print(repr('\udc00'))"),
  ("surrogate_high",r"print(repr('\ud800'))"),

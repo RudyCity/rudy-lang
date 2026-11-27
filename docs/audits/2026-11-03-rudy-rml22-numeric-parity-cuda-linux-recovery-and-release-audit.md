@@ -1,7 +1,7 @@
 # Rudy Lang RML19–RML22 — numerical parity, CUDA Linux support and fail-closed release audit
 
 Date: 2026-11-03, Asia/Jakarta.
-Workspace: G:\project\rudy-lang, master. Last observed HEAD: 8d07dac.
+Workspace: <REPO>, master. Last observed HEAD: 8d07dac.
 Decision: experimental features only. Rudy runtime technical production NO-GO; Q15 model production NO-GO.
 Original pinned mmBERT base model/tokenizer are read-only. No new worktree, stash, reset, broad stage, commit, push or model promotion.
 

@@ -1,6 +1,6 @@
 # M18 Independent Oracle-Correctness Audit — Rudy Lang Python 3.15.2
 
-Date: 2026-11-02. Workspace `G:\project\rudy-lang`, branch `master`.
+Date: 2026-11-02. Workspace `<REPO>`, branch `master`.
 
 ## Cause of apparent last remaining failure
 

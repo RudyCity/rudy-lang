@@ -1,7 +1,7 @@
 # Rudy Native Runtime — R3 BitNet Correctness & Safety Remediation Verification
 
 **Date:** 2026-10-31 (Asia/Jakarta)
-**Repository:** `G:\project\rudy-lang` · branch `master` · baseline commit `2159c37`
+**Repository:** `<REPO>` · branch `master` · baseline commit `2159c37`
 **Sources:** `docs/audits/2026-10-31-rudy-native-r0-r3-independent-reaudit.md`, Phase R3 audit, Phase R4 contract, and the reference BitNet fork in local Cika workspace.
 **Decision:** **R3 scalar operators repaired and regression verified; full BitNet forward/logit-generation parity is NOT yet certified (R4/R5 remain gated).**
 

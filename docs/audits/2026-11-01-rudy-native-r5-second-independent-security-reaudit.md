@@ -1,6 +1,6 @@
 # Rudy R5 Independent Post-Remediation Re-Audit — 2026-11-01
 
-Workspace: G:\project\rudy-lang, master. Baseline: R5 implementation 1f8aa61, remediation 09d68e1. Independent direct source inspection, not Agy. No workspace branch/worktree changes made.
+Workspace: <REPO>, master. Baseline: R5 implementation 1f8aa61, remediation 09d68e1. Independent direct source inspection, not Agy. No workspace branch/worktree changes made.
 
 ## Decision
 

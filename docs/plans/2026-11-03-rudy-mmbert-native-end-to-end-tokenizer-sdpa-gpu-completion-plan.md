@@ -2,7 +2,7 @@
 ## Tokenizer Native · Encoder 22 Layer · Fused SDPA Backward · GPU 8 GiB
 
 **Tanggal:** 2026-11-03  
-**Workspace:** `G:\project\rudy-lang`  
+**Workspace:** `<REPO>`  
 **Branch:** `master` — *tidak membuat worktree baru*  
 **Status:** **ACTIVE PLAN / IMPLEMENTATION NOT COMPLETE / PRODUCTION NO-GO**  
 **Dokumen induk:** [Native mmBERT-small LoRA Training Master Plan](2026-11-03-rudy-native-mmbert-small-lora-training-master-plan.md)  
@@ -265,7 +265,7 @@ M1 dan M2 dapat dikembangkan paralel **di file berbeda**, tetapi penggabungan ha
 
 ### Working instructions
 
-- Fokus pada repo **Rudy Lang** di `G:\project\rudy-lang`; Cika hanya sebagai **read-only fixture dan oracle**.
+- Fokus pada repo **Rudy Lang** di `<REPO>`; Cika hanya sebagai **read-only fixture dan oracle**.
 - Gunakan branch `master` yang ada. **JANGAN membuat worktree baru**, menghapus dirty files milik agen lain, atau menimpa binary eksperimen.
 - Tahap pertama tiap sesi: `git status --short`, verifikasi source checkpoint, tokenizer, hash receipts; pilih target milestone belum selesai.
 - Simpan development scripts, tests, dan audit; commit **hanya file scoped** setiap milestone setelah uji. Push **hanya** bila diminta.

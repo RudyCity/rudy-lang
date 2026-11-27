@@ -1,7 +1,7 @@
 # Rudy Native Inference Runtime — Independent Re-Audit R0–R3
 
 **Date:** 2026-10-31 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang`, branch `master`
+**Workspace:** `<REPO>`, branch `master`
 **Audited commit:** `2159c37` (R3)
 **Scope:** Independent source review of committed R3 scalar operators; R0–R2 smoke/regression cross-check; direct inspection of official BitNet fork reference and R4 architecture contract. No source changes.
 
@@ -23,7 +23,7 @@
 ### P0-01 — BitNet NeoX RoPE mismatch (confirmed)
 
 - `src/ai/native/cpu/scalar.c:462–493`: `rudy_native_scalar_rope` rotates adjacent elements `(i, i+1)`: `(0,1), (2,3), ...`.
-- The actual BitNet architecture uses **`LLAMA_ROPE_TYPE_NEOX`** (split-half pairing): see `G:\project\cika\build\bitnet_b158_2b4t\bitnet.cpp\3rdparty\llama.cpp\src\llama-model.cpp` architecture switch and `docs/audits/2026-10-31-rudy-native-r4-bitnet-forward-contract.md:242–243`. For head dimension 128, the reference pairs are `(0,64), (1,65), ... (63,127)`.
+- The actual BitNet architecture uses **`LLAMA_ROPE_TYPE_NEOX`** (split-half pairing): see `<MODELS>\build\bitnet_b158_2b4t\bitnet.cpp\3rdparty\llama.cpp\src\llama-model.cpp` architecture switch and `docs/audits/2026-10-31-rudy-native-r4-bitnet-forward-contract.md:242–243`. For head dimension 128, the reference pairs are `(0,64), (1,65), ... (63,127)`.
 - `tests/test_suite_native_inference.c:815–824` checks the adjacent-pair formula and therefore can pass while native BitNet logits diverge. L2 norm conservation does not distinguish the two modes.
 - **Remediation:** Make RoPE variant explicit or implement BitNet NeoX, test both Q and K independently at multiple positions against an **independent offline official-oracle tensor**. Assert nontrivial dimensions so adjacent and split-half cannot accidentally agree; include intermediate Q/K parity. Block R4 until fixed.
 

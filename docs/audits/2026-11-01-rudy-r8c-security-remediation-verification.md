@@ -1,7 +1,7 @@
 # Rudy Lang R8-C — Native Tokenizer Security Remediation & Parity Verification
 
 Date: 2026-11-01 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`, branch `master`, in place.
+Workspace: `<REPO>`, branch `master`, in place.
 Scope: R8-C security remediation of native GGUF tokenizer loader, memory management, array bounds, and profile metadata.
 Audited Baseline: `72d9ff9` / `docs/audits/2026-11-01-rudy-r8c-independent-security-reaudit.md`
 Status: **P0 and P1 Security Remediations Fully Implemented and Verified (PASS)**
@@ -75,7 +75,7 @@ cmake --build build --config Release --target rudy_test
 ```
 - **Exit Code**: `0`
 - **Duration**: `10.13 seconds`
-- **Result Details**: 6/6 subtests PASS on real 1.1GB GGUF (`G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`), all 287 tensors and metadata verified.
+- **Result Details**: 6/6 subtests PASS on real 1.1GB GGUF (`<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`), all 287 tensors and metadata verified.
 
 ### Test Execution 4: Source Formatting & Whitespace Verification
 ```powershell

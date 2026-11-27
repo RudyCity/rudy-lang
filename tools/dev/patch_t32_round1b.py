@@ -5,8 +5,7 @@ anchor), quickjs_bridge_node.c (single-line hunks + vm.h include for push)."""
 import io
 import sys
 
-ROOT = r"G:\project\rudy-lang"
-
+ROOT = "."
 PATCHES = [
     ("src/stdlib/builtin_url.c", [
         ("                dictSet(params, OBJ_VAL(copyString(kDec, kDecLen)),\n                                OBJ_VAL(copyString(vDec, vDecLen)));",

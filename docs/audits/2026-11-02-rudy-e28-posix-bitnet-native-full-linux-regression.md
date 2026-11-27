@@ -1,7 +1,7 @@
 # Rudy Lang E28 — Native POSIX BitNet I2_S F32 Backend + Linux Full Suite Validation
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`, branch `master`, HEAD `898c662` at initial/final Git checks.
+Workspace: `<REPO>`, branch `master`, HEAD `898c662` at initial/final Git checks.
 **No additional worktree, stash, reset, commit or push.** Existing dirty edits preserved.
 
 ## Executive result
@@ -64,7 +64,7 @@ Corrected with an in-place no-op when source and destination are already the sam
 
 ## Actual Linux GGUF tests and filesystem
 
-- Windows-mounted GGUF at `/mnt/g/project/rudy-lang/models/ggml-model-i2_s.gguf` caused severe mmap I/O delay. Aborted only that test process and copied models (not moved) to the native WSL temporary folder `/tmp/rudy-e28-model-run/models`:
+- Windows-mounted GGUF at `<REPO>/models/ggml-model-i2_s.gguf` caused severe mmap I/O delay. Aborted only that test process and copied models (not moved) to the native WSL temporary folder `/tmp/rudy-e28-model-run/models`:
   - BitNet b1.58 `ggml-model-i2_s.gguf` (~1.2 GiB)
   - Qwen2.5 0.5B secondary GGUF (~469 MiB), to avoid #223 optional secondary-model SKIP
   - Original LFM3-1.7B Q4_K_M GGUF (~1.1 GiB), sourced from Cika, read through `RUDY_LFM3_GGUF_PATH`

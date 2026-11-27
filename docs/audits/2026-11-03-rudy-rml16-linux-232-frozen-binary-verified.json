@@ -15,7 +15,7 @@
   "production_release_approved": false,
   "shards": [
     {
-      "log": "G:\\project\\rudy-lang\\build\\rml15-verification\\shard1-suites-1-222.log",
+      "log": "<REPO>\\build\\rml15-verification\\shard1-suites-1-222.log",
       "log_sha256": "c1d4ca5788a433f0c5043459305a36d8a0716b745b606ea25ed4281cbebaffc0",
       "count": 222,
       "names": [
@@ -245,7 +245,7 @@
       "verified_passed": true
     },
     {
-      "log": "G:\\project\\rudy-lang\\build\\rml16-verification\\rml16-bitnet223-ext4.log",
+      "log": "<REPO>\\build\\rml16-verification\\rml16-bitnet223-ext4.log",
       "log_sha256": "5737c3336690c0c9de12c7c2e1cbdcbe53eb241636c82ccdbfd3998734ffca3d",
       "count": 1,
       "names": [
@@ -254,7 +254,7 @@
       "verified_passed": true
     },
     {
-      "log": "G:\\project\\rudy-lang\\build\\rml16-verification\\rml16-tail-ext4-fixed.log",
+      "log": "<REPO>\\build\\rml16-verification\\rml16-tail-ext4-fixed.log",
       "log_sha256": "44ac5912932bcb32aa6d2c7cc90bc5f09c9dadefbcbe7eaecf80eba265626718",
       "count": 9,
       "names": [

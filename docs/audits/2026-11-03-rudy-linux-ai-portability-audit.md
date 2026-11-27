@@ -1,6 +1,6 @@
 # Rudy Lang Linux AI Runtime Portability — P0/P1 Audit (2026-11-03)
 
-Workspace: `G:\project\rudy-lang`; branch `master`; observed HEAD `3f4d042`.
+Workspace: `<REPO>`; branch `master`; observed HEAD `3f4d042`.
 The repository was already dirty in multiple unrelated areas. This work used the existing workspace only: no new worktree, no reset/stash, and no commit/push.
 
 ## Implemented
@@ -20,7 +20,7 @@ The repository was already dirty in multiple unrelated areas. This work used the
 
 ### Linux model-fixture portability
 - Native LFM3 test suites now honor `RUDY_LFM3_GGUF_PATH` / `LFM3_GGUF_PATH` first and use platform-appropriate local fallback paths.
-- Linux fallback uses `/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf` instead of a Windows-only path.
+- Linux fallback uses `<MODELS>/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf` instead of a Windows-only path.
 - Official trace is skippable when a model is genuinely unavailable, but `RUDY_LFM3_OFFICIAL_TRACE_REQUIRED=1` restores a hard parity gate.
 
 ### Linux AArch64 / ARM64

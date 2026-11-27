@@ -2,8 +2,8 @@
 
 ## Baseline and scope
 
-- Windows repository: `G:\project\rudy-lang`, branch `master`; no new worktree, no reset, no push.
-- Pinned oracle: official CPython 3.15.2 at `C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`.
+- Windows repository: `<REPO>`, branch `master`; no new worktree, no reset, no push.
+- Pinned oracle: official CPython 3.15.2 at `<HOME>\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe`.
 - Native runtime: `build/Release/rudy.exe`; native `rudy_test.exe`.
 - Unrelated concurrent LFM3/BitNet model changes must remain untouched.
 

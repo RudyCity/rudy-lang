@@ -1,7 +1,7 @@
 # Rudy Lang — Native R4 Final Safety Remediation & Multi-Thread Concurrency Verification
 
 **Date:** 2026-10-31 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang`
+**Workspace:** `<REPO>`
 **Base HEAD:** `21a8ca8` on branch `master`
 **Execution Context:** Independent Remediation Continuation (following audit `docs/audits/2026-10-31-rudy-native-r4-post-remediation-independent-reaudit.md`)
 **Status:** **FUNCTIONAL REGRESSION VERIFIED; PRODUCTION RELEASE GATE STILL OPEN** (targeted 1/1 PASS; full 224/224 PASS)

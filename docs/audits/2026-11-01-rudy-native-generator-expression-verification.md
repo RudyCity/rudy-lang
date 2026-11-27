@@ -1,7 +1,7 @@
 # Rudy Lang — Native Lazy Generator Expression Implementation and Verification
 
 Date: 2026-11-01 (Asia/Jakarta)
-Repository: `G:\project\rudy-lang`, branch `master`
+Repository: `<REPO>`, branch `master`
 Starting baseline: `1f8aa61` (R5 native BitNet generation), prior verified `40210d4` (R4.3)
 Implementation mode: Direct code modification through `@s009`. No delegation and no new worktree.
 
@@ -27,7 +27,7 @@ The Rudy parser rejected Python-style generator expressions like `any(x for x in
 | MSVC Release `rudy_test` build | PASS | `cmake --build build --config Release --target rudy_test` |
 | Standalone generator suite | PASS | `./build/Release/rudy.exe tests/test_generator_expressions.rdy` prints `GENERATOR_EXPRESSION_TEST_PASS` |
 | Existing generator C regression with added cases | PASS | `./build/Release/rudy_test.exe --filter testGenerators` (1/1 PASS) |
-| Full Rudy regression | **224/224 PASS**, 0 failures | Command `cmd_1793484209755_sgsgb`, 343.91 sec, exit 0, log `C:\Users\USER\.superagent-r\logs\commands\cmd_1793484209755_sgsgb.log` |
+| Full Rudy regression | **224/224 PASS**, 0 failures | Command `cmd_1793484209755_sgsgb`, 343.91 sec, exit 0, log `<HOME>\.superagent-r\logs\commands\cmd_1793484209755_sgsgb.log` |
 | Nested generator used in `any` | PASS | `any(any(v > 3 for v in row) for row in [[1,2],[4,5]])` |
 | Generator filter and `sum` | PASS | Direct `rudy.exe -c` assertions |
 | Malformed generator syntax | Rejected | `any(x for in [1])` produces `SyntaxError: Expected generator loop variable` |

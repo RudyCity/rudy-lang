@@ -1,7 +1,7 @@
 # Rudy Native R5 — Post-Reaudit Remediation & Full-Suite Verification
 
 Date: 2026-11-01 (Asia/Jakarta)  
-Repository: `G:\project\rudy-lang`  
+Repository: `<REPO>`  
 Audited Reference Document: `docs/audits/2026-11-01-rudy-native-r5-independent-post-implementation-reaudit.md`  
 Scope: In-place remediation of Phase R5 BitNet Native Generation Runtime (`include/rudy/ai/native/generation.h`, `src/ai/native/generation.c`, `tests/test_native_bitnet_generation.c`, `tests/test_suite_native_inference.c`).
 

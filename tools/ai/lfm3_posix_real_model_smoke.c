@@ -1,5 +1,5 @@
 /* Real immutable GGUF LFM3 POSIX test of the first-party C11 kernels.
- * Usage: ./build/lfm3_linux_real_smoke /mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf
+ * Usage: ./build/lfm3_linux_real_smoke models/LFM3-1.7B-Q4_K_M.gguf
  * No llama.cpp, ggml, Python or network dependency at runtime.
  */
 #include "rudy/ai/native/lfm3_forward.h"

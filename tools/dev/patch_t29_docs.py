@@ -3,9 +3,7 @@ CHANGELOG entry, KNOWN-ISSUES entries. Idempotent."""
 import io
 import sys
 
-REPO = r"G:\project\rudy-lang"
-
-
+REPO = "."
 def rd(path):
     with io.open(path, "r", encoding="utf-8", newline="") as f:
         return f.read()

@@ -1,7 +1,7 @@
 # Rudy Lang RML16 — mmBERT parity, GPU process memory, native Rust Linux, 232 regressions and Q15 human-gold audit
 
 **Date:** 2026-11-03 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang` · branch `master` · no worktree created
+**Workspace:** `<REPO>` · branch `master` · no worktree created
 **Source revision caveat:** initial HEAD `c1bf019`; another commit advanced HEAD to `8d07dac` during live shared-workspace work. Pre-existing dirty tracked/untracked content was preserved. No reset, stash, broad stage, commit or push was performed by this RML16 effort.
 
 **Decision:** **Rudy experimental technical NO-GO; Senopati Q15 production NO-GO**. The Linux native build and 232 test registry have improved significantly, but the 256 FP32 hidden parity and complete CUDA residency/process-memory & OOM gates remain open. External human-gold review is not supplied and cannot be fabricated.

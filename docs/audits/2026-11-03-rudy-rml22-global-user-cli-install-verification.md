@@ -6,7 +6,7 @@
 - CLI version: `Rudy 7.256.1 (Windows x64)`.
 - SHA-256 verified identically for source and three installed binary copies: `983a776d4edb0882710608b30bfb7808ef74407945ce74c4e5a6a61c8c1b58d2`.
 - User PATH targets: `%LOCALAPPDATA%\Programs\rudy\rudy.exe`, `%USERPROFILE%\bin\rudy.exe`, `%USERPROFILE%\.local\bin\rudy.exe`.
-- Verification from Windows TEMP resolved `C:\Users\USER\bin\rudy.exe`, `rudy --version` exit 0.
+- Verification from Windows TEMP resolved `<HOME>\bin\rudy.exe`, `rudy --version` exit 0.
 - Existing executable backups saved under ignored `build/rml22-global-install/backups/`.
 - Full ignored machine-local receipt: `build/rml22-global-install/global-install-verified.json`.
 

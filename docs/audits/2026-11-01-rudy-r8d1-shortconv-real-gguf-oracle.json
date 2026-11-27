@@ -1,7 +1,7 @@
 {
   "title": "LFM3 ShortConv Layer 0 Real GGUF Independent Oracle",
   "date_utc": "2026-11-01T11:19:01Z",
-  "gguf_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "gguf_path": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "gguf_size": 1099627808,
   "load_and_dequant_time_sec": 15.864964723587036,
   "step_0": {

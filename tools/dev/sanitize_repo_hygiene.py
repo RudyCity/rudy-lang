@@ -36,8 +36,8 @@ for d in ["benchmarks/__pycache__", "fuzz/differential/__pycache__", "fuzz/diffe
         else:
             report["errors"].append("dir busy: %s" % d)
 
-# ---------- 2. personal-path sanitization (G:\project\rudy-lang -> portable) ----------
-PAT = re.compile(r'^(?P<var>ROOT|REMOTE)\s*=\s*r"G:\\project\\rudy-lang(?P<rest>[^"]*)"\s*$')
+# ---------- 2. personal-path sanitization (absolute checkout -> portable) ----------
+PAT = re.compile(r'^(?P<var>ROOT|REMOTE)\s*=\s*r"[A-Za-z]:\\{1,4}[^"]*\\{1,4}rudy-lang(?P<rest>[^"]*)"\s*$')
 
 
 def sanitize_py(path):
@@ -98,8 +98,8 @@ bat = A("tools/dev/build_cuda_p21.bat")
 if os.path.exists(bat):
     with open(bat, "r", encoding="utf-8", errors="replace") as fh:
         src = fh.read()
-    if "G:\\project\\rudy-lang" in src:
-        src = src.replace("cd /d G:\\project\\rudy-lang", 'cd /d "%~dp0..\\.."')
+    if re.search(r'[A-Za-z]:\\{1,4}[^"\n]*\\{1,4}rudy-lang', src):
+        src = re.sub(r'cd /d [A-Za-z]:\\{1,4}[^"\n]*\\{1,4}rudy-lang', 'cd /d "%~dp0..\\\\.."', src)
         with open(bat, "w", encoding="utf-8", newline="") as fh:
             fh.write(src)
         report["path_fixed"].append("tools/dev/build_cuda_p21.bat")
@@ -108,8 +108,8 @@ gp = A("GRAND_PLAN.md")
 if os.path.exists(gp):
     with open(gp, "r", encoding="utf-8", newline="") as fh:
         src = fh.read()
-    if "G:\\project\\rudy-lang" in src:
-        src = src.replace("G:\\project\\rudy-lang", "<repo-root>")
+    if re.search(r'[A-Za-z]:\\{1,4}[^"\n]*\\{1,4}rudy-lang', src):
+        src = re.sub(r'[A-Za-z]:\\{1,4}[^"\n]*\\{1,4}rudy-lang', str(ROOT), src)
         with open(gp, "w", encoding="utf-8", newline="") as fh:
             fh.write(src)
         report["path_fixed"].append("GRAND_PLAN.md")

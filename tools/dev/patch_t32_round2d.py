@@ -7,7 +7,7 @@ import sys
 fails = []
 
 # --------------------------------- react_server_actions.c (suite 199) -------
-p = r"G:\project\rudy-lang\src\web\react_server_actions.c"
+p = "src/web/react_server_actions.c"
 data = io.open(p, "rb").read()
 crlf = b"\r\n" in data
 
@@ -33,7 +33,7 @@ io.open(p, "wb").write(data)
 print("PATCHED react_server_actions.c" if not fails else "PARTIAL react_server_actions.c")
 
 # ----------------------------------------- e2e_runner.c eStr lines (202) ----
-p = r"G:\project\rudy-lang\src\tooling\e2e_runner.c"
+p = "src/tooling/e2e_runner.c"
 data = io.open(p, "rb").read()
 n = len(re.findall(rb'dictSet\((\w+), OBJ_VAL\(eStr\("([^"]+)"\)\), (.+?)\);', data))
 if n:

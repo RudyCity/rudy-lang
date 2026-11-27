@@ -5,7 +5,7 @@ import io
 import re
 import sys
 
-p = r"G:\project\rudy-lang\src\web\react_engine.c"
+p = "src/web/react_engine.c"
 data = io.open(p, "rb").read()
 n = len(re.findall(rb'dictSet\((\w+), OBJ_VAL\(rStr\("([^"]+)"\)\), (.+?)\);', data))
 if n == 0:

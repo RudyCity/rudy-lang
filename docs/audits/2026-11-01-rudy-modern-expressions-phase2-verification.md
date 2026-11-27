@@ -1,7 +1,7 @@
 # Rudy Lang Modern Expressions Phase 2 — Verification Record
 
 Date: 2026-11-01 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`
+Workspace: `<REPO>`
 Starting commit: `54b645e`
 Implementer: direct edits through `@s009`, no delegation or new worktree.
 
@@ -19,7 +19,7 @@ Implementer: direct edits through `@s009`, no delegation or new worktree.
 
 - MSVC Release `rudy` build: PASS.
 - Standalone `rudy.exe` on all 7 fixture files: PASS, exit 0.
-- Separate MSVC Release `rudy_test` build at `C:\Users\USER\AppData\Local\Temp\rudy-modern-expr-20261101`: PASS, without touching the binary used by concurrent R5 tests.
+- Separate MSVC Release `rudy_test` build at `<HOME>\AppData\Local\Temp\rudy-modern-expr-20261101`: PASS, without touching the binary used by concurrent R5 tests.
 - Newly extended `testGenerators` from that independent C build: 1/1 PASS, exit 0.
 - Full 224-suite independent C build: running at report creation. Do not mark PASS until log summary and exit/termination evidence verified.
 - Negative syntax tests / parser fuzz / sanitizer: not exhaustive. Full Python generator and iterator semantics are not certified.
@@ -28,7 +28,7 @@ Implementer: direct edits through `@s009`, no delegation or new worktree.
 
 ## Final full-suite disposition (follow-up verification)
 
-The independent MSVC Release build completed and its `testGenerators` suite passed **1/1**. A separate full regression process (PID 100768) reached suite **223/224** (native BitNet inference), with no earlier suite failure reported, but did **not** emit the final 224-suite summary. The log advanced through R5 P0-G1 before spending substantial CPU time in native tests. We stopped **only our own verification process** to release compute resources. This was **not a PASS** and does not establish that the native code failed. The log is at `C:\Users\USER\AppData\Local\Temp\rudy-modern-expr-full-regression-20261101.log`.
+The independent MSVC Release build completed and its `testGenerators` suite passed **1/1**. A separate full regression process (PID 100768) reached suite **223/224** (native BitNet inference), with no earlier suite failure reported, but did **not** emit the final 224-suite summary. The log advanced through R5 P0-G1 before spending substantial CPU time in native tests. We stopped **only our own verification process** to release compute resources. This was **not a PASS** and does not establish that the native code failed. The log is at `<HOME>\AppData\Local\Temp\rudy-modern-expr-full-regression-20261101.log`.
 
 All **7/7** standalone modern expression fixtures passed on the final `rudy.exe` build (including the GC-rooting improvement). Since the full test binary was compiled before that last GC-only change, its unfinished run could not have certified the final source snapshot even if it had completed.
 

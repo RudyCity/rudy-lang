@@ -5,7 +5,7 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
 RUDY=ROOT/"build"/"Release"/"rudy.exe"
-ORACLE=Path(r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe")
+ORACLE=Path(r"")
 
 class Py315AliasAndLazyImport(unittest.TestCase):
     def test_alias_lazy_import(self):

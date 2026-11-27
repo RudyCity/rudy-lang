@@ -26,11 +26,8 @@ static const char* real_lfm3_model_path(void) {
     const char* s = getenv("RUDY_LFM3_GGUF_PATH");
     if (!s || !s[0]) s = getenv("LFM3_GGUF_PATH");
     if (s && s[0]) return s;
-#ifdef _WIN32
-    return "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
-#else
-    return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
-#endif
+    return "models/LFM3-1.7B-Q4_K_M.gguf";
+
 }
 
 static void test_lfm3_real_24_layer_one_token(void) {

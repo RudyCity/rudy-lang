@@ -1,7 +1,7 @@
 # Rudy Lang E29 — Nested Linux cgroup CPU quota, effective cpuset and 232-suite full regression
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`, branch `master`; observed Git HEAD `898c662`.
+Workspace: `<REPO>`, branch `master`; observed Git HEAD `898c662`.
 No worktree created, no git reset/stash, no commit or push. Shared working-tree edits retained.
 
 ## Result / disposition

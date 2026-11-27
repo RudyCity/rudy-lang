@@ -1,7 +1,7 @@
 # Rudy Lang R8-E33/E35 — Full-answer Quality Pilot and Holdout Remediation
 
 **Date:** 2026-11-03  
-**Workspace:** `G:\project\rudy-lang`  
+**Workspace:** `<REPO>`  
 **Status:** **SCOPED QUALITY GATE PASS AFTER HOLDOUT-V2 REMEDIATION / production NO-GO**
 
 ## Scope

@@ -1,7 +1,7 @@
 # Rudy Lang R8-D1 — Native LFM3-1.7B Gated ShortConv Real-GGUF Verification
 
 Date: 2026-11-01 (Asia/Jakarta)
-Project: `G:\project\rudy-lang`, branch `master`, worktree-free in-place changes.
+Project: `<REPO>`, branch `master`, worktree-free in-place changes.
 Scope: **R8-D1 First-Party C11 ShortConv Kernel & 13-Layer State Engine**. Gated causal depthwise 1D convolution (width 7, hidden 2048, 3-way projection 6144, dual-gate modulation, sandwich RMSNorm). No attention (R8-D2), FFN (R8-D3), or generation readiness (R8-E) is claimed.
 
 ---
@@ -13,7 +13,7 @@ Scope: **R8-D1 First-Party C11 ShortConv Kernel & 13-Layer State Engine**. Gated
   - Implemented standalone, isolated C11 native shortconv kernel and state lifecycle in `include/rudy/ai/native/lfm3_shortconv.h` and `src/ai/native/lfm3_shortconv.c`.
   - Zero external dependencies: no `llama.dll`, no `llama.cpp`, 100% first-party C11.
   - Derived exact mathematical formulation from official LiquidAI upstream repositories (`lfm3_conv.py` and `modeling_lfm3.py`).
-  - Tested against real GGUF weights (`G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, 1,099,627,808 bytes, 287 tensors) without copying or mutating the model file.
+  - Tested against real GGUF weights (`<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, 1,099,627,808 bytes, 287 tensors) without copying or mutating the model file.
   - Layer 0 Step 0 output projection L2 norm matches independent PyTorch oracle to within $2.75 \times 10^{-7}$ relative error.
   - Layer 0 Step 1 output projection L2 norm matches independent PyTorch oracle to within $1.86 \times 10^{-7}$ relative error.
   - Multi-token sequence prefill vs token-by-token decode yields exact bitwise equivalence across all channels and state taps.
@@ -101,7 +101,7 @@ uint32_t rudy_native_lfm3_shortconv_slot_to_layer(uint32_t slot_idx);
 - Python oracle generator: `tools/ai/lfm3_shortconv_real_oracle.py`
 - Emitted test vector fixture: `tests/fixtures/lfm3_shortconv_real_vectors.inc`
 - JSON oracle dump: `docs/audits/2026-11-01-rudy-r8d1-shortconv-real-gguf-oracle.json`
-- Model file inspected: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`
+- Model file inspected: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`
 
 ### 4.2 Test Suite Execution Results
 

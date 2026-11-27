@@ -1,7 +1,7 @@
 # Rudy Lang RML-05/07 — Actual Q15 TRAIN-only supervised native LoRA and CUDA residency audit
 
 **Date:** 2026-11-03 (Asia/Jakarta).  
-**Workspace:** `G:\project\rudy-lang`, existing `master` worktree.  
+**Workspace:** `<REPO>`, existing `master` worktree.  
 **Prior context:** Rudy commits `05e397a`, `8040687`, `3f4d042`.  
 **Scope:** authentic mmBERT Q15 AI Silver TRAIN token IDs, 4-example supervised LoRA native Rudy, PEFT roundtrip, matched CPU–CUDA smoke/benchmark, independent integrity tests. **NO-GO for complete native mmBERT training or production.**
 

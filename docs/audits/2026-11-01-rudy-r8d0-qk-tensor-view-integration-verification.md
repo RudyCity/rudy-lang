@@ -1,7 +1,7 @@
 # Rudy Lang R8-D0 — Checked GGUF Tensor View Integration Verification
 
 Date: 2026-11-01 (Asia/Jakarta)
-Project: `G:\project\rudy-lang`, branch `master`, worktree-free in-place changes.
+Project: `<REPO>`, branch `master`, worktree-free in-place changes.
 Scope: **Q4_K/Q6_K GGUF tensor rows, native embedding lookup, tied output logits.** No LFM3 hybrid layer forward or generation is claimed.
 
 ## Baseline and security dependency
@@ -18,7 +18,7 @@ Scope: **Q4_K/Q6_K GGUF tensor rows, native embedding lookup, tied output logits
 - `tests/test_suite_native_lfm3.c`: integrate actual mapped model tests for Q4_K and Q6_K tensor rows; compare packed bytes and all 256 dequantized floats of five blocks with precomputed independent reference; validate bounded row-dot, read LFM3 token embedding 0, and compute tied LM-head candidate 0 logit. Check insufficient output/activation capacity, out-of-bounds rows and truncated views.
 
 ## Real-model source and numerical reference
-Read-only GGUF: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, 1,099,627,808 bytes (previously verified SHA-256 `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`). No model copy was created or committed. Independent packed and dequantized fixtures are stored in `tests/fixtures/lfm3_qk_real_vectors.inc` and generated from the Python GGUF reference.
+Read-only GGUF: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, 1,099,627,808 bytes (previously verified SHA-256 `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`). No model copy was created or committed. Independent packed and dequantized fixtures are stored in `tests/fixtures/lfm3_qk_real_vectors.inc` and generated from the Python GGUF reference.
 
 ## Actual commands and outcomes
 1. `cmake --build build --config Release --target rudy_test` — **exit 0**, MSVC Release build and link. Build of isolated QK standalone test likewise **exit 0** after warning fix. Command `cmd_1793531103777_uoh2n`.

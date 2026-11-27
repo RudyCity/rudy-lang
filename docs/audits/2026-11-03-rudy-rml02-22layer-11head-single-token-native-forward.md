@@ -1,6 +1,6 @@
 # RML-02 — Native Rudy one-token full-depth mmBERT forward and eleven heads
 
-**Date:** 2026-11-03 (Asia/Jakarta). **Project:** `G:\project\rudy-lang`, existing `master`.  
+**Date:** 2026-11-03 (Asia/Jakarta). **Project:** `<REPO>`, existing `master`.  
 **Status:** **Technical PARTIAL PASS: 22/22 layers + 11/11 original Q15 heads for ONE TOKEN ONLY.** Multi-token attention, actual RoPE/mask, full native training, GPU and human-gold validation remain **NOT COMPLETE / NO-GO**.
 
 ## What was actually executed

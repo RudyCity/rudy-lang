@@ -1,6 +1,6 @@
 {
   "reference": "Python NumPy + gguf.quants independent from Rudy",
-  "model": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "model": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "model_size_bytes": 1099627808,
   "block": 2,
   "token_id": 0,

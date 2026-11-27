@@ -2,7 +2,7 @@
 
 Date: 2026-10-31 (Asia/Jakarta)
 Status: **APPROVED FOR IMPLEMENTATION; PRODUCTION NO-GO until gates below pass**
-Workspace: `G:\project\rudy-lang`
+Workspace: `<REPO>`
 Branch: `master`
 Starting HEAD: `a89f258` — `fix(native-ai): harden BitNet R4 lifecycle ownership and KV cache release gates`
 Scope: Native BitNet C11 lifecycle, KV object ownership and teardown. **No R5 generation or R6 AVX2 implementation.**
@@ -75,7 +75,7 @@ A change may be committed as `fix(native-ai): harden BitNet R4.2 teardown and mo
 
 ## 5. Strict repository constraints for delegation
 
-1. Work in `G:\project\rudy-lang` on `master`, starting `a89f258`. **DO NOT CREATE WORKTREE OR BRANCH.** Do not touch the existing detached `.kilo/worktrees/spangle-hoverfly`.
+1. Work in `<REPO>` on `master`, starting `a89f258`. **DO NOT CREATE WORKTREE OR BRANCH.** Do not touch the existing detached `.kilo/worktrees/spangle-hoverfly`.
 2. Never run broad `git reset`, `git clean`, `git stash`, `checkout` or restore operations that discard dirty state.
 3. **Preserve** unrelated existing `M src/stdlib/builtin_stdlib_io.c` and every existing untracked audit/plan file. Do not stage any such file.
 4. Scope code edits to `include/rudy/ai/native/bitnet.h`, `src/ai/native/bitnet.c`, `tests/test_suite_native_inference.c`, plus directly necessary native files only with documented justification; use the new R4.2 report and independent report names above.

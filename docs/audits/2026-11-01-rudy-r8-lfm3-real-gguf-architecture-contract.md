@@ -2,17 +2,17 @@
 
 Date: 2026-11-01 (Asia/Jakarta)
 Scope: Independent read-only byte inspection of existing Cika model assets after BitNet native R5 regression passed. **No LFM3 native execution is claimed.**
-Runtime repo: `G:\project\rudy-lang` (master)
-Asset repo: `G:\project\cika`.
+Runtime repo: `<REPO>` (master)
+Asset repo: `<MODELS>`.
 
 ## Exact source artifacts (not copied)
-Primary: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`
+Primary: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`
 - Size: **1,099,627,808 bytes**
 - SHA-256: `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`
 - Parsed with local Python `gguf.GGUFReader`: **287 tensors, 48 metadata fields**
 - Mixed tensor quantization types: 136 Q4_K (12), 18 Q6_K (14), 133 F32 (0).
 
-Secondary candidate: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-QAD-Q4_0.gguf`
+Secondary candidate: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-QAD-Q4_0.gguf`
 - Size: **1,049,615,680 bytes**
 - SHA-256: `43A7D09A0E9CBA91B63EB7052488B9564569BDDFD65754D2E426465E572A7452`
 - Secondary candidate NOT YET validated for detailed topology or output parity.

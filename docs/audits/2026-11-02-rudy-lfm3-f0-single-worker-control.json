@@ -1,8 +1,8 @@
 {
   "experiment": "F0 first-party native phase instrumentation",
   "revision": "440494734cc679321c4c18cf477f46f7a8dc3405",
-  "executable": "G:\\project\\rudy-lang\\build\\lfm3_f0_profile\\Release\\rudy_test.exe",
-  "model_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "executable": "<REPO>\\build\\lfm3_f0_profile\\Release\\rudy_test.exe",
+  "model_path": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "model_bytes": 1099627808,
   "expected_sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
   "verified_sha256": null,

@@ -1,7 +1,7 @@
 # Rudy Lang CPython 3.15.2 — M12 Expanded Native Certification (2026-11-02)
 
 ## Scope and current revision
-- Workspace `G:\project\rudy-lang`, branch `master`.
+- Workspace `<REPO>`, branch `master`.
 - M10 / M11 / M12 scoped changes committed: `157d525`, `8bce8aa`, `e70bf7f`.
 - Test evidence is generated from native `build/Release/rudy.exe` against a pinned official CPython 3.15.2 binary. No Python execution bridge was accepted as a passing result.
 

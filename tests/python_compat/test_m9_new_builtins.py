@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess, sys, unittest
 RUDY=Path(__file__).resolve().parents[2]/"build"/"Release"/"rudy.exe"
 # These features are new in CPython 3.15; the host Python may be 3.11.
-ORACLE=Path(r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe")
+ORACLE=Path(r"")
 class Py315Objects(unittest.TestCase):
  def test_features(self):
   if not ORACLE.is_file():

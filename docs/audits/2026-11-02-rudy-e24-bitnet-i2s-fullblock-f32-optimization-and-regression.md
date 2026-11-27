@@ -1,7 +1,7 @@
 # Rudy Lang E24 — BitNet R5 I2_S Full-Block F32 Matvec Optimization & Verification
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`; branch `master`. Current HEAD observed: `898c662`.
+Workspace: `<REPO>`; branch `master`. Current HEAD observed: `898c662`.
 Scope: First-party Rudy C runtime/compiler, **not** Smart Seller, SaaS, gateway, or deployment. No new worktree, reset, stash, commit, or push.
 
 ## Root-cause investigation

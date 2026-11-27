@@ -1,7 +1,7 @@
 {
   "reference": "Independent Python NumPy + GGUF quantization, single token",
   "token_id": 0,
-  "model_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "model_path": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "source_size": 1099627808,
   "model_layer_count": 24,
   "layers": [

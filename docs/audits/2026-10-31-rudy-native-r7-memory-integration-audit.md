@@ -1,7 +1,7 @@
 # Rudy Native Inference Runtime — Phase R7 Tiered Memory & Scheduler Integration Audit
 
 Date: 2026-10-31  
-Workspace: `G:\project\rudy-lang`  
+Workspace: `<REPO>`  
 Branch: `master`  
 Commit HEAD: `06f086ded55a7b3e9f0e00eb71e55ecd1d71f804`  
 Parent Plan: [`docs/plans/2026-10-30-rudy-native-inference-runtime-master-plan.md`](file:///G:/project/rudy-lang/docs/plans/2026-10-30-rudy-native-inference-runtime-master-plan.md)  

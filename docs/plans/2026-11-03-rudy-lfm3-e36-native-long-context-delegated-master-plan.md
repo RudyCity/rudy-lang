@@ -1,7 +1,7 @@
 # Rudy Lang E36 — Native LFM3 long-context model benchmark and production-memory readiness
 
 Date: 2026-11-03
-Project: `G:\project\rudy-lang`, branch `master`
+Project: `<REPO>`, branch `master`
 Owner: delegated AGY coding agent via SuperAgent CLI Bridge
 Status: DELEGATION REQUESTED — evidence pending
 

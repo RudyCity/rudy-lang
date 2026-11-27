@@ -1,11 +1,11 @@
 # Rudy Lang R8-C — Native LFM3-1.7B Tokenizer Verification
 
 Date: 2026-11-01 (Asia/Jakarta)
-Workspace: G:\project\rudy-lang, branch master, in place. Target: native C11 LFM3 tokenizer with GGUF, no llama.dll / llama.cpp production dependency.
+Workspace: <REPO>, branch master, in place. Target: native C11 LFM3 tokenizer with GGUF, no llama.dll / llama.cpp production dependency.
 Status: **Scoped functional pass; wider production security certification pending.**
 
 ## Model evidence
-Canonical read-only GGUF: G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf; size 1,099,627,808 bytes; SHA-256 previously verified 3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4.
+Canonical read-only GGUF: <MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf; size 1,099,627,808 bytes; SHA-256 previously verified 3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4.
 Tokenizer GGUF: gpt2 ByteLevel BPE; pre-tokenizer `lfm2`; vocab 128000, merges 293320, BOS 124894, EOS 124900, PAD 124893, add_bos=false, add_eos=false; special token table (140).
 
 ## Scope of implementation

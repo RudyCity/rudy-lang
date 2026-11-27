@@ -20,7 +20,7 @@
     {
       "suite": "testNativeLFM3ChatSuite",
       "workers": 4,
-      "executable": "G:\\project\\rudy-lang\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
+      "executable": "<REPO>\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
       "tokens": 8,
       "exit_code": 0,
       "wall_seconds": 35.437,
@@ -39,7 +39,7 @@
     {
       "suite": "testNativeLFM3ChatSuite",
       "workers": 4,
-      "executable": "G:\\project\\rudy-lang\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
+      "executable": "<REPO>\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
       "tokens": 8,
       "exit_code": 0,
       "wall_seconds": 23.375,
@@ -58,7 +58,7 @@
     {
       "suite": "testNativeLFM3ChatSuite",
       "workers": 4,
-      "executable": "G:\\project\\rudy-lang\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
+      "executable": "<REPO>\\build\\lfm3_r8e6_isolated\\Release\\rudy_test.exe",
       "tokens": 8,
       "exit_code": 0,
       "wall_seconds": 41.5,

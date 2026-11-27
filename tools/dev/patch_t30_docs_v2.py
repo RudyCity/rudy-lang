@@ -4,7 +4,7 @@ KNOWN-ISSUES.md was already patched successfully by patch_t30_docs.py.
 """
 import sys
 
-REPO = "G:/project/rudy-lang" if sys.platform == "win32" else "/mnt/g/project/rudy-lang"
+REPO = "."
 import os
 os.chdir(REPO)
 

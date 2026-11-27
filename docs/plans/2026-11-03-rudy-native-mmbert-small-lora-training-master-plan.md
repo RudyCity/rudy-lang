@@ -1,9 +1,9 @@
 # Rudy Lang — Native mmBERT-small LoRA Training Master Plan (Senopati RGS Q15)
 
 > **Tanggal:** 2026-11-03 (Asia/Jakarta)  
-> **Workspace:** `G:\project\rudy-lang` · branch `master` · HEAD saat audit `1355a668cbea55a40d5810693d0d6112c166788b`  
+> **Workspace:** `<REPO>` · branch `master` · HEAD saat audit `1355a668cbea55a40d5810693d0d6112c166788b`  
 > **Status:** **PLAN / NOT IMPLEMENTED / RELEASE NO-GO** — penelitian dan implementasi penuh native mmBERT LoRA **belum** dibuktikan  
-> **Use case pertama:** Senopati RGS **Q15**, di `G:\project\cika\apps\smartseller_senopati_rgs_rlcd`  
+> **Use case pertama:** Senopati RGS **Q15**, di `<MODELS>\apps\smartseller_senopati_rgs_rlcd`  
 > **Scope:** **Rudy-native model loading, encoder forward, automatic differentiation, LoRA training, optimizer, checkpoint export, benchmark.** BUKAN router, scanner, Q16, Smart Seller production, atau optimasi LFM3 R8-E31–E38.
 >
 > **Git hygiene:** gunakan worktree/branch aktif; jangan membuat worktree baru, reset, stash, menghapus file, merapikan pekerjaan orang lain, atau memasukkan artefak model besar ke Git. Ada perubahan lain di repo saat audit; stage/commit hanya file yang menjadi scope eksplisit.
@@ -37,7 +37,7 @@ Rudy **sudah** memiliki sejumlah blok bangunan autograd/LoRA, maka implementasi 
 ### Model & bobot
 
 - Model resmi `jhu-clsp/mmBERT-small`: **22 layer, hidden=384, 6 attention heads, intermediate=1152, vocab=256000, tokenizer Gemma 2, hingga 8192 token sesuai model config**.
-- Q15 original v5 freeze: `G:\project\cika\apps\smartseller_senopati_rgs_rlcd\build\q15a-mmbert-headonly-reflex-guardian-v5\model.safetensors` SHA256 `cff7069f6308a4de749347e20d29f6f570d90387753bd69853269662b4295fb6`; ONNX v5 SHA256 `0ae7c15253c5ac8c12aeb43fe5f64ddce3d3dba10fb72255502ecb69b`.
+- Q15 original v5 freeze: `<MODELS>\apps\smartseller_senopati_rgs_rlcd\build\q15a-mmbert-headonly-reflex-guardian-v5\model.safetensors` SHA256 `cff7069f6308a4de749347e20d29f6f570d90387753bd69853269662b4295fb6`; ONNX v5 SHA256 `0ae7c15253c5ac8c12aeb43fe5f64ddce3d3dba10fb72255502ecb69b`.
 - Best previously compared **research** checkpoint Q15-U: SunGuard adapter 77,587 parameters, SHA256 `b3acc7921665b63cb3e2c1037c37ece4e5ebdbd81731bf16aebcd9b3e404588a`; **bukan** certified production model.
 - Q15-AA architecture probe PyTorch+PEFT (baseline oracle only): final **4 layer [18,19,20,21]**, target 8 projections `attn.Wqkv` dan `attn.Wo`; **r=8, alpha=16, 73.728 parameter encoder LoRA**, GPU RTX 3070 Ti Laptop 8 GiB; forward/backward probe berhasil, **belum full LoRA training**. Log probe mencatat peak CUDA allocated ~584,582,656 bytes untuk *batch dua smoke*; **bukan** puncak end-to-end.
 - Model Q15 memiliki **11 heads**: 5 Reflex + 3 Guardian + 3 SunGuard. Pada MVP, 8 head Reflex/Guardian harus **bitwise unchanged**. SunGuard U residual adapter boleh **frozen pada train stage pertama** agar efek LoRA encoder terisolasi; joint LoRA+SunGuard fine-tuning baru di milestone terpisah.

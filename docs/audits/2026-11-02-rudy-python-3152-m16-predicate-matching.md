@@ -1,6 +1,6 @@
 # Rudy Lang CPython 3.15.2 — M16 Callable ExceptionGroup Selectors (2026-11-02)
 
-- Workspace `G:\project\rudy-lang`, branch `master`; direct in-place changes only, no AGY/Claude/worktree, no push.
+- Workspace `<REPO>`, branch `master`; direct in-place changes only, no AGY/Claude/worktree, no push.
 - Added native recursive predicate matching for `ExceptionGroup.subgroup(predicate)` and `ExceptionGroup.split(predicate)`, preserving nested subgroups, identity of direct group matches and class/tuple selectors already available in M15.
 - Predicate callables are invoked natively through Rudy's VM and exceptions from callbacks propagate; type/value return is evaluated by native truthiness.
 - **348/348** CPython 3.15.2 differential PASS, no fail/skipped/bridged/timeout.

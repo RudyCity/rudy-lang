@@ -1,6 +1,6 @@
 # Rudy Lang R8-E1 — Full-Vocabulary Greedy Top-1 GGUF Verification
 
-Date: 2026-11-02 (Asia/Jakarta). Project: G:\project\rudy-lang, master.
+Date: 2026-11-02 (Asia/Jakarta). Project: <REPO>, master.
 
 ## Result
 

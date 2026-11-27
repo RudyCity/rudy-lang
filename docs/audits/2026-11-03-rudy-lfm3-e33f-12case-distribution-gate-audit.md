@@ -1,7 +1,7 @@
 # Rudy Lang R8-E33-F — 12-Case Distribution Gate
 
 **Date:** 2026-11-03
-**Workspace:** `G:\project\rudy-lang`
+**Workspace:** `<REPO>`
 **Status:** **E33-F FAIL / production NO-GO**
 
 ## Gate declared before native results

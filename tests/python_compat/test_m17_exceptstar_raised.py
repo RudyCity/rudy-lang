@@ -3,7 +3,7 @@ from pathlib import Path
 import os,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[2]
 RUDY=ROOT/"build"/"Release"/"rudy.exe"
-ORACLE=Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe"))
+ORACLE=Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r""))
 CASES=[
 ("continue_after_throw","try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError as e:\n  print('value')\n  raise RuntimeError('r')\n except* TypeError as e:\n  print('type')\nexcept BaseException as e:\n print('outer',type(e).__name__)"),
 ("two_handlers_raise","try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError:\n  raise LookupError('l')\n except* TypeError:\n  raise RuntimeError('r')\nexcept BaseException as e:\n print(type(e).__name__,len(e.exceptions),type(e.exceptions[0]).__name__,type(e.exceptions[1]).__name__)"),

@@ -1,7 +1,7 @@
 # Rudy mmBERT RML15 — Experimental CUDA FP32 LoRA bridge and quality gates
 
 **Date:** 2026-11-03 (Asia/Jakarta)
-**Repository:** `G:\project\rudy-lang`, branch `master`; starting HEAD `c1bf019`.
+**Repository:** `<REPO>`, branch `master`; starting HEAD `c1bf019`.
 **Disposition:** **RUDY TECHNICAL NO-GO; SENOPATI Q15 MODEL NO-GO**.
 No worktrees created; do not reset/stash/stage/commit unrelated dirty work. Cika's frozen model and tokenizer are read-only. Results are local development measurements, not a clean-tree release certificate.
 

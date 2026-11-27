@@ -4,7 +4,7 @@ Records both matching behavior and known gaps without hiding failures.
 from pathlib import Path
 import os,subprocess,json
 ROOT=Path(__file__).resolve().parents[2]
-CP=Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe"))
+CP=Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r""))
 RD=ROOT/"build"/"Release"/"rudy.exe"
 cases={
 "except_star_raise_continues":"try:\n try:\n  raise ExceptionGroup('x',[ValueError('v'),TypeError('t')])\n except* ValueError as e:\n  print('value')\n  raise RuntimeError('r')\n except* TypeError as e:\n  print('type')\nexcept BaseException as e:\n print('outer',type(e).__name__)",

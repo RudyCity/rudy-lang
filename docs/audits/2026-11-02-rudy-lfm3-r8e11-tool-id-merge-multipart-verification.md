@@ -1,7 +1,7 @@
 # Rudy Lang — R8-E11 Official LFM3 Tool-Result Merge and Multipart Verification
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang` (branch `master`, no worktree)
+Workspace: `<REPO>` (branch `master`, no worktree)
 
 **Verdict:** Native typed tool-result merge and text/JSON/reference multipart prompt formatting **PASS** against pinned official LiquidAI Jinja + tokenizer references. Not production release certification.
 

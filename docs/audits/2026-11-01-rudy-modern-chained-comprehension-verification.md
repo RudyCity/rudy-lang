@@ -1,7 +1,7 @@
 # Rudy Lang — Modern Chained Comprehension Expressions (Implementation & Verification)
 
 Date: 2026-11-01 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`, branch `master`
+Workspace: `<REPO>`, branch `master`
 Starting commit: `6d82132`
 Implementer: ChatGPT directly via `@s009`; no delegated agent or new worktree.
 

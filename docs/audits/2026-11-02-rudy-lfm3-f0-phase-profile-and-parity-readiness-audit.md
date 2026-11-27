@@ -1,7 +1,7 @@
 # Rudy Lang — F0 Native LFM3 Phase Profile & F1 Readiness Audit
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`, branch `master`.
+Workspace: `<REPO>`, branch `master`.
 Verdict: **F0 instrumented and exploratory single-run benchmark PASS. Repeated-p95, official PyTorch multi-token parity, live Instabox 4-vCPU, CUDA/tiered production approval remain NO-GO.**
 
 ## Scope and source of truth
@@ -52,7 +52,7 @@ Private committed bytes are not total model memory: the OS maps the 1.1-GB GGUF.
 
 ## F1 independent official reference checkpoint status
 
-The local official Hugging Face cache at `C:\Users\USER\.cache\huggingface\hub\models--LiquidAI--LFM3-1.7B\snapshots\ac2586a34f1a1c03329dbdcdefabd8b6478ddaa7` has the modeling/configuration Python source, chat template and `tokenizer.json` (approximately 17 MiB), **but no official checkpoint weight file** was visible in that snapshot. This is sufficient to inspect reference architecture and verify tokenizer ID vectors, not to execute official PyTorch BF16 model forward. Do not claim official PyTorch 8/32-token logits parity until the checkpoint and exact revision are available, tested, and independently compared. Concurrent GGUF+NumPy three-token verification is helpful but is **not** an official-model replacement.
+The local official Hugging Face cache at `<HOME>\.cache\huggingface\hub\models--LiquidAI--LFM3-1.7B\snapshots\ac2586a34f1a1c03329dbdcdefabd8b6478ddaa7` has the modeling/configuration Python source, chat template and `tokenizer.json` (approximately 17 MiB), **but no official checkpoint weight file** was visible in that snapshot. This is sufficient to inspect reference architecture and verify tokenizer ID vectors, not to execute official PyTorch BF16 model forward. Do not claim official PyTorch 8/32-token logits parity until the checkpoint and exact revision are available, tested, and independently compared. Concurrent GGUF+NumPy three-token verification is helpful but is **not** an official-model replacement.
 
 
 ## Exploratory CPU worker sweep — 12-token prefill, 1 output

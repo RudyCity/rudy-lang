@@ -4,7 +4,7 @@
 import io
 import sys
 
-ROOT = r"G:\project\rudy-lang"
+ROOT = "."
 fails = []
 
 

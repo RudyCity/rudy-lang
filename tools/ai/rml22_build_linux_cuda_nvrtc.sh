@@ -2,7 +2,7 @@
 # RML22 experimental WSL Linux NVRTC/CUDA FP32 host build, no sudo/system install.
 # Requires Linux NVIDIA GPU driver through WSL /usr/lib/wsl/lib/libcuda.so.
 set -euo pipefail
-ROOT=/mnt/g/project/rudy-lang
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WHEELS="$ROOT/build/rml21-parity/linux-cuda-wheels"
 DEVICE_SOURCE="$WHEELS/rudy_mmbert_sdpa_device_nvrtc_v4.cu"
 STAGE=/tmp/rudy-rml22-cuda

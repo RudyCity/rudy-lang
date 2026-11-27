@@ -1,7 +1,7 @@
 # Rudy Lang RML17 — 256-token numerical diagnosis and CUDA failure atomicity
 
 Date: 2026-11-03 (Asia/Jakarta)
-Workspace: G:\project\rudy-lang; master; HEAD observed 8d07dac (other concurrent work advanced from c1bf019).
+Workspace: <REPO>; master; HEAD observed 8d07dac (other concurrent work advanced from c1bf019).
 Disposition: **Rudy technical production NO-GO; Q15 model NO-GO.**
 No worktree, reset, stash, broad stage, commit, or push. Original pinned Cika model/tokenizer unchanged. Main mmBERT encoder forward.rs was not modified in this iteration.
 

@@ -3,7 +3,7 @@
 **Date:** 2026-11-01  
 **Milestone:** Phase R8-B (First Code Milestone for Native LFM3-1.7B Model Support)  
 **Target Architecture:** Canonical Liquid Foundation Model 3 (LFM3-1.7B) in Native GGUF Format  
-**Primary Artifact:** `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`  
+**Primary Artifact:** `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`  
 **Artifact SHA-256:** `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`  
 **Binary Size:** 1,099,627,808 bytes (1.02 GiB)  
 **Status:** **100% VERIFIED & PASSED** (All 4 suite tests green; fail-closed admissions validated)
@@ -145,12 +145,12 @@ cmake --build build --config Release --target rudy_test
 **Output Summary:**
 ```
 MSBuild version 17.14.60+43b635718 for .NET Framework
-  quickjs.vcxproj -> G:\project\rudy-lang\build\Release\quickjs.lib
+  quickjs.vcxproj -> <REPO>\build\Release\quickjs.lib
   lfm3.c
   test_suite_native_lfm3.c
   Generating code
   Finished generating code
-  rudy_test.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test.exe
+  rudy_test.vcxproj -> <REPO>\build\Release\rudy_test.exe
 ```
 
 ### 4.2 Test Suite Execution

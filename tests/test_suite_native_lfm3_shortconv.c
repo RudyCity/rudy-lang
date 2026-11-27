@@ -26,11 +26,8 @@ static const char* get_real_lfm3_gguf_path(void) {
     if (env_path && env_path[0]) {
         return env_path;
     }
-#ifdef _WIN32
-    return "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
-#else
-    return "/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
-#endif
+    return "models/LFM3-1.7B-Q4_K_M.gguf";
+
 }
 
 static bool is_real_lfm3_fixture_required(void) {

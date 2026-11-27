@@ -1,6 +1,6 @@
 {
   "reference": "Independent gguf.quants + numpy float64 accumulation -> F32 over 128000 tied GGUF embedding rows",
-  "model_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "model_path": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "model_size_bytes": 1099627808,
   "source_final_norm_sha256": "501dece3fa33e422828aead0a7ce63a33b7717d637e364e4c5609a2224e6fc74",
   "vocab_size": 128000,

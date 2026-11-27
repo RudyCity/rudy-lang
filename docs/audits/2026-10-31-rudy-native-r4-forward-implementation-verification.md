@@ -1,7 +1,7 @@
 # Rudy Native Inference Runtime — Phase R4 BitNet Forward Implementation & Verification Report
 
 Date: 2026-10-31  
-Workspace: `G:\project\rudy-lang`  
+Workspace: `<REPO>`  
 Branch: `master`  
 Baseline Commit: `29908e8 fix(ai): harden BitNet R3 NeoX RoPE, I2_S scale and scalar safety`  
 Contract Specification: `docs/audits/2026-10-31-rudy-native-r4-bitnet-forward-contract.md`  

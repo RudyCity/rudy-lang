@@ -2,11 +2,11 @@
 
 - **Date**: 2026-11-01 Asia/Jakarta
 - **Host / OS**: Windows x64 (MSVC 19.44 / Release Build)
-- **Target Repository**: `G:\project\rudy-lang`
+- **Target Repository**: `<REPO>`
 - **Target Branch**: `master` (in-place single-writer workspace; no worktree, no branch, no stash/reset/clean, no push)
 - **Preserved Files**: Unrelated dirty `src/stdlib/builtin_stdlib_io.c`, all plans, audits, and concurrent CPython-compat commits preserved intact.
 - **Audited Scope**: Remediation of findings `P0-C1` and `P1-C2` from `docs/audits/2026-11-01-rudy-r8b-second-independent-post-remediation-reaudit.md`.
-- **Real Model Fixture**: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (exact physical size: 1,099,627,808 bytes; SHA-256 verified).
+- **Real Model Fixture**: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (exact physical size: 1,099,627,808 bytes; SHA-256 verified).
 
 ---
 
@@ -36,7 +36,7 @@ In response to the second independent post-remediation audit (`docs/audits/2026-
 
 ## 2. Real Cika GGUF Ground Truth Provenance
 
-Verified directly from `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`:
+Verified directly from `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`:
 
 | Field Key | GGUF Type | Element Type | Verified Value & Provenance |
 |---|---|---|---|
@@ -167,12 +167,12 @@ Documented the truthful C API lifecycle contract:
 - **Build Diagnostic**:
   ```
   MSBuild version 17.14.60+43b635718 for .NET Framework
-    quickjs.vcxproj -> G:\project\rudy-lang\build\Release\quickjs.lib
+    quickjs.vcxproj -> <REPO>\build\Release\quickjs.lib
     lfm3.c
     test_suite_native_lfm3.c
     Generating code
     Finished generating code
-    rudy_test.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test.exe
+    rudy_test.vcxproj -> <REPO>\build\Release\rudy_test.exe
   ```
 
 ### 4.2. Targeted LFM3 Test Suite (with Real GGUF Fixture)
@@ -198,7 +198,7 @@ Documented the truthful C API lifecycle contract:
   [RUN ] test_lfm3_lifecycle_and_reload
   [PASS] test_lfm3_lifecycle_and_reload (P0-C1 0xA5-stack init, checked reload, explicit free, no leaks)
   [RUN ] test_lfm3_real_model_admission
-    Loading & validating real LFM3-1.7B-Q4_K_M descriptor from disk (G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf)...
+    Loading & validating real LFM3-1.7B-Q4_K_M descriptor from disk (<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf)...
   LFM3 Architecture Descriptor Diagnostics:
     Model Architecture    : lfm3
     Model Name            : LFM3 1.7B

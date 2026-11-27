@@ -1,6 +1,6 @@
 # Rudy Lang R8-D3 — Full 24-Layer Native LFM3 Forward Verification
 
-Date: 2026-11-02 (Asia/Jakarta). Workspace: G:\project\rudy-lang, branch master.
+Date: 2026-11-02 (Asia/Jakarta). Workspace: <REPO>, branch master.
 Gate: **PASS — one-token 24-layer real GGUF native forward and independent NumPy numerical parity.**
 Production/generation release gate: **NO-GO** until multi-token logits, sampling and stress testing.
 

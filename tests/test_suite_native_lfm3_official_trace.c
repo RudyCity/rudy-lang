@@ -37,11 +37,8 @@ void testNativeLFM3OfficialTraceSuite(void) {
     const char* model_path=getenv("RUDY_LFM3_GGUF_PATH");
     if (!model_path || !model_path[0]) model_path=getenv("LFM3_GGUF_PATH");
     if (!model_path || !model_path[0]) {
-#ifdef _WIN32
-        model_path="G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf";
-#else
-        model_path="/mnt/g/project/cika/build/lfm3_rudy/LFM3-1.7B-Q4_K_M.gguf";
-#endif
+        model_path="models/LFM3-1.7B-Q4_K_M.gguf";
+
     }
     const char* output=getenv("RUDY_LFM3_OFFICIAL_TRACE_FILE");
     if (!output || !output[0])

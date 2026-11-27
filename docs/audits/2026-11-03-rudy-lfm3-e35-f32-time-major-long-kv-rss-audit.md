@@ -1,7 +1,7 @@
 # Rudy Lang E35 — Native LFM3 long-history F32 attention time-major and 256K KV physical-memory audit
 
 **Date:** 2026-11-03, Asia/Jakarta.
-**Workspace:** `G:\project\rudy-lang`, branch `master`, starting HEAD `05e397a`.
+**Workspace:** `<REPO>`, branch `master`, starting HEAD `05e397a`.
 **Scope:** First-party native Rudy LFM3 CPU attention, long-history performance, memory accounting and failure atomicity. No model training, Smart Seller, or other applications. **No commit/push/worktree/reset/stash** performed. Existing concurrent uncommitted changes in `lfm3_attention.c` and other files preserved.
 
 ## E35 implementation and guardrails

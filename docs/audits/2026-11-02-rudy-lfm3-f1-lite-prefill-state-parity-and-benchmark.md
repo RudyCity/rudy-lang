@@ -1,7 +1,7 @@
 # Rudy Lang — F1-Lite Causal Prefill Optimization and Regression Audit
 
 **Date:** 2026-11-02 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang`, branch `master`
+**Workspace:** `<REPO>`, branch `master`
 **Verdict:** **PASS: native causal state/output and failure rollback; performance impact NOT CERTIFIED.** Production remains NO-GO; this is not true layer-wise batched prefill.
 
 ## Scope and cause

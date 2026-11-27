@@ -22,8 +22,7 @@ import sys
 from collections import defaultdict
 
 ROOT = (sys.argv[1] if (__name__ == "__main__" and len(sys.argv) > 1)
-        else (r"G:\project\rudy-lang" if os.name == "nt"
-              else "/mnt/g/project/rudy-lang"))
+        else ".")
 
 # Allocating constructor calls (heap objects). Superset is fine: it only
 # makes the report more conservative. kStr/keyStr are #define aliases for

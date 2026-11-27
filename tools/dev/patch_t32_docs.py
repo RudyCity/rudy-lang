@@ -4,7 +4,7 @@ GRAND_PLAN Task 32 update."""
 import io
 import sys
 
-ROOT = r"G:\project\rudy-lang"
+ROOT = "."
 fails = []
 
 

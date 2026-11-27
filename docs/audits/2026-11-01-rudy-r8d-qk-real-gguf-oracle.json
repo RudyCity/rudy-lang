@@ -1,6 +1,6 @@
 {
   "reference_engine": "Python gguf.quants.dequantize",
-  "gguf_path": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "gguf_path": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "gguf_size_bytes": 1099627808,
   "gguf_model_sha256_previous_certification": "3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4",
   "precision": "reference result float32 little-endian; compare native dequant values with explicit float tolerance",

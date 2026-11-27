@@ -17,7 +17,7 @@
       ],
       "count": 222,
       "seconds": 52.453,
-      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e27-budget4-suites-1-222.log",
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e27-budget4-suites-1-222.log",
       "log_sha256": "40a8b747f18589c4f91d048af2489f5d1a9ea77e11bd31de3e02349872e69f4a",
       "raw_runner_footer_verified": true
     },
@@ -28,7 +28,7 @@
       ],
       "count": 1,
       "seconds": 395.109,
-      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e27-budget4-suite-223-full.log",
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e27-budget4-suite-223-full.log",
       "log_sha256": "c781de0e6cc51d104e07fb2bfc33498dcf2b1d52424c62583d04fec29c20e8b6",
       "raw_runner_footer_verified": true
     },
@@ -39,7 +39,7 @@
       ],
       "count": 9,
       "seconds": 218.281,
-      "log": "G:\\project\\rudy-lang\\docs\\audits\\2026-11-02-rudy-e27-budget4-suites-224-232.log",
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e27-budget4-suites-224-232.log",
       "log_sha256": "8297f12c4dfeec0b4124038c702e5f400511388518bc1114fc316ade34b050a0",
       "raw_runner_footer_verified": true
     }

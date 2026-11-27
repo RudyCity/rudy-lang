@@ -1,7 +1,7 @@
 # Rudy Lang R8-D2B — Real GGUF LFM3 Global + SWA Attention Parity
 
 Date: 2026-11-02 (Asia/Jakarta)
-Project: `G:\project\rudy-lang`, branch `master`; in-place scoped native changes, no worktree created, no push.
+Project: `<REPO>`, branch `master`; in-place scoped native changes, no worktree created, no push.
 
 ## Decision
 
@@ -9,7 +9,7 @@ Project: `G:\project\rudy-lang`, branch `master`; in-place scoped native changes
 
 ## Model and mathematical contract
 
-Read-only model: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (1,099,627,808 bytes; 287 tensors; previously certified SHA-256 `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`).
+Read-only model: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` (1,099,627,808 bytes; 287 tensors; previously certified SHA-256 `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`).
 
 LFM3 attention block:
 1. Pre-attention RMSNorm with actual `blk.N.attn_norm.weight`.

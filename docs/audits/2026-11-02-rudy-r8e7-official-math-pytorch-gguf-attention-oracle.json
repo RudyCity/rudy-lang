@@ -1,6 +1,6 @@
 {
   "scope": "official-source math in standalone PyTorch with original GGUF weights; NOT official BF16 PyTorch checkpoint",
-  "source_model": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "source_model": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "torch_version": "2.5.1+cu121",
   "comparison": "Existing independent GGUF/NumPy real isolated attention layer2/global and layer4/SWA",
   "records": [

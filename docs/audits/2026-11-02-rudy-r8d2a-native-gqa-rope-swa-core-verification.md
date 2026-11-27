@@ -1,7 +1,7 @@
 # Rudy Lang R8-D2A — Native GQA, RoPE, and Bounded SWA Core Verification
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`, branch `master`, in-place; **no new worktree, reset, stash, clean or push**.
+Workspace: `<REPO>`, branch `master`, in-place; **no new worktree, reset, stash, clean or push**.
 
 ## Decision
 

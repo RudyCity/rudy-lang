@@ -1,12 +1,12 @@
 # Rudy Lang LFM3 R8-D — First-Party Native Forward Operator Implementation Plan
 
 **Date:** 2026-11-01 (Asia/Jakarta)
-**Workspace:** `G:\project\rudy-lang` on `master`; **in-place only, no worktree, no reset/stash/clean, no push without request**.
+**Workspace:** `<REPO>` on `master`; **in-place only, no worktree, no reset/stash/clean, no push without request**.
 **Dependencies:** R8-B completed and tested; R8-C tokenizer exact 18-vector parity verified with independent cached official HF tokenizer `tokenizer.json` (SHA256 `7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701`); **R8-C tokenizer GGUF parser security audit outstanding until remediation verified**. Do not declare R8-D model forward ready before closing security issues.
 
 ## 1. Measured model truth, not hypothetical LFM topology
 
-Read-only source: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, **1,099,627,808 bytes**, SHA256 `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`.
+Read-only source: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, **1,099,627,808 bytes**, SHA256 `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`.
 - 24 layers, 287 bound tensors: 13 ShortConv at `0,1,3,5,7,9,11,13,15,17,19,21,23`; 11 attention at `2,4,...,22`, 5 SWA at `4,8,12,16,20` with **window 256**; six global at `2,6,10,14,18,22`.
 - Embedding 2048, FFN 7680, attention 16 query heads / 4 KV heads, head_dim=128, ShortConv cache width **7** and in-projection **6144** (3×2048).
 - RoPE global base **1,000,000**, SWA base **10,000**, tensor`rope_freqs.weight` present. Attention has Q/K norm and head-gate, FFN has gate/up/down. Do **not** accidentally substitute BitNet's NeoX RoPE, ReLU-square, I2_S, or 30-layer graph.

@@ -2,7 +2,7 @@
 
 ## Scope
 
-- Direct changes to `G:\project\rudy-lang` branch `master`, no delegation/worktree, no reset, no push.
+- Direct changes to `<REPO>` branch `master`, no delegation/worktree, no reset, no push.
 - The preexisting M13-M16 work and unrelated ongoing LFM3/BitNet changes are preserved.
 
 ## Implementation

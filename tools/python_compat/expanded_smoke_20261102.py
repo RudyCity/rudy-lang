@@ -4,7 +4,7 @@ ROOT=pathlib.Path(__file__).resolve().parents[2]
 cli=argparse.ArgumentParser()
 PINNED_CPYTHON=pathlib.Path(os.environ.get(
     "RUDY_CPYTHON315_ORACLE",
-    r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe"
+    r""
 ))
 cli.add_argument("--cpython",default=str(PINNED_CPYTHON),
                  help="Pinned CPython 3.15.2 executable (required; never silently use host Python)")

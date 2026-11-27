@@ -1,7 +1,7 @@
 # Rudy Lang — LFM3 R8-E9 Multi-Turn, Tool Calling, Long-Context Admission & Extended Generation
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang` — branch `master`
+Workspace: `<REPO>` — branch `master`
 Result: **Text-only native API implementation and scoped test PASS. Full 256K serving, general typed-tool semantics, model-backed tool-use quality, official BF16 parity, and Instabox certification remain NO-GO.**
 
 ## Authoritative upstream contract

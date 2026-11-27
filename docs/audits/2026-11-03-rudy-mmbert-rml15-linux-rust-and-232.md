@@ -1,7 +1,7 @@
 # RML15 Linux Rust + current-source 232-suite verification — partial evidence
 
 Date: 2026-11-03 Asia/Jakarta
-Workspace: `G:\project\rudy-lang`, branch `master`, originally HEAD `c1bf019`, dirty/parallel development.
+Workspace: `<REPO>`, branch `master`, originally HEAD `c1bf019`, dirty/parallel development.
 **Verdict: PARTIAL / full 232 NOT CERTIFIED / Rust native Linux NOT CERTIFIED / Rudy & Q15 release NO-GO**.
 
 ## Linux C source build and suite evidence

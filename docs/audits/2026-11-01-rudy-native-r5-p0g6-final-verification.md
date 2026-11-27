@@ -1,7 +1,7 @@
 # Rudy Native R5 — Independent P0-G6 Remediation Verification
 
 Date: 2026-11-01 (Asia/Jakarta)
-Project: `G:\project\rudy-lang`; branch `master`
+Project: `<REPO>`; branch `master`
 Prior reviewed R5 implementation: `1f8aa61`; Agy remediation: `09d68e1`.
 Independent review: `docs/audits/2026-11-01-rudy-native-r5-second-independent-security-reaudit.md`.
 

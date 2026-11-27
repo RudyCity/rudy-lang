@@ -1,7 +1,7 @@
 # Rudy Lang RML25 — BitNet KV reset concurrency and pinned Git archive verification
 
 **Date:** 2026-11-04 (Asia/Jakarta)
-**Repository:** `G:\project\rudy-lang`
+**Repository:** `<REPO>`
 **Base pushed commit:** `d1c7523fc7a3e789df934d01c72ecf12df1837bc` (`master`)
 **Scope:** Native BitNet and LFM3 core verification, not Smart Seller; no new Git worktree.
 

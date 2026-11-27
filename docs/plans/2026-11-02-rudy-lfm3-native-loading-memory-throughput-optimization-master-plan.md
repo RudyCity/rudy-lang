@@ -1,7 +1,7 @@
 # Rudy Lang — LFM3 Native Loading, Memory & Throughput Optimization Master Plan
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang`
+Workspace: `<REPO>`
 Branch: `master`
 Status: IN PROGRESS — F0 phase instrumentation, isolated build, single-run 1/8-token and 1/2/4/8-worker exploratory benchmarks PASS. Repeated p95 and official PyTorch full-sequence F1 remain PENDING. Production NO-GO.
 Scope: first-party C11/native Rudy inference of LFM3-1.7B Q4_K_M, not the unrelated public Go agent project named "rudy".
@@ -144,7 +144,7 @@ Policy: in-place only; NO NEW WORKTREE, no branch switch, reset, stash, clean, o
 
 ## 0. Baseline and source-of-truth inventory
 
-- Verified model artifact: `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, read-only, 1,099,627,808 bytes, SHA256 `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`.
+- Verified model artifact: `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf`, read-only, 1,099,627,808 bytes, SHA256 `3793E1E6E2266919D6E015287221B41100175A98EDDABA92E111AED3B05C93C4`.
 - Real topology: 24 layers: 13 gated ShortConv, 5 SWA and 6 global GQA attention, 24 FFNs; embedding 2048; 16 Q heads / 4 KV heads; ShortConv width 7; SWA window 256; Q4_K, Q6_K, F32 tensors.
 - Existing native components: `src/ai/native/model.c` (immutable GGUF tensor registry + mapped file), `lfm3.c`, `lfm3_forward.c`, `lfm3_attention*.c`, `lfm3_shortconv.c`, `lfm3_ffn.c`, `lfm3_generate.c`, `lfm3_chat.c`, `lfm3_sampling.c`, `cpu/lfm3_qk*.c`, `cpu/lfm3_matvec.c`.
 - Existing milestone: R8-E5 two-token 24-layer native GGUF/NumPy parity and rollback PASS; NOT official LiquidAI PyTorch full-sequence parity. R8-E4B AVX2 QK PASS; R8-E4C exact FP16 scale conversion PASS. Persisted worker-pool and fused AVX2 unpack/dot experiments were slower and reverted.

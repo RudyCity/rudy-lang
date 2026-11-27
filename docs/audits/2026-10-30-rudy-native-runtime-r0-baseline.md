@@ -1,7 +1,7 @@
 # Rudy Native Inference Runtime — R0 Immutable Baseline Audit
 
 Date: 2026-10-30  
-Workspace: `G:\project\rudy-lang`  
+Workspace: `<REPO>`  
 Branch: `master`  
 Commit HEAD: `93be7d6addf5afdf772a4a9d40dd22738ebeb53d`  
 Parent Plan: `docs/plans/2026-10-30-rudy-native-inference-runtime-master-plan.md`  
@@ -63,12 +63,12 @@ cmake --build build --config Release
 Result:
 ```text
 MSBuild version 17.14.60+43b635718 for .NET Framework
-  quickjs.vcxproj -> G:\project\rudy-lang\build\Release\quickjs.lib
-  rudy.vcxproj -> G:\project\rudy-lang\build\Release\rudy.exe
-  rudy_test.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test.exe
-  rudy_test_socket_win.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test_socket_win.exe
-  rudy_test_threads.vcxproj -> G:\project\rudy-lang\build\Release\rudy_test_threads.exe
-  rudy_version_check.vcxproj -> G:\project\rudy-lang\build\Release\rudy_version_check.exe
+  quickjs.vcxproj -> <REPO>\build\Release\quickjs.lib
+  rudy.vcxproj -> <REPO>\build\Release\rudy.exe
+  rudy_test.vcxproj -> <REPO>\build\Release\rudy_test.exe
+  rudy_test_socket_win.vcxproj -> <REPO>\build\Release\rudy_test_socket_win.exe
+  rudy_test_threads.vcxproj -> <REPO>\build\Release\rudy_test_threads.exe
+  rudy_version_check.vcxproj -> <REPO>\build\Release\rudy_version_check.exe
 Exit Code: 0
 ```
 
@@ -106,7 +106,7 @@ The official Microsoft BitNet b1.58 2B4T I2_S GGUF model was located on disk:
 - **Repository Source**: `microsoft/bitnet-b1.58-2B-4T-gguf`
 - **Revision**: `a1f2f1c765812aa8af3f6eda4a313707064bba15`
 - **Filename**: `ggml-model-i2_s.gguf`
-- **Source Path**: `G:\project\cika\build\bitnet_b158_2b4t\models\ggml-model-i2_s.gguf`
+- **Source Path**: `<MODELS>\build\bitnet_b158_2b4t\models\ggml-model-i2_s.gguf`
 - **Rudy Workspace Link**: `models/ggml-model-i2_s.gguf` (NTFS hard link, 0 extra disk bytes)
 - **File Size**: `1,187,801,280` bytes (exact 1.19 GB)
 - **SHA-256 Digest**:

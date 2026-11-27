@@ -5,7 +5,7 @@ from pathlib import Path
 import os,subprocess,unittest
 ROOT=Path(__file__).resolve().parents[2]
 RUDY=ROOT/"build"/"Release"/"rudy.exe"
-ORACLE=Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r"C:\Users\USER\AppData\Local\Temp\rudy-cpython3152-oracle\embedded\python.exe"))
+ORACLE=Path(os.environ.get("RUDY_CPYTHON315_ORACLE",r""))
 CASES=[
 ("group_ctor","e=ExceptionGroup('x',[ValueError('v')]);print(type(e).__name__,len(e.exceptions),type(e.exceptions).__name__,e.message)"),
 ("group_ctor_tuple","e=ExceptionGroup('x',(ValueError('v'),));print(type(e.exceptions).__name__,len(e.exceptions))"),

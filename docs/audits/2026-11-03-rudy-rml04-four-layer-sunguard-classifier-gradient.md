@@ -1,6 +1,6 @@
 # Rudy RML-04 — Actual last-four-layer Q15 LoRA gradients from SunGuard verdict logits
 
-**Date:** 2026-11-03, Asia/Jakarta. **Workspace:** `G:\project\rudy-lang`, existing `master`.  
+**Date:** 2026-11-03, Asia/Jakarta. **Workspace:** `<REPO>`, existing `master`.  
 **Status:** **Research partial PASS; supervised full Q15 training and production NO-GO.**
 
 ## Summary

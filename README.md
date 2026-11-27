@@ -4,11 +4,20 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![GitHub](https://img.shields.io/badge/source-RudyCity%2Frudy--lang-181717?logo=github)](https://github.com/RudyCity/rudy-lang)
 
-> Created & actively developed by **Rudy Hermawan** ([h[hrudy715@gmail.com](mailto:hrudy715@gmail.com))
+> Created & actively developed by **Rudy Hermawan** ([@RudyCity](https://github.com/RudyCity))
 
 **RudyLang** is a Python-inspired, dynamically typed programming language with a C11-based bytecode compiler and virtual machine. It includes an x86-64 JIT, concurrency primitives, garbage collection, a tensor/autograd stack, and local GGUF model inference through llama.cpp. Platform-specific acceleration and integrations use optional native dependencies; not every feature is available on every OS or backend.
 
 **Project status:** The core compiler/runtime and AI components are under active development. Features such as experimental GPU/CPU token-boundary migration and tiered GGUF loading are documented separately and are **not** certified for 32B–70B inference on low-memory devices. See [Edge AI runtime notes](docs/EDGE_AI_RUNTIME.md), [build instructions](docs/build.md), [support tiers](SUPPORT.md), and [CPython 3.15.2 Compatibility Master Plan & M0 Audit](docs/plans/2026-11-01-rudy-python-3152-full-compatibility-master-plan.md).
+
+## 🧭 About RudyLang
+
+**RudyLang** is an independent, single-binary language *and* AI runtime written in ANSI C11: one executable compiles and runs `.rdy` sources, serves OpenAI-compatible endpoints, and runs quantized GGUF models locally without a Python, Node or JVM runtime underneath.
+
+- **Design goals** — a Python-shaped language surface over a small, auditable C core; performance work with evidence (trace JIT, AVX2 SIMD, generational GC); and AI inference shipped in the same binary as the compiler.
+- **Maturity** — the compiler/VM and the AI stack are actively developed. Capability expectations are published as support tiers in [SUPPORT.md](SUPPORT.md), and features listed in [FEATURES.md](FEATURES.md) are backed by runnable evidence under [`examples/`](examples/) and [`tests/`](tests/).
+- **Security** — [SECURITY.md](SECURITY.md) publishes the disclosure policy, the model-loader threat model and the trusted boundary (running a script *is* code execution; `.rmdl` files are data). Audit remediation evidence lives in [docs/security/](docs/security/).
+- **Governance & license** — Apache-2.0 for Rudy-authored code, maintained by Rudy Hermawan ([@RudyCity](https://github.com/RudyCity)); semantic/syntax/API/format changes go through [rfcs/](rfcs/README.md).
 
 ## ✨ Key Features of Rudy v7.256.1
 
@@ -101,6 +110,8 @@ print("norm :", torch.linalg.norm(A).item())
 | [docs/repository-layout.md](docs/repository-layout.md) | Root directory structure, legacy files and safe artifact cleanup |
 | [docs/showcase.md](docs/showcase.md) | Historical v7.256.1 feature showcase (verbatim) |
 | [SUPPORT.md](SUPPORT.md) | Support tiers T1/T2/T3 — what is covered, and how |
+| [SECURITY.md](SECURITY.md) | Disclosure policy, model-loader threat model, trusted boundary |
+| [docs/security/](docs/security/) | Security audit remediation evidence (Workstream A–D) and C-2 triage ledger |
 | [rfcs/README.md](rfcs/README.md) | RFC process for semantic/syntax/API/format changes |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 | [LICENSE](LICENSE) · [NOTICE](NOTICE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Apache-2.0 terms, copyright and dependency notices |
@@ -173,7 +184,7 @@ respective owners and are used for identification and interoperability purposes 
 
 ## 📜 License & Author
 
-RudyLang is created and maintained by **Rudy Hermawan** ([h[hrudy715@gmail.com](mailto:hrudy715@gmail.com)).
+RudyLang is created and maintained by **Rudy Hermawan** ([@RudyCity](https://github.com/RudyCity)).
 The RudyLang-authored source is distributed under the **Apache License, Version 2.0** ([LICENSE](LICENSE)). Copyright © 2025–2026 Rudy Hermawan. Third-party components remain under their respective licenses. See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Third-party trademarks belong to their respective owners; see the **Credits & Attribution**

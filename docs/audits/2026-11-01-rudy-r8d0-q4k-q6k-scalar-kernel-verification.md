@@ -1,7 +1,7 @@
 # Rudy Lang R8-D0 — First-Party Q4_K / Q6_K Scalar Kernel Verification
 
 Date: 2026-11-01 Asia/Jakarta
-Workspace: `G:\project\rudy-lang`, branch `master`, no worktree created.
+Workspace: `<REPO>`, branch `master`, no worktree created.
 **Verdict: bounded isolated scalar reference kernel PASS; production/integration gate pending.**
 
 ## Implemented
@@ -18,7 +18,7 @@ Dedicated first-party scalar C11 functions:
 - Q4_K blocks: 144 bytes / 256 values; Q6_K: 210 bytes / 256 values. Half-float little-endian decoding is explicit; no production dependency on llama.cpp or Python.
 
 ## Source of independent ground truth
-`tools/ai/lfm3_qk_real_model_oracle.py` extracted five 256-value quant blocks from the original read-only GGUF `G:\project\cika\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` and computed expected exact IEEE 754 F32 bytes via independent installed Python `gguf.quants.dequantize`.
+`tools/ai/lfm3_qk_real_model_oracle.py` extracted five 256-value quant blocks from the original read-only GGUF `<MODELS>\build\lfm3_rudy\LFM3-1.7B-Q4_K_M.gguf` and computed expected exact IEEE 754 F32 bytes via independent installed Python `gguf.quants.dequantize`.
 - Two Q4_K samples: `blk.0.shortconv.in_proj.weight` (blocks 0,4).
 - Three Q6_K samples: `blk.0.ffn_down.weight` block 0, `token_embd.weight` row 0 block 0 and row 1 block 3.
 - Exact packed bytes and F32 reference bits embedded in a tiny generated test fixture; GGUF itself was neither copied, modified nor committed.

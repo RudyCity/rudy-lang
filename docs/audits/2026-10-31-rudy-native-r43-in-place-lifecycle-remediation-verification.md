@@ -1,7 +1,7 @@
 # Rudy Lang R4.3 — Direct In-Place Native Lifecycle Safety Remediation Verification
 
 Date: 2026-10-31 (Asia/Jakarta)
-Project: `G:\project\rudy-lang`
+Project: `<REPO>`
 Branch: `master`
 Starting HEAD: `8df6ed4`
 Implementer: ChatGPT directly via SuperAgent command and scoped file tools; **no delegated agent, no new branch or worktree**

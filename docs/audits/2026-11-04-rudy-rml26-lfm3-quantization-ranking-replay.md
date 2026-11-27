@@ -1,7 +1,7 @@
 # Rudy Lang RML26 — replay enam kegagalan top-1 LFM3 terhadap BF16
 
 **Tanggal:** 2026-11-04 (WIB)
-**Repository:** `G:\project\rudy-lang`, branch `master`
+**Repository:** `<REPO>`, branch `master`
 **Snapshot sumber:** `51858369add30878950a65791c675681779c0bf8`
 **Keputusan:** **NO-GO kualitas model / jangan ubah release gate E33-F.**
 

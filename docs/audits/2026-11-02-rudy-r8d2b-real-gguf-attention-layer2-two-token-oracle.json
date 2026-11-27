@@ -1,6 +1,6 @@
 {
   "reference": "Python gguf.quants + numpy independent causal GQA 16/4, global partial or SWA full RoPE",
-  "gguf_model": "G:\\project\\cika\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
+  "gguf_model": "<MODELS>\\build\\lfm3_rudy\\LFM3-1.7B-Q4_K_M.gguf",
   "layer": 2,
   "token_ids": [
     0,

@@ -1,6 +1,6 @@
 # Rudy Lang R8-E2 — 3-Step Native Autoregressive Token-ID Generation
 
-Date: 2026-11-02 (Asia/Jakarta). Workspace: G:\project\rudy-lang, master.
+Date: 2026-11-02 (Asia/Jakarta). Workspace: <REPO>, master.
 **Scope PASS:** First-party token-ID autoregressive greedy decode for a bounded 3-token functional smoke test. **Production/chat release NO-GO.**
 
 ## Implementation

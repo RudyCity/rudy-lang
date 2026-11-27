@@ -71,16 +71,16 @@
   },
   {
     "case": "unicode_surrogate_escape",
-    "match": false,
+    "match": true,
     "cpython": {
       "exit": 0,
       "stdout": "'\\ud800'\n",
       "stderr": ""
     },
     "rudy": {
-      "exit": 65,
-      "stdout": "",
-      "stderr": "\nError[E0001]: SyntaxError: SyntaxError: Unicode escape is not a valid UTF-8 scalar\n  --> <script>:1:12\n   |\n   1 | print(repr('\\ud800'))\n   |            ^^^^^^^^\n   |\n   = Note: The parser encountered an unexpected token structure.\n   = AI-Remediation: Review token syntax and ensure matching delimiters and Python-style indentation.\n"
+      "exit": 0,
+      "stdout": "'\\ud800'\n",
+      "stderr": ""
     }
   },
   {
@@ -211,16 +211,16 @@
   },
   {
     "case": "exception_group",
-    "match": false,
+    "match": true,
     "cpython": {
       "exit": 0,
       "stdout": "ExceptionGroup\n",
       "stderr": ""
     },
     "rudy": {
-      "exit": 70,
-      "stdout": "",
-      "stderr": "\nUnhandled Exception[E0901]: RuntimeError: x\n  --> <script>:4 (in script)\n   |\n   4 |  print(type(e).__name__)\n   |\n   = Note: Unhandled runtime exception occurred during execution.\n   = AI-Remediation: Catch exception with 'try ... except:' or inspect stack trace lines.\n\nCall Stack Trace (most recent call first):\n  [0] line 4 in <script>\n"
+      "exit": 0,
+      "stdout": "ExceptionGroup\n",
+      "stderr": ""
     }
   }
 ]

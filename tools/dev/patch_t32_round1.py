@@ -26,8 +26,7 @@ Targets (suite -> site):
 import io
 import sys
 
-ROOT = r"G:\project\rudy-lang"
-
+ROOT = "."
 PATCHES = [
     # ---------------------------------------------------------------- 1. qjs ---
     ("src/polyglot/quickjs_bridge_core.c", [

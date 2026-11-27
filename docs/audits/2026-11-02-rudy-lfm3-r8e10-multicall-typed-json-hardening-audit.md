@@ -1,7 +1,7 @@
 # Rudy Lang — R8-E10 Multi-Call, Typed JSON and Tool Parser Hardening Audit
 
 Date: 2026-11-02 (Asia/Jakarta)
-Workspace: `G:\project\rudy-lang` (`master`; in-place; NO new worktree)
+Workspace: `<REPO>` (`master`; in-place; NO new worktree)
 Status: **PASS scoped native output/official template parity and Linux sanitizer; production, complete upstream format and 256K end-to-end remain NO-GO.**
 
 ## Actual changes

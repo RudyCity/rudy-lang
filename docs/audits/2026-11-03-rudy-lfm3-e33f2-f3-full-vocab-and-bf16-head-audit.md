@@ -1,7 +1,7 @@
 # Rudy Lang — E33-F2 full-vocabulary & E33-F3 tied-head ablation audit
 
 **Date:** 2026-11-03 (Asia/Jakarta)  
-**Workspace:** `G:\project\rudy-lang`  
+**Workspace:** `<REPO>`  
 **Verdict:** **E33-F2 diagnostic complete (scoped), E33-F3 experimental precision candidate rejected, E33-F original FAIL, production NO-GO**.
 
 ## Reproducibility and source of truth

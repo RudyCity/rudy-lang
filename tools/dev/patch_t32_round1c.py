@@ -8,7 +8,7 @@ import sys
 failures = []
 
 # ------------------------------------------------ builtin_url.c (LF) --------
-p = r"G:\project\rudy-lang\src\stdlib\builtin_url.c"
+p = "src/stdlib/builtin_url.c"
 data = io.open(p, "rb").read()
 lines = data.split(b"\n")
 out = []
@@ -41,7 +41,7 @@ else:
     failures.append("builtin_url.c pair=%d bool=%d (expect 2/2)" % (n_pair, n_bool))
 
 # ------------------------------------- quickjs_bridge_node.c (pure CRLF) ----
-p = r"G:\project\rudy-lang\src\polyglot\quickjs_bridge_node.c"
+p = "src/polyglot/quickjs_bridge_node.c"
 data = io.open(p, "rb").read()
 if b"/* T32" in data:
     print("skip    quickjs_bridge_node.c (already patched)")
