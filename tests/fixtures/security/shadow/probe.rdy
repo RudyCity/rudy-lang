@@ -1,0 +1,5 @@
+# B-7 fixture: importing a built-in module from a directory that also contains
+# a hostile same-named file. Run with the current directory set to this folder.
+import json
+
+print("PROBE_DONE")

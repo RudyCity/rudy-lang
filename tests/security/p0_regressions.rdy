@@ -207,6 +207,40 @@ r = shell_run(quoted(RUDY) + " " + quoted(guard_script) + " 2>&1")
 failures = failures + check("web guards fail closed", r["returncode"] == 0, "exit=" + str(r["returncode"]))
 failures = failures + check("web guard fixture completed", "WEB_GUARD_OK" in r["stdout"], "fixture did not finish")
 
+# ---------------------------------------------------------------- B-7
+print("\n[10] B-7: imports cannot shadow built-ins and -I isolates the CWD")
+shadow_dir = os.path.abspath(BASE + "/shadow")
+if WIN:
+    shadow_cd = "cd /d " + quoted(shadow_dir) + " && "
+else:
+    shadow_cd = "cd " + quoted(shadow_dir) + " && "
+
+r = shell_run(shadow_cd + quoted(RUDY) + " probe.rdy 2>&1")
+failures = failures + check("built-in import still works", "PROBE_DONE" in r["stdout"], "import json failed")
+failures = failures + check("local file cannot shadow a built-in", "SHADOW_JSON_EXECUTED" not in r["stdout"], "built-in namespace was extended from the CWD")
+
+r = shell_run(shadow_cd + quoted(RUDY) + " -I probe.rdy 2>&1")
+failures = failures + check("-I keeps built-in imports working", "PROBE_DONE" in r["stdout"], "import json failed under -I")
+failures = failures + check("-I blocks built-in shadowing", "SHADOW_JSON_EXECUTED" not in r["stdout"], "shadow executed under -I")
+
+r = shell_run(shadow_cd + quoted(RUDY) + " probe_local.rdy 2>&1")
+failures = failures + check("local module importable by default", "MYLIB_LOADED" in r["stdout"], "local import stopped working")
+
+r = shell_run(shadow_cd + quoted(RUDY) + " -I probe_local.rdy 2>&1")
+failures = failures + check("-I isolates the working directory", r["returncode"] != 0, "local import succeeded under -I")
+failures = failures + check("-I does not load the local module", "MYLIB_LOADED" not in r["stdout"], "local module executed under -I")
+
+# B-7: the executed init script is named on stderr.
+dry_run_dir = os.path.abspath(BASE + "/dryrun")
+if WIN:
+    dry_cd = "cd /d " + quoted(dry_run_dir) + " && "
+else:
+    dry_cd = "cd " + quoted(dry_run_dir) + " && "
+r = shell_run(dry_cd + quoted(RUDY) + " ok.rdy 2>&1")
+failures = failures + check("init script path is reported", "[rudy] init script:" in r["stdout"], "init path not printed")
+r = shell_run(dry_cd + quoted(RUDY) + " --dry-run ok.rdy 2>&1")
+failures = failures + check("dry-run reports no init script", "[rudy] init script:" not in r["stdout"], "init ran during --dry-run")
+
 # ---------------------------------------------------------------- summary
 print("\n==============================================================")
 if failures == 0:

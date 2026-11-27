@@ -103,6 +103,11 @@ static bool findModuleInSubdirs(const char* dir, const char* relPath,
 #endif
 }
 
+static bool s_isolatedImports = false;
+
+void vmSetIsolatedImports(bool isolated) { s_isolatedImports = isolated; }
+bool vmIsolatedImports(void) { return s_isolatedImports; }
+
 static bool findModuleFile(const char* modName, char* outPath, size_t outPathSize) {
     char relPath[512];
     size_t len = strlen(modName);
@@ -118,11 +123,16 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
     const char* dirs[64];
     int dirCount = 0;
 
-    const char* scriptDir = getVmScriptDir();
-    if (scriptDir[0] != '\0' && strcmp(scriptDir, ".") != 0) {
-        dirs[dirCount++] = scriptDir;
+    /* B-7: under -I the working directory and the script's own directory are
+     * not import roots, so a checkout cannot inject a module into an isolated
+     * run. Explicit sys.path entries still apply. */
+    if (!s_isolatedImports) {
+        const char* scriptDir = getVmScriptDir();
+        if (scriptDir[0] != '\0' && strcmp(scriptDir, ".") != 0) {
+            dirs[dirCount++] = scriptDir;
+        }
+        dirs[dirCount++] = ".";
     }
-    dirs[dirCount++] = ".";
 
     Value sysModVal;
     if (tableGet(&vm.modules, copyString("sys", 3), &sysModVal) && IS_MODULE(sysModVal)) {
@@ -233,6 +243,14 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
     ObjModule* existingMod = NULL;
     if (tableGet(&vm.modules, name, &modVal) && IS_MODULE(modVal)) {
         existingMod = AS_MODULE(modVal);
+        /* B-7: a module that owns native built-ins is complete. Never execute a
+         * working-directory file into it: that is how a local "os.rdy" used to
+         * run inside the built-in "os" namespace. */
+        Value builtinMark;
+        if (tableGet(&existingMod->globals, copyString("__builtin_module__", 18), &builtinMark) &&
+            IS_BOOL(builtinMark) && AS_BOOL(builtinMark)) {
+            return existingMod;
+        }
         Value companionLoaded;
         if (tableGet(&existingMod->globals, copyString("__companion_loaded__", 20), &companionLoaded)) {
             return existingMod;

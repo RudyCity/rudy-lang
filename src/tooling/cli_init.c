@@ -46,6 +46,11 @@ static void executeInitFile(const char* path) {
     src[got] = '\0';
     fclose(f);
 
+    /* B-7: say which init file ran. A startup script executes arbitrary code, so
+     * an operator must be able to see where it came from (stderr keeps stdout
+     * of the user program clean). */
+    fprintf(stderr, "[rudy] init script: %s\n", path);
+
     InterpretResult res = interpret(src);
     free(src);
 

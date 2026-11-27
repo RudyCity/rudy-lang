@@ -77,6 +77,14 @@ ObjModule* getOrCreateModule(const char* name) {
     ObjModule* module = newModule(modName);
     push(OBJ_VAL(module));
     tableSet(&vm.modules, modName, OBJ_VAL(module));
+    {   /* B-7: mark modules backed by native built-ins. The import loader must
+         * never execute a working-directory file into one of these, or a local
+         * "os.rdy" would run inside the built-in "os" namespace. */
+        ObjString* builtinKey = copyString("__builtin_module__", 18);
+        push(OBJ_VAL(builtinKey));
+        tableSet(&module->globals, builtinKey, BOOL_VAL(true));
+        pop();
+    }
     pop();
     pop();
     return module;

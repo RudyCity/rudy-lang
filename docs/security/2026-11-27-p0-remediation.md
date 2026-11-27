@@ -199,7 +199,35 @@ Suite web yang sudah ada (`testEnterpriseWebGuardsSuite`, `testAdvancedWebFramew
 
 **Sisa B-5** (butuh perubahan plumbing, dikerjakan terpisah): `ip_filter` masih memercayai `CF-Connecting-IP`/`X-Forwarded-For`/`X-Real-IP` dan default `127.0.0.1` (perlu IP peer dari `accept()` di `HttpRequest`), CORS masih `*` (perlu allowlist origin), dan opsi `--bind` eksplisit.
 
-## 9. Yang belum dikerjakan (Workstream B–D)
+## 9. Tranche B-7 — init script & isolasi import
+
+**Masalah:** (a) init script yang dieksekusi tidak pernah dilaporkan, sehingga operator tidak tahu file mana yang berjalan saat startup; (b) `vmGetOrLoadModule()` mengeksekusi file dari direktori kerja **ke dalam modul yang sudah ada**, termasuk modul built-in — `import os` dengan `./os.rdy` akan menjalankan kode lokal di dalam namespace `os`; (c) `-I` tidak memengaruhi resolusi modul sama sekali (hanya membuang `RUDYPATH`/`PYTHONPATH`).
+
+**Perubahan:**
+
+| Berkas | Perubahan |
+|---|---|
+| `src/stdlib/builtin.c` | `getOrCreateModule()` menandai modul yang dimiliki built-in dengan `__builtin_module__ = true`. |
+| `src/runtime/vm_ops_import.c` | Modul bertanda built-in langsung dikembalikan; file dari CWD tidak lagi dieksekusi ke dalamnya. `-I` menambah flag `s_isolatedImports` yang membuat resolver melewati direktori kerja dan direktori skrip. |
+| `src/tooling/cli.c` | `setupSysModule()` memanggil `vmSetIsolatedImports(opts->isolated)` dan tidak menambahkan entri `""` (CWD) ke `sys.path` saat `-I`. |
+| `src/tooling/cli_init.c` | Mencetak `[rudy] init script: <path>` ke stderr saat init benar-benar dijalankan. |
+
+**Bukti** (`tests/fixtures/security/shadow/`, driver check [10]):
+
+| Perintah (cwd = `shadow/`) | Hasil |
+|---|---|
+| `rudy probe.rdy` (`import json`, ada `./json.rdy` berisi marker) | `PROBE_DONE`; marker shadow **tidak** muncul |
+| `rudy -I probe.rdy` | `PROBE_DONE`; marker shadow tidak muncul |
+| `rudy probe_local.rdy` (`import mylib`) | `MYLIB_LOADED` |
+| `rudy -I probe_local.rdy` | exit 70 `No module named 'mylib'`; `MYLIB_LOADED` tidak muncul |
+| `cd dryrun && rudy ok.rdy` | stderr memuat `[rudy] init script: rudy.config.rdy` |
+| `cd dryrun && rudy --dry-run ok.rdy` | tidak ada baris init |
+
+Suite terkait tetap hijau: `testStandardModules`, `testCliInitRuntimeSuite`, `testMustHaveEcosystemSuite`, `testPkgManagerExtended`, `testFromImport`. Driver kini **51 check**.
+
+**Sisa B-7:** `./rudy.config.rdy` masih dieksekusi otomatis (rencana menyarankan opt-in atau konfirmasi saat non-interaktif). Perubahan ini sengaja ditunda karena mengubah perilaku startup pengguna dan perlu keputusan kompatibilitas + pembaruan dokumentasi/flags.
+
+## 10. Yang belum dikerjakan (Workstream B–D)
 
 Perubahan ini menutup seluruh temuan **confirmed** (Workstream A), dua item needs-validation, dan B-3. Item berikut tetap terbuka:
 
@@ -207,5 +235,5 @@ Perubahan ini menutup seluruh temuan **confirmed** (Workstream A), dua item need
 - **B-3 sisa**: opsi `--bind` eksplisit dan worker/antrian agar satu koneksi tidak memonopoli handler.
 - **B-4 sisa**: beberapa situs temp lain di `ai_mlx_converter.c`, `ai_model_cli.c` dan `ai_retrain_distill.c` masih memakai pola nama lama (tidak termasuk empat situs yang disebut rencana).
 - **B-5 sisa**: `ip_filter` dari IP peer (plumbing `HttpRequest`), CORS origin allowlist, `--bind` eksplisit.
-- **B-7** init/import: cetak path init yang dieksekusi, `rudy.config.rdy` opt-in, isolasi `sys.path`.
+- **B-7 sisa**: `./rudy.config.rdy` masih dieksekusi otomatis (butuh opt-in/konfirmasi + pembaruan dokumentasi flag).
 - **C-2/C-3**, serta libFuzzer target dan corpus nightly.

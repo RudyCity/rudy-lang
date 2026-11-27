@@ -1,0 +1,3 @@
+# B-7 fixture: a normal local module, importable unless -I isolates the CWD.
+print("MYLIB_LOADED")
+value = 7

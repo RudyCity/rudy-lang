@@ -23,6 +23,8 @@ accept legitimate input.
 | `rmdl_valid_fp64.rmdl` | control | FP64 tensor whose shape and declared count agree; must still load. Generated. |
 | `rpkg_registry/` | VAL-01 | Local registry containing `evil` (an RDYPKG1 entry declaring size `2^64-23`, which wrapped the `off + sz` guard) and `good` (a well-formed package that must still install). Generated. |
 | `dryrun/` | FIX-05 | `rudy.config.rdy` in the working directory prints an observable marker. `rudy --dry-run ok.rdy` must not execute it; a normal run must. |
+| `shadow/` | B-7 | `json.rdy` sits next to `probe.rdy` which imports the built-in `json`. The local file must never run inside the built-in namespace, and `-I` must also hide `mylib.rdy`. |
+| `web_auth_guard.rdy` | B-5 | Drives `web.bearer_auth`/`basic_auth`/`jwt_auth` without secrets (must deny) and the CSRF double-submit pair (must match the cookie). |
 
 ## Regenerating
 

@@ -357,8 +357,13 @@ void setupSysModule(const RudyCliOptions* opts) {
     ObjList* pathList = newList();
     push(OBJ_VAL(pathList));
 
-    Value curDir = OBJ_VAL(copyString("", 0));
-    writeValueArray(&pathList->items, curDir);
+    /* B-7: -I means isolated imports. Keep the working directory out of both
+     * sys.path and the module resolver (see vmSetIsolatedImports). */
+    vmSetIsolatedImports(opts != NULL && opts->isolated);
+    if (opts == NULL || !opts->isolated) {
+        Value curDir = OBJ_VAL(copyString("", 0));
+        writeValueArray(&pathList->items, curDir);
+    }
 
     if (opts == NULL || (!opts->ignoreEnvironment && !opts->isolated)) {
         const char* rudyPath = getenv("RUDYPATH");

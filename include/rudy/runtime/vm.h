@@ -167,6 +167,11 @@ void printProfileSummary(void);
 void setVmScriptDir(const char* dir);
 const char* getVmScriptDir(void);
 
+/* B-7: -I / --isolated. When set, module resolution skips the working
+ * directory and the script's own directory, mirroring Python's -I. */
+void vmSetIsolatedImports(bool isolated);
+bool vmIsolatedImports(void);
+
 /* C-1: Write barrier. Call after storing a young Value into a heap-allocated
  * container so the generational GC can find the young reference from the
  * old container during a minor collection. Safe to call with NULL or with

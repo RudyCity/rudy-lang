@@ -1,0 +1,3 @@
+# B-7 fixture: a file named after a built-in module must never be executed
+# inside that built-in's namespace.
+print("SHADOW_JSON_EXECUTED")

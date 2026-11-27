@@ -1,0 +1,4 @@
+# B-7 fixture: importing a plain local module (should fail under -I).
+import mylib
+
+print("PROBE_LOCAL_DONE")
