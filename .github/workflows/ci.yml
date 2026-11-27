@@ -651,12 +651,39 @@ jobs:
           fi
           echo "Fuzz run completed cleanly (rc=$rc)"
 
+      - name: Fuzz the model parsers (GGUF, RMDL, LoRA, ONNX)
+        # Workstream D: the parser targets take file paths, so the harnesses write
+        # the fuzz input to an exclusive temp file. Seeds are the hostile fixtures
+        # from tests/fixtures/security/ plus the valid controls.
+        env:
+          LSAN_OPTIONS: suppressions=lsan.supp
+        run: |
+          set +e
+          printf 'leak:libpython\n' > lsan.supp
+          status=0
+          for target in gguf_parse rmdl_load lora_load onnx_import; do
+            ./fuzz/build/${target}_fuzzer "fuzz/seed/${target%%_*}" \
+              -max_total_time=60 \
+              -print_final_stats=1 \
+              -artifact_prefix=fuzz/build/ 2>&1 | tee "fuzz-${target}.log"
+            rc=${PIPESTATUS[0]}
+            if [ "$rc" -eq 77 ] || grep -q '==.*ERROR' "fuzz-${target}.log"; then
+              echo "::error::${target} fuzzer found a crash (rc=$rc)"
+              status=1
+            else
+              echo "${target} fuzzer completed cleanly (rc=$rc)"
+            fi
+          done
+          exit "$status"
+
       - name: Upload fuzz log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fuzz-log
-          path: fuzz.log
+          path: |
+            fuzz.log
+            fuzz-*.log
           retention-days: 7
 
       - name: Upload crash reproducers

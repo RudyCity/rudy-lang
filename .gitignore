@@ -38,6 +38,8 @@ rudy_test_bundle_input.rdy
 !tests/fixtures/security/*.gguf
 !tests/fixtures/security/*.safetensors
 !tests/fixtures/security/*.rmdl
+# libFuzzer seed corpora are tiny model files, committed on purpose.
+!fuzz/seed/**
 security-test-output/
 rudy.lock
 __pycache__/
