@@ -152,6 +152,43 @@ run_text = r["stdout"]
 failures = failures + check("normal run still executes init", "RUDY_INIT_SCRIPT_EXECUTED" in run_text, "init script did not run")
 failures = failures + check("normal run executes script", "OK_SCRIPT_EXECUTED" in run_text, "script did not run")
 
+# ---------------------------------------------------------------- VAL-02
+print("\n[6] VAL-02: RMDL declared element count vs shape")
+mism = os.path.abspath(BASE + "/rmdl_shape_mismatch.rmdl").replace("\\", "/")
+r = shell_run(quoted(RUDY) + " -c \"import torch; torch.load_model('" + mism + "')\" 2>&1")
+failures = failures + check("VAL-02 mismatched descriptor rejected", r["returncode"] != 0, "exit=" + str(r["returncode"]))
+failures = failures + check("VAL-02 clear diagnostic",
+                            "does not match its declared element count" in r["stdout"],
+                            "expected shape/element diagnostic")
+
+good_rmdl = os.path.abspath(BASE + "/rmdl_valid_fp64.rmdl").replace("\\", "/")
+r = shell_run(quoted(RUDY) + " -c \"import torch; m = torch.load_model('" + good_rmdl + "'); print('RMDL_LOADED')\" 2>&1")
+failures = failures + check("valid RMDL still loads", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("valid RMDL loader ran", "RMDL_LOADED" in r["stdout"], "loader did not complete")
+
+# ---------------------------------------------------------------- VAL-01
+print("\n[7] VAL-01: RDYPKG1 entry size wrap")
+reg = os.path.abspath(BASE + "/rpkg_registry").replace("\\", "/")
+pkg_dir = os.path.abspath(OUT + "/pkgproj")
+if os.path.exists(pkg_dir) == False:
+    os.makedirs(pkg_dir)
+if WIN:
+    prefix_pkg = "cd /d " + quoted(pkg_dir) + " && set \"RUDY_REGISTRY=" + reg + "\" && "
+else:
+    prefix_pkg = "cd " + quoted(pkg_dir) + " && RUDY_REGISTRY='" + reg + "' "
+evil_dir = pkg_dir + "/rudy_modules/evil"
+r = subprocess.run(prefix_pkg + quoted(RUDY) + " pkg add evil 2>&1")
+failures = failures + check("VAL-01 wrapped entry rejected", r["returncode"] != 0, "exit=" + str(r["returncode"]))
+failures = failures + check("VAL-01 clear diagnostic", "corrupt or unsafe entry" in r["stdout"], "expected unpack refusal")
+# The install creates rudy_modules/<name> before unpacking, so assert that no
+# entry file was written rather than that the (empty) directory is absent.
+failures = failures + check("VAL-01 nothing installed", os.path.exists(evil_dir + "/a") == False, "left behind " + evil_dir + "/a")
+
+r = subprocess.run(prefix_pkg + quoted(RUDY) + " pkg add good 2>&1")
+good_mod = pkg_dir + "/rudy_modules/good/mod.rdy"
+failures = failures + check("valid package still installs", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("valid package files present", os.path.exists(good_mod), "missing " + good_mod)
+
 # ---------------------------------------------------------------- summary
 print("\n==============================================================")
 if failures == 0:

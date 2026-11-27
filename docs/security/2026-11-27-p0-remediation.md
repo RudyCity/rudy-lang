@@ -31,7 +31,7 @@ Semua item di bawah dijalankan pada build `Release`, Windows x64:
 
 ```
 build-sec/Release/rudy.exe tests/security/p0_regressions.rdy
-  -> 27 checks, ALL PASSED
+  -> 37 checks, ALL PASSED
 ```
 
 | Temuan | Fixture | Hasil |
@@ -69,11 +69,41 @@ Verifikasi jalur remote (server nyata, `rudy serve test_react_model.rmdl --api-k
 
 Checklist review di `CONTRIBUTING.md` diperluas dengan butir "Untrusted-length checklist".
 
-## 4. Yang belum dikerjakan (Workstream B–D)
+## 4. Tranche lanjutan — dua item needs-validation (VAL-01, VAL-02)
+
+Dikerjakan pada hari yang sama setelah commit P0 `07261e8`, sebagai tranche terpisah.
+
+| ID | Berkas | Perubahan |
+|---|---|---|
+| VAL-02 | `src/ai/ai_model_format.c` | Helper `rmdlTensorShapeConsistent()` (rank ≤ 8, setiap dim > 0, produk shape tidak overflow, produk == `totalElements`) dipakai oleh **kedua** loader (stream dan mmap) sebelum tensor dialokasikan. |
+| VAL-01 | `src/tooling/pkg_registry.c` | Ukuran entri RDYPKG1 dibandingkan dengan sisa byte (`sz > artLen - off`), bukan `off + sz` yang bisa wrap; `unpacked != fcount` kini memfailkan instalasi. |
+
+**Mengapa VAL-02 berbahaya:** pada jalur stream FP64, tensor dialokasikan dari produk shape lalu `fread()` membaca `totalElements` double **sesuai nilai deklarasi file** — model dengan shape `[1]` dan 4.096 elemen menulis 32 KB ke buffer 8 byte (heap overflow). Sebaliknya, deklarasi lebih kecil dari produk shape membuat dequantizer membaca melewati payload. Kedua arah kini ditolak.
+
+**Bukti:**
+
+```
+rudy -c "import torch; torch.load_model('tests/fixtures/security/rmdl_shape_mismatch.rmdl')"
+  -> RuntimeError: Tensor 'w' in mmap model '…' has a shape that does not match its
+     declared element count - refusing the file.   (exit 70)
+rudy -c "import torch; torch.load_model('tests/fixtures/security/rmdl_valid_fp64.rmdl')"
+  -> RMDL_LOADED (exit 0)
+```
+
+```
+RUDY_REGISTRY=tests/fixtures/security/rpkg_registry rudy pkg add evil
+  -> [RUDY PKG] Error: corrupt or unsafe entry 'a' in artifact - aborting unpack. (exit 1)
+RUDY_REGISTRY=tests/fixtures/security/rpkg_registry rudy pkg add good
+  -> [OK] Installed good@1.0.0 … (exit 0)
+```
+
+Model RMDL yang sudah ada di repo (`test_react_model.rmdl`, `test_autoheal_tmp.rmdl`) tetap termuat. Driver regresi kini menjalankan **37 check** (sebelumnya 27).
+
+## 5. Yang belum dikerjakan (Workstream B–D)
 
 Perubahan ini menutup seluruh temuan **confirmed** (Workstream A). Item berikut tetap terbuka dan sengaja tidak dicampur agar diff P0 tetap dapat direview:
 
-- **B-2** porting bounded reader ke 7 parser lain (RMDL mmap/stream, LoRA, ONNX, MLX, vocab, `.rasm`, parser kedua `rudy model info`), termasuk pemeriksaan overflow `elems *= dims[d]` dan `totalElements` vs produk shape (VAL-02).
+- **B-2** porting bounded reader ke parser yang tersisa (LoRA, ONNX, MLX, vocab, `.rasm`, `elems *= dims[d]` di GGUF, parser kedua `rudy model info`). RMDL mmap/stream sudah ditutup pada §4.
 - **B-3** urutan pipeline `rudy serve` (auth sebelum baca body), rate limit untuk semua request, tolak `--api-key ""`.
 - **B-4** temp file aman (`mkstemp`/`O_EXCL`), **B-5** web framework fail-closed (CSRF/JWT/CORS/`ip_filter`), **B-6** DLL search order, **B-7** init/import.
-- **VAL-01** (RDYPKG1 `off + sz`), **VAL-02**, **C-2/C-3**, serta libFuzzer target dan corpus nightly.
+- **C-2/C-3**, serta libFuzzer target dan corpus nightly.

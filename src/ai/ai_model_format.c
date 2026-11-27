@@ -13,6 +13,7 @@
 #include "rudy/ai/ai_training.h"
 #include "rudy/ai/autograd.h"
 #include "rudy/core/memory.h"
+#include "rudy/core/safe_arith.h"
 #include "rudy/ai/nn.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/ai/onnx_import.h"
@@ -42,6 +43,25 @@ extern Value safetensorsLoadNative(int argCount, Value* args);
 #else
 #include <unistd.h>
 #endif
+
+/* VAL-02: a tensor descriptor carries both a shape and a declared element
+ * count, and the two loaders size buffers from one while reading from the
+ * other. If they disagree - or the rank does not fit the 8-slot shape array -
+ * a forged header becomes an out-of-bounds write (the FP64 stream path reads
+ * `totalElements` doubles into a shape-sized tensor) or an out-of-bounds read
+ * (dequantization walks `totalElements` from a short payload). Both loaders
+ * and the CLI inspector must agree with this rule. */
+static bool rmdlTensorShapeConsistent(uint32_t ndim, const uint64_t shape[8],
+                                      uint64_t totalElements) {
+    if (ndim > 8) return false;
+    if (ndim == 0) return totalElements == 1;
+    uint64_t product = 1;
+    for (uint32_t d = 0; d < ndim; d++) {
+        if (shape[d] == 0) return false;
+        if (!rudy_ck_mul_u64(product, shape[d], &product)) return false;
+    }
+    return product == totalElements;
+}
 
 static int getHardwareThreadCount(void) {
 #ifdef _WIN32
@@ -931,6 +951,18 @@ Value rmdlLoadModel(const char* filepath) {
             runtimeError("Corrupted tensor header in model file '%s'", filepath);
             return NONE_VAL;
         }
+        if (!rmdlTensorShapeConsistent(sTensors[t].ndim, sTensors[t].shape,
+                                       sTensors[t].totalElements)) {
+            if (metaBuf) free(metaBuf);
+            free(sLayers);
+            free(sTensors);
+            if (streamBuf) free(streamBuf);
+            fclose(f);
+            runtimeError("Tensor '%s' in model '%s' has a shape that does not match its "
+                         "declared element count - refusing the file.",
+                         sTensors[t].name, filepath);
+            return NONE_VAL;
+        }
     }
 
     // Instantiate and stream tensors directly into heap memory (Zero-Copy intermediate buffer)
@@ -1124,6 +1156,16 @@ Value rmdlLoadModelMmap(const char* filepath) {
         memcpy(sTensors[t].shape, (const uint8_t*)mf->addr + curOff, 8 * sizeof(uint64_t)); curOff += 8 * sizeof(uint64_t);
         sTensors[t].totalElements = rmdlReadU64((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
         sTensors[t].offset = rmdlReadU64((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
+        if (!rmdlTensorShapeConsistent(sTensors[t].ndim, sTensors[t].shape,
+                                       sTensors[t].totalElements)) {
+            if (metaBuf) free(metaBuf);
+            free(sLayers); free(sTensors);
+            rmdlMmapClose(mf);
+            runtimeError("Tensor '%s' in mmap model '%s' has a shape that does not match "
+                         "its declared element count - refusing the file.",
+                         sTensors[t].name, filepath);
+            return NONE_VAL;
+        }
     }
 
     ObjTensor** loadedTensors = (ObjTensor**)malloc(header.tensorCount * sizeof(ObjTensor*));

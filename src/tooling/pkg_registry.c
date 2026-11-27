@@ -706,7 +706,12 @@ int pkgInstallFromRegistry(const char* packageName, const char* registryDir, con
         off += plen;
         uint64_t sz = pkgGetU64(art + off);
         off += 8;
-        if (off + sz > artLen || !pkgIsSafeRelPath(rel)) {
+        /* VAL-01: `off + sz` wraps for a forged 64-bit size (e.g. sz = 2^64-23
+         * makes the sum land back inside the buffer), so the old guard passed
+         * and handed pkgWriteFileBytes() a ~2^64 length - an unbounded read
+         * past the artifact and a gigantic write. Bound the size against the
+         * bytes that actually remain. */
+        if (off > artLen || sz > (uint64_t)(artLen - off) || !pkgIsSafeRelPath(rel)) {
             fprintf(stderr, "[RUDY PKG] Error: corrupt or unsafe entry '%s' in artifact - aborting unpack.\n", rel);
             free(art);
             return 1;
@@ -720,6 +725,14 @@ int pkgInstallFromRegistry(const char* packageName, const char* registryDir, con
         }
         off += (size_t)sz;
         unpacked++;
+    }
+    if (unpacked != fcount) {
+        /* A short/inconsistent entry list used to leave a partially unpacked
+         * module behind with a "successful" install; fail closed instead. */
+        fprintf(stderr, "[RUDY PKG] Error: artifact declared %u entries but only %u were readable - aborting.\n",
+                fcount, unpacked);
+        free(art);
+        return 1;
     }
 
     /* keep the verified artifact + install record next to the sources */

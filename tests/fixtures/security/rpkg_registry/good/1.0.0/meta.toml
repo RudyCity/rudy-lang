@@ -1,0 +1,6 @@
+[package]
+name = "good"
+version = "1.0.0"
+sha256 = "6d60c9d42a442514232a5a7d30ff154d56603ca37531c1454961da214b2eb713"
+size = 46
+format = "RDYPKG1"

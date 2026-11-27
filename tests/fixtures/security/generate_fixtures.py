@@ -15,11 +15,15 @@ reviewed as source instead of opaque blobs:
     gguf_short_payload.gguf VAL-03  tensor payload runs past end of file
     valid_tiny.gguf         control valid 1-tensor GGUF still converts
     t_valid_8d.safetensors  control valid rank-8 tensor still loads
+    rmdl_shape_mismatch.rmdl VAL-02 declared element count disagrees with shape
+    rmdl_valid_fp64.rmdl    control valid FP64 RMDL still loads
+    rpkg_registry/          VAL-01  RDYPKG1 entry size wraps off + sz
 
 Usage:
     python tests/fixtures/security/generate_fixtures.py [output-dir]
 """
 
+import hashlib
 import json
 import os
 import struct
@@ -124,6 +128,90 @@ def make_t_valid_8d(path):
     safetensors(path, header, struct.pack("<2f", 0.75, -1.5))
 
 
+# ---------------------------------------------------------------------------
+# RMDL: declared element count vs shape product (VAL-02)
+# ---------------------------------------------------------------------------
+
+RMDL_HEADER = struct.Struct("<4sIIQIIQIIQIII")  # 64 bytes, matches RmdlHeader
+
+
+def rmdl_bytes(tensors, payload, flags=0x0001):
+    """tensors: list of (name, ndim, 8 dims, totalElements). flags 0x1 = FP64."""
+    descs = b""
+    for name, ndim, dims, total in tensors:
+        nb = name.encode("utf-8")
+        descs += struct.pack("<I", len(nb)) + nb
+        descs += struct.pack("<I", ndim)
+        for d in dims:
+            descs += struct.pack("<Q", d)
+        descs += struct.pack("<Q", total)
+        descs += struct.pack("<Q", 0)  # rmdlOffset
+    header = RMDL_HEADER.pack(
+        b"RMDL", 1, flags, 0,
+        0,                      # layerCount
+        len(tensors),           # tensorCount
+        sum(t[3] for t in tensors),
+        0,                      # metadataLen
+        len(descs),             # graphLen
+        len(payload),           # weightsLen
+        0, 0, 0,
+    )
+    return header + descs + payload + b"ENDR"
+
+
+def make_rmdl_shape_mismatch(path):
+    # Declares 4096 elements but its shape is [1]: the FP64 stream path sized
+    # the tensor from the shape and then read `totalElements` doubles into it.
+    payload = struct.pack("<4096d", *([0.0] * 4096))
+    blob = rmdl_bytes([("w", 1, [1, 0, 0, 0, 0, 0, 0, 0], 4096)], payload)
+    write(path, blob)
+
+
+def make_rmdl_valid_fp64(path):
+    # Control: shape and declared count agree, so the file must still load.
+    payload = struct.pack("<4d", 0.5, -0.5, 1.5, 2.5)
+    blob = rmdl_bytes([("w", 1, [4, 0, 0, 0, 0, 0, 0, 0], 4)], payload)
+    write(path, blob)
+
+
+# ---------------------------------------------------------------------------
+# Local package registry: RDYPKG1 entry size wrap (VAL-01)
+# ---------------------------------------------------------------------------
+
+def rpkg_archive(entries):
+    """entries: list of (name, declared_size, data)."""
+    # 8-byte magic: seven characters plus NUL (see pkg_registry.c writer).
+    art = b"RDYPKG1\x00" + struct.pack("<I", len(entries))
+    for name, declared_size, data in entries:
+        nb = name.encode("utf-8")
+        art += struct.pack("<H", len(nb)) + nb
+        art += struct.pack("<Q", declared_size)
+        art += data
+    return art
+
+
+def write_registry_package(root, package, version, art):
+    d = os.path.join(root, package, version)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "%s-%s.rpkg" % (package, version)), "wb") as f:
+        f.write(art)
+    with open(os.path.join(d, "meta.toml"), "w", encoding="utf-8") as f:
+        f.write('[package]\nname = "%s"\nversion = "%s"\nsha256 = "%s"\nsize = %d\nformat = "RDYPKG1"\n'
+                % (package, version, hashlib.sha256(art).hexdigest(), len(art)))
+    print("wrote registry package %s@%s (%d bytes)" % (package, version, len(art)))
+
+
+def make_rpkg_registry(root):
+    # Hostile: an entry declares size 2^64-23. "off + sz" wraps back inside the
+    # artifact, so the old guard passed and fwrite() got an ~2^64 length.
+    write_registry_package(root, "evil", "1.0.0",
+                           rpkg_archive([("a", (1 << 64) - 23, b"AAAA")]))
+    # Control: a well-formed artifact must still install.
+    good_payload = b'print("rpkg ok")\n'
+    write_registry_package(root, "good", "1.0.0",
+                           rpkg_archive([("mod.rdy", len(good_payload), good_payload)]))
+
+
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.abspath(__file__))
     os.makedirs(out_dir, exist_ok=True)
@@ -132,6 +220,9 @@ def main():
     make_gguf_short_payload(os.path.join(out_dir, "gguf_short_payload.gguf"))
     make_valid_tiny(os.path.join(out_dir, "valid_tiny.gguf"))
     make_t_valid_8d(os.path.join(out_dir, "t_valid_8d.safetensors"))
+    make_rmdl_shape_mismatch(os.path.join(out_dir, "rmdl_shape_mismatch.rmdl"))
+    make_rmdl_valid_fp64(os.path.join(out_dir, "rmdl_valid_fp64.rmdl"))
+    make_rpkg_registry(os.path.join(out_dir, "rpkg_registry"))
 
 
 if __name__ == "__main__":

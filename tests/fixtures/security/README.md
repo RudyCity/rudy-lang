@@ -19,6 +19,9 @@ accept legitimate input.
 | `valid_tiny.gguf` | control | Structurally valid single-tensor GGUF; must still convert to RMDL. Generated. |
 | `t_9dim.safetensors` | FIX-04 | Rank 9 with 1,024 elements: the shape used to be truncated to 8 slots while the copy length kept the full product. Captured from the audit run. |
 | `t_valid_8d.safetensors` | control | Highest supported rank (8) with matching `data_offsets`; must still load. Generated. |
+| `rmdl_shape_mismatch.rmdl` | VAL-02 | Declares 4,096 elements on a `[1]` shape: the FP64 stream path sized the tensor from the shape and then read `totalElements` doubles into it. Generated. |
+| `rmdl_valid_fp64.rmdl` | control | FP64 tensor whose shape and declared count agree; must still load. Generated. |
+| `rpkg_registry/` | VAL-01 | Local registry containing `evil` (an RDYPKG1 entry declaring size `2^64-23`, which wrapped the `off + sz` guard) and `good` (a well-formed package that must still install). Generated. |
 | `dryrun/` | FIX-05 | `rudy.config.rdy` in the working directory prints an observable marker. `rudy --dry-run ok.rdy` must not execute it; a normal run must. |
 
 ## Regenerating

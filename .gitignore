@@ -37,6 +37,7 @@ rudy_test_bundle_input.rdy
 # See tests/fixtures/security/README.md and tests/security/p0_regressions.rdy.
 !tests/fixtures/security/*.gguf
 !tests/fixtures/security/*.safetensors
+!tests/fixtures/security/*.rmdl
 security-test-output/
 rudy.lock
 __pycache__/
