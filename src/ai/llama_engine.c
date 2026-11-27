@@ -127,7 +127,9 @@ void initLlamaDriver(void) {
             if (!sep) sep = strrchr(absOverride, '/');
             if (sep) {
                 *sep = '\0';
-                SetDllDirectoryA(absOverride);
+                /* B-6: remember the directory (the ggml backend loader needs a
+                 * path) but never push it into the process-wide DLL search
+                 * order - LOAD_LIB confines the search to the library itself. */
                 strncpy(absBinPath, absOverride, sizeof(absBinPath) - 1);
                 *sep = '\\';
                 g_llama.dll = LOAD_LIB(absOverride);
@@ -135,10 +137,12 @@ void initLlamaDriver(void) {
         }
         if (!g_llama.dll) fprintf(stderr, "[rudy/edge] Invalid RUDY_LLAMA_DLL: %s\n", dllOverride);
     }
-    if ((!dllOverride || !*dllOverride) && GetFullPathNameA("third_party\\llama_bin", MAX_PATH, absBinPath, NULL) > 0) {
-        SetDllDirectoryA(absBinPath);
-    } else if (!dllOverride || !*dllOverride) {
-        SetDllDirectoryA("third_party\\llama_bin");
+    /* Deployment layout first: llama.dll beside rudy.exe. */
+    if ((!dllOverride || !*dllOverride) && !g_llama.dll) {
+        g_llama.dll = (DllHandle)rudyLoadLibraryBesideExecutable("llama.dll", 0);
+        if (g_llama.dll && !absBinPath[0]) {
+            rudyExecutableDir(absBinPath, sizeof(absBinPath));
+        }
     }
     const char* winPaths[] = {
         "third_party\\llama_bin\\llama.dll",

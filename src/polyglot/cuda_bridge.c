@@ -1,4 +1,5 @@
 #include "rudy/polyglot/cuda_bridge.h"
+#include "rudy/core/dynlib.h"
 #include "rudy/core/object.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/value.h"
@@ -43,7 +44,9 @@ static void initCudaDriver(void) {
     if (g_cudaChecked) return;
     g_cudaChecked = true;
 
-    g_cudaLib = LoadLibraryA("nvcuda.dll");
+    /* B-6: nvcuda.dll is a system component - resolve it from System32 only,
+     * never from the working directory. */
+    g_cudaLib = rudyLoadLibrarySafe("nvcuda.dll", 0);
     if (!g_cudaLib) return;
 
     g_cuInit = (pfn_cuInit)GetProcAddress(g_cudaLib, "cuInit");

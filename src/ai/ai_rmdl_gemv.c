@@ -1,6 +1,7 @@
 #include "rudy/ai/ai_rmdl_gemv.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_quant_pack.h"
+#include "rudy/core/dynlib.h"
 #include "rudy/core/object.h"
 
 #include <math.h>
@@ -822,23 +823,14 @@ bool rmdlCudaIsAvailable(void) {
     g_rmdlCudaInitAttempted = true;
 
 #ifdef _WIN32
+    /* B-6: RUDY_CUDA_LIB is an operator override, so it stays, but it is
+     * resolved to an absolute path; the implicit candidates are the deployment
+     * layout (beside rudy.exe) and the per-user install directory. The old bare
+     * "rudy_cuda.dll" and "build\\Release\\..." loads let any writable working
+     * directory choose the binary. */
     const char* envLib = getenv("RUDY_CUDA_LIB");
-    if (envLib && envLib[0] != '\0') g_rmdlCudaDll = LoadLibraryA(envLib);
-    if (!g_rmdlCudaDll) g_rmdlCudaDll = LoadLibraryA("rudy_cuda.dll");
-    if (!g_rmdlCudaDll) {
-        // Same directory as rudy.exe (portable install layout)
-        char exeDir[MAX_PATH]; char cand[MAX_PATH];
-        DWORD n = GetModuleFileNameA(NULL, exeDir, (DWORD)sizeof(exeDir));
-        if (n > 0 && n < (DWORD)sizeof(exeDir)) {
-            char* slash = strrchr(exeDir, '\\');
-            if (slash) {
-                *slash = '\0';
-                _snprintf(cand, sizeof(cand), "%s\\rudy_cuda.dll", exeDir);
-                cand[sizeof(cand) - 1] = '\0';
-                g_rmdlCudaDll = LoadLibraryA(cand);
-            }
-        }
-    }
+    if (envLib && envLib[0] != '\0') g_rmdlCudaDll = (HMODULE)rudyLoadLibrarySafe(envLib, 0);
+    if (!g_rmdlCudaDll) g_rmdlCudaDll = (HMODULE)rudyLoadLibraryBesideExecutable("rudy_cuda.dll", 0);
     // %LOCALAPPDATA%\rudy\bin\rudy_cuda.dll (per-user install, no admin needed)
     if (!g_rmdlCudaDll) {
         const char* localApp = getenv("LOCALAPPDATA");
@@ -846,10 +838,9 @@ bool rmdlCudaIsAvailable(void) {
             char cand2[MAX_PATH];
             _snprintf(cand2, sizeof(cand2), "%s\\rudy\\bin\\rudy_cuda.dll", localApp);
             cand2[sizeof(cand2) - 1] = '\0';
-            g_rmdlCudaDll = LoadLibraryA(cand2);
+            g_rmdlCudaDll = (HMODULE)rudyLoadLibrarySafe(cand2, 0);
         }
     }
-    if (!g_rmdlCudaDll) g_rmdlCudaDll = LoadLibraryA("build\\Release\\rudy_cuda.dll");
 
     if (g_rmdlCudaDll != NULL) {
         g_cudaRmdlIsAvail = (fn_cuda_is_avail)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_is_available");
@@ -893,8 +884,21 @@ bool rmdlCudaIsAvailable(void) {
         }
     }
 #else
-    g_rmdlCudaDll = dlopen("librudy_cuda.so", RTLD_NOW | RTLD_GLOBAL);
-    if (!g_rmdlCudaDll) g_rmdlCudaDll = dlopen("./librudy_cuda.so", RTLD_NOW | RTLD_GLOBAL);
+    /* B-6: no "./librudy_cuda.so" - a relative dlopen() lets the working
+     * directory choose the library. Prefer beside the executable, then the
+     * configured loader path. */
+    {
+        const char* envLib = getenv("RUDY_CUDA_LIB");
+        if (envLib && envLib[0] != '\0') {
+            g_rmdlCudaDll = rudyLoadLibrarySafe(envLib, RTLD_NOW | RTLD_GLOBAL);
+        }
+    }
+    if (!g_rmdlCudaDll) {
+        g_rmdlCudaDll = rudyLoadLibraryBesideExecutable("librudy_cuda.so", RTLD_NOW | RTLD_GLOBAL);
+    }
+    if (!g_rmdlCudaDll) {
+        g_rmdlCudaDll = rudyLoadLibrarySafe("librudy_cuda.so", RTLD_NOW | RTLD_GLOBAL);
+    }
     if (g_rmdlCudaDll != NULL) {
         g_cudaRmdlIsAvail = (fn_cuda_is_avail)dlsym(g_rmdlCudaDll, "rudy_cuda_is_available");
         g_cudaRmdlAlloc = (fn_cuda_rmdl_alloc)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_alloc");

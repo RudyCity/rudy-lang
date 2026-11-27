@@ -269,6 +269,7 @@ static const TestCase testCases[] = {
     {"testNativeLFM3OfficialTraceSuite", testNativeLFM3OfficialTraceSuite},
     {"testSecurityP0SafeArith", testSecurityP0SafeArith},
     {"testSecurityP0ServingPrompt", testSecurityP0ServingPrompt},
+    {"testSecurityP0DynamicLoading", testSecurityP0DynamicLoading},
     {"testVersionSync", testVersionSync},
 };
 

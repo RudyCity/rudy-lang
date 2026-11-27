@@ -7,18 +7,21 @@
 #include "rudy/ai/llama_engine.h"
 #include "rudy/ai/llama_bitnet_abi.h"
 #include "rudy/ai/llama_bitnet_legacy_abi.h"
+#include "rudy/core/dynlib.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 typedef HMODULE DllHandle;
-#define LOAD_LIB(name) LoadLibraryA(name)
+/* B-6: the working directory must never choose the DLL. Bare names resolve
+ * from the OS directories; paths are made absolute before the load. */
+#define LOAD_LIB(name) ((DllHandle)rudyLoadLibrarySafe((name), 0))
 #define GET_SYM(h, name) GetProcAddress(h, name)
 #define FREE_LIB(h) FreeLibrary(h)
 #else
 #include <dlfcn.h>
 typedef void* DllHandle;
-#define LOAD_LIB(name) dlopen(name, RTLD_LAZY)
+#define LOAD_LIB(name) rudyLoadLibrarySafe((name), RTLD_LAZY)
 #define GET_SYM(h, name) dlsym(h, name)
 #define FREE_LIB(h) dlclose(h)
 #endif

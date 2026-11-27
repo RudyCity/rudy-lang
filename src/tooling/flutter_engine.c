@@ -1,4 +1,5 @@
 #include "rudy/tooling/flutter_engine.h"
+#include "rudy/core/dynlib.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -69,15 +70,16 @@ static void probeFlutterEmbedderDll(void) {
     if (flutterEmbedderLoaded) return;
 
 #ifdef _WIN32
-    // Search order: local dir, bin dir, PATH
+    // B-6: beside rudy.exe is trusted; bare names go to the OS directories and
+    // the old "./flutter_engine.dll" candidate (implicit CWD load) is gone.
+    flutterEngineDll = rudyLoadLibraryBesideExecutable("flutter_engine.dll", 0);
     const char* dllNames[] = {
         "flutter_engine.dll",
-        "./flutter_engine.dll",
         "bin/flutter_engine.dll",
         NULL
     };
     for (int i = 0; dllNames[i] != NULL; i++) {
-        flutterEngineDll = LoadLibraryA(dllNames[i]);
+        if (flutterEngineDll == NULL) flutterEngineDll = rudyLoadLibrarySafe(dllNames[i], 0);
         if (flutterEngineDll != NULL) {
             pFlutterEngineRun = (FlutterEngineRunFn)GetProcAddress(flutterEngineDll, "FlutterEngineRun");
             pFlutterEngineShutdown = (FlutterEngineShutdownFn)GetProcAddress(flutterEngineDll, "FlutterEngineShutdown");
@@ -89,14 +91,14 @@ static void probeFlutterEmbedderDll(void) {
         }
     }
 #else
+    flutterEngineDll = rudyLoadLibraryBesideExecutable("libflutter_engine.so", RTLD_LAZY);
     const char* soNames[] = {
         "libflutter_engine.so",
-        "./libflutter_engine.so",
         "FlutterEmbedder.framework/FlutterEmbedder",
         NULL
     };
     for (int i = 0; soNames[i] != NULL; i++) {
-        flutterEngineDll = dlopen(soNames[i], RTLD_LAZY);
+        if (flutterEngineDll == NULL) flutterEngineDll = rudyLoadLibrarySafe(soNames[i], RTLD_LAZY);
         if (flutterEngineDll != NULL) {
             pFlutterEngineRun = (FlutterEngineRunFn)dlsym(flutterEngineDll, "FlutterEngineRun");
             pFlutterEngineShutdown = (FlutterEngineShutdownFn)dlsym(flutterEngineDll, "FlutterEngineShutdown");

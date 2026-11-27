@@ -406,10 +406,12 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1
           LSAN_OPTIONS: suppressions=fuzz/lsan.supp
         run: |
-          # Parser-safety suites: safe_arith overflow contract and the bounded
-          # ChatML prompt assembler (REMEDIATION-PLAN.md FIX-03).
+          # Parser-safety suites: safe_arith overflow contract, the bounded
+          # ChatML prompt assembler (REMEDIATION-PLAN.md FIX-03), and the
+          # loader helpers that keep the CWD out of the DLL search (B-6).
           ./build-asan/rudy_test testSecurityP0SafeArith
           ./build-asan/rudy_test testSecurityP0ServingPrompt
+          ./build-asan/rudy_test testSecurityP0DynamicLoading
 
       - name: Run security P0 container fixtures under ASan
         env:

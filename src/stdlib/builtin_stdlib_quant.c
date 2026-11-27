@@ -1,4 +1,5 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/dynlib.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -676,8 +677,9 @@ static fn_cuda_ternary_gemm_2bit g_cuda_ternary_gemm_2bit = NULL;
 
 static void ensureCudaLoaded(void) {
     if (g_cuda_dll != NULL) return;
-    g_cuda_dll = LoadLibraryA("rudy_cuda.dll");
-    if (!g_cuda_dll) g_cuda_dll = LoadLibraryA("build\\Release\\rudy_cuda.dll");
+    /* B-6: resolve beside the executable instead of letting the CWD supply a
+     * bare "rudy_cuda.dll" or the relative build path. */
+    g_cuda_dll = rudyLoadLibraryBesideExecutable("rudy_cuda.dll", 0);
     if (g_cuda_dll) {
         g_cuda_is_avail = (fn_cuda_is_avail)GetProcAddress(g_cuda_dll, "rudy_cuda_is_available");
         g_cuda_get_name = (fn_cuda_get_name)GetProcAddress(g_cuda_dll, "rudy_cuda_get_device_name");

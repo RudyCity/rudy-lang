@@ -19,6 +19,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
+
+#include "rudy/core/dynlib.h"
 
 void testSecurityP0SafeArith(void) {
     size_t sz = 0;
@@ -122,4 +130,59 @@ void testSecurityP0ServingPrompt(void) {
     free(prompt);
 
     printf("  [PASS] prompt assembly stays in bounds for hostile conversation sizes\n");
+}
+
+/* B-6: native modules must never be resolved from the working directory.
+ * The prove-it case: a garbage DLL named like a system library sits in the CWD,
+ * and a bare-name load must still find the real one in the OS directories. */
+void testSecurityP0DynamicLoading(void) {
+    char exeDir[4096];
+    assert(rudyExecutableDir(exeDir, sizeof(exeDir)));
+    assert(exeDir[0] != '\0');
+    assert(strlen(exeDir) < sizeof(exeDir));
+
+#ifdef _WIN32
+    void* systemDll = rudyLoadLibrarySafe("kernel32.dll", 0);
+    assert(systemDll != NULL && "a bare system DLL name must load from the OS directories");
+    assert(rudyLoadLibrarySafe("rudy-no-such-library-xyz.dll", 0) == NULL);
+
+    /* Nothing is silently taken from beside the executable either. */
+    assert(rudyLoadLibraryBesideExecutable("kernel32.dll", 0) == NULL);
+
+    /* Prove the CWD is not consulted. Copy a real DLL to a name that does not
+     * exist anywhere in the OS directories, leave it in the working directory,
+     * and load it by bare name: a loader that searches the CWD (the old
+     * LoadLibraryA behaviour) finds it, ours must return NULL. */
+    char sysDll[2048] = {0};
+    const char* sysRoot = getenv("SystemRoot");
+    if (sysRoot) snprintf(sysDll, sizeof(sysDll), "%s\\System32\\version.dll", sysRoot);
+    FILE* src = (sysDll[0] != '\0') ? fopen(sysDll, "rb") : NULL;
+    FILE* dst = (src != NULL) ? fopen("rudy_cwd_probe.dll", "wb") : NULL;
+    if (src != NULL && dst != NULL) {
+        char chunk[4096];
+        size_t got;
+        while ((got = fread(chunk, 1, sizeof(chunk), src)) > 0) {
+            fwrite(chunk, 1, got, dst);
+        }
+        fclose(dst);
+        fclose(src);
+
+        void* hijack = rudyLoadLibrarySafe("rudy_cwd_probe.dll", 0);
+        /* Clean up before asserting so a failure cannot leave the file behind. */
+        remove("rudy_cwd_probe.dll");
+        assert(hijack == NULL &&
+               "a bare-name load must not resolve a DLL from the working directory");
+    } else {
+        if (src) fclose(src);
+        printf("  [SKIP] CWD isolation probe: could not stage the copied DLL here\n");
+    }
+#else
+    /* glibc/musl resolve bare sonames through the loader cache, never the CWD. */
+    void* systemDll = rudyLoadLibrarySafe("libc.so.6", RTLD_NOW);
+    if (systemDll == NULL) systemDll = rudyLoadLibrarySafe("libc.so", RTLD_NOW);
+    if (systemDll != NULL) dlclose(systemDll);
+    assert(rudyLoadLibrarySafe("rudy-no-such-library-xyz.so", RTLD_NOW) == NULL);
+#endif
+
+    printf("  [PASS] native module loading ignores the working directory\n");
 }

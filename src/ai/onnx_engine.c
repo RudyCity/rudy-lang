@@ -1,4 +1,5 @@
 #include "rudy/ai/onnx_engine.h"
+#include "rudy/core/dynlib.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -14,13 +15,13 @@
 #ifdef _WIN32
 #include <windows.h>
 typedef HMODULE RudyOrtDll;
-#define ORT_LOAD(name) LoadLibraryA(name)
+#define ORT_LOAD(name) rudyLoadLibrarySafe(name, 0)
 #define ORT_SYM(h, name) GetProcAddress((h), (name))
 #define ORT_FREE(h) FreeLibrary(h)
 #else
 #include <dlfcn.h>
 typedef void* RudyOrtDll;
-#define ORT_LOAD(name) dlopen((name), RTLD_NOW | RTLD_LOCAL)
+#define ORT_LOAD(name) rudyLoadLibrarySafe((name), RTLD_NOW | RTLD_LOCAL)
 #define ORT_SYM(h, name) dlsym((h), (name))
 #define ORT_FREE(h) dlclose(h)
 #endif
@@ -56,6 +57,13 @@ void initOnnxEngine(void) {
     const char* candidates[] = {"libonnxruntime.dylib", NULL};
 #else
     const char* candidates[] = {"libonnxruntime.so", "libonnxruntime.so.1", NULL};
+#endif
+    /* B-6: a copy that ships beside rudy.exe is trusted and is tried first;
+     * the bare-name candidates below resolve only from the OS directories. */
+#ifdef _WIN32
+    ortDll = rudyLoadLibraryBesideExecutable(candidates[0], 0);
+#else
+    ortDll = rudyLoadLibraryBesideExecutable(candidates[0], RTLD_NOW | RTLD_LOCAL);
 #endif
     for (int i = 0; candidates[i] && !ortDll; ++i) ortDll = ORT_LOAD(candidates[i]);
     if (!ortDll) { ortFail("ONNX Runtime shared library not found"); return; }

@@ -1,6 +1,7 @@
 #include "rudy/ai/cuda_autograd.h"
 #include "rudy/ai/ai_device.h"
 #include "rudy/ai/nn_extra.h"
+#include "rudy/core/dynlib.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
@@ -97,8 +98,10 @@ bool cudaAutogradInit(void) {
     g_initAttempted = true;
 
 #ifdef _WIN32
-    g_cudaDll = LoadLibraryA("rudy_cuda.dll");
-    if (!g_cudaDll) g_cudaDll = LoadLibraryA("build\\Release\\rudy_cuda.dll");
+    /* B-6: beside rudy.exe only - a bare "rudy_cuda.dll" load let the working
+     * directory supply the binary, and the relative build path had the same
+     * problem. */
+    g_cudaDll = rudyLoadLibraryBesideExecutable("rudy_cuda.dll", 0);
 
     if (g_cudaDll != NULL) {
         g_cudaIsAvail = (fn_cuda_is_avail)GetProcAddress(g_cudaDll, "rudy_cuda_is_available");
@@ -140,7 +143,10 @@ bool cudaAutogradInit(void) {
         }
     }
 #else
-    g_cudaDll = dlopen("librudy_cuda.so", RTLD_NOW);
+    /* B-6: resolve beside the executable first; a bare soname still goes
+     * through the configured loader path, never the working directory. */
+    g_cudaDll = rudyLoadLibraryBesideExecutable("librudy_cuda.so", RTLD_NOW);
+    if (!g_cudaDll) g_cudaDll = rudyLoadLibrarySafe("librudy_cuda.so", RTLD_NOW);
     if (g_cudaDll != NULL) {
         g_cudaIsAvail = (fn_cuda_is_avail)dlsym(g_cudaDll, "rudy_cuda_is_available");
         g_cudaDeviceAlloc = (fn_cuda_device_alloc)dlsym(g_cudaDll, "rudy_cuda_device_alloc");

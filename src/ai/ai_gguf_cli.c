@@ -3,6 +3,7 @@
 #include "rudy/ai/ai_rmdl_topic_index.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/llama_engine.h"
+#include "rudy/core/dynlib.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/polyglot/python_bridge.h"
@@ -352,7 +353,8 @@ bool ggufQueryGpuMemory(uint64_t* freeBytes, uint64_t* totalBytes) {
     if (totalBytes) *totalBytes = 0;
 #if defined(_WIN32) || defined(__linux__)
 #ifdef _WIN32
-    HMODULE dll = LoadLibraryA("nvml.dll");
+    /* B-6: nvml.dll ships with the driver - System32 only, never the CWD. */
+    HMODULE dll = (HMODULE)rudyLoadLibrarySafe("nvml.dll", 0);
 #define NVML_SYMBOL(name) GetProcAddress(dll, name)
 #else
     void* dll = dlopen("libnvidia-ml.so.1", RTLD_LAZY | RTLD_LOCAL);

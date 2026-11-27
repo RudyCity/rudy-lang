@@ -122,11 +122,35 @@ Model RMDL yang sudah ada di repo (`test_react_model.rmdl`, `test_autoheal_tmp.r
 | `--rate-limit 3`, 5 request ber-Bearer salah | 5×401 | **3×401 lalu 2×429** |
 | `--api-key ""` / `--api-key` tanpa nilai | server jalan tanpa auth | **exit 1 + pesan** |
 
-## 6. Yang belum dikerjakan (Workstream B–D)
+## 6. Tranche B-6 — urutan pencarian DLL/native library
+
+**Masalah:** library opsional (`llama.dll`, `ggml.dll`, `rudy_cuda.dll`, `onnxruntime`, `nvml.dll`, `nvcuda.dll`, plugin Flutter) dimuat dengan nama polos atau path relatif; `llama_engine.c` bahkan memanggil `SetDllDirectoryA()` dengan direktori relatif terhadap CWD. Siapa pun yang bisa menulis ke direktori kerja dapat menentukan biner yang dieksekusi proses.
+
+**Perubahan:**
+
+| Berkas | Perubahan |
+|---|---|
+| `include/rudy/core/dynlib.h`, `src/core/dynlib.c` (baru) | `rudyExecutableDir()`, `rudyLoadLibrarySafe()`, `rudyLoadLibraryBesideExecutable()`. Nama polos → hanya direktori OS (`LOAD_LIBRARY_SEARCH_SYSTEM32`); path → dijadikan absolut lalu `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR｜LOAD_LIBRARY_SEARCH_DEFAULT_DIRS` (dependency di samping library, bukan CWD). Tanpa fallback yang mencari CWD. |
+| `llama_driver_internal.h`, `llama_engine.c` | `LOAD_LIB` memakai loader aman; `SetDllDirectoryA()` dihapus; kandidat pertama adalah `llama.dll` di samping `rudy.exe`; direktori llama tetap dicatat untuk `ggml.dll`. |
+| `ai_rmdl_gemv.c`, `cuda_autograd.c`, `builtin_stdlib_quant.c` | `rudy_cuda.dll`/`librudy_cuda.so` hanya dari samping executable (atau `RUDY_CUDA_LIB`/`%LOCALAPPDATA%`, keduanya dijadikan absolut); `dlopen("./librudy_cuda.so")` dan `LoadLibraryA("build\\Release\\...")` dihapus. |
+| `onnx_engine.c` | `ORT_LOAD` memakai loader aman + percobaan di samping executable. |
+| `ai_gguf_cli.c` (`nvml.dll`), `cuda_bridge.c` (`nvcuda.dll`) | Hanya System32. |
+| `tooling/flutter_engine.c` | `"./flutter_engine.dll"` dihapus; samping executable lebih dulu. |
+
+**Bukti:**
+
+```
+rudy_test testSecurityP0DynamicLoading
+  [PASS] native module loading ignores the working directory
+```
+
+Suite tersebut menyalin DLL sah ke `rudy_cwd_probe.dll` di direktori kerja lalu memuatnya dengan nama polos: hasilnya **NULL**. Dengan `LoadLibraryA()` lama (urutan pencarian menyertakan CWD), file itu akan termuat. Regresi lain tetap hijau: `examples/01_hello.rdy`, `rudy model info test_react_model.rmdl`, driver 40 check, dan seluruh suite P0.
+
+## 7. Yang belum dikerjakan (Workstream B–D)
 
 Perubahan ini menutup seluruh temuan **confirmed** (Workstream A), dua item needs-validation, dan B-3. Item berikut tetap terbuka:
 
 - **B-2** porting bounded reader ke parser yang tersisa (LoRA, ONNX, MLX, vocab, `.rasm`, `elems *= dims[d]` di GGUF, parser kedua `rudy model info`). RMDL mmap/stream sudah ditutup pada §4.
 - **B-3 sisa**: opsi `--bind` eksplisit dan worker/antrian agar satu koneksi tidak memonopoli handler.
-- **B-4** temp file aman (`mkstemp`/`O_EXCL`), **B-5** web framework fail-closed (CSRF/JWT/CORS/`ip_filter`), **B-6** DLL search order, **B-7** init/import.
+- **B-4** temp file aman (`mkstemp`/`O_EXCL`), **B-5** web framework fail-closed (CSRF/JWT/CORS/`ip_filter`), **B-7** init/import.
 - **C-2/C-3**, serta libFuzzer target dan corpus nightly.
