@@ -248,6 +248,13 @@ r = shell_run(quoted(RUDY) + " " + quoted(ip_script) + " 2>&1")
 failures = failures + check("ip_filter guard contract", r["returncode"] == 0, "exit=" + str(r["returncode"]))
 failures = failures + check("ip_filter fixture completed", "IP_FILTER_OK" in r["stdout"], "fixture did not finish")
 
+# ---------------------------------------------------------------- B-5 CORS
+print("\n[12] B-5: CORS origin allowlist")
+cors_script = os.path.abspath(BASE + "/web_cors_guard.rdy").replace("\\", "/")
+r = shell_run(quoted(RUDY) + " " + quoted(cors_script) + " 2>&1")
+failures = failures + check("cors allowlist contract", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("cors fixture completed", "CORS_OK" in r["stdout"], "fixture did not finish")
+
 # ---------------------------------------------------------------- summary
 print("\n==============================================================")
 if failures == 0:

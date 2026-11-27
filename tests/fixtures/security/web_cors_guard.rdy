@@ -1,0 +1,48 @@
+# B-5 regression fixture — CORS origin allowlist (web.cors with origins).
+#
+# Driven by tests/security/p0_regressions.rdy ([12] B-5). Exits non-zero on the
+# first violated expectation.
+
+import web
+
+print("== cors allowlist regression ==")
+
+
+def fail(msg):
+    print("CORS_FAIL: " + msg)
+    exit(1)
+
+
+def header_of(resp, name):
+    if name in resp:
+        return resp[name]
+    return "MISSING"
+
+
+app = web.App()
+cors_opts = {'origins': ['https://good.example']}
+app.use(web.cors(cors_opts))
+app.get('/p', lambda c: c.text('OK'))
+
+r = app.fetch({'method': 'GET', 'url': '/p', 'headers': {'Origin': 'https://good.example'}})
+if header_of(r, 'Access-Control-Allow-Origin') != 'https://good.example':
+    fail('allowed origin -> ' + header_of(r, 'Access-Control-Allow-Origin'))
+if header_of(r, 'Vary') != 'Origin':
+    fail('allowed origin Vary -> ' + header_of(r, 'Vary'))
+print("  [ok] allowed origin is echoed")
+
+r = app.fetch({'method': 'GET', 'url': '/p', 'headers': {'Origin': 'https://evil.example'}})
+if header_of(r, 'Access-Control-Allow-Origin') != 'MISSING':
+    fail('disallowed origin got ' + header_of(r, 'Access-Control-Allow-Origin'))
+print("  [ok] disallowed origin gets no CORS header")
+
+# No allowlist keeps the historical wildcard for compatibility.
+app2 = web.App()
+app2.use(web.cors())
+app2.get('/p', lambda c: c.text('OK'))
+r = app2.fetch({'method': 'GET', 'url': '/p'})
+if header_of(r, 'Access-Control-Allow-Origin') != '*':
+    fail('default cors -> ' + header_of(r, 'Access-Control-Allow-Origin'))
+print("  [ok] default cors still serves the wildcard")
+
+print("CORS_OK")

@@ -79,6 +79,21 @@ static void appAddRoute(ObjDict* app, const char* method, const char* pattern, V
 // Cloudflare Workers / Fetch Request Dispatcher (app.fetch / app.handle)
 // -----------------------------------------------------------------------------
 
+/* B-5: the cors middleware decides the allowed origin (allowlist match, or "*"
+ * when no allowlist is configured, or "" when the origin was rejected). The
+ * framework must use that decision instead of always writing "*". */
+static void applyCorsOrigin(ObjDict* cDict, ObjDict* response) {
+    if (!response) return;
+    const char* origin = "*";
+    Value originVal;
+    if (cDict && dictGetByCString(cDict, "cors_allow_origin", &originVal) && IS_STRING(originVal)) {
+        origin = AS_CSTRING(originVal);
+    }
+    if (origin[0] == '\0') return; /* rejected origin: emit no CORS header */
+    dictSetByCString(response, "Access-Control-Allow-Origin",
+                     OBJ_VAL(copyString(origin, (int)strlen(origin))));
+}
+
 Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     if (argCount < 1) {
         return webJsonNative(0, NULL);
@@ -195,10 +210,27 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     pop(); // resHeaders
 
     if (strcmp(method, "OPTIONS") == 0) {
+        /* B-5: run the cors middleware's decision first so a preflight honours
+         * the origin allowlist instead of always answering "*". */
+        Value optMwVal;
+        if (dictGetByCString(app, "middlewares", &optMwVal) && IS_LIST(optMwVal)) {
+            ObjList* optMwList = AS_LIST(optMwVal);
+            for (int mi = 0; mi < optMwList->items.count; mi++) {
+                Value item = optMwList->items.values[mi];
+                if (!IS_DICT(item)) continue;
+                Value nameVal;
+                if (dictGetByCString(AS_DICT(item), "name", &nameVal) && IS_STRING(nameVal) &&
+                    strcmp(AS_CSTRING(nameVal), "cors") == 0) {
+                    Value ignored = NONE_VAL;
+                    (void)webEvaluateBuiltinMiddleware(AS_DICT(item), method, pathBuf, headersDict,
+                                                       resHeaders, cDict, true, &ignored);
+                }
+            }
+        }
         ObjDict* optRes = newDict();
         push(OBJ_VAL(optRes));
         dictSet(optRes, OBJ_VAL(copyString("status", 6)), INT_VAL(204));
-        dictSetByCString(optRes, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
+        applyCorsOrigin(cDict, optRes);
         dictSetByCString(optRes, "Access-Control-Allow-Methods", OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 44)));
         dictSetByCString(optRes, "Access-Control-Allow-Headers", OBJ_VAL(copyString("*", 1)));
         dictSetByCString(optRes, "body", OBJ_VAL(copyString("", 0)));
@@ -235,9 +267,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                         if (IS_DICT(mwRes)) {
                             Value stVal;
                             if (dictGetByCString(AS_DICT(mwRes), "status", &stVal)) {
-                                if (corsEnabled) {
-                                    dictSetByCString(AS_DICT(mwRes), "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-                                }
+                                if (corsEnabled) applyCorsOrigin(cDict, AS_DICT(mwRes));
                                 pop(); // cDict
                                 return mwRes;
                             }
@@ -250,9 +280,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                 if (IS_DICT(mwRes)) {
                     Value stVal;
                     if (dictGetByCString(AS_DICT(mwRes), "status", &stVal)) {
-                        if (corsEnabled) {
-                            dictSetByCString(AS_DICT(mwRes), "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-                        }
+                        if (corsEnabled) applyCorsOrigin(cDict, AS_DICT(mwRes));
                         pop(); // cDict
                         return mwRes;
                     }
@@ -327,9 +355,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                             if (IS_DICT(gRes)) {
                                 Value stVal;
                                 if (dictGetByCString(AS_DICT(gRes), "status", &stVal)) {
-                                    if (corsEnabled) {
-                                        dictSetByCString(AS_DICT(gRes), "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-                                    }
+                                    if (corsEnabled) applyCorsOrigin(cDict, AS_DICT(gRes));
                                     finalResponse = gRes;
                                     routeGuardsPassed = false;
                                     break;
@@ -424,9 +450,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
         dictSetByCString(AS_DICT(finalResponse), "body", OBJ_VAL(copyString("", 0)));
     }
 
-    if (corsEnabled && IS_DICT(finalResponse)) {
-        dictSetByCString(AS_DICT(finalResponse), "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-    }
+    if (corsEnabled && IS_DICT(finalResponse)) applyCorsOrigin(cDict, AS_DICT(finalResponse));
 
     if (IS_DICT(finalResponse)) {
         for (int i = 0; i < resHeaders->capacity; i++) {
@@ -872,7 +896,7 @@ Value createWebModule(void) {
     defineNativeInTable(&m->globals, "html", webHtmlNative, -1);
     defineNativeInTable(&m->globals, "text", webTextNative, -1);
     defineNativeInTable(&m->globals, "redirect", webRedirectNative, -1);
-    defineNativeInTable(&m->globals, "cors", webCorsNative, 0);
+    defineNativeInTable(&m->globals, "cors", webCorsNative, -1);
     defineNativeInTable(&m->globals, "logger", webLoggerNative, 0);
     defineNativeInTable(&m->globals, "helmet", webHelmetNative, 0);
     defineNativeInTable(&m->globals, "secure_headers", webSecureHeadersNative, 0);

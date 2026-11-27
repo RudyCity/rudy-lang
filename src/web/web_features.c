@@ -63,12 +63,23 @@ Value webRedirectNative(int argc, Value* args) {
 }
 
 Value webCorsNative(int argc, Value* args) {
-    (void)argc; (void)args;
     ObjDict* middleware = newDict();
     push(OBJ_VAL(middleware));
     dictSetByCString(middleware, "name", OBJ_VAL(copyString("cors", 4)));
     dictSet(middleware, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
     dictSetByCString(middleware, "headers", OBJ_VAL(copyString("Access-Control-Allow-Origin: *", 30)));
+
+    /* B-5: web.cors({'origins': [...]}) restricts the header to an allowlist.
+     * Without an allowlist the historical wildcard is kept for compatibility,
+     * but an app that names origins no longer reflects arbitrary ones. */
+    if (argc >= 1 && IS_DICT(args[0])) {
+        Value originsVal;
+        if (dictGetByCString(AS_DICT(args[0]), "origins", &originsVal) && IS_LIST(originsVal)) {
+            dictSet(middleware, OBJ_VAL(copyString("origins", 7)), originsVal);
+        }
+    } else if (argc >= 1 && IS_LIST(args[0])) {
+        dictSet(middleware, OBJ_VAL(copyString("origins", 7)), args[0]);
+    }
     return pop();
 }
 

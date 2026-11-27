@@ -2906,7 +2906,7 @@ int handleServeCommand(int argc, const char** argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
             port = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--host") == 0 && i + 1 < argc) {
+        } else if ((strcmp(argv[i], "--host") == 0 || strcmp(argv[i], "--bind") == 0) && i + 1 < argc) {
             host = argv[++i];
         } else if ((strcmp(argv[i], "--model-name") == 0 || strcmp(argv[i], "--alias") == 0) && i + 1 < argc) {
             modelName = argv[++i];

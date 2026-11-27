@@ -241,7 +241,24 @@ POST /post (cookie+header tidak cocok)       -> 403
 
 Driver kini **53 check**; `testEnterpriseWebGuardsSuite`, `testAdvancedWebFrameworkSuite`, dan `testEnterpriseSecurityAndJWT` tetap lulus.
 
-**Sisa B-5:** CORS masih `*` (perlu allowlist origin) dan opsi `--bind` eksplisit untuk `rudy serve`.
+**Sisa B-5:** tidak ada (lihat 8c).
+
+### 8c. CORS allowlist & `--bind`
+
+- `web.cors({'origins': [...]})` (atau `web.cors([...])`) mengaktifkan allowlist: hanya `Origin` yang cocok yang digemakan ke `Access-Control-Allow-Origin` (+ `Vary: Origin`); origin lain tidak menerima header CORS sama sekali. Tanpa allowlist, wildcard `*` tetap dipertahankan agar kompatibel.
+- Framework tidak lagi menimpa hasil keputusan middleware dengan `*`: lima titik injeksi CORS memakai `applyCorsOrigin()` yang membaca keputusan `cors_allow_origin` dari konteks (termasuk preflight `OPTIONS`).
+- `rudy serve` menerima `--bind <addr>` sebagai alias `--host` (default tetap loopback `127.0.0.1`); banner mencetak alamat bind yang sebenarnya.
+
+**Bukti** (fixture `tests/fixtures/security/web_cors_guard.rdy`, driver check [12]):
+
+```
+  [ok] allowed origin is echoed
+  [ok] disallowed origin gets no CORS header
+  [ok] default cors still serves the wildcard
+CORS_OK
+```
+
+Dan server nyata: `rudy serve test_react_model.rmdl --bind 127.0.0.1 --port 18127 --api-key k` → `GET /health` (Bearer k) `200`.
 
 ## 9. Tranche B-7 — init script & isolasi import
 

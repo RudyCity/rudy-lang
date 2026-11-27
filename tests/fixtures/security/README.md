@@ -25,6 +25,8 @@ accept legitimate input.
 | `dryrun/` | FIX-05 | `rudy.config.rdy` in the working directory prints an observable marker. `rudy --dry-run ok.rdy` must not execute it; a normal run must. |
 | `shadow/` | B-7 | `json.rdy` sits next to `probe.rdy` which imports the built-in `json`. The local file must never run inside the built-in namespace, and `-I` must also hide `mylib.rdy`. |
 | `web_auth_guard.rdy` | B-5 | Drives `web.bearer_auth`/`basic_auth`/`jwt_auth` without secrets (must deny) and the CSRF double-submit pair (must match the cookie). |
+| `ip_filter_guard.rdy` | B-5 | `ip_filter` must decide from the peer address: spoofed `X-Forwarded-For` is ignored, unknown peer fails closed, `trust_proxy` opts in. |
+| `web_cors_guard.rdy` | B-5 | `web.cors({'origins': [...]})` echoes only allowed origins and omits the header otherwise; the default stays `*`. |
 
 ## Regenerating
 

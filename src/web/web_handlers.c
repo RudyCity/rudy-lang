@@ -618,7 +618,45 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
     const char* nameStr = AS_CSTRING(nameVal);
 
     if (strcmp(nameStr, "cors") == 0) {
-        dictSetByCString(resHeaders, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
+        /* B-5: with an explicit origin allowlist, echo only an allowed Origin and
+         * leave the header off otherwise (the browser then blocks the read). */
+        const char* allowOrigin = "*";
+        char originEcho[256];
+        bool useAllowlist = false;
+        Value originsVal;
+        if (dictGetByCString(mw, "origins", &originsVal) && IS_LIST(originsVal)) {
+            useAllowlist = true;
+            ObjList* originList = AS_LIST(originsVal);
+            Value originHdr;
+            const char* requestOrigin = NULL;
+            if (dictGetByCString(reqHeaders, "Origin", &originHdr) && IS_STRING(originHdr)) {
+                requestOrigin = AS_CSTRING(originHdr);
+            }
+            bool allowed = false;
+            for (int i = 0; requestOrigin != NULL && i < originList->items.count; i++) {
+                if (IS_STRING(originList->items.values[i]) &&
+                    strcmp(AS_CSTRING(originList->items.values[i]), requestOrigin) == 0) {
+                    allowed = true;
+                    break;
+                }
+            }
+            if (!allowed) {
+                /* Publish the decision: the framework must not add "*" itself. */
+                dictSetByCString(cDict, "cors_allow_origin", OBJ_VAL(copyString("", 0)));
+                dictSetByCString(resHeaders, "Vary", OBJ_VAL(copyString("Origin", 6)));
+                return true;
+            }
+            strncpy(originEcho, requestOrigin, sizeof(originEcho) - 1);
+            originEcho[sizeof(originEcho) - 1] = '\0';
+            allowOrigin = originEcho;
+        }
+        dictSetByCString(cDict, "cors_allow_origin",
+                         OBJ_VAL(copyString(allowOrigin, (int)strlen(allowOrigin))));
+        dictSetByCString(resHeaders, "Access-Control-Allow-Origin",
+                         OBJ_VAL(copyString(allowOrigin, (int)strlen(allowOrigin))));
+        if (useAllowlist) {
+            dictSetByCString(resHeaders, "Vary", OBJ_VAL(copyString("Origin", 6)));
+        }
         dictSetByCString(resHeaders, "Access-Control-Allow-Methods", OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 44)));
         dictSetByCString(resHeaders, "Access-Control-Allow-Headers", OBJ_VAL(copyString("Content-Type, Authorization, X-Requested-With, X-CSRF-Token, X-Request-Id", 73)));
         dictSetByCString(resHeaders, "Access-Control-Max-Age", OBJ_VAL(copyString("86400", 5)));
