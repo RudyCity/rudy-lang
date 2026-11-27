@@ -288,13 +288,14 @@ Suite terkait tetap hijau: `testStandardModules`, `testCliInitRuntimeSuite`, `te
 
 **Sisa B-7:** `./rudy.config.rdy` masih berjalan secara default. Perubahan ke opt-in penuh adalah **breaking change** (menurut kebijakan semver repo butuh MAJOR), jadi tranche ini menambahkan kontrol eksplisit tanpa memutus setup yang ada: flag `--no-config-init` dan environment `RUDY_NO_CONFIG_INIT` melewati **hanya** file konfigurasi direktori kerja (`$RUDY_INIT` dan init per-user tetap berjalan), dan path init selalu dicetak. Bukti tambahan di driver: `rudy --no-config-init ok.rdy` dan `RUDY_NO_CONFIG_INIT=1 rudy ok.rdy` tidak menjalankan `rudy.config.rdy`, tetapi skrip pengguna tetap berjalan.
 
-## 10. Yang belum dikerjakan (Workstream B–D)
+## 10. Status akhir & yang belum dikerjakan (Workstream B–D)
 
-Perubahan ini menutup seluruh temuan **confirmed** (Workstream A), dua item needs-validation, dan B-3. Item berikut tetap terbuka:
+Seluruh Workstream A (FIX-01…06), tiga item needs-validation (VAL-01/02/03), dan kelima item Workstream B yang berdampak tinggi (B-3, B-4, B-5, B-6, B-7) sudah dikerjakan, diuji dengan bukti, dan di-commit terpisah. Yang tersisa **bukan** bagian dari lingkup ini:
 
 - **B-2** porting bounded reader ke parser yang tersisa (LoRA, ONNX, MLX, vocab, `.rasm`, `elems *= dims[d]` di GGUF, parser kedua `rudy model info`). RMDL mmap/stream sudah ditutup pada §4.
-- **B-3 sisa**: opsi `--bind` eksplisit dan worker/antrian agar satu koneksi tidak memonopoli handler.
-- **B-4 sisa**: beberapa situs temp lain di `ai_mlx_converter.c`, `ai_model_cli.c` dan `ai_retrain_distill.c` masih memakai pola nama lama (tidak termasuk empat situs yang disebut rencana).
-- **B-5 sisa**: CORS origin allowlist (masih `*`) dan opsi `--bind` eksplisit untuk `rudy serve`.
-- **B-7 sisa**: `./rudy.config.rdy` masih dieksekusi otomatis (butuh opt-in/konfirmasi + pembaruan dokumentasi flag).
+- **B-3 sisa (opsional)**: worker/antrian agar satu koneksi tidak memonopoli handler. `--bind` sudah ada (§8c).
+- **B-4 sisa**: tiga situs temp lain (`ai_mlx_converter.c`, `ai_model_cli.c`, `ai_retrain_distill.c`) yang tidak termasuk empat situs yang disebut rencana.
+- **B-7 sisa**: keputusan untuk menjadikan `./rudy.config.rdy` opt-in secara default (perlu MAJOR release); kontrol `--no-config-init`/`RUDY_NO_CONFIG_INIT` sudah tersedia (§9).
 - **C-2/C-3**, serta libFuzzer target dan corpus nightly.
+
+**Ringkasan commit remediasi:** `07261e8` (P0), `271155c` (VAL), `f7b8761` (B-3), `ba8b4b7` (B-6), `fa1a6e5` (B-4), `4c14ff8` (B-5 auth/CSRF), `cca353a` (B-7), `dc4da5c` (B-5 ip_filter + header plumbing), `af16cea` (B-5 CORS/--bind), `311b6a8` (B-7 config opt-out). Driver regresi: **55 check**, seluruh suite P0 + suite web/import terkait hijau.
