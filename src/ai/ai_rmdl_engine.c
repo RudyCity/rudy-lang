@@ -444,12 +444,17 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         } else if (IS_STRING(loraVal)) {
             const char* lp = AS_CSTRING(loraVal);
             if (lp && strlen(lp) > 0) {
-                ctx->lora = rmdlLoraLoad(lp);
+                RmdlLoraAdapter* loadedLora = rmdlLoraLoad(lp);
+                if (loadedLora) {
+                    /* Geometry check happens in AttachLora; a rejected adapter
+                     * is freed there and ctx->lora stays NULL. */
+                    rmdlTransformerAttachLora(ctx, loadedLora);
+                }
                 if (ctx->lora) {
                     fprintf(stderr, "[RMDL LoRA] Attached dynamic LoRA adapter: '%s' (rank=%d, alpha=%.1f, layers=%d)\n",
                             lp, ctx->lora->rank, ctx->lora->alpha, ctx->lora->n_layers);
                 } else {
-                    fprintf(stderr, "[RMDL LoRA] Warning: Failed to load LoRA adapter from '%s'\n", lp);
+                    fprintf(stderr, "[RMDL LoRA] Warning: Failed to load a usable LoRA adapter from '%s'\n", lp);
                 }
             }
         }
@@ -465,7 +470,8 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
             FILE* sf = fopen(sidecarPath, "rb");
             if (sf) {
                 fclose(sf);
-                ctx->lora = rmdlLoraLoad(sidecarPath);
+                RmdlLoraAdapter* sidecarLora = rmdlLoraLoad(sidecarPath);
+                if (sidecarLora) rmdlTransformerAttachLora(ctx, sidecarLora);
                 if (ctx->lora) {
                     fprintf(stderr, "[RMDL LoRA] Auto-detected companion adapter: '%s' (rank=%d, alpha=%.1f)\n",
                             sidecarPath, ctx->lora->rank, ctx->lora->alpha);
@@ -746,8 +752,57 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     return ctx;
 }
 
+/* Audit triage 1.1: a .lora adapter may declare any in_dim/out_dim, while
+ * rmdlLoraApply() only knows the projection's own sizes and the engine strides
+ * the model's activation buffers (q_buf/k_buf/v_buf/...). An oversized out_dim
+ * therefore writes past those buffers on the first generated token. Reject an
+ * adapter whose geometry does not match this model before it is attached. */
+static bool rmdlEngineProjectionFits(const RmdlLoraProjection* proj, int64_t inDim, int64_t outDim) {
+    if (!proj || !proj->a || !proj->b) return true;   /* projection absent: nothing to apply */
+    if (proj->rank <= 0 || proj->rank > 4096) return false;
+    if (proj->in_dim <= 0 || proj->out_dim <= 0) return false;
+    if ((int64_t)proj->in_dim != inDim) return false;
+    if (outDim >= 0 && (int64_t)proj->out_dim != outDim) return false;
+    return true;
+}
+
+static bool rmdlEngineLoraFits(const RmdlTransformerContext* ctx, const RmdlLoraAdapter* lora) {
+    if (!ctx || !lora) return false;
+    if (lora->n_layers <= 0 || lora->n_layers > RMDL_LORA_MAX_LAYERS) return false;
+    if (ctx->n_layers > 0 && lora->n_layers > ctx->n_layers) return false;
+
+    const int64_t dim = ctx->dim;
+    const int64_t qDim = (int64_t)ctx->n_heads * ctx->head_dim;
+    const int64_t kvDim = ctx->kv_dim;
+    const int64_t interDim = ctx->intermediate_dim;
+    if (dim <= 0 || qDim <= 0 || kvDim <= 0 || interDim <= 0) return false;
+
+    for (int32_t l = 0; l < lora->n_layers; l++) {
+        const RmdlLoraLayer* lay = &lora->layers[l];
+        /* The gated-attention layout packs q and gate in one 8192-column block,
+         * so only the input width is comparable there. */
+        if (!rmdlEngineProjectionFits(&lay->q_proj, dim, ctx->has_q_gate ? -1 : qDim)) return false;
+        if (!rmdlEngineProjectionFits(&lay->k_proj, dim, kvDim)) return false;
+        if (!rmdlEngineProjectionFits(&lay->v_proj, dim, kvDim)) return false;
+        if (!rmdlEngineProjectionFits(&lay->out_proj, qDim, dim)) return false;
+        if (!rmdlEngineProjectionFits(&lay->gate_proj, dim, interDim)) return false;
+        if (!rmdlEngineProjectionFits(&lay->up_proj, dim, interDim)) return false;
+        if (!rmdlEngineProjectionFits(&lay->down_proj, interDim, dim)) return false;
+    }
+    return true;
+}
+
 void rmdlTransformerAttachLora(RmdlTransformerContext* ctx, RmdlLoraAdapter* lora) {
     if (!ctx) return;
+    if (lora != NULL && !rmdlEngineLoraFits(ctx, lora)) {
+        fprintf(stderr,
+                "[RMDL LoRA] Rejected adapter: its projection geometry does not match this "
+                "model (dim=%lld, q_dim=%lld, kv_dim=%lld, intermediate=%lld, layers=%d)\n",
+                (long long)ctx->dim, (long long)((int64_t)ctx->n_heads * ctx->head_dim),
+                (long long)ctx->kv_dim, (long long)ctx->intermediate_dim, (int)lora->n_layers);
+        rmdlLoraFree(lora);
+        return;
+    }
     if (ctx->lora && ctx->lora != lora) rmdlLoraFree(ctx->lora);
     ctx->lora = lora;
 }

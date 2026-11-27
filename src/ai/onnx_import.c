@@ -6,11 +6,19 @@
 #include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
+#include "rudy/core/safe_arith.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* A GraphProto entry (node or initializer) costs at least a 1-byte field tag and
+ * a 1-byte length prefix, so the graph byte count bounds how many entries a
+ * real file can hold. The hard cap keeps a deliberately dense 2 GB graph from
+ * turning into hundreds of millions of per-entry heap objects. */
+#define ONNX_MAX_GRAPH_ENTRIES 1000000u
+#define ONNX_MAX_DIMS 8
 
 typedef struct { const uint8_t* p; const uint8_t* end; } PbBuf;
 
@@ -62,10 +70,22 @@ static bool pbSkip(PbBuf* b, int wireType) {
     }
 }
 
+/* Appends one ONNX dim (int64 varint) to the shape table. A negative dim, a
+ * dim that does not fit int64, or a rank beyond what we store would make every
+ * later element-count decision meaningless, so refuse it at parse time. */
+static bool pbAppendDim(uint64_t d, int64_t* shape, int* ndim, char* err, size_t errSz) {
+    if (d > (uint64_t)INT64_MAX || *ndim >= ONNX_MAX_DIMS) {
+        snprintf(err, errSz, "initializer has an invalid dim or rank > %d", ONNX_MAX_DIMS);
+        return false;
+    }
+    shape[(*ndim)++] = (int64_t)d;
+    return true;
+}
+
 // --- TensorProto: 1=dims, 2=data_type, 4=float_data, 8=name, 9=raw_data ------
 static ObjTensor* parseTensorProto(PbBuf* tp, char* err, size_t errSz) {
     int ndim = 0;
-    int64_t shape[8] = {0};
+    int64_t shape[ONNX_MAX_DIMS] = {0};
     int dataType = 1;
     PbBuf raw = {0, 0};
     PbBuf floatData = {0, 0};
@@ -76,15 +96,16 @@ static ObjTensor* parseTensorProto(PbBuf* tp, char* err, size_t errSz) {
         if (!pbTag(&cur, &f, &w)) break;
         if (f == 1 && w == 0) {
             uint64_t d;
-            if (pbVarint(&cur, &d) && ndim < 8) shape[ndim++] = (int64_t)d;
+            if (!pbVarint(&cur, &d)) { snprintf(err, errSz, "initializer dims truncated"); return NULL; }
+            if (!pbAppendDim(d, shape, &ndim, err, errSz)) return NULL;
         } else if (f == 1 && w == 2) {
             PbBuf sub, s2;
             if (!pbSub(&cur, &sub)) break;
             s2 = sub;
-            while (s2.p < s2.end && ndim < 8) {
+            while (s2.p < s2.end) {
                 uint64_t d;
-                if (!pbVarint(&s2, &d)) break;
-                shape[ndim++] = (int64_t)d;
+                if (!pbVarint(&s2, &d)) { snprintf(err, errSz, "initializer dims truncated"); return NULL; }
+                if (!pbAppendDim(d, shape, &ndim, err, errSz)) return NULL;
             }
         } else if (f == 2 && w == 0) {
             uint64_t dt;
@@ -102,18 +123,63 @@ static ObjTensor* parseTensorProto(PbBuf* tp, char* err, size_t errSz) {
     }
     if (ndim == 0) { snprintf(err, errSz, "initializer has no dims"); return NULL; }
 
-    int64_t total = 1;
-    for (int i = 0; i < ndim; i++) total *= shape[i];
+    /* Element count: every dim product goes through rudy_ck_mul and must fit the
+     * int64 element counter newTensor() uses before we hand the shape over. */
+    size_t total = 1;
+    for (int i = 0; i < ndim; i++) {
+        if (!rudy_ck_mul(total, (size_t)shape[i], &total)) {
+            snprintf(err, errSz, "initializer dims product overflows");
+            return NULL;
+        }
+    }
+    if (total > (size_t)INT64_MAX) {
+        snprintf(err, errSz, "initializer has too many elements (%zu)", total);
+        return NULL;
+    }
+
+    /* Payload selection and length check happen before the allocation: a tensor
+     * that cannot be backed by the bytes actually present in the file is
+     * rejected without allocating anything. */
+    enum { PB_PAYLOAD_NONE = 0, PB_PAYLOAD_RAW, PB_PAYLOAD_FLOAT } payload = PB_PAYLOAD_NONE;
+    size_t elemBytes = 0;
+    size_t payloadAvail = 0;
+    if (hasRaw && raw.end > raw.p) {
+        if (dataType == 1) {        // float32
+            elemBytes = 4;
+        } else if (dataType == 11) { // double
+            elemBytes = 8;
+        } else if (dataType == 6) {  // int32
+            elemBytes = 4;
+        } else if (dataType == 7) {  // int64
+            elemBytes = 8;
+        } else {
+            snprintf(err, errSz, "unsupported ONNX data_type %d", dataType);
+            return NULL;
+        }
+        payload = PB_PAYLOAD_RAW;
+        payloadAvail = (size_t)(raw.end - raw.p);
+    } else if (hasFloat && floatData.end > floatData.p) {
+        elemBytes = 4;
+        payload = PB_PAYLOAD_FLOAT;
+        payloadAvail = (size_t)(floatData.end - floatData.p);
+    } else if (total > 0) {
+        snprintf(err, errSz, "initializer has no data payload");
+        return NULL;
+    }
+    if (payload != PB_PAYLOAD_NONE && total > 0 &&
+        !rudy_count_ok((uint64_t)total, payloadAvail, elemBytes)) {
+        snprintf(err, errSz, "initializer payload truncated (%zu bytes for %zu elements)",
+                 payloadAvail, total);
+        return NULL;
+    }
 
     ObjTensor* t = newTensor(ndim, shape);
     if (!t) { snprintf(err, errSz, "tensor alloc failed"); return NULL; }
-    if (t->data && total > 0) memset(t->data, 0, sizeof(double) * (size_t)total);
+    if (t->data && total > 0) memset(t->data, 0, sizeof(double) * total);
 
-    if (hasRaw && raw.end > raw.p) {
-        size_t avail = (size_t)(raw.end - raw.p);
+    if (payload == PB_PAYLOAD_RAW) {
         if (dataType == 1) { // float32
-            if (avail / 4 < (size_t)total) { snprintf(err, errSz, "raw float32 short"); return NULL; }
-            for (int64_t i = 0; i < total; i++) {
+            for (size_t i = 0; i < total; i++) {
                 uint32_t bits = (uint32_t)raw.p[i * 4] | ((uint32_t)raw.p[i * 4 + 1] << 8) |
                                 ((uint32_t)raw.p[i * 4 + 2] << 16) | ((uint32_t)raw.p[i * 4 + 3] << 24);
                 float fv;
@@ -121,33 +187,22 @@ static ObjTensor* parseTensorProto(PbBuf* tp, char* err, size_t errSz) {
                 t->data[i] = (double)fv;
             }
         } else if (dataType == 11) { // double
-            if (avail / 8 < (size_t)total) { snprintf(err, errSz, "raw double short"); return NULL; }
-            for (int64_t i = 0; i < total; i++) memcpy(&t->data[i], raw.p + i * 8, 8);
+            for (size_t i = 0; i < total; i++) memcpy(&t->data[i], raw.p + i * 8, 8);
         } else if (dataType == 6) { // int32
-            if (avail / 4 < (size_t)total) { snprintf(err, errSz, "raw int32 short"); return NULL; }
-            for (int64_t i = 0; i < total; i++) {
+            for (size_t i = 0; i < total; i++) {
                 int32_t v = (int32_t)((uint32_t)raw.p[i * 4] | ((uint32_t)raw.p[i * 4 + 1] << 8) |
                                       ((uint32_t)raw.p[i * 4 + 2] << 16) | ((uint32_t)raw.p[i * 4 + 3] << 24));
                 t->data[i] = (double)v;
             }
         } else if (dataType == 7) { // int64
-            if (avail / 8 < (size_t)total) { snprintf(err, errSz, "raw int64 short"); return NULL; }
-            for (int64_t i = 0; i < total; i++) memcpy(&t->data[i], raw.p + i * 8, 8);
-        } else {
-            snprintf(err, errSz, "unsupported ONNX data_type %d", dataType);
-            return NULL;
+            for (size_t i = 0; i < total; i++) memcpy(&t->data[i], raw.p + i * 8, 8);
         }
-    } else if (hasFloat && floatData.end > floatData.p) {
-        PbBuf s2 = floatData;
-        for (int64_t i = 0; i < total && s2.p + 4 <= s2.end; i++) {
+    } else if (payload == PB_PAYLOAD_FLOAT) {
+        for (size_t i = 0; i < total; i++) {
             float fv;
-            memcpy(&fv, s2.p, 4);
+            memcpy(&fv, floatData.p + i * 4, 4);
             t->data[i] = (double)fv;
-            s2.p += 4;
         }
-    } else if (total > 0) {
-        snprintf(err, errSz, "initializer has no data payload");
-        return NULL;
     }
     return t;
 }
@@ -211,6 +266,14 @@ Value onnxImportFile(const char* onnxPath, char* errBuf, size_t errBufSize) {
         return undef;
     }
 
+    /* Bound the per-entry work by the bytes the graph actually occupies. Every
+     * node/initializer entry needs a tag and a length prefix, so graphBytes/2 is
+     * a hard upper bound on the entry count; the absolute cap additionally stops
+     * a dense 2 GB graph from exhausting memory with millions of tiny entries. */
+    size_t graphBytes = (size_t)(graph.end - graph.p);
+    size_t maxGraphEntries = graphBytes / 2 + 1;
+    if (maxGraphEntries > ONNX_MAX_GRAPH_ENTRIES) maxGraphEntries = ONNX_MAX_GRAPH_ENTRIES;
+
     // GC anchor: keep everything reachable on the VM stack while building
     Value* stackBase = vm.stackTop;
     push(OBJ_VAL(copyString(onnxPath, (int)strlen(onnxPath)))); // [path]
@@ -231,6 +294,10 @@ Value onnxImportFile(const char* onnxPath, char* errBuf, size_t errBufSize) {
         uint32_t fld; int w;
         if (!pbTag(&g1, &fld, &w)) break;
         if (fld == 5 && w == 2) {
+            if ((size_t)(initCount + nodeCount) >= maxGraphEntries) {
+                snprintf(errBuf, errBufSize, "graph declares more initializers/nodes than its size allows");
+                goto fail;
+            }
             PbBuf tp;
             if (!pbSub(&g1, &tp)) break;
             PbBuf tn = tp;
@@ -256,6 +323,10 @@ Value onnxImportFile(const char* onnxPath, char* errBuf, size_t errBufSize) {
             free(name);
             initCount++;
         } else if (fld == 1 && w == 2) {
+            if ((size_t)(initCount + nodeCount) >= maxGraphEntries) {
+                snprintf(errBuf, errBufSize, "graph declares more initializers/nodes than its size allows");
+                goto fail;
+            }
             PbBuf np;
             if (!pbSub(&g1, &np)) break;
             nodeCount++;
@@ -412,6 +483,15 @@ bool convertRmdlToOnnxEx(const char* rmdlPath, const char* onnxPath, const char*
     return convertRmdlToOnnxEx2(rmdlPath, onnxPath, loraPath, loraScale, false);
 }
 
+/* Byte size of the FP32 staging buffer used when fusing a LoRA adapter onto a
+ * loaded tensor. totalElements comes from the model file, so the multiply is
+ * overflow-checked before it reaches malloc (and a non-positive count is
+ * rejected rather than cast to a huge size_t). */
+static bool onnxTensorStagingBytes(int64_t totalElements, size_t* outBytes) {
+    if (!outBytes || totalElements <= 0) return false;
+    return rudy_ck_mul((size_t)totalElements, sizeof(float), outBytes);
+}
+
 bool convertRmdlToOnnxEx2(const char* rmdlPath, const char* onnxPath, const char* loraPath, float loraScale, bool dynamicAxes) {
     if (!rmdlPath || !onnxPath) return false;
 
@@ -429,7 +509,14 @@ bool convertRmdlToOnnxEx2(const char* rmdlPath, const char* onnxPath, const char
                     const char* tName = AS_CSTRING(mDict->entries[i].key);
                     ObjTensor* t = AS_TENSOR(mDict->entries[i].value);
                     if (t->ndim == 2 && t->data) {
-                        float* fBuf = (float*)malloc((size_t)t->totalElements * sizeof(float));
+                        size_t fBytes = 0;
+                        if (!onnxTensorStagingBytes(t->totalElements, &fBytes)) {
+                            fprintf(stderr, "[ONNX Export] Error: tensor '%s' has an invalid element count\n", tName);
+                            rmdlLoraFree(lora);
+                            pop();
+                            return false;
+                        }
+                        float* fBuf = (float*)malloc(fBytes);
                         if (fBuf) {
                             for (int64_t k = 0; k < t->totalElements; k++) fBuf[k] = (float)t->data[k];
                             if (rmdlLoraFuseTensor(fBuf, (int)t->shape[0], (int)t->shape[1], tName, lora, loraScale)) {
@@ -453,7 +540,14 @@ bool convertRmdlToOnnxEx2(const char* rmdlPath, const char* onnxPath, const char
                         if (wt->ndim == 2 && wt->data) {
                             char lName[64];
                             snprintf(lName, sizeof(lName), "blk.%d.attn_q.weight", i);
-                            float* fBuf = (float*)malloc((size_t)wt->totalElements * sizeof(float));
+                            size_t fBytes = 0;
+                            if (!onnxTensorStagingBytes(wt->totalElements, &fBytes)) {
+                                fprintf(stderr, "[ONNX Export] Error: layer %d weight has an invalid element count\n", i);
+                                rmdlLoraFree(lora);
+                                pop();
+                                return false;
+                            }
+                            float* fBuf = (float*)malloc(fBytes);
                             if (fBuf) {
                                 for (int64_t k = 0; k < wt->totalElements; k++) fBuf[k] = (float)wt->data[k];
                                 if (rmdlLoraFuseTensor(fBuf, (int)wt->shape[0], (int)wt->shape[1], lName, lora, loraScale)) {

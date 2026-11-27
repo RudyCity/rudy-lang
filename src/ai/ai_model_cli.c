@@ -14,6 +14,8 @@
 #include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/ai/onnx_import.h"
 #include "rudy/ai/onnx_engine.h"
+#include "rudy/core/safe_arith.h"
+#include "rudy/core/tempfile.h"
 #include <math.h>
 #include <stdint.h>
 #ifdef _WIN32
@@ -210,6 +212,19 @@ static int rmdlInspectCli(const char* modelPath) {
         return 1;
     }
 
+    /* Size is measured once: header lengths are file-derived and must not size
+     * an allocation that the file itself cannot back. -1 means "not seekable",
+     * in which case only the overflow checks below apply. */
+    int64_t fileSize = -1;
+    {
+        long savedPos = ftell(f);
+        if (savedPos >= 0 && fseek(f, 0, SEEK_END) == 0) {
+            long endPos = ftell(f);
+            if (endPos >= 0) fileSize = (int64_t)endPos;
+            fseek(f, savedPos, SEEK_SET);
+        }
+    }
+
     const char* precStr = getPrecisionDescription(h.flags);
     printf("======================================================================\n"
            "              Rudy Binary AI Model Inspector (.rmdl)                  \n"
@@ -228,7 +243,24 @@ static int rmdlInspectCli(const char* modelPath) {
         /* Honesty guard: report actual router training status from metadata.
          * Untrained (hash-noise) routers run dense at inference time. */
         bool routerTrained = true;
-        char* metaBuf = (char*)malloc((size_t)h.metadataLen + 1);
+        /* metadataLen is a u32 read straight from the file. It must actually
+         * exist inside the file, and metadataLen + 1 must not wrap size_t on
+         * 32-bit hosts, before it sizes malloc() or fread(). */
+        size_t metaAlloc = 0;
+        bool metaLenOk = rudy_ck_add((size_t)h.metadataLen, 1, &metaAlloc);
+        if (metaLenOk && fileSize >= 0 &&
+            (fileSize < (int64_t)sizeof(RmdlHeader) ||
+             (uint64_t)h.metadataLen > (uint64_t)(fileSize - (int64_t)sizeof(RmdlHeader)))) {
+            metaLenOk = false;
+        }
+        if (!metaLenOk) {
+            fprintf(stderr,
+                    "Error: '%s' declares metadataLen=%u, which is not backed by the %lld-byte file\n",
+                    modelPath, h.metadataLen, (long long)fileSize);
+            fclose(f);
+            return 1;
+        }
+        char* metaBuf = (char*)malloc(metaAlloc);
         if (metaBuf) {
             fseek(f, (long)sizeof(RmdlHeader), SEEK_SET);
             if (fread(metaBuf, 1, h.metadataLen, f) == h.metadataLen) {
@@ -281,12 +313,31 @@ static int rmdlInspectCli(const char* modelPath) {
     }
 
     if (h.layerCount > 0) {
+        /* layerCount sizes a heap table and bounds the descriptor loop; check
+         * the multiplication and the file-backed byte count before malloc. */
+        size_t layerBytes = 0;
+        size_t graphStart = 0;
+        bool layerCountOk = rudy_ck_mul(h.layerCount, sizeof(SerializedLayerCli), &layerBytes) &&
+                            rudy_ck_add(sizeof(RmdlHeader), h.metadataLen, &graphStart);
+        if (layerCountOk && fileSize >= 0 &&
+            ((uint64_t)fileSize < (uint64_t)graphStart ||
+             (uint64_t)h.layerCount >
+                 ((uint64_t)fileSize - (uint64_t)graphStart) / sizeof(SerializedLayerCli))) {
+            layerCountOk = false;
+        }
+        if (!layerCountOk) {
+            fprintf(stderr,
+                    "Error: '%s' declares layerCount=%u, which is not backed by the %lld-byte file\n",
+                    modelPath, h.layerCount, (long long)fileSize);
+            fclose(f);
+            return 1;
+        }
         fseek(f, sizeof(RmdlHeader) + h.metadataLen, SEEK_SET);
-        SerializedLayerCli* layers = (SerializedLayerCli*)malloc(h.layerCount * sizeof(SerializedLayerCli));
+        SerializedLayerCli* layers = (SerializedLayerCli*)malloc(layerBytes);
         if (layers && fread(layers, sizeof(SerializedLayerCli), h.layerCount, f) == h.layerCount) {
             printf("Computational Layers:\n");
             for (uint32_t i = 0; i < h.layerCount; i++) {
-                printf("  [%u] %-14s", i, layers[i].typeName);
+                printf("  [%u] %-14.*s", i, (int)sizeof(layers[i].typeName), layers[i].typeName);
                 if (layers[i].inFeatures > 0 || layers[i].outFeatures > 0) {
                     printf("(in: %d, out: %d, bias: %s)",
                            layers[i].inFeatures, layers[i].outFeatures,
@@ -1227,8 +1278,14 @@ int handleConvertCommand(int argc, const char** argv) {
         return directFn(callArgc, callArgv);
     }
 
+    /* Reserve an exclusive intermediate file next to the requested output:
+     * the old "<out>.tmp_%u.rmdl" name was predictable and could be redirected
+     * through a pre-created file or symlink in a shared directory. */
     char tempRmdl[512];
-    snprintf(tempRmdl, sizeof(tempRmdl), "%s.tmp_%u.rmdl", outPath, (unsigned int)time(NULL));
+    if (!rudyReserveTempPathBeside(outPath, "tmp_bridge", ".rmdl", tempRmdl, sizeof(tempRmdl))) {
+        fprintf(stderr, "Error: Failed to reserve an intermediate RMDL file beside '%s'.\n", outPath);
+        return 1;
+    }
 
     ConverterFn step1Fn = NULL;
     const char* step1Name = NULL;
@@ -1252,6 +1309,7 @@ int handleConvertCommand(int argc, const char** argv) {
 
     if (!step1Fn || !step2Fn) {
         fprintf(stderr, "Error: Unsupported conversion path from %s to %s.\n", formatName(inFmt), formatName(outFmt));
+        remove(tempRmdl);
         return 1;
     }
 

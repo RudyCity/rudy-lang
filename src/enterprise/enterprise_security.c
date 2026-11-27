@@ -292,14 +292,24 @@ Value rbacDefineRole(const char* role, Value permissionsList) {
     }
 
     if (IS_LIST(permissionsList)) {
+        /* P2 (audit triage 9.1): redefining an existing role must replace its
+         * permission list. The old code kept the previous permCount, so the
+         * second definition wrote past perms[MAX_PERMS_PER_ROLE] (stack/heap
+         * overwrite inside the static role table). */
+        rbacRoles[idx].permCount = 0;
         ObjList* list = AS_LIST(permissionsList);
-        for (int i = 0; i < list->items.count && i < MAX_PERMS_PER_ROLE; i++) {
+        for (int i = 0; i < list->items.count && rbacRoles[idx].permCount < MAX_PERMS_PER_ROLE; i++) {
             if (IS_STRING(list->items.values[i])) {
                 ObjString* s = AS_STRING(list->items.values[i]);
                 strncpy(rbacRoles[idx].perms[rbacRoles[idx].permCount], objStringChars(s), 63);
                 rbacRoles[idx].perms[rbacRoles[idx].permCount][63] = '\0';
                 rbacRoles[idx].permCount++;
             }
+        }
+        if (list->items.count > MAX_PERMS_PER_ROLE) {
+            /* Silent truncation would leave a role quietly missing permissions. */
+            fprintf(stderr, "[RBAC] Warning: role '%s' declares %d permissions; only the first %d are kept.\n",
+                    rbacRoles[idx].role, list->items.count, MAX_PERMS_PER_ROLE);
         }
     }
 

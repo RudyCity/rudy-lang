@@ -313,12 +313,26 @@ typedef struct {
     ObjTensor* varTensor;
 } ParsedAsmLayer;
 
-static void flushCurrentTensor(ParsedAsmLayer* layers, int layerCount, int layerIdx, const char* pType, const double* buf, int64_t count) {
-    if (layerIdx < 0 || layerIdx >= layerCount || count <= 0) return;
+/* The graph table is a fixed 128-entry array and the parameter staging buffer
+ * holds at most 131072 doubles. Every count read from the .rasm file is
+ * checked against these bounds before it reaches an index, a malloc size, or a
+ * loop bound. */
+#define RUDY_RASM_MAX_LAYERS 128
+#define RUDY_RASM_MAX_PARAM_ELEMS 131072
+
+static bool flushCurrentTensor(ParsedAsmLayer* layers, int layerCount, int layerIdx, const char* pType, const double* buf, int64_t count) {
+    if (layerIdx < 0 || layerIdx >= layerCount || count <= 0) return true;
     int64_t shape[2];
     int ndim = 1;
     if (strcmp(pType, "weight") == 0) {
         if (layers[layerIdx].outFeatures > 0 && layers[layerIdx].inFeatures > 0) {
+            /* The declared in*out shape must stay inside the staging buffer:
+             * a larger shape would allocate an unfillable tensor (and could
+             * wrap the allocation size on 32-bit hosts). */
+            if ((int64_t)layers[layerIdx].inFeatures * (int64_t)layers[layerIdx].outFeatures >
+                (int64_t)RUDY_RASM_MAX_PARAM_ELEMS) {
+                return false;
+            }
             ndim = 2;
             shape[0] = layers[layerIdx].inFeatures;
             shape[1] = layers[layerIdx].outFeatures;
@@ -342,6 +356,7 @@ static void flushCurrentTensor(ParsedAsmLayer* layers, int layerCount, int layer
     else if (strcmp(pType, "bias") == 0) layers[layerIdx].biasTensor = t;
     else if (strcmp(pType, "mean") == 0) layers[layerIdx].meanTensor = t;
     else if (strcmp(pType, "var") == 0) layers[layerIdx].varTensor = t;
+    return true;
 }
 
 Value rasmLoadModel(const char* filepath) {
@@ -356,8 +371,11 @@ Value rasmLoadModel(const char* filepath) {
     char line[1024];
     bool inGraph = false;
     int layerCount = 0;
+    int rejectedLayerCount = -1;
+    int rejectedLayerDim = -1;
+    bool graphRejected = false;
 
-    ParsedAsmLayer layers[128];
+    ParsedAsmLayer layers[RUDY_RASM_MAX_LAYERS];
     memset(layers, 0, sizeof(layers));
 
     char metaModelName[128] = "RudyNeuralNetwork";
@@ -376,29 +394,59 @@ Value rasmLoadModel(const char* filepath) {
             break;
         } else if (inGraph) {
             if (strncmp(line, "; LAYER_COUNT:", 14) == 0) {
-                sscanf(line + 14, "%d", &layerCount);
+                int declared = 0;
+                if (sscanf(line + 14, "%d", &declared) != 1) declared = 0;
+                if (declared <= 0 || declared > RUDY_RASM_MAX_LAYERS) {
+                    rejectedLayerCount = declared;
+                    graphRejected = true;
+                    break;
+                }
+                layerCount = declared;
             } else if (strncmp(line, "; LAYER[", 8) == 0) {
                 int idx = 0;
                 char type[64] = "";
                 int inF = 0, outF = 0, hw = 0, hb = 0, hm = 0, hv = 0;
                 double eps = 1e-5, mom = 0.1, p = 0.0;
                 if (sscanf(line, "; LAYER[%d]: type=%63s in=%d out=%d eps=%lf mom=%lf p=%lf hw=%d hb=%d hm=%d hv=%d",
-                           &idx, type, &inF, &outF, &eps, &mom, &p, &hw, &hb, &hm, &hv) >= 4) {
-                    if (idx >= 0 && idx < 128) {
-                        strncpy(layers[idx].typeName, type, sizeof(layers[idx].typeName) - 1);
-                        layers[idx].inFeatures = inF;
-                        layers[idx].outFeatures = outF;
-                        layers[idx].eps = eps;
-                        layers[idx].momentum = mom;
-                        layers[idx].dropoutP = p;
-                        layers[idx].hasWeight = hw;
-                        layers[idx].hasBias = hb;
-                        layers[idx].hasMean = hm;
-                        layers[idx].hasVar = hv;
+                           &idx, type, &inF, &outF, &eps, &mom, &p, &hw, &hb, &hm, &hv) >= 4 &&
+                    idx >= 0 && idx < RUDY_RASM_MAX_LAYERS) {
+                    /* The declared feature dims size the reconstructed tensor
+                     * (shape = in * out) and later the sample input tensor, so
+                     * refuse anything the fixed staging buffer cannot back. */
+                    if (inF < 0 || outF < 0 ||
+                        inF > RUDY_RASM_MAX_PARAM_ELEMS || outF > RUDY_RASM_MAX_PARAM_ELEMS ||
+                        (hw && inF > 0 && outF > 0 &&
+                         (int64_t)inF * (int64_t)outF > (int64_t)RUDY_RASM_MAX_PARAM_ELEMS)) {
+                        rejectedLayerDim = idx;
+                        graphRejected = true;
+                        break;
                     }
+                    strncpy(layers[idx].typeName, type, sizeof(layers[idx].typeName) - 1);
+                    layers[idx].inFeatures = inF;
+                    layers[idx].outFeatures = outF;
+                    layers[idx].eps = eps;
+                    layers[idx].momentum = mom;
+                    layers[idx].dropoutP = p;
+                    layers[idx].hasWeight = hw;
+                    layers[idx].hasBias = hb;
+                    layers[idx].hasMean = hm;
+                    layers[idx].hasVar = hv;
                 }
             }
         }
+    }
+
+    if (graphRejected) {
+        fclose(f);
+        if (rejectedLayerDim >= 0) {
+            runtimeError("Rejected .rasm neural assembly '%s': layer %d declares dimensions outside the supported "
+                         "range (max %d elements per parameter)",
+                         filepath, rejectedLayerDim, RUDY_RASM_MAX_PARAM_ELEMS);
+        } else {
+            runtimeError("Rejected .rasm neural assembly '%s': LAYER_COUNT %d is outside the supported range 1..%d",
+                         filepath, rejectedLayerCount, RUDY_RASM_MAX_LAYERS);
+        }
+        return NONE_VAL;
     }
 
     if (layerCount <= 0) {
@@ -411,19 +459,23 @@ Value rasmLoadModel(const char* filepath) {
     rewind(f);
     int currentLayer = -1;
     char currentParamType[32] = "";
-    double* tensorBuffer = (double*)malloc(sizeof(double) * 131072);
+    double* tensorBuffer = (double*)malloc(sizeof(double) * RUDY_RASM_MAX_PARAM_ELEMS);
     if (!tensorBuffer) {
         fclose(f);
         runtimeError("Out of memory reading tensor data from '%s'", filepath);
         return NONE_VAL;
     }
     int64_t tensorCount = 0;
+    bool tensorDataRejected = false;
 
     while (fgets(line, sizeof(line), f)) {
         if (strncmp(line, "layer_", 6) == 0) {
             // Save previous tensor if pending
             if (currentLayer >= 0 && tensorCount > 0) {
-                flushCurrentTensor(layers, layerCount, currentLayer, currentParamType, tensorBuffer, tensorCount);
+                if (!flushCurrentTensor(layers, layerCount, currentLayer, currentParamType, tensorBuffer, tensorCount)) {
+                    tensorDataRejected = true;
+                    break;
+                }
                 tensorCount = 0;
             }
             int lIdx = 0;
@@ -441,18 +493,26 @@ Value rasmLoadModel(const char* filepath) {
                 char* endPtr = NULL;
                 double val = strtod(ptr, &endPtr);
                 if (endPtr != ptr) {
-                    if (tensorCount < 131072) {
-                        tensorBuffer[tensorCount++] = val;
+                    /* Reject instead of silently truncating: a parameter that
+                     * does not fit the staging buffer would reconstruct a
+                     * wrong tensor (unwritten tail) rather than the model. */
+                    if (tensorCount >= RUDY_RASM_MAX_PARAM_ELEMS) {
+                        tensorDataRejected = true;
+                        break;
                     }
+                    tensorBuffer[tensorCount++] = val;
                     ptr = endPtr;
                     if (*ptr == 'f' || *ptr == 'F') ptr++;
                 } else {
                     break;
                 }
             }
+            if (tensorDataRejected) break;
         } else if (strncmp(line, "section .text", 13) == 0) {
             if (currentLayer >= 0 && tensorCount > 0) {
-                flushCurrentTensor(layers, layerCount, currentLayer, currentParamType, tensorBuffer, tensorCount);
+                if (!flushCurrentTensor(layers, layerCount, currentLayer, currentParamType, tensorBuffer, tensorCount)) {
+                    tensorDataRejected = true;
+                }
                 tensorCount = 0;
             }
             break;
@@ -460,6 +520,13 @@ Value rasmLoadModel(const char* filepath) {
     }
     fclose(f);
     free(tensorBuffer);
+
+    if (tensorDataRejected) {
+        runtimeError("Rejected .rasm neural assembly '%s': a parameter tensor exceeds the supported maximum of "
+                     "%d elements",
+                     filepath, RUDY_RASM_MAX_PARAM_ELEMS);
+        return NONE_VAL;
+    }
 
     // 3. Reconstruct Neural Network Model Structure
     ObjList* layersList = newList();

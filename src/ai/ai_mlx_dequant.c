@@ -1,6 +1,9 @@
 #include "rudy/ai/ai_mlx_dequant.h"
 
+#include <limits.h>
+
 void mlxDequantGroup4BitU32(const uint32_t* u32Src, float* dst, int numElements, float scale, float bias) {
+    if (!u32Src || !dst || numElements <= 0) return;
     int u32Count = numElements / 8;
     int rem = numElements % 8;
 
@@ -54,6 +57,7 @@ void mlxDequantGroup4BitU32(const uint32_t* u32Src, float* dst, int numElements,
 }
 
 void mlxDequantGroup4BitU8(const uint8_t* u8Src, float* dst, int numElements, float scale, float bias) {
+    if (!u8Src || !dst || numElements <= 0) return;
     int byteCount = numElements / 2;
     int rem = numElements % 2;
 
@@ -87,6 +91,7 @@ void mlxDequantGroup4BitU8(const uint8_t* u8Src, float* dst, int numElements, fl
 }
 
 void mlxDequantGroup2BitU32(const uint32_t* u32Src, float* dst, int numElements, float scale, float bias) {
+    if (!u32Src || !dst || numElements <= 0) return;
     int u32Count = numElements / 16;
     int rem = numElements % 16;
 
@@ -108,6 +113,7 @@ void mlxDequantGroup2BitU32(const uint32_t* u32Src, float* dst, int numElements,
 }
 
 void mlxDequantGroup8Bit(const uint8_t* u8Src, float* dst, int numElements, float scale, float bias) {
+    if (!u8Src || !dst || numElements <= 0) return;
     for (int i = 0; i < numElements; i++) {
         dst[i] = (float)u8Src[i] * scale + bias;
     }
@@ -118,8 +124,16 @@ void mlxDequantRowAffine(const uint8_t* wRow, float* dstRow, uint32_t inFeatures
                          MlxDType wDType, MlxDType sDType, MlxDType bDType,
                          int quantBits, int groupSize) {
     if (!wRow || !dstRow || inFeatures == 0 || groupSize <= 0) return;
+    /* Every write below is dstRow[(size_t)wColOffset ...], and the loop cursor is
+     * an int: refuse columns that cannot be addressed that way. */
+    if (inFeatures > (uint32_t)INT_MAX) return;
 
-    int numGroups = (int)((inFeatures + (uint32_t)groupSize - 1) / (uint32_t)groupSize);
+    /* ceil(inFeatures / groupSize), in 64-bit so inFeatures + groupSize - 1 cannot
+     * wrap. The caller is responsible for having at least this many scales/biases
+     * in sRow/bRow (the converter checks ceil(cols / gSize) <= scalesCols). */
+    uint64_t numGroups64 = ((uint64_t)inFeatures + (uint64_t)groupSize - 1) / (uint64_t)groupSize;
+    if (numGroups64 == 0 || numGroups64 > (uint64_t)INT_MAX) return;
+    int numGroups = (int)numGroups64;
     uint32_t wColOffset = 0;
 
     const uint16_t* sF16 = (sDType == MLX_DTYPE_F16) ? (const uint16_t*)sRow : NULL;
@@ -131,10 +145,11 @@ void mlxDequantRowAffine(const uint8_t* wRow, float* dstRow, uint32_t inFeatures
     const uint16_t* bBF16 = (bDType == MLX_DTYPE_BF16) ? (const uint16_t*)bRow : NULL;
 
     for (int g = 0; g < numGroups; g++) {
-        int gElems = groupSize;
-        if (wColOffset + (uint32_t)gElems > inFeatures) {
-            gElems = (int)(inFeatures - wColOffset);
-        }
+        /* Clamp the group to the remaining columns using 64-bit math: adding a
+         * huge groupSize to a uint32 cursor can wrap and defeat the clamp. */
+        int gElems = (int)(((uint64_t)wColOffset + (uint64_t)groupSize <= (uint64_t)inFeatures)
+                               ? (uint64_t)groupSize
+                               : (uint64_t)(inFeatures - wColOffset));
 
         float scale = 1.0f;
         if (sF16) scale = rmdlFp16ToFloat(sF16[g]);

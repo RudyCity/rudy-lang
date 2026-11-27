@@ -13,6 +13,7 @@
 #include "rudy/ai/ai_gguf_metadata.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/ai_quant_pack.h"
+#include "rudy/core/safe_arith.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,25 +43,155 @@
 #define RLOR_VERSION 1
 
 /* ============================================================================
+ * 0. Bounded-reader helpers for adapter files
+ *
+ * Adapter geometry (.lora headers, PEFT shape entries, GGUF tensor descriptors)
+ * sizes heap buffers and drives every matmul loop, and layer indices are parsed
+ * out of tensor names. Every one of those numbers is checked here BEFORE it
+ * reaches a product, an allocation, an fseek or an array subscript: a forged
+ * adapter has to be refused, not truncated.
+ * ============================================================================ */
+
+#define RMDL_LORA_MAX_DIM     (1 << 24) /* 16M: past any real hidden size */
+#define RMDL_LORA_MAX_RANK    4096      /* real ranks are 4..256 */
+#define RMDL_LORA_MAX_TENSORS 65536ULL  /* bounds the GGUF descriptor table */
+
+/* Total size of `f`, or -1 when the length is not available. The read cursor is
+ * restored on every path so callers keep their position. */
+static int64_t loraStreamSize(FILE* f) {
+    int64_t pos = FTELL64(f);
+    if (pos < 0) return -1;
+    if (FSEEK64(f, 0, SEEK_END) != 0) return -1;
+    int64_t end = FTELL64(f);
+    if (FSEEK64(f, pos, SEEK_SET) != 0) return -1;
+    return end;
+}
+
+/* Bytes still ahead of `f`, or -1 when the length is not available. */
+static int64_t loraRemainingBytes(FILE* f) {
+    int64_t pos = FTELL64(f);
+    if (pos < 0) return -1;
+    int64_t end = loraStreamSize(f);
+    if (end < 0 || end < pos) return -1;
+    return end - pos;
+}
+
+/* Advance over `count * elem` bytes without wrapping the byte count. `false`
+ * means the skip cannot be represented, so the section cannot be stepped over. */
+static bool loraSkip(FILE* f, uint64_t count, uint64_t elem) {
+    uint64_t bytes = 0;
+    if (!rudy_ck_mul_u64(count, elem, &bytes)) return false;
+    if (bytes > (uint64_t)INT64_MAX) return false;
+    return FSEEK64(f, (int64_t)bytes, SEEK_CUR) == 0;
+}
+
+/* Validate one 2-D adapter matrix. Each dim must be positive and inside its
+ * cap, and the element product must not wrap. When the container also declares
+ * an element count (`haveDeclared`), the two must agree: callers size the
+ * buffer from one of them and walk the other. */
+static bool loraMatrixShape(uint64_t d0, uint64_t d1, int32_t cap0, int32_t cap1,
+                            uint64_t declared, bool haveDeclared,
+                            int32_t* out0, int32_t* out1, size_t* elems) {
+    if (d0 == 0 || d1 == 0) return false;
+    if (d0 > (uint64_t)cap0 || d1 > (uint64_t)cap1) return false;
+    uint64_t prod = 0;
+    if (!rudy_ck_mul_u64(d0, d1, &prod)) return false;
+    if (haveDeclared && prod != declared) return false;
+    if (prod > (uint64_t)(SIZE_MAX / sizeof(float))) return false;
+    if (out0) *out0 = (int32_t)d0;
+    if (out1) *out1 = (int32_t)d1;
+    if (elems) *elems = (size_t)prod;
+    return true;
+}
+
+/* Both matrices of a projection, plus the exact payload bytes that follow the
+ * projection header in a .lora file (A then B, float32). */
+static bool loraProjShape(int64_t in_dim, int64_t out_dim, int64_t rank,
+                          size_t* aElems, size_t* bElems, size_t* payloadBytes) {
+    if (in_dim <= 0 || out_dim <= 0 || rank <= 0) return false;
+    if (in_dim > RMDL_LORA_MAX_DIM || out_dim > RMDL_LORA_MAX_DIM ||
+        rank > RMDL_LORA_MAX_RANK) return false;
+    size_t a = 0, b = 0, total = 0, bytes = 0;
+    if (!rudy_ck_mul((size_t)rank, (size_t)in_dim, &a)) return false;
+    if (!rudy_ck_mul((size_t)out_dim, (size_t)rank, &b)) return false;
+    if (!rudy_ck_add(a, b, &total)) return false;
+    if (!rudy_ck_mul(total, sizeof(float), &bytes)) return false;
+    if (aElems) *aElems = a;
+    if (bElems) *bElems = b;
+    if (payloadBytes) *payloadBytes = bytes;
+    return true;
+}
+
+/* Parse the layer index that follows `prefix` in a tensor name. Returns false
+ * when the name carries no index at all; the parsed value is returned as int64
+ * so callers can both range-check it and report it. Hand-parsed on purpose:
+ * sscanf("%d") overflows the int on a forged name, and a negative index then
+ * indexes layers[-1], in front of the array. */
+static bool loraParseLayerIndex(const char* name, const char* prefix, int64_t* outIdx) {
+    if (!name || !prefix || !outIdx) return false;
+    const char* p = strstr(name, prefix);
+    if (!p) return false;
+    p += strlen(prefix);
+    if (*p < '0' || *p > '9') return false;
+    int64_t v = 0;
+    while (*p >= '0' && *p <= '9') {
+        if (v > (INT64_MAX - 9) / 10) return false;
+        v = v * 10 + (int64_t)(*p - '0');
+        p++;
+    }
+    *outIdx = v;
+    return true;
+}
+
+/* Resolve a tensor name to a layer that actually exists in `adapter`. */
+static bool loraResolveLayer(const char* name, const RmdlLoraAdapter* adapter,
+                             int32_t* outLayer) {
+    if (!adapter || !outLayer) return false;
+    int64_t idx = 0;
+    if (!loraParseLayerIndex(name, "blk.", &idx) &&
+        !loraParseLayerIndex(name, "layers.", &idx) &&
+        !loraParseLayerIndex(name, "layer_", &idx)) {
+        return false;
+    }
+    if (idx < 0 || idx >= RMDL_LORA_MAX_LAYERS || idx >= adapter->n_layers) return false;
+    *outLayer = (int32_t)idx;
+    return true;
+}
+
+/* A scale of 0/negative/NaN/Inf would silently poison every fused weight. */
+static float loraSaneAlpha(float alpha) {
+    if (!isfinite(alpha) || alpha <= 0.0f) return 16.0f;
+    return alpha;
+}
+
+/* ============================================================================
  * 1. Lifecycle & Memory Management
  * ============================================================================ */
 
 void rmdlLoraInitProjection(RmdlLoraProjection* proj, int32_t in_dim, int32_t out_dim, int32_t rank, float scale) {
     if (!proj) return;
+    proj->scale = scale;
+
+    /* Central allocation point for adapter matrices. Callers feed this either
+     * model dimensions or dimensions read straight out of an adapter file, so
+     * implausible or unrepresentable shapes are refused here (projection left
+     * empty) instead of calloc'ing a wrapped size that a matmul loop then walks
+     * off the end of. */
+    size_t aElems = 0, bElems = 0;
+    if (!loraProjShape(in_dim, out_dim, rank, &aElems, &bElems, NULL)) {
+        proj->in_dim = 0;
+        proj->out_dim = 0;
+        proj->rank = 0;
+        proj->a = NULL;
+        proj->b = NULL;
+        return;
+    }
+
     proj->in_dim = in_dim;
     proj->out_dim = out_dim;
     proj->rank = rank;
-    proj->scale = scale;
-    if (in_dim > 0 && rank > 0) {
-        proj->a = (float*)calloc((size_t)rank * (size_t)in_dim, sizeof(float));
-    } else {
-        proj->a = NULL;
-    }
-    if (out_dim > 0 && rank > 0) {
-        proj->b = (float*)calloc((size_t)out_dim * (size_t)rank, sizeof(float));
-    } else {
-        proj->b = NULL;
-    }
+    proj->a = (float*)calloc(aElems, sizeof(float));
+    proj->b = (float*)calloc(bElems, sizeof(float));
 }
 
 void rmdlLoraFreeProjection(RmdlLoraProjection* proj) {
@@ -124,6 +255,11 @@ void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out) 
     float scale = proj->scale;
     if (fabsf(scale) < 1e-12f) return;
 
+    /* Last-decision-point guard: other translation units build projections by
+     * hand, so re-check the geometry here before it sizes the scratch vector
+     * and strides the reads over a/b. */
+    if (!loraProjShape(in_dim, out_dim, rank, NULL, NULL, NULL)) return;
+
     /* Intermediate vector v = A * in [rank elements] */
     float stack_v[128];
     float* v = (rank <= 128) ? stack_v : (float*)malloc((size_t)rank * sizeof(float));
@@ -175,18 +311,9 @@ void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out) 
 bool rmdlLoraFuseTensor(float* w, int inDim, int outDim, const char* tensorName, const RmdlLoraAdapter* adapter, float userScaling) {
     if (!w || !tensorName || !adapter || adapter->n_layers <= 0 || inDim <= 0 || outDim <= 0) return false;
 
-    // Detect layer index
-    int layerIdx = -1;
-    const char* lptr = strstr(tensorName, "blk.");
-    if (lptr) {
-        sscanf(lptr, "blk.%d.", &layerIdx);
-    } else if ((lptr = strstr(tensorName, "layers.")) != NULL) {
-        sscanf(lptr, "layers.%d.", &layerIdx);
-    } else if ((lptr = strstr(tensorName, "layer_")) != NULL) {
-        sscanf(lptr, "layer_%d", &layerIdx);
-    }
-
-    if (layerIdx < 0 || layerIdx >= adapter->n_layers) return false;
+    // Detect layer index (validated against layers[RMDL_LORA_MAX_LAYERS])
+    int32_t layerIdx = -1;
+    if (!loraResolveLayer(tensorName, adapter, &layerIdx)) return false;
     const RmdlLoraLayer* ll = &adapter->layers[layerIdx];
     const RmdlLoraProjection* proj = NULL;
 
@@ -211,8 +338,18 @@ bool rmdlLoraFuseTensor(float* w, int inDim, int outDim, const char* tensorName,
     if (!proj || !proj->a || !proj->b || proj->rank <= 0) return false;
     int actualIn = proj->in_dim;
     int actualOut = proj->out_dim;
-    if (!((inDim == actualIn && outDim == actualOut) || (inDim == actualOut && outDim == actualIn))) {
-        if ((size_t)inDim * (size_t)outDim != (size_t)actualIn * (size_t)actualOut) return false;
+    if (!loraProjShape(actualIn, actualOut, proj->rank, NULL, NULL, NULL)) return false;
+
+    /* The weight buffer is w[inDim * outDim]; refuse unless it is the same
+     * matrix (either orientation) or the same element count, with the products
+     * overflow-checked so the agreement test itself cannot wrap. */
+    bool dimsMatch = (inDim == actualIn && outDim == actualOut) ||
+                     (inDim == actualOut && outDim == actualIn);
+    if (!dimsMatch) {
+        size_t wElems = 0, pElems = 0;
+        if (!rudy_ck_mul((size_t)inDim, (size_t)outDim, &wElems)) return false;
+        if (!rudy_ck_mul((size_t)actualIn, (size_t)actualOut, &pElems)) return false;
+        if (wElems != pElems) return false;
     }
 
     int rank = proj->rank;
@@ -245,8 +382,8 @@ static bool saveProjBin(FILE* f, const RmdlLoraProjection* p) {
     if (fwrite(&p->rank, sizeof(int32_t), 1, f) != 1) return false;
     if (fwrite(&p->scale, sizeof(float), 1, f) != 1) return false;
 
-    size_t aSize = (size_t)p->rank * (size_t)p->in_dim;
-    size_t bSize = (size_t)p->out_dim * (size_t)p->rank;
+    size_t aSize = 0, bSize = 0;
+    if (!loraProjShape(p->in_dim, p->out_dim, p->rank, &aSize, &bSize, NULL)) return false;
     if (fwrite(p->a, sizeof(float), aSize, f) != aSize) return false;
     if (fwrite(p->b, sizeof(float), bSize, f) != bSize) return false;
     return true;
@@ -263,9 +400,32 @@ static bool loadProjBin(FILE* f, RmdlLoraProjection* p) {
     if (fread(&rank, sizeof(int32_t), 1, f) != 1) return false;
     if (fread(&scale, sizeof(float), 1, f) != 1) return false;
 
+    /* The four fields above are the file's own claims and they size the two
+     * buffers and the payload read that follows. Reject implausible dims and
+     * any payload that the rest of the file cannot back BEFORE allocating, so a
+     * forged projection cannot wrap a product or read past EOF. */
+    size_t aSize = 0, bSize = 0, payloadBytes = 0;
+    if (!loraProjShape(in_dim, out_dim, rank, &aSize, &bSize, &payloadBytes)) {
+        fprintf(stderr,
+                "[LoRA] Error: .lora projection declares invalid dims "
+                "(in_dim=%d, out_dim=%d, rank=%d)\n", in_dim, out_dim, rank);
+        return false;
+    }
+    int64_t remaining = loraRemainingBytes(f);
+    if (remaining >= 0 && (uint64_t)remaining < payloadBytes) {
+        fprintf(stderr,
+                "[LoRA] Error: .lora projection payload is truncated "
+                "(needs %llu bytes, %lld available)\n",
+                (unsigned long long)payloadBytes, (long long)remaining);
+        return false;
+    }
+
     rmdlLoraInitProjection(p, in_dim, out_dim, rank, scale);
-    size_t aSize = (size_t)rank * (size_t)in_dim;
-    size_t bSize = (size_t)out_dim * (size_t)rank;
+    if (!p->a || !p->b) {
+        fprintf(stderr, "[LoRA] Error: cannot allocate .lora projection matrices "
+                        "(in_dim=%d, out_dim=%d, rank=%d)\n", in_dim, out_dim, rank);
+        return false;
+    }
     if (fread(p->a, sizeof(float), aSize, f) != aSize) return false;
     if (fread(p->b, sizeof(float), bSize, f) != bSize) return false;
     return true;
@@ -314,12 +474,19 @@ static void addLoraTensorPair(GgufLoraTensorEntry* entries, size_t* count, size_
     if (!p || p->rank <= 0 || p->in_dim <= 0 || p->out_dim <= 0 || !p->a || !p->b) return;
     if (*count + 2 > maxCount) return;
 
+    /* Payload bytes are written into the GGUF tensor-info section, so they go
+     * through the same checked element products as the readers. */
+    size_t aElems = 0, bElems = 0, aBytes = 0, bBytes = 0;
+    if (!loraProjShape(p->in_dim, p->out_dim, p->rank, &aElems, &bElems, NULL)) return;
+    if (!rudy_ck_mul(aElems, sizeof(float), &aBytes)) return;
+    if (!rudy_ck_mul(bElems, sizeof(float), &bBytes)) return;
+
     // Tensor A: shape (ne[0] = in_dim, ne[1] = rank)
     GgufLoraTensorEntry* ta = &entries[(*count)++];
     snprintf(ta->name, sizeof(ta->name), "%s.lora_a", baseName);
     ta->ne[0] = (uint64_t)p->in_dim;
     ta->ne[1] = (uint64_t)p->rank;
-    ta->size_bytes = (uint64_t)p->in_dim * (uint64_t)p->rank * sizeof(float);
+    ta->size_bytes = (uint64_t)aBytes;
     ta->data = p->a;
     ta->offset = 0;
 
@@ -328,7 +495,7 @@ static void addLoraTensorPair(GgufLoraTensorEntry* entries, size_t* count, size_
     snprintf(tb->name, sizeof(tb->name), "%s.lora_b", baseName);
     tb->ne[0] = (uint64_t)p->rank;
     tb->ne[1] = (uint64_t)p->out_dim;
-    tb->size_bytes = (uint64_t)p->rank * (uint64_t)p->out_dim * sizeof(float);
+    tb->size_bytes = (uint64_t)bBytes;
     tb->data = p->b;
     tb->offset = 0;
 }
@@ -395,6 +562,12 @@ bool rmdlLoraSaveGguf(const RmdlLoraAdapter* adapter, const char* path, const ch
     uint64_t currentOffset = 0;
     for (size_t i = 0; i < tensorCount; i++) {
         entries[i].offset = currentOffset;
+        if (entries[i].size_bytes > UINT64_MAX - currentOffset) {
+            fprintf(stderr, "[LoRA] Error: GGUF adapter payload offsets overflow\n");
+            free(entries);
+            fclose(f);
+            return false;
+        }
         currentOffset += entries[i].size_bytes;
 
         writeGgufStr(f, entries[i].name);
@@ -439,21 +612,43 @@ static RmdlLoraAdapter* loadLoraBinary(FILE* f) {
     if (fread(&rank, sizeof(int32_t), 1, f) != 1) return NULL;
     if (fread(&alpha, sizeof(float), 1, f) != 1) return NULL;
 
+    /* n_layers indexes the fixed layers[RMDL_LORA_MAX_LAYERS] array: use the
+     * file's value only after range-checking it, never as a loop bound. A
+     * corrupt .lora is rejected whole rather than half-loaded. */
+    if (n_layers <= 0 || n_layers > RMDL_LORA_MAX_LAYERS) {
+        fprintf(stderr, "[LoRA] Error: .lora header declares %d layers (supported: 1..%d)\n",
+                n_layers, RMDL_LORA_MAX_LAYERS);
+        return NULL;
+    }
+    if (rank <= 0 || rank > RMDL_LORA_MAX_RANK) {
+        fprintf(stderr, "[LoRA] Error: .lora header declares rank %d (supported: 1..%d)\n",
+                rank, RMDL_LORA_MAX_RANK);
+        return NULL;
+    }
+    if (!isfinite(alpha)) {
+        fprintf(stderr, "[LoRA] Warning: .lora header declares a non-finite alpha; using 16.0\n");
+    }
+    alpha = loraSaneAlpha(alpha);
+
     RmdlLoraAdapter* adapter = rmdlLoraCreate(n_layers, rank, alpha);
     if (!adapter) return NULL;
     strncpy(adapter->name, name, sizeof(adapter->name) - 1);
 
-    for (int32_t l = 0; l < n_layers; l++) {
+    for (int32_t l = 0; l < adapter->n_layers; l++) {
         RmdlLoraLayer* lay = &adapter->layers[l];
-        loadProjBin(f, &lay->q_proj);
-        loadProjBin(f, &lay->k_proj);
-        loadProjBin(f, &lay->v_proj);
-        loadProjBin(f, &lay->qkv_proj);
-        loadProjBin(f, &lay->out_proj);
-        loadProjBin(f, &lay->ssm_out);
-        loadProjBin(f, &lay->gate_proj);
-        loadProjBin(f, &lay->up_proj);
-        loadProjBin(f, &lay->down_proj);
+        if (!loadProjBin(f, &lay->q_proj) ||
+            !loadProjBin(f, &lay->k_proj) ||
+            !loadProjBin(f, &lay->v_proj) ||
+            !loadProjBin(f, &lay->qkv_proj) ||
+            !loadProjBin(f, &lay->out_proj) ||
+            !loadProjBin(f, &lay->ssm_out) ||
+            !loadProjBin(f, &lay->gate_proj) ||
+            !loadProjBin(f, &lay->up_proj) ||
+            !loadProjBin(f, &lay->down_proj)) {
+            fprintf(stderr, "[LoRA] Error: .lora adapter is truncated or corrupt in layer %d\n", l);
+            rmdlLoraFree(adapter);
+            return NULL;
+        }
     }
     return adapter;
 }
@@ -484,6 +679,7 @@ static RmdlLoraAdapter* loadLoraFromRmdlDict(ObjDict* mDict) {
     if (dictGetByCString(mDict, "lora_alpha", &aVal) && (IS_NUMBER(aVal) || IS_INT(aVal))) {
         alpha = (float)AS_NUMBER(aVal);
     }
+    alpha = loraSaneAlpha(alpha);
 
     RmdlLoraAdapter* adapter = rmdlLoraCreate(32, 16, alpha);
     if (!adapter) return NULL;
@@ -495,10 +691,8 @@ static RmdlLoraAdapter* loadLoraFromRmdlDict(ObjDict* mDict) {
         const char* tName = AS_CSTRING(e->key);
         ObjTensor* wt = AS_TENSOR(e->value);
 
-        int layerIdx = -1;
-        if (strstr(tName, "blk.")) sscanf(tName, "blk.%d.", &layerIdx);
-        else if (strstr(tName, "layers.")) sscanf(tName, "layers.%d.", &layerIdx);
-        if (layerIdx < 0 || layerIdx >= adapter->n_layers) continue;
+        int32_t layerIdx = -1;
+        if (!loraResolveLayer(tName, adapter, &layerIdx)) continue;
 
         RmdlLoraLayer* lay = &adapter->layers[layerIdx];
         RmdlLoraProjection* proj = resolveProjSlot(lay, tName);
@@ -507,28 +701,69 @@ static RmdlLoraAdapter* loadLoraFromRmdlDict(ObjDict* mDict) {
         bool isA = (strstr(tName, "lora_a") || strstr(tName, "lora_A") || strstr(tName, "loraA"));
         bool isB = (strstr(tName, "lora_b") || strstr(tName, "lora_B") || strstr(tName, "loraB"));
 
+        /* The tensor shape is the single source of truth for an in-memory
+         * adapter: both dims must be positive and within cap, and their product
+         * must equal totalElements, which is what sizes the buffer that the
+         * dequantizer and every matmul then walk. `shape[]` is int64, so a
+         * forged value must be rejected before the int32 truncation below. */
         if (isA && wt->ndim == 2) {
-            int32_t rank = (int32_t)wt->shape[0];
-            int32_t in_dim = (int32_t)wt->shape[1];
-            if (proj->rank <= 0) proj->rank = rank;
-            proj->in_dim = in_dim;
-            proj->scale = (proj->rank > 0) ? (alpha / (float)proj->rank) : 1.0f;
+            int32_t rank = 0, in_dim = 0;
+            size_t elems = 0;
+            if (wt->shape[0] <= 0 || wt->shape[1] <= 0 || wt->totalElements <= 0 ||
+                !loraMatrixShape((uint64_t)wt->shape[0], (uint64_t)wt->shape[1],
+                                 RMDL_LORA_MAX_RANK, RMDL_LORA_MAX_DIM,
+                                 (uint64_t)wt->totalElements, true,
+                                 &rank, &in_dim, &elems)) {
+                fprintf(stderr, "[LoRA] Error: adapter tensor '%s' has an invalid lora_A shape\n", tName);
+                continue;
+            }
+            if ((proj->rank > 0 && proj->rank != rank) ||
+                (proj->in_dim > 0 && proj->in_dim != in_dim)) {
+                fprintf(stderr, "[LoRA] Error: adapter tensor '%s' disagrees with its pair "
+                                "(rank %d, in_dim %d)\n", tName, rank, in_dim);
+                continue;
+            }
+            float* buf = (float*)malloc(elems * sizeof(float));
+            if (!buf) {
+                fprintf(stderr, "[LoRA] Error: cannot allocate lora_A '%s' (%llu elements)\n",
+                        tName, (unsigned long long)elems);
+                continue;
+            }
             if (proj->a) free(proj->a);
-            proj->a = (float*)malloc((size_t)wt->totalElements * sizeof(float));
-            if (proj->a) {
-                dequantize1DToFloat(wt, proj->a, wt->totalElements);
-            }
+            proj->a = buf;
+            proj->rank = rank;
+            proj->in_dim = in_dim;
+            proj->scale = alpha / (float)proj->rank;
+            dequantize1DToFloat(wt, proj->a, (int64_t)elems);
         } else if (isB && wt->ndim == 2) {
-            int32_t out_dim = (int32_t)wt->shape[0];
-            int32_t rank = (int32_t)wt->shape[1];
-            if (proj->rank <= 0) proj->rank = rank;
-            proj->out_dim = out_dim;
-            proj->scale = (proj->rank > 0) ? (alpha / (float)proj->rank) : 1.0f;
-            if (proj->b) free(proj->b);
-            proj->b = (float*)malloc((size_t)wt->totalElements * sizeof(float));
-            if (proj->b) {
-                dequantize1DToFloat(wt, proj->b, wt->totalElements);
+            int32_t out_dim = 0, rank = 0;
+            size_t elems = 0;
+            if (wt->shape[0] <= 0 || wt->shape[1] <= 0 || wt->totalElements <= 0 ||
+                !loraMatrixShape((uint64_t)wt->shape[0], (uint64_t)wt->shape[1],
+                                 RMDL_LORA_MAX_DIM, RMDL_LORA_MAX_RANK,
+                                 (uint64_t)wt->totalElements, true,
+                                 &out_dim, &rank, &elems)) {
+                fprintf(stderr, "[LoRA] Error: adapter tensor '%s' has an invalid lora_B shape\n", tName);
+                continue;
             }
+            if ((proj->rank > 0 && proj->rank != rank) ||
+                (proj->out_dim > 0 && proj->out_dim != out_dim)) {
+                fprintf(stderr, "[LoRA] Error: adapter tensor '%s' disagrees with its pair "
+                                "(rank %d, out_dim %d)\n", tName, rank, out_dim);
+                continue;
+            }
+            float* buf = (float*)malloc(elems * sizeof(float));
+            if (!buf) {
+                fprintf(stderr, "[LoRA] Error: cannot allocate lora_B '%s' (%llu elements)\n",
+                        tName, (unsigned long long)elems);
+                continue;
+            }
+            if (proj->b) free(proj->b);
+            proj->b = buf;
+            proj->rank = rank;
+            proj->out_dim = out_dim;
+            proj->scale = alpha / (float)proj->rank;
+            dequantize1DToFloat(wt, proj->b, (int64_t)elems);
         }
     }
     return adapter;
@@ -549,7 +784,7 @@ static RmdlLoraAdapter* loadLoraGguf(FILE* f) {
         size_t toRead = (klen < 127) ? (size_t)klen : 127;
         if (fread(key, 1, toRead, f) != toRead) return NULL;
         key[toRead] = '\0';
-        if (klen > toRead) FSEEK64(f, (int64_t)(klen - toRead), SEEK_CUR);
+        if (klen > toRead && !loraSkip(f, klen - toRead, 1)) return NULL;
 
         uint32_t vtype = 0;
         if (fread(&vtype, sizeof(uint32_t), 1, f) != 1) return NULL;
@@ -561,15 +796,16 @@ static RmdlLoraAdapter* loadLoraGguf(FILE* f) {
         } else if (vtype == 8) { // string
             uint64_t slen = 0;
             if (fread(&slen, sizeof(uint64_t), 1, f) != 1) return NULL;
-            FSEEK64(f, (int64_t)slen, SEEK_CUR);
+            if (!loraSkip(f, slen, 1)) return NULL;
         } else if (vtype == 4 || vtype == 5) {
-            FSEEK64(f, 4, SEEK_CUR);
+            if (!loraSkip(f, 1, 4)) return NULL;
         } else if (vtype == 10 || vtype == 11) {
-            FSEEK64(f, 8, SEEK_CUR);
+            if (!loraSkip(f, 1, 8)) return NULL;
         } else {
-            FSEEK64(f, 4, SEEK_CUR);
+            if (!loraSkip(f, 1, 4)) return NULL;
         }
     }
+    alpha = loraSaneAlpha(alpha);
 
     typedef struct {
         char name[128];
@@ -579,11 +815,27 @@ static RmdlLoraAdapter* loadLoraGguf(FILE* f) {
         uint64_t offset;
     } TempTensorInfo;
 
-    TempTensorInfo* tinfo = (TempTensorInfo*)malloc((size_t)n_tensors * sizeof(TempTensorInfo));
+    /* n_tensors sizes the descriptor table and bounds the loop that fills it.
+     * Reject a count this file cannot possibly back, or one whose table size
+     * would wrap, BEFORE the multiplication. */
+    int64_t fileSize = loraStreamSize(f);
+    size_t tinfoBytes = 0;
+    if (n_tensors == 0 || n_tensors > RMDL_LORA_MAX_TENSORS ||
+        (fileSize > 0 && !rudy_count_ok(n_tensors, (size_t)fileSize, 24)) ||
+        !rudy_ck_mul((size_t)n_tensors, sizeof(TempTensorInfo), &tinfoBytes)) {
+        fprintf(stderr,
+                "[LoRA] Error: implausible GGUF adapter header "
+                "(tensor_count=%llu, file_size=%lld)\n",
+                (unsigned long long)n_tensors, (long long)fileSize);
+        return NULL;
+    }
+    /* calloc, not malloc: dims[] is only filled up to the declared rank, and a
+     * rank<2 record must read as "no shape" rather than stack garbage. */
+    TempTensorInfo* tinfo = (TempTensorInfo*)rudy_ck_calloc((size_t)n_tensors, sizeof(TempTensorInfo));
     if (!tinfo) return NULL;
 
-    int maxLayer = 0;
-    int maxRank = 4;
+    int64_t maxLayer = 0;
+    int32_t maxRank = 4;
 
     for (uint64_t t = 0; t < n_tensors; t++) {
         uint64_t nlen = 0;
@@ -591,10 +843,18 @@ static RmdlLoraAdapter* loadLoraGguf(FILE* f) {
         size_t toRead = (nlen < 127) ? (size_t)nlen : 127;
         if (fread(tinfo[t].name, 1, toRead, f) != toRead) { free(tinfo); return NULL; }
         tinfo[t].name[toRead] = '\0';
-        if (nlen > toRead) FSEEK64(f, (int64_t)(nlen - toRead), SEEK_CUR);
+        if (nlen > toRead && !loraSkip(f, nlen - toRead, 1)) { free(tinfo); return NULL; }
 
         uint32_t ndims = 0;
         if (fread(&ndims, sizeof(uint32_t), 1, f) != 1) { free(tinfo); return NULL; }
+        /* GGML_MAX_DIMS is 4; anything above that is a forged header, and the
+         * dims[4] array below could not hold it anyway. */
+        if (ndims > 8) {
+            fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' declares %u dimensions\n",
+                    tinfo[t].name, ndims);
+            free(tinfo);
+            return NULL;
+        }
         tinfo[t].ndims = ndims;
         for (uint32_t d = 0; d < ndims && d < 4; d++) {
             if (fread(&tinfo[t].dims[d], sizeof(uint64_t), 1, f) != 1) { free(tinfo); return NULL; }
@@ -612,27 +872,52 @@ static RmdlLoraAdapter* loadLoraGguf(FILE* f) {
         tinfo[t].type = ttype;
         tinfo[t].offset = toff;
 
-        int lIdx = 0;
-        if (sscanf(tinfo[t].name, "blk.%d.", &lIdx) == 1) {
+        int64_t lIdx = 0;
+        if (loraParseLayerIndex(tinfo[t].name, "blk.", &lIdx)) {
+            if (lIdx >= RMDL_LORA_MAX_LAYERS) {
+                fprintf(stderr,
+                        "[LoRA] Error: GGUF adapter tensor '%s' references layer %lld "
+                        "(supported: 0..%d)\n",
+                        tinfo[t].name, (long long)lIdx, RMDL_LORA_MAX_LAYERS - 1);
+                free(tinfo);
+                return NULL;
+            }
             if (lIdx > maxLayer) maxLayer = lIdx;
         }
         if (strstr(tinfo[t].name, ".lora_a") && ndims >= 2) {
-            if ((int)tinfo[t].dims[1] > maxRank) maxRank = (int)tinfo[t].dims[1];
+            if (tinfo[t].dims[1] > (uint64_t)RMDL_LORA_MAX_RANK) {
+                fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' declares rank %llu "
+                                "(supported: 1..%d)\n",
+                        tinfo[t].name, (unsigned long long)tinfo[t].dims[1], RMDL_LORA_MAX_RANK);
+                free(tinfo);
+                return NULL;
+            }
+            if ((int32_t)tinfo[t].dims[1] > maxRank) maxRank = (int32_t)tinfo[t].dims[1];
         }
     }
 
-    int nLayers = maxLayer + 1;
+    int32_t nLayers = (int32_t)maxLayer + 1;
     if (nLayers <= 0) nLayers = 32;
     RmdlLoraAdapter* adapter = rmdlLoraCreate(nLayers, maxRank, alpha);
     if (!adapter) { free(tinfo); return NULL; }
 
+    /* Tensor payloads start after the descriptor section, 32-byte aligned. */
     long long hEnd = FTELL64(f);
+    if (hEnd < 0) { free(tinfo); rmdlLoraFree(adapter); return NULL; }
     long long pad = (32 - (hEnd % 32)) % 32;
     int64_t dataOffset = (int64_t)(hEnd + pad);
+    if (fileSize > 0 && dataOffset > fileSize) {
+        fprintf(stderr, "[LoRA] Error: GGUF adapter tensor section starts past end of file\n");
+        free(tinfo);
+        rmdlLoraFree(adapter);
+        return NULL;
+    }
 
     for (uint64_t t = 0; t < n_tensors; t++) {
-        int lIdx = 0;
-        if (sscanf(tinfo[t].name, "blk.%d.", &lIdx) != 1 || lIdx >= nLayers) continue;
+        int64_t lIdx64 = -1;
+        if (!loraParseLayerIndex(tinfo[t].name, "blk.", &lIdx64)) continue;
+        if (lIdx64 < 0 || lIdx64 >= adapter->n_layers || lIdx64 >= RMDL_LORA_MAX_LAYERS) continue;
+        int32_t lIdx = (int32_t)lIdx64;
         RmdlLoraLayer* lay = &adapter->layers[lIdx];
 
         RmdlLoraProjection* p = resolveProjSlot(lay, tinfo[t].name);
@@ -641,30 +926,125 @@ static RmdlLoraAdapter* loadLoraGguf(FILE* f) {
         bool isA = (strstr(tinfo[t].name, ".lora_a") != NULL);
         bool isB = (strstr(tinfo[t].name, ".lora_b") != NULL);
         if (!isA && !isB) continue;
+        if (tinfo[t].ndims < 2) {
+            fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' has rank %u, expected 2\n",
+                    tinfo[t].name, tinfo[t].ndims);
+            free(tinfo);
+            rmdlLoraFree(adapter);
+            return NULL;
+        }
 
+        /* Descriptor dims are uint64 and were unvalidated before this point:
+         * bound each against the role the name claims (A is [in_dim, rank],
+         * B is [rank, out_dim]) so they fit int32 and cannot wrap the element
+         * count that sizes the buffer. */
+        int32_t cap0 = isA ? RMDL_LORA_MAX_DIM : RMDL_LORA_MAX_RANK;
+        int32_t cap1 = isA ? RMDL_LORA_MAX_RANK : RMDL_LORA_MAX_DIM;
+        int32_t d0 = 0, d1 = 0;
+        size_t nElems = 0;
+        if (!loraMatrixShape(tinfo[t].dims[0], tinfo[t].dims[1], cap0, cap1, 0, false,
+                             &d0, &d1, &nElems)) {
+            fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' has an invalid 2-D shape\n",
+                    tinfo[t].name);
+            free(tinfo);
+            rmdlLoraFree(adapter);
+            return NULL;
+        }
+
+        /* The descriptor offset is file-relative and attacker-controlled: bound
+         * it, and the payload it introduces, against the real file length
+         * before casting to int64 or seeking, so it cannot wrap or read EOF. */
+        size_t payloadBytes = 0;
+        if (!rudy_ck_mul(nElems, sizeof(float), &payloadBytes) ||
+            tinfo[t].offset > (uint64_t)(INT64_MAX - dataOffset)) {
+            fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' payload is outside the file\n",
+                    tinfo[t].name);
+            free(tinfo);
+            rmdlLoraFree(adapter);
+            return NULL;
+        }
+        if (fileSize > 0) {
+            uint64_t dataSection = (uint64_t)(fileSize - dataOffset);
+            if (tinfo[t].offset > dataSection || payloadBytes > dataSection - tinfo[t].offset) {
+                fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' payload is outside the file "
+                                "(offset=%llu, bytes=%llu, section=%llu)\n",
+                        tinfo[t].name, (unsigned long long)tinfo[t].offset,
+                        (unsigned long long)payloadBytes,
+                        (unsigned long long)dataSection);
+                free(tinfo);
+                rmdlLoraFree(adapter);
+                return NULL;
+            }
+        }
+        if (FSEEK64(f, dataOffset + (int64_t)tinfo[t].offset, SEEK_SET) != 0) {
+            fprintf(stderr, "[LoRA] Error: cannot seek to GGUF adapter tensor '%s'\n", tinfo[t].name);
+            free(tinfo);
+            rmdlLoraFree(adapter);
+            return NULL;
+        }
+
+        /* A is [in_dim, rank], B is [rank, out_dim]: each buffer is sized from
+         * its own descriptor, and the two must agree on the shared rank. No
+         * fallback guess of the missing dimension is used for sizing, because
+         * A's record alone cannot say what B's out_dim will be (that guess is
+         * what used to under-allocate B for non-square projections). */
         if (isA) {
-            int inDim = (int)tinfo[t].dims[0];
-            int r = (int)tinfo[t].dims[1];
+            int32_t inDim = d0, r = d1;
+            /* The rank is shared by A and B and must agree whichever loads
+             * first: rmdlLoraApply strides both matrices with it. */
+            if ((p->rank != 0 && p->rank != r) || (p->in_dim != 0 && p->in_dim != inDim)) {
+                fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' disagrees with its pair "
+                                "(rank %d, in_dim %d)\n", tinfo[t].name, r, inDim);
+                free(tinfo);
+                rmdlLoraFree(adapter);
+                return NULL;
+            }
             if (!p->a) {
-                rmdlLoraInitProjection(p, inDim, p->out_dim > 0 ? p->out_dim : inDim, r, alpha / (float)r);
+                p->a = (float*)malloc(payloadBytes);
+                if (!p->a) {
+                    fprintf(stderr, "[LoRA] Error: cannot allocate GGUF adapter tensor '%s'\n",
+                            tinfo[t].name);
+                    free(tinfo);
+                    rmdlLoraFree(adapter);
+                    return NULL;
+                }
             }
-            FSEEK64(f, dataOffset + (int64_t)tinfo[t].offset, SEEK_SET);
-            size_t nElems = (size_t)inDim * (size_t)r;
-            if (p->a) {
-                size_t readCount = fread(p->a, sizeof(float), nElems, f);
-                (void)readCount;
+            p->rank = r;
+            p->in_dim = inDim;
+            p->scale = alpha / (float)r;
+            if (fread(p->a, sizeof(float), nElems, f) != nElems) {
+                fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' is truncated\n", tinfo[t].name);
+                free(tinfo);
+                rmdlLoraFree(adapter);
+                return NULL;
             }
-        } else if (isB) {
-            int r = (int)tinfo[t].dims[0];
-            int outDim = (int)tinfo[t].dims[1];
+        } else {
+            int32_t r = d0, outDim = d1;
+            if ((p->rank != 0 && p->rank != r) || (p->out_dim != 0 && p->out_dim != outDim)) {
+                fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' disagrees with its pair "
+                                "(rank %d, out_dim %d)\n", tinfo[t].name, r, outDim);
+                free(tinfo);
+                rmdlLoraFree(adapter);
+                return NULL;
+            }
             if (!p->b) {
-                rmdlLoraInitProjection(p, p->in_dim > 0 ? p->in_dim : outDim, outDim, r, alpha / (float)r);
+                p->b = (float*)malloc(payloadBytes);
+                if (!p->b) {
+                    fprintf(stderr, "[LoRA] Error: cannot allocate GGUF adapter tensor '%s'\n",
+                            tinfo[t].name);
+                    free(tinfo);
+                    rmdlLoraFree(adapter);
+                    return NULL;
+                }
             }
-            FSEEK64(f, dataOffset + (int64_t)tinfo[t].offset, SEEK_SET);
-            size_t nElems = (size_t)r * (size_t)outDim;
-            if (p->b) {
-                size_t readCount = fread(p->b, sizeof(float), nElems, f);
-                (void)readCount;
+            p->rank = r;
+            p->out_dim = outDim;
+            p->scale = alpha / (float)r;
+            if (fread(p->b, sizeof(float), nElems, f) != nElems) {
+                fprintf(stderr, "[LoRA] Error: GGUF adapter tensor '%s' is truncated\n", tinfo[t].name);
+                free(tinfo);
+                rmdlLoraFree(adapter);
+                return NULL;
             }
         }
     }
@@ -690,13 +1070,18 @@ static void addPeftTensorPair(PeftTensorEntry* entries, size_t* count, size_t ma
     if (!p || p->rank <= 0 || p->in_dim <= 0 || p->out_dim <= 0 || !p->a || !p->b) return;
     if (*count + 2 > maxCount) return;
 
+    /* Sizes come from the same checked products the loaders use, so the byte
+     * counts written into the safetensors header cannot wrap. */
+    size_t aElems = 0, bElems = 0;
+    if (!loraProjShape(p->in_dim, p->out_dim, p->rank, &aElems, &bElems, NULL)) return;
+
     // lora_A: [rank, in_dim]
     PeftTensorEntry* ta = &entries[(*count)++];
     snprintf(ta->name, sizeof(ta->name), "base_model.model.model.layers.%d.%s.lora_A.weight", layer, modName);
     ta->shape[0] = (uint64_t)p->rank;
     ta->shape[1] = (uint64_t)p->in_dim;
     ta->data = p->a;
-    ta->numElements = (size_t)p->rank * (size_t)p->in_dim;
+    ta->numElements = aElems;
     ta->offset = 0;
 
     // lora_B: [out_dim, rank]
@@ -705,7 +1090,7 @@ static void addPeftTensorPair(PeftTensorEntry* entries, size_t* count, size_t ma
     tb->shape[0] = (uint64_t)p->out_dim;
     tb->shape[1] = (uint64_t)p->rank;
     tb->data = p->b;
-    tb->numElements = (size_t)p->out_dim * (size_t)p->rank;
+    tb->numElements = bElems;
     tb->offset = 0;
 }
 
@@ -746,7 +1131,7 @@ bool rmdlLoraExportPeft(const RmdlLoraAdapter* adapter, const char* outDir, cons
 
     size_t maxTensors = (size_t)adapter->n_layers * 16;
     if (maxTensors == 0) maxTensors = 16;
-    PeftTensorEntry* entries = (PeftTensorEntry*)calloc(maxTensors, sizeof(PeftTensorEntry));
+    PeftTensorEntry* entries = (PeftTensorEntry*)rudy_ck_calloc(maxTensors, sizeof(PeftTensorEntry));
     if (!entries) return false;
 
     size_t tensorCount = 0;
@@ -767,11 +1152,16 @@ bool rmdlLoraExportPeft(const RmdlLoraAdapter* adapter, const char* outDir, cons
     strcpy(jsonBuf, "{\"__metadata__\":{\"format\":\"pt\"}");
     size_t jsonLen = strlen(jsonBuf);
 
-    uint64_t currentOffset = 0;
+    size_t currentOffset = 0;
     for (size_t i = 0; i < tensorCount; i++) {
         entries[i].offset = currentOffset;
-        uint64_t tBytes = entries[i].numElements * sizeof(float);
-        uint64_t offEnd = currentOffset + tBytes;
+        size_t tBytes = 0, offEnd = 0;
+        if (!rudy_ck_mul(entries[i].numElements, sizeof(float), &tBytes) ||
+            !rudy_ck_add(currentOffset, tBytes, &offEnd)) {
+            free(jsonBuf);
+            free(entries);
+            return false;
+        }
 
         char entry[512];
         snprintf(entry, sizeof(entry), ",\"%s\":{\"dtype\":\"F32\",\"shape\":[%llu,%llu],\"data_offsets\":[%llu,%llu]}",
@@ -867,14 +1257,18 @@ RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
         const char* pA = strstr(cBuf, "\"lora_alpha\"");
         if (pA) {
             const char* colon = strchr(pA, ':');
-            if (colon) alpha = (float)atof(colon + 1);
+            if (colon) alpha = (float)strtod(colon + 1, NULL);
         }
         const char* pR = strstr(cBuf, "\"r\"");
         if (pR) {
             const char* colon = strchr(pR, ':');
-            if (colon) cfgRank = atoi(colon + 1);
+            if (colon) {
+                long v = strtol(colon + 1, NULL, 10);
+                if (v > 0 && v <= RMDL_LORA_MAX_RANK) cfgRank = (int)v;
+            }
         }
     }
+    alpha = loraSaneAlpha(alpha);
 
     FILE* fIn = fopen(safeFile, "rb");
     if (!fIn) return NULL;
@@ -885,7 +1279,9 @@ RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
         return NULL;
     }
 
-    char* header = (char*)malloc((size_t)headerLen + 1);
+    size_t headerBytes = 0;
+    if (!rudy_ck_add((size_t)headerLen, 1, &headerBytes)) { fclose(fIn); return NULL; }
+    char* header = (char*)malloc(headerBytes);
     if (!header) { fclose(fIn); return NULL; }
     if (fread(header, 1, (size_t)headerLen, fIn) != (size_t)headerLen) {
         free(header);
@@ -894,17 +1290,30 @@ RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
     }
     header[headerLen] = '\0';
     uint64_t dataOffsetBase = 8 + headerLen;
+    int64_t fileSize = loraStreamSize(fIn);
 
-    int maxLayer = 0;
+    /* The header names every layer; the highest index it mentions sets the
+     * adapter size. Reject - not clamp - an index the fixed layers[] array
+     * cannot hold, so a malformed export fails loudly instead of silently
+     * dropping tensors. */
+    int64_t maxLayer = 0;
     const char* cur = header;
     while ((cur = strstr(cur, "layers.")) != NULL) {
-        int lIdx = -1;
-        sscanf(cur + 7, "%d", &lIdx);
-        if (lIdx > maxLayer) maxLayer = lIdx;
+        int64_t lIdx = -1;
+        if (loraParseLayerIndex(cur, "layers.", &lIdx)) {
+            if (lIdx >= RMDL_LORA_MAX_LAYERS) {
+                fprintf(stderr, "[LoRA] Error: PEFT safetensors header references layer %lld "
+                                "(supported: 0..%d)\n", (long long)lIdx, RMDL_LORA_MAX_LAYERS - 1);
+                free(header);
+                fclose(fIn);
+                return NULL;
+            }
+            if (lIdx > maxLayer) maxLayer = lIdx;
+        }
         cur += 7;
     }
 
-    RmdlLoraAdapter* adapter = rmdlLoraCreate(maxLayer + 1, cfgRank, alpha);
+    RmdlLoraAdapter* adapter = rmdlLoraCreate((int32_t)(maxLayer + 1), cfgRank, alpha);
     if (!adapter) {
         free(header);
         fclose(fIn);
@@ -947,10 +1356,11 @@ RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
         ob = strchr(pOffsets, '[');
         if (ob) sscanf(ob + 1, "%llu,%llu", (unsigned long long*)&offStart, (unsigned long long*)&offEnd);
 
-        int layerIdx = -1;
-        const char* pl = strstr(tName, "layers.");
-        if (pl) sscanf(pl + 7, "%d", &layerIdx);
-        if (layerIdx < 0 || layerIdx >= adapter->n_layers) continue;
+        int64_t layerIdx64 = -1;
+        if (!loraParseLayerIndex(tName, "layers.", &layerIdx64)) continue;
+        if (layerIdx64 < 0 || layerIdx64 >= adapter->n_layers ||
+            layerIdx64 >= RMDL_LORA_MAX_LAYERS) continue;
+        int32_t layerIdx = (int32_t)layerIdx64;
 
         RmdlLoraLayer* lay = &adapter->layers[layerIdx];
         RmdlLoraProjection* proj = resolveProjSlot(lay, tName);
@@ -958,51 +1368,112 @@ RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
 
         bool isA = (strstr(tName, "lora_A") || strstr(tName, "lora_a") || strstr(tName, "loraA"));
         bool isB = (strstr(tName, "lora_B") || strstr(tName, "lora_b") || strstr(tName, "loraB"));
+        if (!isA && !isB) continue;
 
-        if (isA && d0 > 0 && d1 > 0) {
-            int r = (int)d0;
-            int inDim = (int)d1;
-            if (proj->rank <= 0 || !proj->a) {
-                rmdlLoraInitProjection(proj, inDim, proj->out_dim > 0 ? proj->out_dim : inDim, r, alpha / (float)r);
+        /* A is [rank, in_dim], B is [out_dim, rank]. Validate both dims, then
+         * require the declared data_offsets range to be exactly the payload the
+         * shape needs and to lie inside the file: the range is what the read
+         * below trusts, so nothing smaller is acceptable. */
+        int32_t sd0 = 0, sd1 = 0;
+        size_t total = 0;
+        int32_t cap0 = isA ? RMDL_LORA_MAX_RANK : RMDL_LORA_MAX_DIM;
+        int32_t cap1 = isA ? RMDL_LORA_MAX_DIM : RMDL_LORA_MAX_RANK;
+        if (!loraMatrixShape(d0, d1, cap0, cap1, 0, false, &sd0, &sd1, &total)) {
+            fprintf(stderr, "[LoRA] Error: PEFT tensor '%s' has an invalid 2-D shape\n", tName);
+            continue;
+        }
+        uint64_t elemBytes = (isF16 || isBF16) ? 2u : 4u;
+        uint64_t payloadBytes = 0;
+        if (!rudy_ck_mul_u64((uint64_t)total, elemBytes, &payloadBytes) ||
+            offEnd <= offStart || offEnd - offStart != payloadBytes ||
+            offStart > UINT64_MAX - dataOffsetBase ||
+            dataOffsetBase + offStart > (uint64_t)INT64_MAX ||
+            (fileSize >= 0 && (dataOffsetBase + offStart > (uint64_t)fileSize ||
+                               payloadBytes > (uint64_t)fileSize - (dataOffsetBase + offStart)))) {
+            fprintf(stderr, "[LoRA] Error: PEFT tensor '%s' has a data range outside the file "
+                            "(bytes=%llu)\n", tName, (unsigned long long)(offEnd - offStart));
+            continue;
+        }
+        if (FSEEK64(fIn, (int64_t)(dataOffsetBase + offStart), SEEK_SET) != 0) {
+            fprintf(stderr, "[LoRA] Error: cannot seek to PEFT tensor '%s'\n", tName);
+            continue;
+        }
+
+        /* Each matrix is allocated from its own validated shape; the missing
+         * dimension of the pair is never guessed, since a guess used to
+         * under-allocate B for non-square projections. */
+        if (isA) {
+            int32_t r = sd0, inDim = sd1;
+            /* A and B share one rank; rmdlLoraApply strides both with it, so a
+             * mismatch must be rejected whichever tensor arrives first. */
+            if ((proj->rank != 0 && proj->rank != r) ||
+                (proj->in_dim != 0 && proj->in_dim != inDim)) {
+                fprintf(stderr, "[LoRA] Error: PEFT tensor '%s' disagrees with its pair "
+                                "(rank %d, in_dim %d)\n", tName, r, inDim);
+                continue;
             }
-            FSEEK64(fIn, (int64_t)(dataOffsetBase + offStart), SEEK_SET);
-            size_t total = (size_t)r * inDim;
+            float* buf = (float*)malloc(total * sizeof(float));
+            if (!buf) {
+                fprintf(stderr, "[LoRA] Error: cannot allocate PEFT tensor '%s'\n", tName);
+                continue;
+            }
             if (isF16 || isBF16) {
-                uint16_t* tmp = (uint16_t*)malloc(total * sizeof(uint16_t));
-                if (tmp) {
-                    size_t aTmpGot = fread(tmp, sizeof(uint16_t), total, fIn);
-                    if (aTmpGot < total) memset(tmp + aTmpGot, 0, (total - aTmpGot) * sizeof(uint16_t));
-                    for (size_t k = 0; k < total; k++) {
-                        proj->a[k] = isBF16 ? rmdlBf16ToFloat(tmp[k]) : rmdlFp16ToFloat(tmp[k]);
-                    }
+                uint16_t* tmp = (uint16_t*)malloc((size_t)payloadBytes);
+                if (!tmp || fread(tmp, 1, (size_t)payloadBytes, fIn) != (size_t)payloadBytes) {
                     free(tmp);
+                    free(buf);
+                    fprintf(stderr, "[LoRA] Error: PEFT tensor '%s' is truncated\n", tName);
+                    continue;
                 }
-            } else {
-                size_t aGot = fread(proj->a, sizeof(float), total, fIn);
-                if (aGot < total) memset(proj->a + aGot, 0, (total - aGot) * sizeof(float));
+                for (size_t k = 0; k < total; k++) {
+                    buf[k] = isBF16 ? rmdlBf16ToFloat(tmp[k]) : rmdlFp16ToFloat(tmp[k]);
+                }
+                free(tmp);
+            } else if (fread(buf, sizeof(float), total, fIn) != total) {
+                free(buf);
+                fprintf(stderr, "[LoRA] Error: PEFT tensor '%s' is truncated\n", tName);
+                continue;
             }
-        } else if (isB && d0 > 0 && d1 > 0) {
-            int outDim = (int)d0;
-            int r = (int)d1;
-            if (proj->rank <= 0 || !proj->b) {
-                rmdlLoraInitProjection(proj, proj->in_dim > 0 ? proj->in_dim : outDim, outDim, r, alpha / (float)r);
+            if (proj->a) free(proj->a);
+            proj->a = buf;
+            proj->rank = r;
+            proj->in_dim = inDim;
+            proj->scale = alpha / (float)r;
+        } else {
+            int32_t outDim = sd0, r = sd1;
+            if ((proj->rank != 0 && proj->rank != r) ||
+                (proj->out_dim != 0 && proj->out_dim != outDim)) {
+                fprintf(stderr, "[LoRA] Error: PEFT tensor '%s' disagrees with its pair "
+                                "(rank %d, out_dim %d)\n", tName, r, outDim);
+                continue;
             }
-            FSEEK64(fIn, (int64_t)(dataOffsetBase + offStart), SEEK_SET);
-            size_t total = (size_t)outDim * r;
+            float* buf = (float*)malloc(total * sizeof(float));
+            if (!buf) {
+                fprintf(stderr, "[LoRA] Error: cannot allocate PEFT tensor '%s'\n", tName);
+                continue;
+            }
             if (isF16 || isBF16) {
-                uint16_t* tmp = (uint16_t*)malloc(total * sizeof(uint16_t));
-                if (tmp) {
-                    size_t bTmpGot = fread(tmp, sizeof(uint16_t), total, fIn);
-                    if (bTmpGot < total) memset(tmp + bTmpGot, 0, (total - bTmpGot) * sizeof(uint16_t));
-                    for (size_t k = 0; k < total; k++) {
-                        proj->b[k] = isBF16 ? rmdlBf16ToFloat(tmp[k]) : rmdlFp16ToFloat(tmp[k]);
-                    }
+                uint16_t* tmp = (uint16_t*)malloc((size_t)payloadBytes);
+                if (!tmp || fread(tmp, 1, (size_t)payloadBytes, fIn) != (size_t)payloadBytes) {
                     free(tmp);
+                    free(buf);
+                    fprintf(stderr, "[LoRA] Error: PEFT tensor '%s' is truncated\n", tName);
+                    continue;
                 }
-            } else {
-                size_t bGot = fread(proj->b, sizeof(float), total, fIn);
-                if (bGot < total) memset(proj->b + bGot, 0, (total - bGot) * sizeof(float));
+                for (size_t k = 0; k < total; k++) {
+                    buf[k] = isBF16 ? rmdlBf16ToFloat(tmp[k]) : rmdlFp16ToFloat(tmp[k]);
+                }
+                free(tmp);
+            } else if (fread(buf, sizeof(float), total, fIn) != total) {
+                free(buf);
+                fprintf(stderr, "[LoRA] Error: PEFT tensor '%s' is truncated\n", tName);
+                continue;
             }
+            if (proj->b) free(proj->b);
+            proj->b = buf;
+            proj->rank = r;
+            proj->out_dim = outDim;
+            proj->scale = alpha / (float)r;
         }
     }
 

@@ -3,6 +3,7 @@
 #include "rudy/core/object.h"
 #include "rudy/core/table.h"
 #include "rudy/core/path_util.h"
+#include "rudy/core/safe_arith.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,113 @@
 #endif
 
 #define GGUF_MAGIC 0x46554747
+
+/* ============================================================================
+ * Bounded-reader helpers
+ *
+ * Token/merge counts, per-token byte lengths and array sizes all come from the
+ * container. Each one sizes a heap table or bounds a read loop, so it is capped
+ * and overflow-checked here before it is used: a forged tokenizer must be
+ * refused, never truncated into a table that its indices can outrun.
+ *
+ * The token-length cap is the .rmdl on-disk limit (uint16 length prefix), so a
+ * vocabulary that loads is always representable by rmdlVocabSerialize.
+ * ============================================================================ */
+
+#define RMDL_VOCAB_MAX_TOKENS    (16u * 1024u * 1024u) /* far above any real tokenizer */
+#define RMDL_VOCAB_MAX_MERGES    (16u * 1024u * 1024u)
+#define RMDL_VOCAB_MAX_TOKEN_LEN 65535u                 /* uint16 length in .rmdl */
+
+/* Skip `count * elem` bytes without wrapping the product or the int64 offset.
+ * Returns false when the section cannot be stepped over at all. */
+static bool vocabSkip(FILE* f, uint64_t count, uint64_t elem) {
+    uint64_t bytes = 0;
+    if (!rudy_ck_mul_u64(count, elem, &bytes)) return false;
+    if (bytes > (uint64_t)INT64_MAX) return false;
+    return FSEEK64(f, (int64_t)bytes, SEEK_CUR) == 0;
+}
+
+/* Smallest power-of-two capacity >= 2 * count (minimum 16), or 0 when it cannot
+ * be represented in the uint32 mask. Sizing a hash table from a file-provided
+ * count with `while (cap < count * 2) cap *= 2` both wraps `count * 2` and spins
+ * forever once `cap` overflows to 0. */
+static uint32_t vocabHashCapacity(uint64_t count) {
+    uint64_t wanted = 0;
+    if (!rudy_ck_mul_u64(count, 2, &wanted)) return 0;
+    if (wanted < 16) wanted = 16;
+    if (wanted > ((uint64_t)1 << 31)) return 0;
+    uint32_t cap = 16;
+    while ((uint64_t)cap < wanted) cap <<= 1;
+    return cap;
+}
+
+/* Grow a text buffer so it can hold `need` bytes including the trailing NUL.
+ * Returns false without touching the buffer when the new size cannot be
+ * represented or realloc fails, so callers can clean up their own copy. */
+static bool vocabEnsure(char** buf, size_t* cap, size_t need) {
+    if (!buf || !*buf || !cap) return false;
+    if (need <= *cap) return true;
+    size_t next = 0;
+    if (!rudy_ck_mul(*cap, 2, &next)) return false;
+    if (!rudy_ck_add(next, need, &next)) return false;
+    char* nb = (char*)realloc(*buf, next);
+    if (!nb) return false;
+    *buf = nb;
+    *cap = next;
+    return true;
+}
+
+/* Release the merge table (and the strings it owns) and leave the merge fields
+ * empty, so a failed load cannot leave a half-filled table behind. */
+static void vocabFreeMerges(RmdlVocab* vocab) {
+    if (!vocab || !vocab->merges) return;
+    uint32_t cap = vocab->merges_mask + 1;
+    for (uint32_t i = 0; i < cap; i++) {
+        if (vocab->merges[i].str) free(vocab->merges[i].str);
+    }
+    free(vocab->merges);
+    vocab->merges = NULL;
+    vocab->merges_mask = 0;
+    vocab->n_merges = 0;
+}
+
+/* Read one GGUF string entry into a freshly allocated NUL-terminated copy.
+ * `slen` comes from the file: cap it, overflow-check the +1, allocate, and
+ * require the whole payload to be present. NULL means "reject this vocab";
+ * the on-disk length is returned so callers can keep it for the hash entries. */
+static char* vocabReadString(FILE* f, const char* what, size_t* outLen) {
+    uint64_t slen = 0;
+    if (fread(&slen, sizeof(uint64_t), 1, f) != 1) return NULL;
+    if (slen > (uint64_t)RMDL_VOCAB_MAX_TOKEN_LEN) {
+        fprintf(stderr, "[RMDL Vocab] Error: %s declares a %llu-byte string "
+                        "(supported: 0..%u)\n", what, (unsigned long long)slen,
+                RMDL_VOCAB_MAX_TOKEN_LEN);
+        return NULL;
+    }
+    size_t sbytes = 0;
+    if (!rudy_ck_add((size_t)slen, 1, &sbytes)) return NULL;
+    char* s = (char*)malloc(sbytes);
+    if (!s) {
+        fprintf(stderr, "[RMDL Vocab] Error: cannot allocate a %llu-byte %s\n",
+                (unsigned long long)slen, what);
+        return NULL;
+    }
+    if (slen > 0 && fread(s, 1, (size_t)slen, f) != (size_t)slen) {
+        free(s);
+        return NULL;
+    }
+    s[slen] = '\0';
+    if (outLen) *outLen = (size_t)slen;
+    return s;
+}
+
+/* Reject a GGUF vocabulary: release whatever was built for it and close the
+ * file, so a malformed tokenizer cannot leak a descriptor per retry. */
+static RmdlVocab* vocabParseFail(FILE* f, RmdlVocab* vocab) {
+    rmdlVocabFree(vocab);
+    if (f) fclose(f);
+    return NULL;
+}
 
 void rmdlVocabAddEosId(RmdlVocab* vocab, int32_t eosId) {
     if (!vocab || eosId < 0) return;
@@ -88,31 +196,51 @@ RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
                 break;
             }
 
-            vocab = (RmdlVocab*)calloc(1, sizeof(RmdlVocab));
-            if (!vocab) break;
+            /* `alen` sizes id_to_token and the hash table and bounds the read
+             * loop below. Reject an implausible count - and one this file cannot
+             * back - instead of casting it to int32 or sizing a table from
+             * wrapped arithmetic. */
+            if (alen == 0 || alen > RMDL_VOCAB_MAX_TOKENS) {
+                fprintf(stderr, "[RMDL Vocab] Error: GGUF tokenizer declares %llu tokens "
+                                "(supported: 1..%u)\n",
+                        (unsigned long long)alen, RMDL_VOCAB_MAX_TOKENS);
+                return vocabParseFail(f, vocab); /* may also hold a merges-only table */
+            }
 
-            vocab->count = (int32_t)alen;
+            /* A merges table parsed before this key cannot be kept once the
+             * token table replaces the adapter (this path used to leak it). */
+            rmdlVocabFree(vocab);
+            vocab = (RmdlVocab*)calloc(1, sizeof(RmdlVocab));
+            if (!vocab) {
+                fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the vocabulary header\n");
+                return vocabParseFail(f, NULL);
+            }
             vocab->eos_id = -1;
             vocab->bos_id = -1;
-            vocab->id_to_token = (char**)calloc(alen, sizeof(char*));
+            vocab->count = (int32_t)alen;
+            vocab->id_to_token = (char**)rudy_ck_calloc((size_t)alen, sizeof(char*));
 
-            uint32_t cap = 16;
-            while (cap < (uint32_t)(alen * 2)) cap *= 2;
+            uint32_t cap = vocabHashCapacity(alen);
+            if (!vocab->id_to_token || cap == 0) {
+                fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the token table (%llu tokens)\n",
+                        (unsigned long long)alen);
+                return vocabParseFail(f, vocab);
+            }
             vocab->mask = cap - 1;
-            vocab->entries = (RmdlVocabEntry*)calloc(cap, sizeof(RmdlVocabEntry));
+            vocab->entries = (RmdlVocabEntry*)rudy_ck_calloc(cap, sizeof(RmdlVocabEntry));
+            if (!vocab->entries) {
+                fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the token hash table\n");
+                return vocabParseFail(f, vocab);
+            }
 
             for (uint64_t i = 0; i < alen; i++) {
-                uint64_t slen = 0;
-                if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
-                char* s = (char*)malloc((size_t)slen + 1);
-                if (!s) break;
-                if (slen > 0) {
-                    if (fread(s, 1, (size_t)slen, f) != (size_t)slen) {
-                        free(s);
-                        break;
-                    }
+                size_t sLen = 0;
+                char* s = vocabReadString(f, "token", &sLen);
+                if (!s) {
+                    fprintf(stderr, "[RMDL Vocab] Error: token %llu of the GGUF tokenizer "
+                                    "is invalid or truncated\n", (unsigned long long)i);
+                    return vocabParseFail(f, vocab);
                 }
-                s[slen] = '\0';
                 vocab->id_to_token[i] = s;
 
                 // Check EOS / BOS
@@ -125,54 +253,59 @@ RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
                 }
 
                 // Insert into fast open-addressing hash table
-                if (vocab->entries) {
-                    uint32_t h = hashString(s, (int)slen);
-                    uint32_t idx = h & vocab->mask;
-                    while (vocab->entries[idx].str != NULL) {
-                        idx = (idx + 1) & vocab->mask;
-                    }
-                    vocab->entries[idx].hash = h;
-                    vocab->entries[idx].len = (uint32_t)slen;
-                    vocab->entries[idx].str = s;
-                    vocab->entries[idx].id = (int32_t)i;
+                uint32_t h = hashString(s, (int)sLen);
+                uint32_t idx = h & vocab->mask;
+                while (vocab->entries[idx].str != NULL) {
+                    idx = (idx + 1) & vocab->mask;
                 }
+                vocab->entries[idx].hash = h;
+                vocab->entries[idx].len = (uint32_t)sLen;
+                vocab->entries[idx].str = s;
+                vocab->entries[idx].id = (int32_t)i;
             }
         } else if (strcmp(keyBuf, "tokenizer.ggml.merges") == 0 && vtype == 9) {
             uint32_t etype = 0;
             uint64_t alen = 0;
             if (fread(&etype, sizeof(uint32_t), 1, f) == 1 &&
                 fread(&alen, sizeof(uint64_t), 1, f) == 1 && etype == 8) {
+                if (alen > RMDL_VOCAB_MAX_MERGES) {
+                    fprintf(stderr, "[RMDL Vocab] Error: GGUF tokenizer declares %llu merges "
+                                    "(supported: 0..%u)\n",
+                            (unsigned long long)alen, RMDL_VOCAB_MAX_MERGES);
+                    return vocabParseFail(f, vocab);
+                }
                 if (!vocab) {
                     vocab = (RmdlVocab*)calloc(1, sizeof(RmdlVocab));
                     if (vocab) { vocab->eos_id = -1; vocab->bos_id = -1; }
                 }
                 if (vocab) {
-                    uint32_t cap = 16;
-                    while (cap < (uint32_t)(alen * 2)) cap *= 2;
-                    vocab->merges = (RmdlMergeEntry*)calloc(cap, sizeof(RmdlMergeEntry));
+                    uint32_t cap = vocabHashCapacity(alen);
+                    vocab->merges = (RmdlMergeEntry*)rudy_ck_calloc(cap, sizeof(RmdlMergeEntry));
+                    if (cap == 0 || !vocab->merges) {
+                        fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the merge table "
+                                        "(%llu merges)\n", (unsigned long long)alen);
+                        return vocabParseFail(f, vocab);
+                    }
                     vocab->merges_mask = cap - 1;
                     vocab->n_merges = (int32_t)alen;
 
                     for (uint64_t i = 0; i < alen; i++) {
-                        uint64_t slen = 0;
-                        if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
-                        char* s = (char*)malloc((size_t)slen + 1);
-                        if (!s) break;
-                        if (slen > 0) {
-                            if (fread(s, 1, (size_t)slen, f) != (size_t)slen) {
-                                free(s);
-                                break;
-                            }
+                        size_t sLen = 0;
+                        char* s = vocabReadString(f, "merge", &sLen);
+                        if (!s) {
+                            fprintf(stderr, "[RMDL Vocab] Error: merge %llu of the GGUF "
+                                            "tokenizer is invalid or truncated\n",
+                                    (unsigned long long)i);
+                            return vocabParseFail(f, vocab);
                         }
-                        s[slen] = '\0';
 
-                        uint32_t h = hashString(s, (int)slen);
+                        uint32_t h = hashString(s, (int)sLen);
                         uint32_t idx = h & vocab->merges_mask;
                         while (vocab->merges[idx].str != NULL) {
                             idx = (idx + 1) & vocab->merges_mask;
                         }
                         vocab->merges[idx].hash = h;
-                        vocab->merges[idx].len = (uint32_t)slen;
+                        vocab->merges[idx].len = (uint32_t)sLen;
                         vocab->merges[idx].str = s;
                         vocab->merges[idx].rank = (int32_t)i;
                     }
@@ -181,7 +314,7 @@ RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
         } else if (vtype == 8) {
             uint64_t slen = 0;
             if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
-            FSEEK64(f, (int64_t)slen, SEEK_CUR);
+            if (!vocabSkip(f, slen, 1)) break;
         } else if (vtype == 4 || vtype == 5) {
             uint32_t uval = 0;
             if (fread(&uval, sizeof(uint32_t), 1, f) != 1) break;
@@ -203,13 +336,13 @@ RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
                 }
             }
         } else if (vtype == 6) {
-            FSEEK64(f, 4, SEEK_CUR);
+            if (!vocabSkip(f, 1, 4)) break;
         } else if (vtype == 12) {
-            FSEEK64(f, 8, SEEK_CUR);
+            if (!vocabSkip(f, 1, 8)) break;
         } else if (vtype == 0 || vtype == 1 || vtype == 7) {
-            FSEEK64(f, 1, SEEK_CUR);
+            if (!vocabSkip(f, 1, 1)) break;
         } else if (vtype == 2 || vtype == 3) {
-            FSEEK64(f, 2, SEEK_CUR);
+            if (!vocabSkip(f, 1, 2)) break;
         } else if (vtype == 9) {
             uint32_t etype = 0;
             uint64_t alen = 0;
@@ -219,19 +352,19 @@ RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
                 for (uint64_t a = 0; a < alen; a++) {
                     uint64_t slen = 0;
                     if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
-                    FSEEK64(f, (int64_t)slen, SEEK_CUR);
+                    if (!vocabSkip(f, slen, 1)) break;
                 }
             } else if (etype == 4 || etype == 5 || etype == 6) {
-                FSEEK64(f, (int64_t)(alen * 4), SEEK_CUR);
+                if (!vocabSkip(f, alen, 4)) break;
             } else if (etype == 10 || etype == 11 || etype == 12) {
-                FSEEK64(f, (int64_t)(alen * 8), SEEK_CUR);
+                if (!vocabSkip(f, alen, 8)) break;
             } else if (etype == 0 || etype == 1 || etype == 7) {
-                FSEEK64(f, (int64_t)alen, SEEK_CUR);
+                if (!vocabSkip(f, alen, 1)) break;
             } else if (etype == 2 || etype == 3) {
-                FSEEK64(f, (int64_t)(alen * 2), SEEK_CUR);
+                if (!vocabSkip(f, alen, 2)) break;
             }
         } else {
-            FSEEK64(f, 4, SEEK_CUR);
+            if (!vocabSkip(f, 1, 4)) break;
         }
     }
 
@@ -369,64 +502,68 @@ bool rmdlVocabLoadMergesFromGguf(RmdlVocab* vocab, const char* ggufPath) {
             uint64_t alen = 0;
             if (fread(&etype, sizeof(uint32_t), 1, f) == 1 &&
                 fread(&alen, sizeof(uint64_t), 1, f) == 1 && etype == 8) {
-                uint32_t cap = 16;
-                while (cap < (uint32_t)(alen * 2)) cap *= 2;
+                /* alen comes from the file: cap it before it sizes a table or
+                 * bounds the merge loop. */
+                if (alen > RMDL_VOCAB_MAX_MERGES) {
+                    fprintf(stderr, "[RMDL Vocab] Error: GGUF tokenizer declares %llu merges "
+                                    "(supported: 0..%u)\n",
+                            (unsigned long long)alen, RMDL_VOCAB_MAX_MERGES);
+                    break;
+                }
+                uint32_t cap = vocabHashCapacity(alen);
+                if (cap == 0) break;
                 if (vocab->merges) {
                     /* A first parse can leave an EMPTY table behind: the
                      * merges key exists but alen == 0, so n_merges stays 0
                      * and companion loading re-triggers on the same file.
                      * Replacing the pointer without freeing loses the old
                      * table (LSan: 384B per companion-loaded model). */
-                    uint32_t oldCap = vocab->merges_mask + 1;
-                    for (uint32_t i2 = 0; i2 < oldCap; i2++) {
-                        if (vocab->merges[i2].str) free(vocab->merges[i2].str);
-                    }
-                    free(vocab->merges);
-                    vocab->merges = NULL;
+                    vocabFreeMerges(vocab);
                 }
-                vocab->merges = (RmdlMergeEntry*)calloc(cap, sizeof(RmdlMergeEntry));
-                if (!vocab->merges) break;
+                vocab->merges = (RmdlMergeEntry*)rudy_ck_calloc(cap, sizeof(RmdlMergeEntry));
+                if (!vocab->merges) {
+                    fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the merge table "
+                                    "(%llu merges)\n", (unsigned long long)alen);
+                    break;
+                }
                 vocab->merges_mask = cap - 1;
                 vocab->n_merges = (int32_t)alen;
 
                 for (uint64_t i = 0; i < alen; i++) {
-                    uint64_t slen = 0;
-                    if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
-                    char* s = (char*)malloc((size_t)slen + 1);
-                    if (!s) break;
-                    if (slen > 0) {
-                        if (fread(s, 1, (size_t)slen, f) != (size_t)slen) {
-                            free(s);
-                            break;
-                        }
+                    size_t sLen = 0;
+                    char* s = vocabReadString(f, "merge", &sLen);
+                    if (!s) {
+                        fprintf(stderr, "[RMDL Vocab] Error: merge %llu of the GGUF tokenizer "
+                                        "is invalid or truncated\n", (unsigned long long)i);
+                        vocabFreeMerges(vocab);
+                        break;
                     }
-                    s[slen] = '\0';
 
-                    uint32_t h = hashString(s, (int)slen);
+                    uint32_t h = hashString(s, (int)sLen);
                     uint32_t idx = h & vocab->merges_mask;
                     while (vocab->merges[idx].str != NULL) {
                         idx = (idx + 1) & vocab->merges_mask;
                     }
                     vocab->merges[idx].hash = h;
-                    vocab->merges[idx].len = (uint32_t)slen;
+                    vocab->merges[idx].len = (uint32_t)sLen;
                     vocab->merges[idx].str = s;
                     vocab->merges[idx].rank = (int32_t)i;
                 }
-                loaded = true;
+                if (vocab->merges) loaded = true;
                 break;
             }
         } else if (vtype == 8) {
             uint64_t slen = 0;
             if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
-            FSEEK64(f, (int64_t)slen, SEEK_CUR);
+            if (!vocabSkip(f, slen, 1)) break;
         } else if (vtype == 4 || vtype == 5 || vtype == 6) {
-            FSEEK64(f, 4, SEEK_CUR);
+            if (!vocabSkip(f, 1, 4)) break;
         } else if (vtype == 10 || vtype == 11 || vtype == 12) {
-            FSEEK64(f, 8, SEEK_CUR);
+            if (!vocabSkip(f, 1, 8)) break;
         } else if (vtype == 0 || vtype == 1 || vtype == 7) {
-            FSEEK64(f, 1, SEEK_CUR);
+            if (!vocabSkip(f, 1, 1)) break;
         } else if (vtype == 2 || vtype == 3) {
-            FSEEK64(f, 2, SEEK_CUR);
+            if (!vocabSkip(f, 1, 2)) break;
         } else if (vtype == 9) {
             uint32_t etype = 0;
             uint64_t alen = 0;
@@ -436,19 +573,19 @@ bool rmdlVocabLoadMergesFromGguf(RmdlVocab* vocab, const char* ggufPath) {
                 for (uint64_t a = 0; a < alen; a++) {
                     uint64_t slen = 0;
                     if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
-                    FSEEK64(f, (int64_t)slen, SEEK_CUR);
+                    if (!vocabSkip(f, slen, 1)) break;
                 }
             } else if (etype == 4 || etype == 5 || etype == 6) {
-                FSEEK64(f, (int64_t)(alen * 4), SEEK_CUR);
+                if (!vocabSkip(f, alen, 4)) break;
             } else if (etype == 10 || etype == 11 || etype == 12) {
-                FSEEK64(f, (int64_t)(alen * 8), SEEK_CUR);
+                if (!vocabSkip(f, alen, 8)) break;
             } else if (etype == 0 || etype == 1 || etype == 7) {
-                FSEEK64(f, (int64_t)alen, SEEK_CUR);
+                if (!vocabSkip(f, alen, 1)) break;
             } else if (etype == 2 || etype == 3) {
-                FSEEK64(f, (int64_t)(alen * 2), SEEK_CUR);
+                if (!vocabSkip(f, alen, 2)) break;
             }
         } else {
-            FSEEK64(f, 4, SEEK_CUR);
+            if (!vocabSkip(f, 1, 4)) break;
         }
     }
     fclose(f);
@@ -581,8 +718,12 @@ bool rmdlVocabSerialize(const RmdlVocab* vocab, FILE* outF, uint32_t* outLen) {
 }
 
 RmdlVocab* rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byteLen) {
-    (void)byteLen;
     if (!inF || tokenCount == 0) return NULL;
+    if (tokenCount > RMDL_VOCAB_MAX_TOKENS) {
+        fprintf(stderr, "[RMDL Vocab] Error: embedded vocabulary declares %u tokens "
+                        "(supported: 1..%u)\n", tokenCount, RMDL_VOCAB_MAX_TOKENS);
+        return NULL;
+    }
 
     uint32_t magic = 0;
     int32_t eos = -1, bos = -1;
@@ -595,25 +736,59 @@ RmdlVocab* rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byteLen
     vocab->count = (int32_t)tokenCount;
     vocab->eos_id = eos;
     vocab->bos_id = bos;
-    vocab->id_to_token = (char**)calloc(tokenCount, sizeof(char*));
+    vocab->id_to_token = (char**)rudy_ck_calloc(tokenCount, sizeof(char*));
 
-    uint32_t cap = 16;
-    while (cap < (tokenCount * 2)) cap *= 2;
+    uint32_t cap = vocabHashCapacity(tokenCount);
+    if (!vocab->id_to_token || cap == 0) {
+        fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the token table (%u tokens)\n",
+                tokenCount);
+        rmdlVocabFree(vocab);
+        return NULL;
+    }
     vocab->mask = cap - 1;
-    vocab->entries = (RmdlVocabEntry*)calloc(cap, sizeof(RmdlVocabEntry));
+    vocab->entries = (RmdlVocabEntry*)rudy_ck_calloc(cap, sizeof(RmdlVocabEntry));
+    if (!vocab->entries) {
+        fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the token hash table\n");
+        rmdlVocabFree(vocab);
+        return NULL;
+    }
 
+    /* `byteLen` is the serialized size the container claims for this section;
+     * every length prefix and payload below must stay inside it, so a forged
+     * count cannot make us read into the following section. */
+    size_t consumed = 12;
     for (uint32_t i = 0; i < tokenCount; i++) {
         uint16_t slen = 0;
-        if (fread(&slen, sizeof(uint16_t), 1, inF) != 1) break;
-        char* s = (char*)malloc((size_t)slen + 1);
-        if (!s) break;
-        if (slen > 0) {
-            if (fread(s, 1, (size_t)slen, inF) != (size_t)slen) {
-                free(s);
-                break;
-            }
+        if (fread(&slen, sizeof(uint16_t), 1, inF) != 1) {
+            rmdlVocabFree(vocab);
+            return NULL;
+        }
+        size_t need = 0;
+        if (!rudy_ck_add(consumed, (size_t)slen + 2, &need) ||
+            (byteLen != 0 && need > (size_t)byteLen)) {
+            fprintf(stderr, "[RMDL Vocab] Error: embedded vocabulary overruns its %u-byte "
+                            "section at token %u\n", byteLen, i);
+            rmdlVocabFree(vocab);
+            return NULL;
+        }
+        size_t sbytes = 0;
+        if (!rudy_ck_add((size_t)slen, 1, &sbytes)) {
+            rmdlVocabFree(vocab);
+            return NULL;
+        }
+        char* s = (char*)malloc(sbytes);
+        if (!s) {
+            fprintf(stderr, "[RMDL Vocab] Error: cannot allocate token %u\n", i);
+            rmdlVocabFree(vocab);
+            return NULL;
+        }
+        if (slen > 0 && fread(s, 1, (size_t)slen, inF) != (size_t)slen) {
+            free(s);
+            rmdlVocabFree(vocab);
+            return NULL;
         }
         s[slen] = '\0';
+        consumed = need;
         vocab->id_to_token[i] = s;
         if (strcmp(s, "<|im_end|>") == 0 || strcmp(s, "</s>") == 0 ||
             strcmp(s, "<|endoftext|>") == 0 || strcmp(s, "<eos>") == 0 ||
@@ -621,17 +796,15 @@ RmdlVocab* rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byteLen
             rmdlVocabAddEosId(vocab, (int32_t)i);
         }
 
-        if (vocab->entries) {
-            uint32_t h = hashString(s, (int)slen);
-            uint32_t idx = h & vocab->mask;
-            while (vocab->entries[idx].str != NULL) {
-                idx = (idx + 1) & vocab->mask;
-            }
-            vocab->entries[idx].hash = h;
-            vocab->entries[idx].len = (uint32_t)slen;
-            vocab->entries[idx].str = s;
-            vocab->entries[idx].id = (int32_t)i;
+        uint32_t h = hashString(s, (int)slen);
+        uint32_t idx = h & vocab->mask;
+        while (vocab->entries[idx].str != NULL) {
+            idx = (idx + 1) & vocab->mask;
         }
+        vocab->entries[idx].hash = h;
+        vocab->entries[idx].len = (uint32_t)slen;
+        vocab->entries[idx].str = s;
+        vocab->entries[idx].id = (int32_t)i;
     }
 
     return vocab;
@@ -639,6 +812,11 @@ RmdlVocab* rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byteLen
 
 RmdlVocab* rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCount, uint32_t byteLen) {
     if (!data || tokenCount == 0 || byteLen < 12) return NULL;
+    if (tokenCount > RMDL_VOCAB_MAX_TOKENS) {
+        fprintf(stderr, "[RMDL Vocab] Error: embedded vocabulary declares %u tokens "
+                        "(supported: 1..%u)\n", tokenCount, RMDL_VOCAB_MAX_TOKENS);
+        return NULL;
+    }
 
     uint32_t magic; memcpy(&magic, data, 4);
     if (magic != RMDL_VOCAB_MAGIC) return NULL;
@@ -652,21 +830,48 @@ RmdlVocab* rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCou
     vocab->count = (int32_t)tokenCount;
     vocab->eos_id = eos;
     vocab->bos_id = bos;
-    vocab->id_to_token = (char**)calloc(tokenCount, sizeof(char*));
+    vocab->id_to_token = (char**)rudy_ck_calloc(tokenCount, sizeof(char*));
 
-    uint32_t cap = 16;
-    while (cap < (tokenCount * 2)) cap *= 2;
+    uint32_t cap = vocabHashCapacity(tokenCount);
+    if (!vocab->id_to_token || cap == 0) {
+        fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the token table (%u tokens)\n",
+                tokenCount);
+        rmdlVocabFree(vocab);
+        return NULL;
+    }
     vocab->mask = cap - 1;
-    vocab->entries = (RmdlVocabEntry*)calloc(cap, sizeof(RmdlVocabEntry));
+    vocab->entries = (RmdlVocabEntry*)rudy_ck_calloc(cap, sizeof(RmdlVocabEntry));
+    if (!vocab->entries) {
+        fprintf(stderr, "[RMDL Vocab] Error: cannot allocate the token hash table\n");
+        rmdlVocabFree(vocab);
+        return NULL;
+    }
 
     for (uint32_t i = 0; i < tokenCount; i++) {
-        if (cur + 2 > byteLen) break;
+        /* The section length is the only bound on how far the length prefixes
+         * and payloads may reach: check the remaining bytes, never `cur + n`. */
+        if (cur > (size_t)byteLen || (size_t)byteLen - cur < 2) {
+            rmdlVocabFree(vocab);
+            return NULL;
+        }
         uint16_t slen; memcpy(&slen, data + cur, 2);
         cur += 2;
-        if (cur + slen > byteLen) break;
+        if ((size_t)byteLen - cur < (size_t)slen) {
+            rmdlVocabFree(vocab);
+            return NULL;
+        }
 
-        char* s = (char*)malloc((size_t)slen + 1);
-        if (!s) break;
+        size_t sbytes = 0;
+        if (!rudy_ck_add((size_t)slen, 1, &sbytes)) {
+            rmdlVocabFree(vocab);
+            return NULL;
+        }
+        char* s = (char*)malloc(sbytes);
+        if (!s) {
+            fprintf(stderr, "[RMDL Vocab] Error: cannot allocate token %u\n", i);
+            rmdlVocabFree(vocab);
+            return NULL;
+        }
         if (slen > 0) memcpy(s, data + cur, slen);
         s[slen] = '\0';
         cur += slen;
@@ -677,17 +882,15 @@ RmdlVocab* rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCou
             rmdlVocabAddEosId(vocab, (int32_t)i);
         }
 
-        if (vocab->entries) {
-            uint32_t h = hashString(s, (int)slen);
-            uint32_t idx = h & vocab->mask;
-            while (vocab->entries[idx].str != NULL) {
-                idx = (idx + 1) & vocab->mask;
-            }
-            vocab->entries[idx].hash = h;
-            vocab->entries[idx].len = (uint32_t)slen;
-            vocab->entries[idx].str = s;
-            vocab->entries[idx].id = (int32_t)i;
+        uint32_t h = hashString(s, (int)slen);
+        uint32_t idx = h & vocab->mask;
+        while (vocab->entries[idx].str != NULL) {
+            idx = (idx + 1) & vocab->mask;
         }
+        vocab->entries[idx].hash = h;
+        vocab->entries[idx].len = (uint32_t)slen;
+        vocab->entries[idx].str = s;
+        vocab->entries[idx].id = (int32_t)i;
     }
 
     return vocab;
@@ -701,14 +904,27 @@ RmdlVocab* rmdlVocabLoad(const char* modelFilepath) {
         RmdlHeader h;
         if (fread(&h, sizeof(RmdlHeader), 1, f) == 1 && memcmp(h.magic, "RMDL", 4) == 0) {
             if (h.vocabCount > 0 && h.vocabLen > 0) {
-                int64_t vocabOffset = (int64_t)sizeof(RmdlHeader) + (int64_t)h.metadataLen +
-                                      (int64_t)h.graphLen + (int64_t)h.weightsLen;
-                FSEEK64(f, vocabOffset, SEEK_SET);
-                RmdlVocab* v = rmdlVocabDeserialize(f, h.vocabCount, h.vocabLen);
+                /* The embedded-vocabulary offset is the sum of three
+                 * header-declared section lengths: add them with overflow
+                 * checks instead of casting weightsLen to int64, which can go
+                 * negative for a forged header. */
+                size_t vocabOffset = 0;
+                bool offsetOk = rudy_ck_add(sizeof(RmdlHeader), (size_t)h.metadataLen, &vocabOffset) &&
+                                rudy_ck_add(vocabOffset, (size_t)h.graphLen, &vocabOffset) &&
+                                h.weightsLen <= (uint64_t)(SIZE_MAX - vocabOffset);
+                if (offsetOk) {
+                    vocabOffset += (size_t)h.weightsLen;
+                    offsetOk = vocabOffset <= (size_t)INT64_MAX;
+                }
+                if (offsetOk) {
+                    FSEEK64(f, (int64_t)vocabOffset, SEEK_SET);
+                }
+                RmdlVocab* v = offsetOk ? rmdlVocabDeserialize(f, h.vocabCount, h.vocabLen) : NULL;
                 if (!v) {
                     FSEEK64(f, 0, SEEK_END);
                     int64_t fsz = FTELL64(f);
-                    if (fsz > (int64_t)(h.vocabLen + 4)) {
+                    /* Trailer layout: [... vocabLen bytes][4-byte length]. */
+                    if (fsz > 4 && (uint64_t)h.vocabLen <= (uint64_t)fsz - 4) {
                         FSEEK64(f, fsz - 4 - (int64_t)h.vocabLen, SEEK_SET);
                         v = rmdlVocabDeserialize(f, h.vocabCount, h.vocabLen);
                     }
@@ -735,13 +951,7 @@ void rmdlVocabFree(RmdlVocab* vocab) {
         free(vocab->id_to_token);
     }
     if (vocab->entries) free(vocab->entries);
-    if (vocab->merges) {
-        uint32_t cap = vocab->merges_mask + 1;
-        for (uint32_t i = 0; i < cap; i++) {
-            if (vocab->merges[i].str) free(vocab->merges[i].str);
-        }
-        free(vocab->merges);
-    }
+    vocabFreeMerges(vocab);
     free(vocab);
 }
 
@@ -952,8 +1162,11 @@ static inline bool isBpeWhitespaceMarker(unsigned char c0, unsigned char c1) {
 static void rmdlVocabEncodeChunk(const RmdlVocab* vocab, const char* text, size_t inLen, int64_t* outTokens, int* pCount, int maxTokens) {
     if (inLen == 0 || *pCount >= maxTokens) return;
 
-    /* Convert all input bytes to GPT-2/Qwen BPE Unicode representation */
-    char* bpeBuf = (char*)malloc(inLen * 2 + 1);
+    /* Convert all input bytes to GPT-2/Qwen BPE Unicode representation. Each
+     * byte expands to at most two, plus the NUL: size it with checked math. */
+    size_t bpeCap = 0;
+    if (!rudy_ck_mul(inLen, 2, &bpeCap) || !rudy_ck_add(bpeCap, 1, &bpeCap)) return;
+    char* bpeBuf = (char*)malloc(bpeCap);
     if (!bpeBuf) return;
 
     size_t bpeLen = 0;
@@ -1134,7 +1347,8 @@ char* rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCo
         return empty;
     }
 
-    size_t cap = (size_t)tokenCount * 32 + 64;
+    size_t cap = 0;
+    if (!rudy_ck_mul((size_t)tokenCount, 32, &cap) || !rudy_ck_add(cap, 64, &cap)) return NULL;
     char* buf = (char*)malloc(cap);
     if (!buf) return NULL;
     size_t len = 0;
@@ -1147,19 +1361,20 @@ char* rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCo
             if (strncmp(piece, "<0x", 3) == 0 && strlen(piece) == 6 && piece[5] == '>') {
                 char hex[3] = {piece[3], piece[4], '\0'};
                 char byteVal = (char)strtol(hex, NULL, 16);
-                if (len + 2 >= cap) {
-                    cap = cap * 2 + 16;
-                    buf = (char*)realloc(buf, cap);
+                size_t need = 0;
+                if (!rudy_ck_add(len, 2, &need) || !vocabEnsure(&buf, &cap, need)) {
+                    free(buf);
+                    return NULL;
                 }
                 buf[len++] = byteVal;
                 buf[len] = '\0';
             } else {
                 size_t plen = strlen(piece);
-                if (len + plen * 2 + 32 >= cap) {
-                    cap = (cap * 2) + plen * 2 + 64;
-                    char* newBuf = (char*)realloc(buf, cap);
-                    if (!newBuf) { free(buf); return NULL; }
-                    buf = newBuf;
+                size_t need = 0;
+                if (!rudy_ck_mul(plen, 2, &need) || !rudy_ck_add(need, len, &need) ||
+                    !rudy_ck_add(need, 32, &need) || !vocabEnsure(&buf, &cap, need)) {
+                    free(buf);
+                    return NULL;
                 }
                 /* Convert GPT-2/Qwen BPE unicode codepoints back to raw bytes (producing valid UTF-8) */
                 size_t p = 0;
@@ -1176,19 +1391,19 @@ char* rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCo
                             buf[len++] = piece[startByte + k];
                         }
                     }
-                    if (len + 16 >= cap) {
-                        cap = cap * 2 + 32;
-                        char* newBuf = (char*)realloc(buf, cap);
-                        if (!newBuf) { free(buf); return NULL; }
-                        buf = newBuf;
+                    size_t needCp = 0;
+                    if (!rudy_ck_add(len, 16, &needCp) || !vocabEnsure(&buf, &cap, needCp)) {
+                        free(buf);
+                        return NULL;
                     }
                 }
                 buf[len] = '\0';
             }
         } else if (tid >= 0 && tid < 256) {
-            if (len + 2 >= cap) {
-                cap = cap * 2 + 16;
-                buf = (char*)realloc(buf, cap);
+            size_t need = 0;
+            if (!rudy_ck_add(len, 2, &need) || !vocabEnsure(&buf, &cap, need)) {
+                free(buf);
+                return NULL;
             }
             buf[len++] = (char)tid;
             buf[len] = '\0';
@@ -1196,9 +1411,11 @@ char* rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCo
             char fb[32];
             snprintf(fb, sizeof(fb), "[#%lld]", (long long)tid);
             size_t flen = strlen(fb);
-            if (len + flen + 2 >= cap) {
-                cap = (cap * 2) + flen + 16;
-                buf = (char*)realloc(buf, cap);
+            size_t need = 0;
+            if (!rudy_ck_add(len, flen, &need) || !rudy_ck_add(need, 2, &need) ||
+                !vocabEnsure(&buf, &cap, need)) {
+                free(buf);
+                return NULL;
             }
             memcpy(buf + len, fb, flen);
             len += flen;
@@ -1327,8 +1544,8 @@ RmdlArchParams ggufParseArchParams(const char* ggufPath) {
                 if (fread(p.arch, 1, (size_t)sl, f) == (size_t)sl) {
                     p.arch[sl] = '\0';
                 }
-            } else {
-                FSEEK64(f, (int64_t)sl, SEEK_CUR);
+            } else if (!vocabSkip(f, sl, 1)) {
+                break;
             }
         } else if (vtype == 4 || vtype == 5) { /* u32/i32 */
             uint32_t uv = 0;
@@ -1357,9 +1574,9 @@ RmdlArchParams ggufParseArchParams(const char* ggufPath) {
             if (fread(&dv, 8, 1, f) != 1) break;
             if (strstr(key, "rope.freq_base")) p.rope_theta = (float)dv;
         } else if (vtype == 0 || vtype == 1 || vtype == 7) {
-            FSEEK64(f, 1, SEEK_CUR);
+            if (!vocabSkip(f, 1, 1)) break;
         } else if (vtype == 2 || vtype == 3) {
-            FSEEK64(f, 2, SEEK_CUR);
+            if (!vocabSkip(f, 1, 2)) break;
         } else if (vtype == 9) { /* array */
             uint32_t etype = 0; uint64_t alen = 0;
             if (fread(&etype, 4, 1, f) != 1 || fread(&alen, 8, 1, f) != 1) break;
@@ -1368,14 +1585,19 @@ RmdlArchParams ggufParseArchParams(const char* ggufPath) {
                 for (uint64_t a = 0; a < alen; a++) {
                     uint64_t sl2 = 0;
                     if (fread(&sl2, 8, 1, f) != 1) break;
-                    FSEEK64(f, (int64_t)sl2, SEEK_CUR);
+                    if (!vocabSkip(f, sl2, 1)) break;
                 }
-            } else if (etype == 4 || etype == 5 || etype == 6) FSEEK64(f, (int64_t)(alen * 4), SEEK_CUR);
-            else if (etype == 10 || etype == 11 || etype == 12) FSEEK64(f, (int64_t)(alen * 8), SEEK_CUR);
-            else if (etype == 0 || etype == 1 || etype == 7) FSEEK64(f, (int64_t)alen, SEEK_CUR);
-            else if (etype == 2 || etype == 3) FSEEK64(f, (int64_t)(alen * 2), SEEK_CUR);
+            } else if (etype == 4 || etype == 5 || etype == 6) {
+                if (!vocabSkip(f, alen, 4)) break;
+            } else if (etype == 10 || etype == 11 || etype == 12) {
+                if (!vocabSkip(f, alen, 8)) break;
+            } else if (etype == 0 || etype == 1 || etype == 7) {
+                if (!vocabSkip(f, alen, 1)) break;
+            } else if (etype == 2 || etype == 3) {
+                if (!vocabSkip(f, alen, 2)) break;
+            }
         } else {
-            FSEEK64(f, 4, SEEK_CUR);
+            if (!vocabSkip(f, 1, 4)) break;
         }
     }
     fclose(f);

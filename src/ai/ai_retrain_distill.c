@@ -1,4 +1,5 @@
 #include "rudy/ai/ai_retrain_distill.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_gguf_converter.h"
 #include "rudy/ai/ai_rmdl_to_gguf.h"
@@ -188,7 +189,13 @@ bool rmdlRetrainModelEx(const char* inputPath, const char* outputPath, const cha
 
     int maxLayers = (batchSize > 0 && batchSize <= 64) ? batchSize : -1;
     if (isTeacherGguf) {
-        snprintf(tempTeacherPath, sizeof(tempTeacherPath), "build/_teacher_tmp_%d.rmdl", (int)GETPID());
+        /* B-4: reserve the teacher baseline exclusively instead of the
+         * predictable build/_teacher_tmp_<pid>.rmdl name. */
+        if (!rudyReserveTempPath("build", "_teacher_tmp", ".rmdl", tempTeacherPath, sizeof(tempTeacherPath)) &&
+            !rudyReserveTempPath(".", "_teacher_tmp", ".rmdl", tempTeacherPath, sizeof(tempTeacherPath))) {
+            fprintf(stderr, "[Retrain Engine] Error: cannot create a temporary teacher baseline file.\n");
+            return false;
+        }
         printf("[Retrain Engine] Input Teacher GGUF detected: '%s'\n", teacherSource);
         printf("[Retrain Engine] Converting GGUF to teacher baseline ('%s', full layers)...\n", tempTeacherPath);
         bool convOk = convertGgufToRmdl(teacherSource, tempTeacherPath, "q4_k_m", -1, NULL);

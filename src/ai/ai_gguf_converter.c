@@ -280,6 +280,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     uint32_t convertedTensors = 0;
     uint64_t totalParams = 0;
     uint64_t currentRmdlOffset = 0;
+    bool tensorDimsRejected = false;
 
     for (uint64_t t = 0; t < tensorCapacity && convertedTensors < (uint32_t)tensorCapacity; t++) {
         uint64_t nlen = 0;
@@ -294,14 +295,24 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         if (fread(&ndims, sizeof(uint32_t), 1, fIn) != 1) break;
         uint64_t dims[8] = {1, 1, 1, 1, 1, 1, 1, 1};
         uint64_t elems = 1;
+        /* A forged rank/dims record must not wrap the element product: the
+         * wrapped value then sizes payload reads and the descriptor table. */
+        bool elemsOverflow = false;
         for (uint32_t d = 0; d < ndims && d < 8; d++) {
             if (fread(&dims[d], sizeof(uint64_t), 1, fIn) != 1) break;
-            elems *= dims[d];
+            if (!rudy_ck_mul_u64(elems, dims[d], &elems)) { elemsOverflow = true; break; }
         }
-        for (uint32_t d = 8; d < ndims; d++) {
+        for (uint32_t d = 8; d < ndims && !elemsOverflow; d++) {
             uint64_t dummy = 0;
             if (fread(&dummy, sizeof(uint64_t), 1, fIn) != 1) break;
-            elems *= dummy;
+            if (!rudy_ck_mul_u64(elems, dummy, &elems)) { elemsOverflow = true; break; }
+        }
+        if (elemsOverflow) {
+            fprintf(stderr,
+                    "[GGUF Converter] Error: tensor '%s' element count overflows 64 bits in '%s'\n",
+                    nameBuf, ggufPath);
+            tensorDimsRejected = true;
+            break;
         }
 
         uint32_t ttype = 0;
@@ -341,6 +352,15 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         currentRmdlOffset += elems;
         totalParams += elems;
         convertedTensors++;
+    }
+
+    if (tensorDimsRejected) {
+        /* Do not emit a partially described model: the element count of at
+         * least one tensor cannot be represented in 64 bits. */
+        free(tensors);
+        fclose(fIn);
+        if (inStreamBuf) free(inStreamBuf);
+        return false;
     }
 
     // Align to binary tensor payload

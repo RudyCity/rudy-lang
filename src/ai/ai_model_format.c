@@ -954,6 +954,10 @@ Value rmdlLoadModel(const char* filepath) {
         }
         if (!rmdlTensorShapeConsistent(sTensors[t].ndim, sTensors[t].shape,
                                        sTensors[t].totalElements)) {
+            /* Copy the name before freeing the table: runtimeError() formats it
+             * immediately, but the free below already released the storage. */
+            char badName[128];
+            snprintf(badName, sizeof(badName), "%s", sTensors[t].name);
             if (metaBuf) free(metaBuf);
             free(sLayers);
             free(sTensors);
@@ -961,7 +965,7 @@ Value rmdlLoadModel(const char* filepath) {
             fclose(f);
             runtimeError("Tensor '%s' in model '%s' has a shape that does not match its "
                          "declared element count - refusing the file.",
-                         sTensors[t].name, filepath);
+                         badName, filepath);
             return NONE_VAL;
         }
     }
@@ -1159,12 +1163,15 @@ Value rmdlLoadModelMmap(const char* filepath) {
         sTensors[t].offset = rmdlReadU64((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
         if (!rmdlTensorShapeConsistent(sTensors[t].ndim, sTensors[t].shape,
                                        sTensors[t].totalElements)) {
+            /* As above: keep the name off the freed table. */
+            char badName[128];
+            snprintf(badName, sizeof(badName), "%s", sTensors[t].name);
             if (metaBuf) free(metaBuf);
             free(sLayers); free(sTensors);
             rmdlMmapClose(mf);
             runtimeError("Tensor '%s' in mmap model '%s' has a shape that does not match "
                          "its declared element count - refusing the file.",
-                         sTensors[t].name, filepath);
+                         badName, filepath);
             return NONE_VAL;
         }
     }
