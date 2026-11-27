@@ -286,7 +286,7 @@ Dan server nyata: `rudy serve test_react_model.rmdl --bind 127.0.0.1 --port 1812
 
 Suite terkait tetap hijau: `testStandardModules`, `testCliInitRuntimeSuite`, `testMustHaveEcosystemSuite`, `testPkgManagerExtended`, `testFromImport`. Driver kini **51 check**.
 
-**Sisa B-7:** `./rudy.config.rdy` masih dieksekusi otomatis (rencana menyarankan opt-in atau konfirmasi saat non-interaktif). Perubahan ini sengaja ditunda karena mengubah perilaku startup pengguna dan perlu keputusan kompatibilitas + pembaruan dokumentasi/flags.
+**Sisa B-7:** `./rudy.config.rdy` masih berjalan secara default. Perubahan ke opt-in penuh adalah **breaking change** (menurut kebijakan semver repo butuh MAJOR), jadi tranche ini menambahkan kontrol eksplisit tanpa memutus setup yang ada: flag `--no-config-init` dan environment `RUDY_NO_CONFIG_INIT` melewati **hanya** file konfigurasi direktori kerja (`$RUDY_INIT` dan init per-user tetap berjalan), dan path init selalu dicetak. Bukti tambahan di driver: `rudy --no-config-init ok.rdy` dan `RUDY_NO_CONFIG_INIT=1 rudy ok.rdy` tidak menjalankan `rudy.config.rdy`, tetapi skrip pengguna tetap berjalan.
 
 ## 10. Yang belum dikerjakan (Workstream B–D)
 

@@ -124,6 +124,7 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
             if (strncmp(arg, "--check-hash-based-pycs=", 24) == 0) { opts->checkHashPycs = arg + 24; i++; continue; }
             if (strcmp(arg, "--dry-run") == 0) { opts->dryRun = true; i++; continue; }
             if (strcmp(arg, "--no-init") == 0) { opts->noInit = true; i++; continue; }
+            if (strcmp(arg, "--no-config-init") == 0) { opts->noConfigInit = true; i++; continue; }
             fprintf(stderr, "Unknown option: %s\nuse -h for help\n", arg);
             return -1;
         }

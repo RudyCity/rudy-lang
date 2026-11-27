@@ -42,6 +42,7 @@ typedef struct {
     bool strict;                    /* --strict (strict type and warning mode) */
     bool pythonMode;                /* --python (strict Python 3.15.2 dialect mode) */
     bool noInit;                    /* --no-init (skip default runtime init script) */
+    bool noConfigInit;              /* --no-config-init (skip only ./rudy.config.rdy) */
 
     /* -X implementation options */
     bool xDev;                      /* -X dev (development mode) */

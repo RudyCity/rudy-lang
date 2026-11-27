@@ -241,6 +241,22 @@ failures = failures + check("init script path is reported", "[rudy] init script:
 r = shell_run(dry_cd + quoted(RUDY) + " --dry-run ok.rdy 2>&1")
 failures = failures + check("dry-run reports no init script", "[rudy] init script:" not in r["stdout"], "init ran during --dry-run")
 
+# B-7: the working-directory config can be switched off, per run or via env.
+r = shell_run(dry_cd + quoted(RUDY) + " --no-config-init ok.rdy 2>&1")
+failures = failures + check("--no-config-init skips rudy.config.rdy",
+                            "RUDY_INIT_SCRIPT_EXECUTED" not in r["stdout"],
+                            "config init ran despite --no-config-init")
+failures = failures + check("--no-config-init still runs the script",
+                            "OK_SCRIPT_EXECUTED" in r["stdout"], "user script did not run")
+if WIN:
+    env_prefix = "set \"RUDY_NO_CONFIG_INIT=1\" && "
+else:
+    env_prefix = "RUDY_NO_CONFIG_INIT=1 "
+r = shell_run(dry_cd + env_prefix + quoted(RUDY) + " ok.rdy 2>&1")
+failures = failures + check("RUDY_NO_CONFIG_INIT skips rudy.config.rdy",
+                            "RUDY_INIT_SCRIPT_EXECUTED" not in r["stdout"],
+                            "config init ran despite RUDY_NO_CONFIG_INIT")
+
 # ---------------------------------------------------------------- B-5 ip_filter
 print("\n[11] B-5: ip_filter keys on the peer address")
 ip_script = os.path.abspath(BASE + "/ip_filter_guard.rdy").replace("\\", "/")

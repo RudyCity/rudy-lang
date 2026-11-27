@@ -108,8 +108,15 @@ void runDefaultInitScript(const RudyCliOptions* opts) {
         }
     }
 
-    /* 3. ./rudy.config.rdy in the current working directory */
+    /* 3. ./rudy.config.rdy in the current working directory.
+     * B-7: this is the only init source that comes from whatever directory the
+     * interpreter happens to be started in, so it can be switched off without
+     * giving up $RUDY_INIT or the per-user init file. A default-flip to opt-in
+     * would break existing setups and needs a MAJOR release decision; the
+     * opt-out (flag or env) plus the printed path is the compatible step. */
     {
+        if (opts != NULL && opts->noConfigInit) return;
+        if (getenv("RUDY_NO_CONFIG_INIT") != NULL) return;
         FILE* probe = fopen("rudy.config.rdy", "rb");
         if (probe != NULL) {
             fclose(probe);
