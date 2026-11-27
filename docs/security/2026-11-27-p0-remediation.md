@@ -197,7 +197,7 @@ WEB_GUARD_OK
 
 Suite web yang sudah ada (`testEnterpriseWebGuardsSuite`, `testAdvancedWebFrameworkSuite`) tetap lulus, dan driver regresi kini **42 check**.
 
-**Sisa B-5** (butuh perubahan plumbing, dikerjakan terpisah): `ip_filter` masih memercayai `CF-Connecting-IP`/`X-Forwarded-For`/`X-Real-IP` dan default `127.0.0.1` (perlu IP peer dari `accept()` di `HttpRequest`), CORS masih `*` (perlu allowlist origin), dan opsi `--bind` eksplisit.
+**Sisa B-5** (butuh perubahan plumbing, dikerjakan terpisah): `ip_filter` masih memercayai `CF-Connecting-IP`/`X-Forwarded-For`/`X-Real-IP` dan default `127.0.0.1`; CORS masih `*` (perlu allowlist origin); dan `--bind` eksplisit. Temuan tambahan saat menyiapkan perbaikan: server HTTP live (`src/web/http_server.c`) saat ini **tidak meneruskan header request apa pun** ke router (`HttpRequest` hanya menyimpan method/path/query/body dan `Content-Length` yang diparse), sehingga middleware auth/CSRF/ip_filter hanya benar-benar berjalan pada `app.fetch(...)`. Membawa `Authorization`/`Cookie`/IP peer ke router adalah perubahan fitur tersendiri, bukan patch keamanan kecil; itulah prasyarat untuk menutup `ip_filter` dengan benar.
 
 ## 9. Tranche B-7 — init script & isolasi import
 
