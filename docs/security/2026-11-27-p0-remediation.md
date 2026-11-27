@@ -288,14 +288,48 @@ Suite terkait tetap hijau: `testStandardModules`, `testCliInitRuntimeSuite`, `te
 
 **Sisa B-7:** `./rudy.config.rdy` masih berjalan secara default. Perubahan ke opt-in penuh adalah **breaking change** (menurut kebijakan semver repo butuh MAJOR), jadi tranche ini menambahkan kontrol eksplisit tanpa memutus setup yang ada: flag `--no-config-init` dan environment `RUDY_NO_CONFIG_INIT` melewati **hanya** file konfigurasi direktori kerja (`$RUDY_INIT` dan init per-user tetap berjalan), dan path init selalu dicetak. Bukti tambahan di driver: `rudy --no-config-init ok.rdy` dan `RUDY_NO_CONFIG_INIT=1 rudy ok.rdy` tidak menjalankan `rudy.config.rdy`, tetapi skrip pengguna tetap berjalan.
 
-## 10. Status akhir & yang belum dikerjakan (Workstream B–D)
+## 10. Tranche B-2 — bounded reader untuk parser yang tersisa
 
-Seluruh Workstream A (FIX-01…06), tiga item needs-validation (VAL-01/02/03), dan kelima item Workstream B yang berdampak tinggi (B-3, B-4, B-5, B-6, B-7) sudah dikerjakan, diuji dengan bukti, dan di-commit terpisah. Yang tersisa **bukan** bagian dari lingkup ini:
+Dikerjakan paralel oleh tim (satu agen per kelompok file, scope file disjoint), lalu diintegrasikan dan diuji terpusat.
 
-- **B-2** porting bounded reader ke parser yang tersisa (LoRA, ONNX, MLX, vocab, `.rasm`, `elems *= dims[d]` di GGUF, parser kedua `rudy model info`). RMDL mmap/stream sudah ditutup pada §4.
-- **B-3 sisa (opsional)**: worker/antrian agar satu koneksi tidak memonopoli handler. `--bind` sudah ada (§8c).
-- **B-4 sisa**: tiga situs temp lain (`ai_mlx_converter.c`, `ai_model_cli.c`, `ai_retrain_distill.c`) yang tidak termasuk empat situs yang disebut rencana.
-- **B-7 sisa**: keputusan untuk menjadikan `./rudy.config.rdy` opt-in secara default (perlu MAJOR release); kontrol `--no-config-init`/`RUDY_NO_CONFIG_INIT` sudah tersedia (§9).
-- **C-2/C-3**, serta libFuzzer target dan corpus nightly.
+| Berkas | Perubahan |
+|---|---|
+| `src/ai/ai_rmdl_lora.c` | Helper bounded-reader (`loraStreamSize`, `loraSkip`, `loraMatrixShape`, `loraParseLayerIndex`, …). Indeks layer dari nama tensor divalidasi `0 ≤ idx < n_layers` dan `< 64` di kelima jalur parse (sebelumnya `sscanf` + tanpa cek `lIdx < 0` → `layers[-1]`). `loadLoraBinary` menolak `n_layers` di luar 1..64 dan rank di luar 1..4096; `loadProjBin` memvalidasi `in_dim/out_dim/rank` dan byte payload ≤ sisa file sebelum `calloc`/`fread`; `loadLoraGguf` membatasi `n_tensors` (`rudy_count_ok` + `rudy_ck_calloc`), menolak `ndims > 8`, memvalidasi bentuk A/B per peran dan offset payload; importer PEFT memakai `strtol/strtod` + batas, dan mewajibkan `data_offsets == elements × dtype size` di dalam file. |
+| `src/ai/ai_rmdl_vocab.c` | Cap token/merge ≤ 16 juta di keempat reader, `vocabHashCapacity()` overflow-safe (menggantikan loop yang bisa berputar saat `count*2` wrap), semua alokasi dicek, panjang string token ≤ 65535 (batas format `.rmdl`), offset vocab dihitung dengan `rudy_ck_add`, dan setiap jalur tolak menutup `FILE*`. |
+| `src/ai/onnx_import.c` | Produk dims lewat `rudy_ck_mul` sebelum `newTensor`, rank > 8 ditolak, payload divalidasi terhadap shape **sebelum** alokasi (`rudy_count_ok`), jumlah node+initializer dibatasi `min(graphBytes/2+1, 1e6)`, dua alokasi staging LoRA memakai `rudy_ck_mul`. |
+| `src/ai/ai_mlx_converter.c`, `src/ai/ai_mlx_dequant.c` | Header safetensors dibatasi ke ukuran shard, wajib punya `shape`+`data_offsets`, menolak produk overflow/offset negatif/`dataEnd` melewati payload, dan mewajibkan `elements × dtypeSize == payloadBytes`. Group-count dihitung 64-bit; `ceil(inFeatures/gSize) <= scalesCols` ditegakkan; buffer baris (`rowFp32`, `rowWork`, `wRow`) dialokasikan dari `cols` tervalidasi dengan `rudy_ck_mul`; layer index < 4096. Temp path prediktabel diganti `rudyReserveTempPathBeside()`. |
+| `src/ai/ai_model_asm.c` | `LAYER_COUNT` wajib 1..128; dims per-layer negatif/`>131072` ditolak; tensor parameter yang melebihi 131072 elemen kini **ditolak** (sebelumnya dipotong diam-diam); `flushCurrentTensor` mengembalikan status. |
+| `src/ai/ai_model_cli.c` | `metadataLen + 1` overflow-safe + harus didukung ukuran file nyata; tabel layer ikut dibatasi; `printf("%-14s")` pada nama 64 byte → `%-14.*s`; temp bridge → `rudyReserveTempPathBeside()`. |
+| `src/ai/ai_gguf_converter.c` | Produk elemen tensor (`elems *= dims[d]`, termasuk loop dim > 8) di-cek `rudy_ck_mul_u64`; overflow → tensor/file ditolak, bukan dibungkus. |
+| `src/ai/ai_retrain_distill.c` | Temp teacher baseline `build/_teacher_tmp_<pid>.rmdl` → reservasi eksklusif. |
 
-**Ringkasan commit remediasi:** `07261e8` (P0), `271155c` (VAL), `f7b8761` (B-3), `ba8b4b7` (B-6), `fa1a6e5` (B-4), `4c14ff8` (B-5 auth/CSRF), `cca353a` (B-7), `dc4da5c` (B-5 ip_filter + header plumbing), `af16cea` (B-5 CORS/--bind), `311b6a8` (B-7 config opt-out). Driver regresi: **55 check**, seluruh suite P0 + suite web/import terkait hijau.
+### Dua cacat yang ditemukan saat verifikasi tranche ini
+
+1. **Use-after-free di jalur diagnostik VAL-02** (ditemukan oleh harness `fuzz/rmdl_load_fuzzer`): `rmdlLoadModelMmap()`/`rmdlLoadModel()` membebaskan `sTensors` lalu memformat pesan dengan `sTensors[t].name`. Nama disalin ke buffer lokal sebelum free (kedua loader). Ini bug pada commit `271155c` — diperbaiki di tranche ini.
+2. **LoRA geometry tidak dicek terhadap model** (triage C-2 unit 1.1): `rmdlLoraApply()` hanya tahu ukuran proyeksinya sendiri, sementara engine menulis ke `q_buf`/`k_buf`/`v_buf`/`attn_out_buf` yang dialokasikan dari geometri model. Adapter `.lora` dengan `out_dim` besar menulis melewati buffer. `rmdlTransformerAttachLora()` kini memvalidasi semua proyeksi terhadap `dim/q_dim/kv_dim/intermediate_dim` dan menolak adapter dengan pesan jelas (adapter dibebaskan, model tetap berjalan tanpa LoRA).
+3. **RBAC redefinition** (triage 9.1): `rbac.define_role()` pada role yang sudah ada tidak me-reset `permCount`, sehingga definisi kedua menulis `perms[32]` (OOB). Kini `permCount` di-reset dan penulisan dibatasi `MAX_PERMS_PER_ROLE`, dengan peringatan bila daftar dipotong.
+
+**Bukti:** build bersih (`rudy` + `rudy_test`), driver keamanan **56 check hijau**, dan suite terkait lulus: `testOnnxEngineSubsystem`, `testGGUFInferenceEngine`, `testModelExportAndInferenceSuite`, `testLoraResidualAndQ3BlockSuite`, `testQwenLoRAIntegration`, `testAiRmdlMmapSuite`, `testRmdlNoExecSuite`, `testModelCompressionSuite`, `testAiTopicIndexSuite`, `testGgufDendriticSuite`, `testAiRsiFrameworkSuite`, `testEnterpriseSecurityAndJWT`.
+
+## 11. Tranche C-3 / D — workflow rilis & fuzz target
+
+**Release workflow** (`.github/workflows/release.yml`): `contents: write` hanya pada job publish (workflow-level `contents: read`); tidak ada ekspresi `${{ }}` di dalam `run:` (semua via `env:` + variabel ter-quote), plus validasi bentuk tag sebelum mencapai `gh release` (mencegah argument injection); unduhan git-cliff memakai sha256 ter-pin sebelum ekstraksi (bukan `curl | tar`); artifact diunduh per nama/platform dan penggabungan nama yang bentrok kini error keras; `SHA256SUMS.txt` tetap mengecualikan dirinya dan diverifikasi.
+
+**Version-bump workflow** (`.github/workflows/version-bump.yml`): masalah yang sama diperbaiki (interpolasi langsung ke `sed`, `curl | tar`), ditambah penolakan versi non-semver sebelum `sed`.
+
+**Fuzz target** (`fuzz/`): empat harness baru — `gguf_parse_fuzzer`, `rmdl_load_fuzzer`, `lora_load_fuzzer`, `onnx_import_fuzzer` — memakai temp file eksklusif (`fuzz/fuzz_tempfile.h`) dan VM per proses (`fuzz/fuzz_vm.h`), dengan korpus seed dari `tests/fixtures/security/` (di-commit lewat negasi `.gitignore`). `fuzz/build.sh` diperbaiki (include ONNX Runtime, konflik `quickjs_disabled.c`) dan kini membangun kelima target; job CI `Fuzz` menjalankan keempat parser masing-masing 60 detik.
+
+## 12. Tranche C-2 — triage 10 unit blocked
+
+`docs/security/2026-11-27-c2-triage.md` memuat triage 24 kandidat dari 10 unit blocked: **6 valid**, **15 sudah termitigasi** (12 di antaranya baru tertutup oleh tranche B-2 di atas), **3 ditolak**, 0 butuh bukti runtime. Kandidat P1 (LoRA geometry) dan P2 (RBAC) sudah dipatch pada tranche ini; sisanya tercantum dengan lokasi patch + fixture yang dibutuhkan.
+
+## 13. Status akhir & yang belum dikerjakan (Workstream B–D)
+
+Seluruh Workstream A (FIX-01…06), tiga item needs-validation (VAL-01/02/03), kelima item Workstream B yang berdampak tinggi (B-3, B-4, B-5, B-6, B-7), **B-2**, **C-3 (workflow rilis)** dan **D (fuzz target)** sudah dikerjakan, diuji, didokumentasikan, dan di-commit. Yang tersisa:
+
+- **B-3 sisa (opsional)**: worker/antrian agar satu koneksi tidak memonopoli handler.
+- **B-7 sisa**: keputusan MAJOR untuk menjadikan `./rudy.config.rdy` opt-in secara default; kontrol `--no-config-init`/`RUDY_NO_CONFIG_INIT` sudah tersedia (§9).
+- **C-2 tersisa**: 4 kandidat valid yang belum dipatch (serving single handler 7.2, RBAC `maskSensitiveData` 9.2, DAP UAF 10.1, LSP frame length 10.2) — lihat §12/triage untuk lokasi dan fixture.
+- **Hardening lanjutan yang tercatat** (bukan temuan valid): action GitHub dipin ke SHA, toolchain rilis reproducible, build provenance, signature git-cliff, serta `ai_gguf_converter.c:521` `strlen(vocab->id_to_token[i])` tanpa cek NULL.
+
+**Ringkasan commit remediasi:** `07261e8` (P0), `271155c` (VAL), `f7b8761` (B-3), `ba8b4b7` (B-6), `fa1a6e5` (B-4), `4c14ff8` (B-5 auth/CSRF), `cca353a` (B-7), `dc4da5c` (B-5 ip_filter + header plumbing), `af16cea` (B-5 CORS/--bind), `311b6a8` (B-7 config opt-out), plus tranche tim ini (B-2, C-3, D, C-2 triage). Driver regresi: **56 check**; seluruh suite P0 dan suite parser/web/import terkait hijau.
