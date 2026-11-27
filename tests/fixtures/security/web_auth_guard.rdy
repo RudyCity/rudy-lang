@@ -1,0 +1,88 @@
+# B-5 regression fixture — web auth/CSRF guards must fail closed.
+#
+# Driven by tests/security/p0_regressions.rdy ([9] B-5). Exits non-zero on the
+# first violated expectation, so the driver only has to check the exit code and
+# the final marker.
+
+import web
+
+print("== web guard regression ==")
+
+
+def fail(msg):
+    print("WEB_GUARD_FAIL: " + msg)
+    exit(1)
+
+
+# 1. bearer_auth() with no token is a misconfigured guard: deny, never allow.
+app1 = web.App()
+app1.use(web.bearer_auth())
+app1.get('/p', lambda c: c.text('SECRET'))
+r = app1.fetch({'method': 'GET', 'url': '/p', 'headers': {}})
+if r['status'] != 500:
+    fail('bearer_auth() without token returned ' + str(r['status']))
+if 'SECRET' in str(r):
+    fail('protected body leaked through unconfigured guard')
+print("  [ok] bearer_auth() without token denies")
+
+# 2. Correctly configured bearer guard.
+app2 = web.App()
+app2.use(web.bearer_auth('tok123'))
+app2.get('/p', lambda c: c.text('SECRET'))
+r = app2.fetch({'method': 'GET', 'url': '/p', 'headers': {}})
+if r['status'] != 401:
+    fail('missing bearer returned ' + str(r['status']))
+r = app2.fetch({'method': 'GET', 'url': '/p', 'headers': {'Authorization': 'Bearer wrong'}})
+if r['status'] != 401:
+    fail('wrong bearer returned ' + str(r['status']))
+r = app2.fetch({'method': 'GET', 'url': '/p', 'headers': {'Authorization': 'Bearer tok123'}})
+if r['status'] != 200:
+    fail('valid bearer returned ' + str(r['status']))
+print("  [ok] bearer_auth enforces 401/200")
+
+# 3. basic_auth() without credentials is misconfigured, not open.
+app3 = web.App()
+app3.use(web.basic_auth())
+app3.get('/p', lambda c: c.text('SECRET'))
+r = app3.fetch({'method': 'GET', 'url': '/p', 'headers': {}})
+if r['status'] != 500:
+    fail('basic_auth() without credentials returned ' + str(r['status']))
+print("  [ok] basic_auth() without credentials denies")
+
+# 4. jwt_auth('') is misconfigured, not open.
+app4 = web.App()
+app4.use(web.jwt_auth(''))
+app4.get('/p', lambda c: c.text('SECRET'))
+r = app4.fetch({'method': 'GET', 'url': '/p', 'headers': {}})
+if r['status'] != 500:
+    fail('jwt_auth("") returned ' + str(r['status']))
+print("  [ok] jwt_auth('') denies")
+
+# 5. CSRF is a real double-submit check, not a "header present" check.
+app5 = web.App()
+app5.use(web.csrf())
+app5.post('/p', lambda c: c.text('POSTED'))
+r = app5.fetch({'method': 'POST', 'url': '/p', 'headers': {}})
+if r['status'] != 403:
+    fail('CSRF without token returned ' + str(r['status']))
+r = app5.fetch({'method': 'POST', 'url': '/p', 'headers': {'X-CSRF-Token': 'anything'}})
+if r['status'] != 403:
+    fail('CSRF header-only returned ' + str(r['status']))
+r = app5.fetch({'method': 'POST', 'url': '/p', 'headers': {'X-CSRF-Token': 'abc', 'Cookie': 'csrf_token=abc'}})
+if r['status'] != 200:
+    fail('CSRF matching pair returned ' + str(r['status']))
+r = app5.fetch({'method': 'POST', 'url': '/p', 'headers': {'X-CSRF-Token': 'abc', 'Cookie': 'csrf_token=zzz'}})
+if r['status'] != 403:
+    fail('CSRF mismatch returned ' + str(r['status']))
+print("  [ok] csrf enforces the double-submit pair")
+
+# 6. Tokens come from a CSPRNG: 32 hex chars (128 bits), never repeated.
+t1 = web.csrf_token()
+t2 = web.csrf_token()
+if len(t1) != 32:
+    fail('csrf_token() length ' + str(len(t1)))
+if t1 == t2:
+    fail('csrf_token() repeated a value')
+print("  [ok] csrf_token() is 32 hex chars and unique")
+
+print("WEB_GUARD_OK")

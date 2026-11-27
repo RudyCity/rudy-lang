@@ -545,6 +545,49 @@ Value webIpFilterNative(int argc, Value* args) {
 
 static uint64_t s_reqIdSeq = 1000;
 
+/* B-5: read one cookie value without allocating (CSRF double-submit needs the
+ * token that was handed to the client, not just any header the client invents). */
+static bool webCookieValue(const char* cookieHeader, const char* name, char* out, size_t cap) {
+    if (!cookieHeader || !name || !out || cap == 0) return false;
+    size_t nameLen = strlen(name);
+    const char* p = cookieHeader;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ';') p++;
+        const char* key = p;
+        while (*p && *p != '=' && *p != ';') p++;
+        size_t keyLen = (size_t)(p - key);
+        while (keyLen > 0 && (key[keyLen - 1] == ' ' || key[keyLen - 1] == '\t')) keyLen--;
+        while (keyLen > 0 && (*key == ' ' || *key == '\t')) { key++; keyLen--; }
+        if (*p == '=') {
+            p++;
+            const char* value = p;
+            while (*p && *p != ';') p++;
+            size_t valueLen = (size_t)(p - value);
+            if (keyLen == nameLen && strncmp(key, name, nameLen) == 0) {
+                if (valueLen >= cap) return false;
+                memcpy(out, value, valueLen);
+                out[valueLen] = '\0';
+                return true;
+            }
+        }
+        if (*p == ';') p++;
+    }
+    return false;
+}
+
+/* B-5: shared early-response builder for the middleware guards. */
+static Value webGuardResponse(int status, const char* body, bool corsEnabled) {
+    ObjDict* resp = newDict();
+    push(OBJ_VAL(resp));
+    dictSet(resp, OBJ_VAL(copyString("status", 6)), INT_VAL(status));
+    dictSetByCString(resp, "type", OBJ_VAL(copyString("application/json", 16)));
+    dictSetByCString(resp, "body", OBJ_VAL(copyString(body, (int)strlen(body))));
+    if (corsEnabled) {
+        dictSetByCString(resp, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
+    }
+    return pop();
+}
+
 static ObjDict* getOrCreateVarsDict(ObjDict* cDict) {
     Value varsVal;
     if (dictGetByCString(cDict, "_vars", &varsVal) && IS_DICT(varsVal)) {
@@ -650,23 +693,32 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
         if (strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 ||
             strcmp(method, "DELETE") == 0 || strcmp(method, "PATCH") == 0) {
             Value csrfHdr;
-            bool csrfOk = false;
+            const char* headerToken = NULL;
             if ((dictGetByCString(reqHeaders, "X-CSRF-Token", &csrfHdr) ||
                  dictGetByCString(reqHeaders, "x-csrf-token", &csrfHdr) ||
                  dictGetByCString(reqHeaders, "X-CSRF-TOKEN", &csrfHdr)) &&
-                IS_STRING(csrfHdr) && strlen(AS_CSTRING(csrfHdr)) > 0) {
-                csrfOk = true;
+                IS_STRING(csrfHdr)) {
+                headerToken = AS_CSTRING(csrfHdr);
             }
+
+            /* B-5: the old gate only checked that *some* value was present, so
+             * any non-empty header passed. A double-submit check now compares
+             * the header against the csrf_token cookie the server issued. */
+            char cookieToken[256];
+            bool haveCookieToken = false;
+            Value cookieHdr;
+            if (dictGetByCString(reqHeaders, "Cookie", &cookieHdr) && IS_STRING(cookieHdr)) {
+                haveCookieToken = webCookieValue(AS_CSTRING(cookieHdr), "csrf_token",
+                                                 cookieToken, sizeof(cookieToken));
+            }
+
+            bool csrfOk = (headerToken != NULL && headerToken[0] != '\0' &&
+                           haveCookieToken &&
+                           timing_safe_compare(headerToken, strlen(headerToken),
+                                               cookieToken, strlen(cookieToken)));
             if (!csrfOk) {
-                ObjDict* forb = newDict();
-                push(OBJ_VAL(forb));
-                dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
-                dictSetByCString(forb, "type", OBJ_VAL(copyString("application/json", 16)));
-                dictSetByCString(forb, "body", OBJ_VAL(copyString("{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", 50)));
-                if (corsEnabled) {
-                    dictSetByCString(forb, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-                }
-                *outEarlyResponse = pop();
+                *outEarlyResponse = webGuardResponse(403,
+                    "{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", corsEnabled);
                 return true;
             }
         }
@@ -675,35 +727,50 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
 
     if (strcmp(nameStr, "bearer_auth") == 0) {
         Value tokVal;
+        const char* expTok = NULL;
         if (dictGetByCString(mw, "token", &tokVal) && IS_STRING(tokVal)) {
-            const char* expTok = AS_CSTRING(tokVal);
-            Value authHdr;
-            bool authOk = false;
-            if (dictGetByCString(reqHeaders, "Authorization", &authHdr) && IS_STRING(authHdr)) {
-                const char* authStr = AS_CSTRING(authHdr);
-                if (strncmp(authStr, "Bearer ", 7) == 0 && strcmp(authStr + 7, expTok) == 0) {
-                    authOk = true;
-                }
+            expTok = AS_CSTRING(tokVal);
+        }
+        /* B-5: `web.bearer_auth()` with no token used to skip the guard
+         * entirely, silently serving protected routes without authentication. */
+        if (expTok == NULL || expTok[0] == '\0') {
+            *outEarlyResponse = webGuardResponse(500,
+                "{\"error\":\"Server misconfigured: bearer_auth requires a non-empty token\"}",
+                corsEnabled);
+            return true;
+        }
+
+        Value authHdr;
+        bool authOk = false;
+        if (dictGetByCString(reqHeaders, "Authorization", &authHdr) && IS_STRING(authHdr)) {
+            const char* authStr = AS_CSTRING(authHdr);
+            if (strncmp(authStr, "Bearer ", 7) == 0 &&
+                timing_safe_compare(authStr + 7, strlen(authStr + 7),
+                                    expTok, strlen(expTok))) {
+                authOk = true;
             }
-            if (!authOk) {
-                ObjDict* unauth = newDict();
-                push(OBJ_VAL(unauth));
-                dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
-                dictSetByCString(unauth, "body", OBJ_VAL(copyString("{\"error\":\"Unauthorized\"}", 24)));
-                if (corsEnabled) {
-                    dictSetByCString(unauth, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-                }
-                *outEarlyResponse = pop();
-                return true;
-            }
+        }
+        if (!authOk) {
+            *outEarlyResponse = webGuardResponse(401, "{\"error\":\"Unauthorized\"}", corsEnabled);
+            return true;
         }
         return true;
     }
 
     if (strcmp(nameStr, "basic_auth") == 0) {
         Value uVal, pVal;
-        if (dictGetByCString(mw, "username", &uVal) && IS_STRING(uVal) &&
-            dictGetByCString(mw, "password", &pVal) && IS_STRING(pVal)) {
+        bool haveUser = (dictGetByCString(mw, "username", &uVal) && IS_STRING(uVal) &&
+                         AS_CSTRING(uVal)[0] != '\0');
+        bool havePass = (dictGetByCString(mw, "password", &pVal) && IS_STRING(pVal) &&
+                         AS_CSTRING(pVal)[0] != '\0');
+        /* B-5: a guard without credentials used to be a no-op. */
+        if (!haveUser || !havePass) {
+            *outEarlyResponse = webGuardResponse(500,
+                "{\"error\":\"Server misconfigured: basic_auth requires username and password\"}",
+                corsEnabled);
+            return true;
+        }
+        {
             Value authHdr;
             bool ok = false;
             if (dictGetByCString(reqHeaders, "Authorization", &authHdr) && IS_STRING(authHdr)) {
@@ -727,7 +794,18 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
 
     if (strcmp(nameStr, "jwt_auth") == 0) {
         Value secVal;
+        const char* secretStr = NULL;
         if (dictGetByCString(mw, "secret", &secVal) && IS_STRING(secVal)) {
+            secretStr = AS_CSTRING(secVal);
+        }
+        /* B-5: an empty secret used to disable the guard instead of failing. */
+        if (secretStr == NULL || secretStr[0] == '\0') {
+            *outEarlyResponse = webGuardResponse(500,
+                "{\"error\":\"Server misconfigured: jwt_auth requires a non-empty secret\"}",
+                corsEnabled);
+            return true;
+        }
+        {
             Value authHdr;
             bool authed = false;
             if (dictGetByCString(reqHeaders, "Authorization", &authHdr) && IS_STRING(authHdr)) {

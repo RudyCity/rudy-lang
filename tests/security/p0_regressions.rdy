@@ -200,6 +200,13 @@ failures = failures + check("empty --api-key diagnostic",
 r = shell_run(quoted(RUDY) + " serve " + quoted(model) + " --port 18099 --api-key 2>&1")
 failures = failures + check("dangling --api-key refused", r["returncode"] != 0, "exit=" + str(r["returncode"]))
 
+# ---------------------------------------------------------------- B-5
+print("\n[9] B-5: web auth and CSRF guards fail closed")
+guard_script = os.path.abspath(BASE + "/web_auth_guard.rdy").replace("\\", "/")
+r = shell_run(quoted(RUDY) + " " + quoted(guard_script) + " 2>&1")
+failures = failures + check("web guards fail closed", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("web guard fixture completed", "WEB_GUARD_OK" in r["stdout"], "fixture did not finish")
+
 # ---------------------------------------------------------------- summary
 print("\n==============================================================")
 if failures == 0:

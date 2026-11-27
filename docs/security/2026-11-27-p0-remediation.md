@@ -171,12 +171,41 @@ torch.export_model(test_react_model.rmdl, 'exp_test.gguf')        -> True
 
 Suite memverifikasi file benar-benar terbentuk, dapat ditulis/dibaca, dua reservasi tidak pernah memakai nama yang sama, dan bentuk "beside target" mempertahankan prefix target. Tidak ada file `.tmp_*` tersisa setelah ekspor; driver 40 check dan seluruh suite P0 tetap hijau.
 
-## 8. Yang belum dikerjakan (Workstream B–D)
+## 8. Tranche B-5 (bagian auth) — guard web fail-closed
+
+**Masalah:** guard `web.bearer_auth()`, `web.basic_auth()`, dan `web.jwt_auth()` hanya aktif bila secret/credential diisi; tanpa argumen guard **tidak melakukan apa pun** sehingga route "terlindungi" tetap terbuka. `web.csrf()` hanya memeriksa bahwa header `X-CSRF-Token` ada dan tidak kosong — nilai apa pun diterima. Token CSRF dibuat dari LCG ber-seed `time(NULL)` sehingga dapat diprediksi.
+
+**Perubahan (`src/web/web_handlers.c`, `src/web/web_features.c`):**
+
+1. `bearer_auth` tanpa token, `basic_auth` tanpa username/password, dan `jwt_auth` dengan secret kosong → **500** ("Server misconfigured …") dan request **ditolak**; bukan lagi lolos diam-diam.
+2. Perbandingan token bearer memakai `timing_safe_compare()` (bukan `strcmp`), sehingga tidak bisa ditebak byte-per-byte.
+3. `csrf` kini **double-submit**: nilai header `X-CSRF-Token` harus sama (constant-time) dengan cookie `csrf_token` yang diterbitkan server. Header saja, atau tanpa cookie, ditolak 403.
+4. `web.csrf_token()` memakai CSPRNG OS (`BCryptGenRandom` / `/dev/urandom`), 128-bit entropy, tetap 32 karakter hex; bila tidak ada sumber acak aman → error, bukan token yang bisa ditebak.
+
+**Bukti** (`tests/fixtures/security/web_auth_guard.rdy`, dijalankan driver check [9]):
+
+```
+  [ok] bearer_auth() without token denies        (500, body tidak bocor)
+  [ok] bearer_auth enforces 401/200
+  [ok] basic_auth() without credentials denies   (500)
+  [ok] jwt_auth('') denies                       (500)
+  [ok] csrf enforces the double-submit pair      (tanpa token 403; header saja 403;
+                                                  pasangan cocok 200; tidak cocok 403)
+  [ok] csrf_token() is 32 hex chars and unique
+WEB_GUARD_OK
+```
+
+Suite web yang sudah ada (`testEnterpriseWebGuardsSuite`, `testAdvancedWebFrameworkSuite`) tetap lulus, dan driver regresi kini **42 check**.
+
+**Sisa B-5** (butuh perubahan plumbing, dikerjakan terpisah): `ip_filter` masih memercayai `CF-Connecting-IP`/`X-Forwarded-For`/`X-Real-IP` dan default `127.0.0.1` (perlu IP peer dari `accept()` di `HttpRequest`), CORS masih `*` (perlu allowlist origin), dan opsi `--bind` eksplisit.
+
+## 9. Yang belum dikerjakan (Workstream B–D)
 
 Perubahan ini menutup seluruh temuan **confirmed** (Workstream A), dua item needs-validation, dan B-3. Item berikut tetap terbuka:
 
 - **B-2** porting bounded reader ke parser yang tersisa (LoRA, ONNX, MLX, vocab, `.rasm`, `elems *= dims[d]` di GGUF, parser kedua `rudy model info`). RMDL mmap/stream sudah ditutup pada §4.
 - **B-3 sisa**: opsi `--bind` eksplisit dan worker/antrian agar satu koneksi tidak memonopoli handler.
 - **B-4 sisa**: beberapa situs temp lain di `ai_mlx_converter.c`, `ai_model_cli.c` dan `ai_retrain_distill.c` masih memakai pola nama lama (tidak termasuk empat situs yang disebut rencana).
-- **B-5** web framework fail-closed (CSRF/JWT/CORS/`ip_filter`), **B-7** init/import.
+- **B-5 sisa**: `ip_filter` dari IP peer (plumbing `HttpRequest`), CORS origin allowlist, `--bind` eksplisit.
+- **B-7** init/import: cetak path init yang dieksekusi, `rudy.config.rdy` opt-in, isolasi `sys.path`.
 - **C-2/C-3**, serta libFuzzer target dan corpus nightly.

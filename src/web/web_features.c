@@ -12,6 +12,11 @@
 #include <string.h>
 #include <ctype.h>
 #include <time.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
+#endif
 
 // -----------------------------------------------------------------------------
 // Core Response Helpers (web.json, web.html, web.text, web.redirect, web.cors, web.logger)
@@ -169,14 +174,34 @@ Value webHelmetNative(int argc, Value* args) {
 Value webCsrfTokenNative(int argc, Value* args) {
     (void)argc; (void)args;
     static const char hexChars[] = "0123456789abcdef";
+    unsigned char raw[16];   /* 128 bits of entropy -> 32 hex characters */
     char tokenBuf[33];
-    static unsigned int seed = 123456789;
-    if (seed == 123456789) {
-        seed = (unsigned int)time(NULL);
+    bool haveEntropy = false;
+
+#ifdef _WIN32
+    /* B-5: a CSRF token must not be predictable. The old LCG seeded with
+     * time(NULL) produced guessable values from a small state space. */
+    if (BCryptGenRandom(NULL, raw, (ULONG)sizeof(raw), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0) {
+        haveEntropy = true;
     }
-    for (int i = 0; i < 32; i++) {
-        seed = seed * 1103515245 + 12345;
-        tokenBuf[i] = hexChars[(seed >> 16) & 0x0F];
+#else
+    {
+        FILE* urandom = fopen("/dev/urandom", "rb");
+        if (urandom != NULL) {
+            haveEntropy = (fread(raw, 1, sizeof(raw), urandom) == sizeof(raw));
+            fclose(urandom);
+        }
+    }
+#endif
+    if (!haveEntropy) {
+        /* No CSPRNG available: refuse rather than emit a guessable token. */
+        runtimeError("web.csrf_token(): no secure random source is available on this system.");
+        return NONE_VAL;
+    }
+
+    for (int i = 0; i < 16; i++) {
+        tokenBuf[i * 2] = hexChars[(raw[i] >> 4) & 0x0F];
+        tokenBuf[i * 2 + 1] = hexChars[raw[i] & 0x0F];
     }
     tokenBuf[32] = '\0';
     return OBJ_VAL(copyString(tokenBuf, 32));
