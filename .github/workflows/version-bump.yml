@@ -62,10 +62,21 @@ jobs:
         # Pin to a known-good version to avoid drift if upstream renames
         # assets in a future release. Update CLIFF_VERSION here when
         # upgrading; the URL pattern is stable since v2.0.
+        #
+        # C-3: download to a file, verify a pinned sha256, then extract. Piping
+        # the network response straight into tar executes whatever the server
+        # returns if the release asset is ever replaced.
         run: |
           CLIFF_VERSION="2.13.1"
-          curl -fsSL "https://github.com/orhun/git-cliff/releases/download/v${CLIFF_VERSION}/git-cliff-${CLIFF_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            | tar -xz -C /usr/local/bin --strip-components=1 "git-cliff-${CLIFF_VERSION}/git-cliff"
+          # sha256 of git-cliff-2.13.1-x86_64-unknown-linux-musl.tar.gz (official
+          # release asset, cross-checked against upstream's published .sha512).
+          CLIFF_SHA256="200d2535da6d9703f3bcc8a4d159c3b55eacdb01cf2148c55b3eee9dd04d5249"
+          ARCHIVE="/tmp/git-cliff-${CLIFF_VERSION}.tar.gz"
+          curl -fsSL --retry 3 -o "$ARCHIVE" \
+            "https://github.com/orhun/git-cliff/releases/download/v${CLIFF_VERSION}/git-cliff-${CLIFF_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CLIFF_SHA256}  ${ARCHIVE}" | sha256sum -c -
+          tar -xzf "$ARCHIVE" -C /usr/local/bin --strip-components=1 "git-cliff-${CLIFF_VERSION}/git-cliff"
+          rm -f "$ARCHIVE"
           git cliff --version
 
       - name: Read current version
@@ -98,13 +109,25 @@ jobs:
 
       - name: Check if bump is needed
         id: check
+        # C-3: never paste expressions straight into a shell script - the
+        # expression text is substituted before bash parses it. Values arrive via
+        # env and are quoted.
+        env:
+          CURRENT_VERSION: ${{ steps.current.outputs.version }}
+          NEXT_VERSION: ${{ steps.next.outputs.version }}
         run: |
-          if [ -z "${{ steps.next.outputs.version }}" ]; then
+          if [ -z "$NEXT_VERSION" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No version bump needed."
             exit 0
           fi
-          if [ "${{ steps.next.outputs.version }}" = "${{ steps.current.outputs.version }}" ]; then
+          # Only plain semver may reach the sed/commit steps below.
+          if ! printf '%s' "$NEXT_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' ||
+             ! printf '%s' "$CURRENT_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
+            echo "::error::Refusing non-semver version (current='$CURRENT_VERSION' next='$NEXT_VERSION')"
+            exit 1
+          fi
+          if [ "$NEXT_VERSION" = "$CURRENT_VERSION" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Version unchanged."
             exit 0
@@ -113,19 +136,25 @@ jobs:
 
       - name: Update RUDY_VERSION
         if: steps.check.outputs.changed == 'true'
+        env:
+          CURRENT_VERSION: ${{ steps.current.outputs.version }}
+          NEXT_VERSION: ${{ steps.next.outputs.version }}
         run: |
-          sed -i "s/RUDY_VERSION \"${{ steps.current.outputs.version }}\"/RUDY_VERSION \"${{ steps.next.outputs.version }}\"/" \
+          sed -i "s/RUDY_VERSION \"${CURRENT_VERSION}\"/RUDY_VERSION \"${NEXT_VERSION}\"/" \
             include/rudy/common.h
 
       - name: Update README.md banner
         if: steps.check.outputs.changed == 'true'
+        env:
+          CURRENT_VERSION: ${{ steps.current.outputs.version }}
+          NEXT_VERSION: ${{ steps.next.outputs.version }}
         run: |
           # Keep README.md's "Key Features of Rudy vX.Y.Z" banner in sync
           # with RUDY_VERSION. This is one of two mutable version
           # locations (the other is CHANGELOG.md, regenerated below).
           # Per-feature skill docs that mention "v7.7.0 introduced X"
           # are intentionally NOT auto-updated - they document history.
-          sed -i "s/Key Features of Rudy v${{ steps.current.outputs.version }}/Key Features of Rudy v${{ steps.next.outputs.version }}/" \
+          sed -i "s/Key Features of Rudy v${CURRENT_VERSION}/Key Features of Rudy v${NEXT_VERSION}/" \
             README.md
 
       - name: Regenerate CHANGELOG

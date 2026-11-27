@@ -11,8 +11,14 @@ on:
         required: false
         default: ''
 
+# Security (C-3, unit 4) — least privilege.
+# `contents: write` used to be granted to the whole workflow even though only
+# the publish job needs it. The default is now read-only; the one job that
+# creates/edits releases and uploads assets overrides it below. This keeps a
+# compromised build step (or a future third-party action added to a build job)
+# from being able to publish, edit, or delete releases/tags.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-linux:
@@ -49,13 +55,18 @@ jobs:
           echo "Building packages for Rudy v$VERSION"
 
       - name: Package tar.gz & deb
+        env:
+          # Security (C-3): the version string is repository content, so it is
+          # passed through `env:` and expanded as a quoted shell variable
+          # instead of being pasted into the script by `${{ }}` (which would
+          # let a crafted RUDY_VERSION run shell syntax).
+          RAW_VER: ${{ steps.ver.outputs.version }}
         run: |
           mkdir -p dist
           # 1. Standalone archive
           tar -czvf dist/rudy-linux-x86_64.tar.gz -C build rudy
 
           # 2. Debian / Ubuntu package
-          RAW_VER="${{ steps.ver.outputs.version }}"
           PKG_DIR="rudy-deb"
           mkdir -p "$PKG_DIR/usr/local/bin"
           mkdir -p "$PKG_DIR/DEBIAN"
@@ -152,6 +163,10 @@ jobs:
     name: Publish Release & Upload Assets
     needs: [build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
+    # Security (C-3, unit 4): the only job that needs write access to the
+    # repository, so it is scoped here instead of at workflow level.
+    permissions:
+      contents: write
     steps:
       - name: Checkout repo for metadata
         uses: actions/checkout@v4
@@ -164,12 +179,20 @@ jobs:
 
       - name: Resolve release tag
         id: tag
+        env:
+          # Security (C-3): never interpolate `${{ }}` directly into `run:`.
+          # The expression text is substituted before bash parses the script,
+          # so a ref or dispatch input containing `$(...)`, backticks or quotes
+          # would execute as shell. Routing through `env:` makes these plain
+          # quoted variables.
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
           # P4-4: resolve the tag once, up front; the publish step and
           # the notes step both consume it.
-          TAG_NAME="${{ github.ref_name }}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$TAG_NAME" ] || [[ ! "$TAG_NAME" =~ ^v[0-9] ]]; then
-            INPUT_TAG="${{ github.event.inputs.tag }}"
+          TAG_NAME="$REF_NAME"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ -z "$TAG_NAME" ] || [[ ! "$TAG_NAME" =~ ^v[0-9] ]]; then
             if [ -n "$INPUT_TAG" ]; then
               TAG_NAME="$INPUT_TAG"
             else
@@ -177,24 +200,59 @@ jobs:
               TAG_NAME="v$COMMON_VER"
             fi
           fi
+          # Security (C-3): shape-check the resolved tag before it is handed to
+          # the GitHub API. `gh release ... "$TAG_NAME"` is quoted, but a value
+          # starting with `-` could still be parsed as a CLI flag (argument
+          # injection), and slashes/whitespace would be unsafe in a git ref.
+          if [[ ! "$TAG_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+            echo "::error::Refusing unsafe release tag: '$TAG_NAME'"
+            exit 1
+          fi
           echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "Resolved release tag: $TAG_NAME"
 
       - name: Install git-cliff
+        # Security (C-3, unit 4): download -> verify -> extract.
+        # The previous `curl ... | tar -xz` handed whatever the network/redirect
+        # returned straight to tar, so a hijacked or tampered download executed
+        # immediately. The archive is now written to a file, its SHA-256 is
+        # checked against a pinned value, and only then is it extracted.
+        #
+        # P4-4: release notes are generated with the same tool and pinned
+        # version that version-bump.yml uses, so the GitHub Release body,
+        # the CHANGELOG.md section and the version choice share one source
+        # of truth. Keep CLIFF_VERSION in sync with that workflow.
+        #
+        # Pinned asset (7,718,175 bytes):
+        #   git-cliff-2.13.1-x86_64-unknown-linux-musl.tar.gz
+        #   https://github.com/orhun/git-cliff/releases/download/v2.13.1/git-cliff-2.13.1-x86_64-unknown-linux-musl.tar.gz
+        # Hash source: SHA-256 computed from that exact official release asset
+        # and cross-checked on 2026-11-27 against the hash Upstream publishes
+        # for it, git-cliff-2.13.1-x86_64-unknown-linux-musl.tar.gz.sha512
+        # (sha512 02aba6bf3149d4529709a8d942ee57229c50614539daf61507b723a7f2cfafca32
+        #  d77b53f15b7f055b57aef0bc5eef72ac7d3aaa02ce5c97fad009fc4a051ddf), which
+        # matched byte-for-byte. When bumping CLIFF_VERSION, update both values
+        # from the new release page (upstream also ships .sig files and
+        # .sha512 for every asset).
+        env:
+          CLIFF_VERSION: "2.13.1"
+          CLIFF_SHA256: "200d2535da6d9703f3bcc8a4d159c3b55eacdb01cf2148c55b3eee9dd04d5249"
         run: |
-          # P4-4: release notes are generated by git-cliff from the
-          # conventional commits in the tagged range — the same tool and
-          # pinned version the version-bump workflow uses, so the GitHub
-          # Release body, CHANGELOG.md section, and version choice all
-          # come from one source of truth.
-          CLIFF_VERSION="2.13.1"
-          curl -fsSL "https://github.com/orhun/git-cliff/releases/download/v${CLIFF_VERSION}/git-cliff-${CLIFF_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            | tar -xz -C /usr/local/bin --strip-components=1 "git-cliff-${CLIFF_VERSION}/git-cliff"
+          set -euo pipefail
+          ARCHIVE="git-cliff-${CLIFF_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/${ARCHIVE}" \
+            "https://github.com/orhun/git-cliff/releases/download/v${CLIFF_VERSION}/${ARCHIVE}"
+          echo "${CLIFF_SHA256}  /tmp/${ARCHIVE}" | sha256sum -c -
+          tar -xzf "/tmp/${ARCHIVE}" -C /usr/local/bin --strip-components=1 \
+            "git-cliff-${CLIFF_VERSION}/git-cliff"
+          rm -f "/tmp/${ARCHIVE}"
           git cliff --version
 
       - name: Generate release notes (git-cliff)
+        env:
+          # Security (C-3): resolved tag via env, consumed as a quoted string.
+          TAG_NAME: ${{ steps.tag.outputs.tag }}
         run: |
-          TAG_NAME="${{ steps.tag.outputs.tag }}"
           # `--latest` emits the section for the newest tag in the repo
           # (the one just pushed); `--strip all` keeps only the body so
           # the notes file holds no duplicated "# Changelog" header.
@@ -212,25 +270,70 @@ jobs:
           echo "--- NOTES.md ---"
           head -40 NOTES.md
 
-      - name: Download all binary artifacts
+      # Security (C-3, unit 4): download each artifact by its exact name into
+      # its own directory. The old `merge-multiple: true` download flattened
+      # every artifact into one directory and silently overwrote same-named
+      # files, so one platform's asset could shadow another's.
+      - name: Download Linux artifacts
         uses: actions/download-artifact@v4
         with:
-          path: release-assets
-          merge-multiple: true
+          name: linux-binaries
+          path: release-assets/linux
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-binaries
+          path: release-assets/windows
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-binaries
+          path: release-assets/macos
+
+      - name: Collect release assets
+        # Security (C-3): flatten the per-platform directories back into the
+        # single flat asset set that is published, so release asset names and
+        # SHA256SUMS.txt entries stay identical to before. A name collision is
+        # now a hard error instead of a silent overwrite.
+        run: |
+          shopt -s nullglob
+          for dir in linux windows macos; do
+            files=(release-assets/$dir/*)
+            if [ ${#files[@]} -eq 0 ]; then
+              echo "::error::No files were downloaded for $dir"
+              exit 1
+            fi
+            for f in "${files[@]}"; do
+              base="${f##*/}"
+              if [ -e "release-assets/$base" ]; then
+                echo "::error::Duplicate release asset name: $base"
+                exit 1
+              fi
+              mv "$f" "release-assets/$base"
+            done
+            rmdir "release-assets/$dir"
+          done
 
       - name: Generate Checksums
         working-directory: release-assets
         run: |
           # P4-3 (Task 38) hash-first: exclude the manifest from its own hash
-          sha256sum $(ls | grep -v '^SHA256SUMS.txt$') > SHA256SUMS.txt
+          # Security (C-3): enumerate files with `find` rather than word-split
+          # `ls` output, then verify the manifest immediately after writing it.
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' \
+            | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           ls -la
 
       - name: Publish to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Security (C-3): resolved tag via env, consumed as a quoted string
+          # (shape-checked in the resolve step above).
+          TAG_NAME: ${{ steps.tag.outputs.tag }}
         run: |
-          TAG_NAME="${{ steps.tag.outputs.tag }}"
           echo "Publishing release for tag: $TAG_NAME"
 
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
