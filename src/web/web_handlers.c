@@ -539,6 +539,10 @@ Value webIpFilterNative(int argc, Value* args) {
         if (dictGetByCString(opts, "deny", &denyVal)) {
             dictSetByCString(mw, "deny", denyVal); /* T32 */
         }
+        Value trustVal;
+        if (dictGetByCString(opts, "trust_proxy", &trustVal)) {
+            dictSet(mw, OBJ_VAL(copyString("trust_proxy", 11)), trustVal);
+        }
     }
     return pop();
 }
@@ -695,6 +699,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
             Value csrfHdr;
             const char* headerToken = NULL;
             if ((dictGetByCString(reqHeaders, "X-CSRF-Token", &csrfHdr) ||
+                 dictGetByCString(reqHeaders, "X-Csrf-Token", &csrfHdr) ||
                  dictGetByCString(reqHeaders, "x-csrf-token", &csrfHdr) ||
                  dictGetByCString(reqHeaders, "X-CSRF-TOKEN", &csrfHdr)) &&
                 IS_STRING(csrfHdr)) {
@@ -863,14 +868,58 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
     }
 
     if (strcmp(nameStr, "ip_filter") == 0) {
-        const char* clientIp = "127.0.0.1";
-        Value ipHdr;
-        if (dictGetByCString(reqHeaders, "CF-Connecting-IP", &ipHdr) && IS_STRING(ipHdr)) {
-            clientIp = AS_CSTRING(ipHdr);
-        } else if (dictGetByCString(reqHeaders, "X-Forwarded-For", &ipHdr) && IS_STRING(ipHdr)) {
-            clientIp = AS_CSTRING(ipHdr);
-        } else if (dictGetByCString(reqHeaders, "X-Real-IP", &ipHdr) && IS_STRING(ipHdr)) {
-            clientIp = AS_CSTRING(ipHdr);
+        /* B-5: the peer address recorded by the server wins. X-Forwarded-For and
+         * friends are attacker-controlled, so they are consulted only when the
+         * app explicitly opts in with trust_proxy: true. */
+        const char* clientIp = NULL;
+        Value reqVal;
+        if (dictGetByCString(cDict, "req", &reqVal) && IS_DICT(reqVal)) {
+            Value addrVal;
+            if (dictGetByCString(AS_DICT(reqVal), "remote_addr", &addrVal) && IS_STRING(addrVal)) {
+                clientIp = AS_CSTRING(addrVal);
+            }
+        }
+        Value trustVal;
+        bool trustProxy = (dictGetByCString(mw, "trust_proxy", &trustVal) &&
+                           IS_BOOL(trustVal) && AS_BOOL(trustVal));
+        char forwardedIp[64];
+        if (trustProxy) {
+            Value ipHdr;
+            const char* forwarded = NULL;
+            if (dictGetByCString(reqHeaders, "CF-Connecting-IP", &ipHdr) && IS_STRING(ipHdr)) {
+                forwarded = AS_CSTRING(ipHdr);
+            } else if (dictGetByCString(reqHeaders, "X-Forwarded-For", &ipHdr) && IS_STRING(ipHdr)) {
+                forwarded = AS_CSTRING(ipHdr);
+            } else if (dictGetByCString(reqHeaders, "X-Real-IP", &ipHdr) && IS_STRING(ipHdr)) {
+                forwarded = AS_CSTRING(ipHdr);
+            }
+            if (forwarded != NULL) {
+                /* "client, proxy1, proxy2": the first hop is the client. */
+                size_t n = 0;
+                while (forwarded[n] != '\0' && forwarded[n] != ',' && forwarded[n] != ' ' &&
+                       n < sizeof(forwardedIp) - 1) {
+                    n++;
+                }
+                if (n > 0) {
+                    memcpy(forwardedIp, forwarded, n);
+                    forwardedIp[n] = '\0';
+                    clientIp = forwardedIp;
+                }
+            }
+        }
+
+        if (clientIp == NULL) {
+            /* No trustworthy address. An allow list must fail closed; a deny list
+             * has nothing to match, so it simply passes. */
+            Value allowProbe;
+            bool hasAllowList = (dictGetByCString(mw, "allow", &allowProbe) && IS_LIST(allowProbe) &&
+                                 AS_LIST(allowProbe)->items.count > 0);
+            if (hasAllowList) {
+                *outEarlyResponse = webGuardResponse(403,
+                    "{\"error\":\"Forbidden: client address is unknown\"}", corsEnabled);
+                return true;
+            }
+            return true;
         }
 
         // 1. Check Deny list

@@ -241,6 +241,13 @@ failures = failures + check("init script path is reported", "[rudy] init script:
 r = shell_run(dry_cd + quoted(RUDY) + " --dry-run ok.rdy 2>&1")
 failures = failures + check("dry-run reports no init script", "[rudy] init script:" not in r["stdout"], "init ran during --dry-run")
 
+# ---------------------------------------------------------------- B-5 ip_filter
+print("\n[11] B-5: ip_filter keys on the peer address")
+ip_script = os.path.abspath(BASE + "/ip_filter_guard.rdy").replace("\\", "/")
+r = shell_run(quoted(RUDY) + " " + quoted(ip_script) + " 2>&1")
+failures = failures + check("ip_filter guard contract", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("ip_filter fixture completed", "IP_FILTER_OK" in r["stdout"], "fixture did not finish")
+
 # ---------------------------------------------------------------- summary
 print("\n==============================================================")
 if failures == 0:

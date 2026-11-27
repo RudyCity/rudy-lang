@@ -1,0 +1,53 @@
+# B-5 regression fixture — ip_filter must use the peer address, not a header.
+#
+# Driven by tests/security/p0_regressions.rdy ([11] B-5). Exits non-zero on the
+# first violated expectation.
+
+import web
+
+print("== ip_filter regression ==")
+
+
+def fail(msg):
+    print("IP_FILTER_FAIL: " + msg)
+    exit(1)
+
+
+app = web.App()
+app.use(web.ip_filter({'deny': ['10.0.0.99'], 'allow': ['192.168.1.5']}))
+app.get('/p', lambda c: c.text('OK'))
+
+# 1. The peer address decides.
+r = app.fetch({'method': 'GET', 'url': '/p', 'client_ip': '192.168.1.5'})
+if r['status'] != 200:
+    fail('allowed peer returned ' + str(r['status']))
+r = app.fetch({'method': 'GET', 'url': '/p', 'client_ip': '10.0.0.99'})
+if r['status'] != 403:
+    fail('denied peer returned ' + str(r['status']))
+print("  [ok] peer address is authoritative")
+
+# 2. Spoofed forwarding headers do not help.
+r = app.fetch({'method': 'GET', 'url': '/p', 'client_ip': '203.0.113.9',
+               'headers': {'X-Forwarded-For': '192.168.1.5', 'X-Real-IP': '192.168.1.5',
+                           'CF-Connecting-IP': '192.168.1.5'}})
+if r['status'] != 403:
+    fail('spoofed forwarded headers returned ' + str(r['status']))
+print("  [ok] forwarded headers are ignored by default")
+
+# 3. No peer address at all + allow list => fail closed.
+r = app.fetch({'method': 'GET', 'url': '/p'})
+if r['status'] != 403:
+    fail('unknown peer returned ' + str(r['status']))
+print("  [ok] unknown peer fails closed")
+
+# 4. trust_proxy opts in to the first forwarded hop (reverse proxy deployment).
+app2 = web.App()
+app2.use(web.ip_filter({'allow': ['192.168.1.5'], 'trust_proxy': True}))
+app2.get('/p', lambda c: c.text('OK'))
+r = app2.fetch({'method': 'GET', 'url': '/p', 'client_ip': '10.1.1.1',
+                'headers': {'X-Forwarded-For': '192.168.1.5, 10.1.1.1'}})
+if r['status'] != 200:
+    fail('trust_proxy returned ' + str(r['status']))
+print("  [ok] trust_proxy honours the first forwarded hop")
+
+print("IP_FILTER_OK")

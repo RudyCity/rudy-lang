@@ -31,6 +31,12 @@ typedef struct {
     int bodyLength;
     bool keepAlive;
     SocketHandle clientSocket;
+    /* B-5: peer address of the connection (from getpeername). The ip_filter
+     * middleware uses this instead of trusting X-Forwarded-For. */
+    char clientIp[64];
+    /* B-5: raw request header block, so Authorization/Cookie reach the app
+     * router's middlewares on real HTTP requests (they used to be dropped). */
+    char headers[4096];
 } HttpRequest;
 
 typedef struct {

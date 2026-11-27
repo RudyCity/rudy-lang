@@ -88,6 +88,10 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     const char* fullUrl = "/";
     ObjDict* inHeaders = NULL;
     Value bodyVal = NONE_VAL;
+    /* B-5: the caller may supply the peer address (the live server does); it is
+     * kept separate from headers so ip_filter never has to trust one. */
+    const char* clientIp = NULL;
+    Value clientIpVal;
 
     if (IS_STRING(args[0])) {
         fullUrl = AS_CSTRING(args[0]);
@@ -102,6 +106,9 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
             }
             if (dictGetByCString(opts, "body", &bVal)) {
                 bodyVal = bVal;
+            }
+            if (dictGetByCString(opts, "client_ip", &clientIpVal) && IS_STRING(clientIpVal)) {
+                clientIp = AS_CSTRING(clientIpVal);
             }
         }
     } else if (IS_DICT(args[0])) {
@@ -118,6 +125,11 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
         }
         if (dictGetByCString(reqObj, "body", &bVal)) {
             bodyVal = bVal;
+        }
+        if (dictGetByCString(reqObj, "remote_addr", &clientIpVal) && IS_STRING(clientIpVal)) {
+            clientIp = AS_CSTRING(clientIpVal);
+        } else if (dictGetByCString(reqObj, "client_ip", &clientIpVal) && IS_STRING(clientIpVal)) {
+            clientIp = AS_CSTRING(clientIpVal);
         }
     }
 
@@ -170,6 +182,10 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     dictSet(reqDict, OBJ_VAL(copyString("params", 6)), OBJ_VAL(paramsDict));
     dictSet(reqDict, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(headersDict));
     dictSet(reqDict, OBJ_VAL(copyString("body", 4)), bodyVal);
+    if (clientIp != NULL && clientIp[0] != '\0') {
+        dictSetByCString(reqDict, "remote_addr",
+                         OBJ_VAL(copyString(clientIp, (int)strlen(clientIp))));
+    }
 
     dictSet(cDict, OBJ_VAL(copyString("req", 3)), OBJ_VAL(reqDict));
     pop(); // reqDict

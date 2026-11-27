@@ -171,7 +171,9 @@ torch.export_model(test_react_model.rmdl, 'exp_test.gguf')        -> True
 
 Suite memverifikasi file benar-benar terbentuk, dapat ditulis/dibaca, dua reservasi tidak pernah memakai nama yang sama, dan bentuk "beside target" mempertahankan prefix target. Tidak ada file `.tmp_*` tersisa setelah ekspor; driver 40 check dan seluruh suite P0 tetap hijau.
 
-## 8. Tranche B-5 (bagian auth) — guard web fail-closed
+## 8. Tranche B-5 — guard web fail-closed (auth, CSRF, ip_filter)
+
+### 8a. Auth & CSRF
 
 **Masalah:** guard `web.bearer_auth()`, `web.basic_auth()`, dan `web.jwt_auth()` hanya aktif bila secret/credential diisi; tanpa argumen guard **tidak melakukan apa pun** sehingga route "terlindungi" tetap terbuka. `web.csrf()` hanya memeriksa bahwa header `X-CSRF-Token` ada dan tidak kosong — nilai apa pun diterima. Token CSRF dibuat dari LCG ber-seed `time(NULL)` sehingga dapat diprediksi.
 
@@ -197,7 +199,49 @@ WEB_GUARD_OK
 
 Suite web yang sudah ada (`testEnterpriseWebGuardsSuite`, `testAdvancedWebFrameworkSuite`) tetap lulus, dan driver regresi kini **42 check**.
 
-**Sisa B-5** (butuh perubahan plumbing, dikerjakan terpisah): `ip_filter` masih memercayai `CF-Connecting-IP`/`X-Forwarded-For`/`X-Real-IP` dan default `127.0.0.1`; CORS masih `*` (perlu allowlist origin); dan `--bind` eksplisit. Temuan tambahan saat menyiapkan perbaikan: server HTTP live (`src/web/http_server.c`) saat ini **tidak meneruskan header request apa pun** ke router (`HttpRequest` hanya menyimpan method/path/query/body dan `Content-Length` yang diparse), sehingga middleware auth/CSRF/ip_filter hanya benar-benar berjalan pada `app.fetch(...)`. Membawa `Authorization`/`Cookie`/IP peer ke router adalah perubahan fitur tersendiri, bukan patch keamanan kecil; itulah prasyarat untuk menutup `ip_filter` dengan benar.
+### 8b. ip_filter dari IP peer, plus plumbing header/IP ke router
+
+**Masalah:** `ip_filter` mengambil alamat dari `CF-Connecting-IP`/`X-Forwarded-For`/`X-Real-IP` (dikendalikan klien) dan default `127.0.0.1`. Lebih buruk, server HTTP live tidak meneruskan **header apa pun** ke router (`HttpRequest` hanya punya method/path/query/body), sehingga seluruh middleware auth/CSRF/ip_filter di jalur jaringan tidak pernah melihat `Authorization`, `Cookie`, atau alamat klien.
+
+**Perubahan:**
+
+| Berkas | Perubahan |
+|---|---|
+| `include/rudy/web/http_server.h` | `HttpRequest` mendapat `clientIp[64]` dan blok header mentah `headers[4096]`. |
+| `src/web/http_server.c` | `handleClientPooled()` mengisi `clientIp` dari `getpeername()` sekali per koneksi dan menyalin blok header; `processClientRequest()` mem-parse header menjadi dict (nama dikanonikalisasi Title-Case, nilai di-trim, kemunculan pertama menang) dan mengisi `reqDict["headers"]` + `reqDict["remote_addr"]`. |
+| `src/web/web_framework.c` | `app.fetch`/`app.handle` menerima `client_ip`/`remote_addr` dari pemanggil dan meneruskannya sebagai `remote_addr`. |
+| `src/web/web_handlers.c` | `ip_filter` memakai `req["remote_addr"]`; header forwarded hanya dibaca bila `trust_proxy: true` (dan hanya hop pertama `X-Forwarded-For`). Tanpa alamat tepercaya + ada allow-list → **403 fail closed**. `web.ip_filter({...})` menyalin opsi `trust_proxy`. |
+
+**Bukti:**
+
+```
+# In-process (driver check [11], fixture ip_filter_guard.rdy)
+  [ok] peer address is authoritative
+  [ok] forwarded headers are ignored by default
+  [ok] unknown peer fails closed
+  [ok] trust_proxy honours the first forwarded hop
+IP_FILTER_OK
+
+# Server HTTP nyata (web.App().listen, allow hanya 127.0.0.1)
+GET /p                               -> 200 OK        (peer asli, bukan default hardcoded)
+
+# Server HTTP nyata dengan bearer_auth('tok123')
+GET /secure                          -> 401
+GET /secure (Authorization: Bearer tok123)            -> 200
+GET /secure (Authorization: Bearer nope)              -> 401
+GET /secure (header huruf kecil "authorization")      -> 200
+
+# Server HTTP nyata dengan web.csrf()
+POST /post (tanpa token)                     -> 403
+POST /post (header saja)                     -> 403
+POST /post (cookie saja)                     -> 403
+POST /post (cookie+header cocok)             -> 200
+POST /post (cookie+header tidak cocok)       -> 403
+```
+
+Driver kini **53 check**; `testEnterpriseWebGuardsSuite`, `testAdvancedWebFrameworkSuite`, dan `testEnterpriseSecurityAndJWT` tetap lulus.
+
+**Sisa B-5:** CORS masih `*` (perlu allowlist origin) dan opsi `--bind` eksplisit untuk `rudy serve`.
 
 ## 9. Tranche B-7 — init script & isolasi import
 
@@ -234,6 +278,6 @@ Perubahan ini menutup seluruh temuan **confirmed** (Workstream A), dua item need
 - **B-2** porting bounded reader ke parser yang tersisa (LoRA, ONNX, MLX, vocab, `.rasm`, `elems *= dims[d]` di GGUF, parser kedua `rudy model info`). RMDL mmap/stream sudah ditutup pada §4.
 - **B-3 sisa**: opsi `--bind` eksplisit dan worker/antrian agar satu koneksi tidak memonopoli handler.
 - **B-4 sisa**: beberapa situs temp lain di `ai_mlx_converter.c`, `ai_model_cli.c` dan `ai_retrain_distill.c` masih memakai pola nama lama (tidak termasuk empat situs yang disebut rencana).
-- **B-5 sisa**: `ip_filter` dari IP peer (plumbing `HttpRequest`), CORS origin allowlist, `--bind` eksplisit.
+- **B-5 sisa**: CORS origin allowlist (masih `*`) dan opsi `--bind` eksplisit untuk `rudy serve`.
 - **B-7 sisa**: `./rudy.config.rdy` masih dieksekusi otomatis (butuh opt-in/konfirmasi + pembaruan dokumentasi flag).
 - **C-2/C-3**, serta libFuzzer target dan corpus nightly.

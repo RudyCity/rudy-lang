@@ -112,6 +112,26 @@ static void handleClientPooled(SocketHandle clientSock, HttpWorkerContext* ctx) 
     int maxCap = (int)ctx->rxCap;
     HttpRequest* req = &ctx->req;
 
+    /* B-5: record the real peer address once per connection. Middlewares such as
+     * ip_filter must not rely on X-Forwarded-For, which any client can spoof. */
+    req->clientIp[0] = '\0';
+    {
+        struct sockaddr_in peerAddr;
+        memset(&peerAddr, 0, sizeof(peerAddr));
+#ifdef _WIN32
+        int peerLen = (int)sizeof(peerAddr);
+#else
+        socklen_t peerLen = sizeof(peerAddr);
+#endif
+        if (getpeername(clientSock, (struct sockaddr*)&peerAddr, &peerLen) == 0) {
+            const char* ipText = inet_ntoa(peerAddr.sin_addr);
+            if (ipText != NULL) {
+                strncpy(req->clientIp, ipText, sizeof(req->clientIp) - 1);
+                req->clientIp[sizeof(req->clientIp) - 1] = '\0';
+            }
+        }
+    }
+
     bool keepAlive = true;
     int reqCount = 0;
 
@@ -140,6 +160,16 @@ static void handleClientPooled(SocketHandle clientSock, HttpWorkerContext* ctx) 
         }
 
         if (bytesRead <= 0) break;
+
+        /* B-5: snapshot the header block before the body is appended, so the
+         * router can expose Authorization/Cookie to middlewares. */
+        req->headers[0] = '\0';
+        if (headerLen > 0) {
+            size_t hdrCopy = (size_t)headerLen;
+            if (hdrCopy >= sizeof(req->headers)) hdrCopy = sizeof(req->headers) - 1;
+            memcpy(req->headers, buf, hdrCopy);
+            req->headers[hdrCopy] = '\0';
+        }
 
         // Re-read remaining body if Content-Length indicates more payload (headers only)
         const char* clHeader = strstr(buf, "Content-Length:");
@@ -549,6 +579,60 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
 // HTTP Dynamic Request Dispatcher
 // =============================================================================
 
+/* B-5: turn the raw header block into the dict the app router expects. Names are
+ * canonicalised to Title-Case ("authorization" and "Authorization" become the
+ * same key), values are trimmed, and the first occurrence of a name wins. */
+static void parseRequestHeadersIntoDict(const char* raw, ObjDict* target) {
+    if (!raw || !target || raw[0] == '\0') return;
+
+    const char* p = raw;
+    while (*p && *p != '\n') p++;   /* skip the request line */
+    if (*p == '\n') p++;
+
+    while (*p) {
+        const char* lineEnd = strchr(p, '\n');
+        if (lineEnd == NULL) lineEnd = p + strlen(p);
+        size_t lineLen = (size_t)(lineEnd - p);
+
+        /* Blank line ends the header block. */
+        if (lineLen == 0 || (lineLen == 1 && p[0] == '\r')) break;
+
+        const char* colon = (const char*)memchr(p, ':', lineLen);
+        if (colon != NULL && colon > p) {
+            char key[128];
+            size_t klen = (size_t)(colon - p);
+            if (klen < sizeof(key)) {
+                memcpy(key, p, klen);
+                key[klen] = '\0';
+                while (klen > 0 && (key[klen - 1] == ' ' || key[klen - 1] == '\t')) {
+                    key[--klen] = '\0';
+                }
+                bool upper = true;
+                for (size_t i = 0; i < klen; i++) {
+                    unsigned char c = (unsigned char)key[i];
+                    key[i] = (char)(upper ? toupper(c) : tolower(c));
+                    upper = (key[i] == '-');
+                }
+
+                const char* value = colon + 1;
+                while (value < lineEnd && (*value == ' ' || *value == '\t')) value++;
+                size_t vlen = (size_t)(lineEnd - value);
+                while (vlen > 0 && (value[vlen - 1] == '\r' || value[vlen - 1] == '\n' ||
+                                    value[vlen - 1] == ' ' || value[vlen - 1] == '\t')) {
+                    vlen--;
+                }
+                if (vlen > 0 && vlen < 2048 && klen > 0) {
+                    Value existing;
+                    if (!dictGetByCString(target, key, &existing)) {
+                        dictSetByCString(target, key, OBJ_VAL(copyString(value, (int)vlen)));
+                    }
+                }
+            }
+        }
+        if (*lineEnd == '\n') p = lineEnd + 1; else break;
+    }
+}
+
 static void processClientRequest(SocketHandle clientSock, const HttpRequest* req) {
 #ifdef _WIN32
     InterlockedIncrement64((LONG64*)&totalRequestsCount);
@@ -578,6 +662,19 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
             dictSetByCString(reqDict, "url", OBJ_VAL(copyString(fullUrl, (int)strlen(fullUrl))));
             dictSetByCString(reqDict, "path", OBJ_VAL(copyString(req->path, (int)strlen(req->path))));
             dictSetByCString(reqDict, "body", OBJ_VAL(copyString(req->body, (int)strlen(req->body))));
+            /* B-5: auth/CSRF middlewares need the real request headers. */
+            {
+                ObjDict* reqHeaderDict = newDict();
+                push(OBJ_VAL(reqHeaderDict));
+                parseRequestHeadersIntoDict(req->headers, reqHeaderDict);
+                dictSet(reqDict, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(reqHeaderDict));
+                pop();
+            }
+            if (req->clientIp[0] != '\0') {
+                /* B-5: ip_filter reads this field; client headers are not trusted. */
+                dictSetByCString(reqDict, "remote_addr",
+                                 OBJ_VAL(copyString(req->clientIp, (int)strlen(req->clientIp))));
+            }
             Value reqVal = OBJ_VAL(reqDict);
             Value webResVal = webAppFetch(routerObj, 1, &reqVal);
             pop(); // reqDict
