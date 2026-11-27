@@ -2049,6 +2049,20 @@ static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* c
     if (promptDyn) free(promptDyn);
 }
 
+/* B-3: substring search restricted to the header bytes. Headers and body share
+ * one receive buffer, and the body is fully attacker-controlled, so searching
+ * the whole buffer lets a JSON payload smuggle a "Content-Length:" or an
+ * "Authorization:" line. */
+static const char* serveFindInHeader(const char* buf, size_t headerLen, const char* needle) {
+    if (!buf || !needle || headerLen == 0) return NULL;
+    size_t n = strlen(needle);
+    if (n == 0 || n > headerLen) return NULL;
+    for (size_t i = 0; i + n <= headerLen; i++) {
+        if (memcmp(buf + i, needle, n) == 0) return buf + i;
+    }
+    return NULL;
+}
+
 int runAiHttpServer(const char* modelPath, int port, const char* host, const char* modelName,
                     int nGpuLayers, int nCtx, int nThreads) {
     // A .json positional path (or an explicit --models file) selects the
@@ -2390,72 +2404,6 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             continue;
         }
 
-        /* P2-4: explicit request size limit + growable receive buffer.
-           Old behavior: bodies bigger than the initial 512 KB cap were
-           silently truncated mid-JSON and then parsed anyway. Now: under
-           the limit the buffer grows and the body arrives whole; over the
-           limit the request is refused with a structured 413; a client
-           that disconnects before delivering the declared body gets a
-           clean 400 instead of a half-body parse. */
-        const char* clHeader = strstr(rxBuf, "Content-Length:");
-        if (!clHeader) clHeader = strstr(rxBuf, "content-length:");
-        long long expectedLen = 0;
-        bool bodyComplete = true;
-        if (clHeader && headerLen > 0) {
-            expectedLen = atoll(clHeader + 15);
-            if (expectedLen > 0) {
-                if (expectedLen > (long long)SERVE_MAX_BODY_BYTES) {
-                    char timeBuf413[32];
-                    getLogTimestamp(timeBuf413, sizeof(timeBuf413));
-                    printf("\033[%s]\033 \033--413\033 \033body %lld bytes > %d MB limit from %s\033\n",
-                           timeBuf413, expectedLen,
-                           (int)(SERVE_MAX_BODY_BYTES / (1024 * 1024)), clientIp);
-                    fflush(stdout);
-                    sendAiHttpError(clientSock, 413, "Payload Too Large", "invalid_request_error",
-                                    "request body exceeds the server limit", "body_size_limit");
-                    free(rxBuf);
-                    CLOSE_SOCKET(clientSock);
-                    continue;
-                }
-                long long needed = (long long)headerLen + expectedLen + 1;
-                if (needed > (long long)rxCap) {
-                    char* grown = (char*)realloc(rxBuf, (size_t)needed);
-                    if (!grown) {
-                        sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
-                                        "out of memory", NULL);
-                        free(rxBuf);
-                        CLOSE_SOCKET(clientSock);
-                        continue;
-                    }
-                    rxBuf = grown;
-                    rxCap = (int)needed;
-                }
-                long long currentBodyLen = (long long)(bytesRead - headerLen);
-                while (currentBodyLen < expectedLen && (long long)bytesRead < needed - 1) {
-                    int toRead = (int)((needed - 1) - (long long)bytesRead);
-                    if (toRead <= 0) break;
-                    int more = recv(clientSock, rxBuf + bytesRead, toRead, 0);
-                    if (more <= 0) break;
-                    bytesRead += more;
-                    rxBuf[bytesRead] = '\0';
-                    currentBodyLen += more;
-                }
-                if (currentBodyLen < expectedLen) bodyComplete = false;
-            }
-        }
-        if (!bodyComplete) {
-            char timeBuf400[32];
-            getLogTimestamp(timeBuf400, sizeof(timeBuf400));
-            printf("\033[%s]\033 \033--400\033 \033incomplete body (declared %lld bytes) from %s\033\n",
-                   timeBuf400, expectedLen, clientIp);
-            fflush(stdout);
-            sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
-                            "incomplete request body", "incomplete_body");
-            free(rxBuf);
-            CLOSE_SOCKET(clientSock);
-            continue;
-        }
-
         char method[16] = {0};
         char path[256] = {0};
         const char* space1 = strchr(rxBuf, ' ');
@@ -2474,16 +2422,49 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             }
         }
 
-        /* P2-4: re-derive the body pointer from the CURRENT buffer - the
-           receive buffer may have been realloc'd while completing a large
-           body, which would leave the old bodyStart dangling. */
-        const char* sepHdr = strstr(rxBuf, "\r\n\r\n");
-        const char* reqBody = "";
-        if (sepHdr) {
-            reqBody = sepHdr + 4;
-        } else {
-            sepHdr = strstr(rxBuf, "\n\n");
-            if (sepHdr) reqBody = sepHdr + 2;
+        /* B-3: rate limiting runs before anything else so every request counts,
+         * including the ones about to be answered with 401/413/429. Sampling
+         * only authenticated traffic made unauthenticated probing free. */
+        if (s_serveRateLimitRpm > 0) {
+            time_t now = time(NULL);
+            int recentReqs = 0;
+            for (int r = 0; r < s_reqCount; r++) {
+                int idx = (s_reqHead - 1 - r + SERVE_MAX_TRACKED_REQS) % SERVE_MAX_TRACKED_REQS;
+                if (now - s_reqTimestamps[idx] < SERVE_RATE_WINDOW_SECS) {
+                    recentReqs++;
+                } else {
+                    break;
+                }
+            }
+            bool overLimit = (recentReqs >= s_serveRateLimitRpm);
+            s_reqTimestamps[s_reqHead] = now;
+            s_reqHead = (s_reqHead + 1) % SERVE_MAX_TRACKED_REQS;
+            if (s_reqCount < SERVE_MAX_TRACKED_REQS) s_reqCount++;
+            if (overLimit) {
+                char timeBuf[32];
+                getLogTimestamp(timeBuf, sizeof(timeBuf));
+                printf("\033[90m[%s]\033[0m \033[1;33m--> %s %s 429 Too Many Requests (Rate limit %d req/min exceeded) from %s\033[0m\n",
+                       timeBuf, method, path, s_serveRateLimitRpm, clientIp);
+                fflush(stdout);
+                char errResp[512];
+                snprintf(errResp, sizeof(errResp),
+                    "HTTP/1.1 429 Too Many Requests\r\n"
+                    "Content-Type: application/json\r\n"
+                    "Retry-After: 5\r\n"
+                    "Access-Control-Allow-Origin: *\r\n"
+                    "Connection: close\r\n\r\n"
+                    "{\"error\":{\"message\":\"Rate limit exceeded. Maximum allowed: %d req/min.\",\"type\":\"requests\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}\n",
+                    s_serveRateLimitRpm);
+                send(clientSock, errResp, (int)strlen(errResp), 0);
+                free(rxBuf);
+                #ifdef _WIN32
+                shutdown(clientSock, SD_SEND);
+                #else
+                shutdown(clientSock, SHUT_WR);
+                #endif
+                CLOSE_SOCKET(clientSock);
+                continue;
+            }
         }
 
         if (strcmp(method, "OPTIONS") == 0) {
@@ -2579,46 +2560,74 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             }
         }
 
-        // Check rate limiting if enabled
-        if (s_serveRateLimitRpm > 0) {
-            time_t now = time(NULL);
-            int recentReqs = 0;
-            for (int r = 0; r < s_reqCount; r++) {
-                int idx = (s_reqHead - 1 - r + SERVE_MAX_TRACKED_REQS) % SERVE_MAX_TRACKED_REQS;
-                if (now - s_reqTimestamps[idx] < SERVE_RATE_WINDOW_SECS) {
-                    recentReqs++;
-                } else {
-                    break;
+        /* B-3: the request body is read only after the caller passed
+         * authentication. Up to 16 MiB used to arrive before the API key was
+         * checked, so an unauthenticated client could drive allocation and I/O
+         * on any server started with --api-key. */
+        const char* clHeader = serveFindInHeader(rxBuf, (size_t)headerLen, "Content-Length:");
+        if (!clHeader) clHeader = serveFindInHeader(rxBuf, (size_t)headerLen, "content-length:");
+        long long expectedLen = 0;
+        bool bodyComplete = true;
+        if (clHeader && headerLen > 0) {
+            expectedLen = atoll(clHeader + 15);
+            if (expectedLen > 0) {
+                if (expectedLen > (long long)SERVE_MAX_BODY_BYTES) {
+                    char timeBuf413[32];
+                    getLogTimestamp(timeBuf413, sizeof(timeBuf413));
+                    printf("\033[%s]\033 \033--413\033 \033body %lld bytes > %d MB limit from %s\033\n",
+                           timeBuf413, expectedLen,
+                           (int)(SERVE_MAX_BODY_BYTES / (1024 * 1024)), clientIp);
+                    fflush(stdout);
+                    sendAiHttpError(clientSock, 413, "Payload Too Large", "invalid_request_error",
+                                    "request body exceeds the server limit", "body_size_limit");
+                    free(rxBuf);
+                    CLOSE_SOCKET(clientSock);
+                    continue;
                 }
+                long long needed = (long long)headerLen + expectedLen + 1;
+                if (needed > (long long)rxCap) {
+                    char* grown = (char*)realloc(rxBuf, (size_t)needed);
+                    if (!grown) {
+                        sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
+                                        "out of memory", NULL);
+                        free(rxBuf);
+                        CLOSE_SOCKET(clientSock);
+                        continue;
+                    }
+                    rxBuf = grown;
+                    rxCap = (int)needed;
+                }
+                long long currentBodyLen = (long long)(bytesRead - headerLen);
+                while (currentBodyLen < expectedLen && (long long)bytesRead < needed - 1) {
+                    int toRead = (int)((needed - 1) - (long long)bytesRead);
+                    if (toRead <= 0) break;
+                    int more = recv(clientSock, rxBuf + bytesRead, toRead, 0);
+                    if (more <= 0) break;
+                    bytesRead += more;
+                    rxBuf[bytesRead] = '\0';
+                    currentBodyLen += more;
+                }
+                if (currentBodyLen < expectedLen) bodyComplete = false;
             }
-            if (recentReqs >= s_serveRateLimitRpm) {
-                char timeBuf[32];
-                getLogTimestamp(timeBuf, sizeof(timeBuf));
-                printf("\033[90m[%s]\033[0m \033[1;33m--> %s %s 429 Too Many Requests (Rate limit %d req/min exceeded) from %s\033[0m\n",
-                       timeBuf, method, path, s_serveRateLimitRpm, clientIp);
-                fflush(stdout);
-                char errResp[512];
-                snprintf(errResp, sizeof(errResp),
-                    "HTTP/1.1 429 Too Many Requests\r\n"
-                    "Content-Type: application/json\r\n"
-                    "Retry-After: 5\r\n"
-                    "Access-Control-Allow-Origin: *\r\n"
-                    "Connection: close\r\n\r\n"
-                    "{\"error\":{\"message\":\"Rate limit exceeded. Maximum allowed: %d req/min.\",\"type\":\"requests\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}\n",
-                    s_serveRateLimitRpm);
-                send(clientSock, errResp, (int)strlen(errResp), 0);
-                free(rxBuf);
-                #ifdef _WIN32
-                shutdown(clientSock, SD_SEND);
-                #else
-                shutdown(clientSock, SHUT_WR);
-                #endif
-                CLOSE_SOCKET(clientSock);
-                continue;
-            }
-            s_reqTimestamps[s_reqHead] = now;
-            s_reqHead = (s_reqHead + 1) % SERVE_MAX_TRACKED_REQS;
-            if (s_reqCount < SERVE_MAX_TRACKED_REQS) s_reqCount++;
+        }
+        if (!bodyComplete) {
+            char timeBuf400[32];
+            getLogTimestamp(timeBuf400, sizeof(timeBuf400));
+            printf("\033[%s]\033 \033--400\033 \033incomplete body (declared %lld bytes) from %s\033\n",
+                   timeBuf400, expectedLen, clientIp);
+            fflush(stdout);
+            sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
+                            "incomplete request body", "incomplete_body");
+            free(rxBuf);
+            CLOSE_SOCKET(clientSock);
+            continue;
+        }
+
+        /* Re-derive the body pointer from the CURRENT buffer (it may have been
+         * realloc'd above) using the header offset recorded before the read. */
+        const char* reqBody = "";
+        if (hdrEndOff >= 0) {
+            reqBody = rxBuf + hdrEndOff + ((rxBuf[hdrEndOff] == '\r') ? 4 : 2);
         }
 
         // Diagnostic health endpoint (authenticated if API key is active)
@@ -2888,8 +2897,24 @@ int handleServeCommand(int argc, const char** argv) {
             nCtx = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
             nThreads = atoi(argv[++i]);
-        } else if ((strcmp(argv[i], "--api-key") == 0 || strcmp(argv[i], "--auth-token") == 0) && i + 1 < argc) {
-            strncpy(s_serveApiKey, argv[++i], sizeof(s_serveApiKey) - 1);
+        } else if (strcmp(argv[i], "--api-key") == 0 || strcmp(argv[i], "--auth-token") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "[rudy serve] Error: %s requires a value.\n", argv[i]);
+                return 1;
+            }
+            const char* key = argv[++i];
+            /* B-3: an empty/blank key used to leave s_serveApiKey empty, which
+             * silently served the API with no authentication at all. */
+            bool blank = true;
+            for (const char* p = key; p && *p; p++) {
+                if (*p != ' ' && *p != '\t') { blank = false; break; }
+            }
+            if (blank) {
+                fprintf(stderr, "[rudy serve] Error: --api-key requires a non-empty secret "
+                                "(an empty key would disable authentication).\n");
+                return 1;
+            }
+            strncpy(s_serveApiKey, key, sizeof(s_serveApiKey) - 1);
             s_serveApiKey[sizeof(s_serveApiKey) - 1] = '\0';
         } else if (strcmp(argv[i], "--rate-limit") == 0 && i + 1 < argc) {
             s_serveRateLimitRpm = atoi(argv[++i]);

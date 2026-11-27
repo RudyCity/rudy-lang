@@ -189,6 +189,17 @@ good_mod = pkg_dir + "/rudy_modules/good/mod.rdy"
 failures = failures + check("valid package still installs", r["returncode"] == 0, "exit=" + str(r["returncode"]))
 failures = failures + check("valid package files present", os.path.exists(good_mod), "missing " + good_mod)
 
+# ---------------------------------------------------------------- B-3
+print("\n[8] B-3: rudy serve startup validation")
+model = BASE + "/valid_tiny.gguf"
+r = shell_run(quoted(RUDY) + " serve " + quoted(model) + " --port 18099 --api-key \"\" 2>&1")
+failures = failures + check("empty --api-key refused", r["returncode"] != 0, "exit=" + str(r["returncode"]))
+failures = failures + check("empty --api-key diagnostic",
+                            "requires a non-empty secret" in r["stdout"],
+                            "expected api-key refusal")
+r = shell_run(quoted(RUDY) + " serve " + quoted(model) + " --port 18099 --api-key 2>&1")
+failures = failures + check("dangling --api-key refused", r["returncode"] != 0, "exit=" + str(r["returncode"]))
+
 # ---------------------------------------------------------------- summary
 print("\n==============================================================")
 if failures == 0:

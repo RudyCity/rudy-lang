@@ -97,13 +97,36 @@ RUDY_REGISTRY=tests/fixtures/security/rpkg_registry rudy pkg add good
   -> [OK] Installed good@1.0.0 … (exit 0)
 ```
 
-Model RMDL yang sudah ada di repo (`test_react_model.rmdl`, `test_autoheal_tmp.rmdl`) tetap termuat. Driver regresi kini menjalankan **37 check** (sebelumnya 27).
+Model RMDL yang sudah ada di repo (`test_react_model.rmdl`, `test_autoheal_tmp.rmdl`) tetap termuat. Driver regresi kini menjalankan **40 check** (sebelumnya 27).
 
-## 5. Yang belum dikerjakan (Workstream B–D)
+## 5. Tranche B-3 — pipeline `rudy serve`
 
-Perubahan ini menutup seluruh temuan **confirmed** (Workstream A). Item berikut tetap terbuka dan sengaja tidak dicampur agar diff P0 tetap dapat direview:
+**Masalah:** `runAiHttpServer()` membaca body (hingga 16 MiB) **sebelum** autentikasi, sehingga klien tanpa kredensial bisa memaksa alokasi dan I/O pada server ber-`--api-key`. Rate limit juga hanya menghitung request yang lolos auth, sehingga probing 401 gratis. `--api-key ""` (atau flag tanpa nilai) mematikan autentikasi secara senyap.
+
+**Perubahan (`src/ai/ai_serving.c`):**
+
+1. Urutan baru: baca header → rate limit → preflight OPTIONS → auth → **baru** baca body → routing.
+2. Rate limiter dipindah ke depan dan mencatat **setiap** request (termasuk 401/413/429); ia memakai rolling window yang sama.
+3. `Content-Length` dicari dengan `serveFindInHeader()` yang dibatasi pada rentang header, sehingga body JSON tidak bisa menyelundupkan baris header.
+4. Pointer body diturunkan dari `hdrEndOff` setelah body selesai dibaca (aman terhadap `realloc`).
+5. `--api-key` kosong/blank/ tanpa nilai → exit 1 dengan pesan jelas.
+
+**Bukti (server nyata, `rudy serve test_react_model.rmdl --api-key secret`):**
+
+| Permintaan | Sebelum | Sesudah |
+|---|---|---|
+| Bearer salah + `Content-Length: 20000000` | 413 (body diproses lebih dulu) | **401** |
+| Bearer salah + body terpotong (`Content-Length: 100`, kirim 7 byte) | 400 | **401** |
+| Bearer benar + `Content-Length: 20000000` | 413 | **413** (batas tetap berlaku) |
+| Bearer benar + body normal | 200 | **200** |
+| `--rate-limit 3`, 5 request ber-Bearer salah | 5×401 | **3×401 lalu 2×429** |
+| `--api-key ""` / `--api-key` tanpa nilai | server jalan tanpa auth | **exit 1 + pesan** |
+
+## 6. Yang belum dikerjakan (Workstream B–D)
+
+Perubahan ini menutup seluruh temuan **confirmed** (Workstream A), dua item needs-validation, dan B-3. Item berikut tetap terbuka:
 
 - **B-2** porting bounded reader ke parser yang tersisa (LoRA, ONNX, MLX, vocab, `.rasm`, `elems *= dims[d]` di GGUF, parser kedua `rudy model info`). RMDL mmap/stream sudah ditutup pada §4.
-- **B-3** urutan pipeline `rudy serve` (auth sebelum baca body), rate limit untuk semua request, tolak `--api-key ""`.
+- **B-3 sisa**: opsi `--bind` eksplisit dan worker/antrian agar satu koneksi tidak memonopoli handler.
 - **B-4** temp file aman (`mkstemp`/`O_EXCL`), **B-5** web framework fail-closed (CSRF/JWT/CORS/`ip_filter`), **B-6** DLL search order, **B-7** init/import.
 - **C-2/C-3**, serta libFuzzer target dan corpus nightly.
