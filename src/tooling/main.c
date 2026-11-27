@@ -7,6 +7,7 @@
 #undef TokenType
 #endif
 #include "rudy/common.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/tooling/cli.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/tooling/format.h"
@@ -477,8 +478,15 @@ static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath
     free(src);
     if (func == NULL) return 1;
 
-    const char* tempRdyc = "_bundle_temp.rdyc";
+    /* B-4: reserve the payload name exclusively. The old fixed
+     * "_bundle_temp.rdyc" could be a pre-planted link in the working directory. */
+    char tempRdyc[512];
+    if (!rudyReserveTempPath(".", "_bundle_temp", ".rdyc", tempRdyc, sizeof(tempRdyc))) {
+        fprintf(stderr, "Failed to create a temp file for the bundle payload.\n");
+        return 1;
+    }
     if (!serializeChunk(&func->chunk, tempRdyc)) {
+        remove(tempRdyc);
         fprintf(stderr, "Failed to serialize bytecode.\n");
         return 1;
     }

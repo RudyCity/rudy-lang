@@ -270,6 +270,7 @@ static const TestCase testCases[] = {
     {"testSecurityP0SafeArith", testSecurityP0SafeArith},
     {"testSecurityP0ServingPrompt", testSecurityP0ServingPrompt},
     {"testSecurityP0DynamicLoading", testSecurityP0DynamicLoading},
+    {"testSecurityP0TempFiles", testSecurityP0TempFiles},
     {"testVersionSync", testVersionSync},
 };
 

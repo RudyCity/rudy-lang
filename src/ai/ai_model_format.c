@@ -14,6 +14,7 @@
 #include "rudy/ai/autograd.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/safe_arith.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/ai/nn.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/ai/onnx_import.h"
@@ -1648,7 +1649,7 @@ Value torchExportModelNative(int argCount, Value* args) {
     // 1. Check if ONNX format (.onnx)
     if (hasModelExt(filepath, ".onnx")) {
         char tmpRmdl[512];
-        snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_exp_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+        if (!rudyReserveTempPathBeside(filepath, "tmp_exp", ".rmdl", tmpRmdl, sizeof(tmpRmdl))) return BOOL_VAL(false);
         if (!rmdlExportModelEx(model, tmpRmdl, meta, flags)) {
             remove(tmpRmdl);
             return BOOL_VAL(false);
@@ -1660,7 +1661,7 @@ Value torchExportModelNative(int argCount, Value* args) {
     // 2. Check if SafeTensors format (.safetensors)
     else if (hasModelExt(filepath, ".safetensors")) {
         char tmpRmdl[512];
-        snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_exp_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+        if (!rudyReserveTempPathBeside(filepath, "tmp_exp", ".rmdl", tmpRmdl, sizeof(tmpRmdl))) return BOOL_VAL(false);
         if (!rmdlExportModelEx(model, tmpRmdl, meta, flags)) {
             remove(tmpRmdl);
             return BOOL_VAL(false);
@@ -1678,7 +1679,7 @@ Value torchExportModelNative(int argCount, Value* args) {
         bool ok = exportDictToGguf(model, filepath, precStr ? precStr : "q8_0", meta, &st);
         if (!ok) {
             char tmpRmdl[512];
-            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_exp_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            if (!rudyReserveTempPathBeside(filepath, "tmp_exp", ".rmdl", tmpRmdl, sizeof(tmpRmdl))) return BOOL_VAL(false);
             if (rmdlExportModelEx(model, tmpRmdl, meta, flags)) {
                 ok = convertRmdlToGgufEx(tmpRmdl, filepath, precStr ? precStr : "q8_0", loraPath, loraScale, &st);
                 remove(tmpRmdl);
@@ -1691,7 +1692,7 @@ Value torchExportModelNative(int argCount, Value* args) {
         size_t fLen = strlen(filepath);
         if ((fLen > 0 && (filepath[fLen - 1] == '/' || filepath[fLen - 1] == '\\')) || hasModelExt(filepath, ".mlx")) {
             char tmpRmdl[512];
-            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s/tmp_exp_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            if (!rudyReserveTempPathBeside(filepath, "tmp_exp", ".rmdl", tmpRmdl, sizeof(tmpRmdl))) return BOOL_VAL(false);
             if (!rmdlExportModelEx(model, tmpRmdl, meta, flags)) {
                 remove(tmpRmdl);
                 return BOOL_VAL(false);
@@ -1909,7 +1910,7 @@ Value torchLoadModelNative(int argCount, Value* args) {
         if (fCfg) {
             fclose(fCfg);
             char tmpRmdl[512];
-            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_st_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            if (!rudyReserveTempPathBeside(filepath, "tmp_st", ".rmdl", tmpRmdl, sizeof(tmpRmdl))) tmpRmdl[0] = '\0';
             MlxConvertStats st;
             memset(&st, 0, sizeof(st));
             if (convertMlxToRmdl(filepath, tmpRmdl, "q4_k_m", 0, &st)) {
@@ -1970,7 +1971,7 @@ Value torchLoadModelNative(int argCount, Value* args) {
         } else {
             // Fallback for non-standard / custom synthetic GGUF architectures (e.g. 'transformer')
             char tmpRmdl[512];
-            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_gguf_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            if (!rudyReserveTempPathBeside(filepath, "tmp_gguf", ".rmdl", tmpRmdl, sizeof(tmpRmdl))) tmpRmdl[0] = '\0';
             GgufConvertStats st;
             memset(&st, 0, sizeof(st));
             if (convertGgufToRmdl(filepath, tmpRmdl, "q4_k_m", 0, &st)) {
@@ -1991,7 +1992,7 @@ Value torchLoadModelNative(int argCount, Value* args) {
         if (fTest) {
             fclose(fTest);
             char tmpRmdl[512];
-            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s/tmp_mlx_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            if (!rudyReserveTempPathBeside(filepath, "tmp_mlx", ".rmdl", tmpRmdl, sizeof(tmpRmdl))) tmpRmdl[0] = '\0';
             MlxConvertStats st;
             memset(&st, 0, sizeof(st));
             if (convertMlxToRmdl(filepath, tmpRmdl, "q4_k_m", 0, &st)) {

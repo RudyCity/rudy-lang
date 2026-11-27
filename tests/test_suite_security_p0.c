@@ -27,6 +27,7 @@
 #endif
 
 #include "rudy/core/dynlib.h"
+#include "rudy/core/tempfile.h"
 
 void testSecurityP0SafeArith(void) {
     size_t sz = 0;
@@ -185,4 +186,40 @@ void testSecurityP0DynamicLoading(void) {
 #endif
 
     printf("  [PASS] native module loading ignores the working directory\n");
+}
+
+/* B-4: temp files are reserved with O_EXCL instead of a predictable name that
+ * fopen("wb") would happily follow through a pre-planted link. */
+void testSecurityP0TempFiles(void) {
+    char first[1024];
+    assert(rudyReserveTempPath(".", "rudy_secprobe", ".tmp", first, sizeof(first)));
+    assert(first[0] != '\0' && strstr(first, "rudy_secprobe") != NULL);
+
+    FILE* f = fopen(first, "wb");
+    assert(f != NULL && "the reserved file must be a regular file we can write");
+    fwrite("payload", 1, 7, f);
+    fclose(f);
+
+    FILE* check = fopen(first, "rb");
+    assert(check != NULL);
+    char buf[16] = {0};
+    assert(fread(buf, 1, 7, check) == 7);
+    fclose(check);
+    assert(memcmp(buf, "payload", 7) == 0);
+
+    /* A second reservation never reuses the first name. */
+    char second[1024];
+    assert(rudyReserveTempPath(".", "rudy_secprobe", ".tmp", second, sizeof(second)));
+    assert(strcmp(first, second) != 0 && "reserved names must be unique");
+
+    remove(first);
+    remove(second);
+
+    /* The beside-target form keeps the temp next to the file it is producing. */
+    char beside[1024];
+    assert(rudyReserveTempPathBeside("out.gguf", "tmp_exp", ".rmdl", beside, sizeof(beside)));
+    assert(strstr(beside, "out.gguf.tmp_exp") != NULL);
+    remove(beside);
+
+    printf("  [PASS] temp files are created exclusively with unique names\n");
 }

@@ -412,6 +412,7 @@ jobs:
           ./build-asan/rudy_test testSecurityP0SafeArith
           ./build-asan/rudy_test testSecurityP0ServingPrompt
           ./build-asan/rudy_test testSecurityP0DynamicLoading
+          ./build-asan/rudy_test testSecurityP0TempFiles
 
       - name: Run security P0 container fixtures under ASan
         env:

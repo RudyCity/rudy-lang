@@ -239,6 +239,7 @@ void testNativeLFM3OfficialTraceSuite(void);
 void testSecurityP0SafeArith(void);
 void testSecurityP0ServingPrompt(void);
 void testSecurityP0DynamicLoading(void);
+void testSecurityP0TempFiles(void);
 
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);

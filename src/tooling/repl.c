@@ -1,4 +1,5 @@
 #include "rudy/tooling/repl.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/core/diagnostic.h"
 #include "rudy/polyglot/js_engine.h"
@@ -185,12 +186,21 @@ bool checkAndRunEmbeddedPayload(const char* exePath) {
     fclose(file);
 
     char tempPath[512];
-    snprintf(tempPath, sizeof(tempPath), "_app_payload.tmp");
-    FILE* tempFile = fopen(tempPath, "wb");
-    if (tempFile != NULL) {
-        fwrite(buffer, 1, (size_t)payloadSize, tempFile);
-        fclose(tempFile);
+    /* B-4: reserve a fresh name with O_EXCL instead of the predictable
+     * "_app_payload.tmp", which a writable working directory could pre-plant as
+     * a symlink for us to write through. */
+    if (!rudyReserveTempPath(".", "_app_payload", ".tmp", tempPath, sizeof(tempPath))) {
+        free(buffer);
+        return false;
     }
+    FILE* tempFile = fopen(tempPath, "wb");
+    if (tempFile == NULL) {
+        remove(tempPath);
+        free(buffer);
+        return false;
+    }
+    fwrite(buffer, 1, (size_t)payloadSize, tempFile);
+    fclose(tempFile);
     free(buffer);
 
     ObjFunction* func = newFunction();

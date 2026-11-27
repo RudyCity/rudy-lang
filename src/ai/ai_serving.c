@@ -7,6 +7,7 @@
 #endif
 
 #include "rudy/ai/ai_serving.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/llama_engine.h"
@@ -2158,8 +2159,15 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
     }
 
     if (isMlxDir || (mExt && _stricmp(mExt, ".safetensors") == 0)) {
-        snprintf(s_ephemeralRmdl, sizeof(s_ephemeralRmdl), "%s.serve_tmp_%u_%u.rmdl", modelPath, (unsigned)clock(), (unsigned)rand());
-        snprintf(s_ephemeralGguf, sizeof(s_ephemeralGguf), "%s.serve_tmp_%u_%u.gguf", modelPath, (unsigned)clock(), (unsigned)rand());
+        /* B-4: reserve the ephemeral bridge names exclusively (a predictable
+         * "<model>.serve_tmp_<clock>_<rand>" could be pre-planted). */
+        if (!rudyReserveTempPathBeside(modelPath, "serve_tmp", ".rmdl", s_ephemeralRmdl, sizeof(s_ephemeralRmdl)) ||
+            !rudyReserveTempPathBeside(modelPath, "serve_tmp", ".gguf", s_ephemeralGguf, sizeof(s_ephemeralGguf))) {
+            fprintf(stderr, "[ERROR] Cannot create ephemeral bridge files next to '%s'.\n", modelPath);
+            s_ephemeralRmdl[0] = '\0';
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
         printf("[*] Detected %s model input.\n", isMlxDir ? "Apple MLX directory" : "SafeTensors (.safetensors)");
         printf("[*] Synthesizing ephemeral RMDL bridge: %s\n", s_ephemeralRmdl);
         if (!convertMlxToRmdl(modelPath, s_ephemeralRmdl, "q4_k_m", 0, NULL)) {
@@ -2179,8 +2187,15 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         }
         modelToLoad = s_ephemeralGguf;
     } else if (mExt && (_stricmp(mExt, ".onnx") == 0)) {
-        snprintf(s_ephemeralRmdl, sizeof(s_ephemeralRmdl), "%s.serve_tmp_%u_%u.rmdl", modelPath, (unsigned)clock(), (unsigned)rand());
-        snprintf(s_ephemeralGguf, sizeof(s_ephemeralGguf), "%s.serve_tmp_%u_%u.gguf", modelPath, (unsigned)clock(), (unsigned)rand());
+        /* B-4: reserve the ephemeral bridge names exclusively (a predictable
+         * "<model>.serve_tmp_<clock>_<rand>" could be pre-planted). */
+        if (!rudyReserveTempPathBeside(modelPath, "serve_tmp", ".rmdl", s_ephemeralRmdl, sizeof(s_ephemeralRmdl)) ||
+            !rudyReserveTempPathBeside(modelPath, "serve_tmp", ".gguf", s_ephemeralGguf, sizeof(s_ephemeralGguf))) {
+            fprintf(stderr, "[ERROR] Cannot create ephemeral bridge files next to '%s'.\n", modelPath);
+            s_ephemeralRmdl[0] = '\0';
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
         printf("[*] Detected ONNX Protobuf graph model (.onnx).\n");
         printf("[*] Synthesizing ephemeral RMDL bridge: %s\n", s_ephemeralRmdl);
         char err[256];
@@ -2212,7 +2227,11 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         }
         modelToLoad = s_ephemeralGguf;
     } else if (mExt && (_stricmp(mExt, ".rmdl") == 0)) {
-        snprintf(s_ephemeralGguf, sizeof(s_ephemeralGguf), "%s.serve_tmp_%u_%u.gguf", modelPath, (unsigned)clock(), (unsigned)rand());
+        if (!rudyReserveTempPathBeside(modelPath, "serve_tmp", ".gguf", s_ephemeralGguf, sizeof(s_ephemeralGguf))) {
+            fprintf(stderr, "[ERROR] Cannot create an ephemeral bridge file next to '%s'.\n", modelPath);
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
         printf("[*] Detected native Rudy binary model (.rmdl).\n");
         printf("[*] Synthesizing ephemeral GGUF bridge: %s\n", s_ephemeralGguf);
         RmdlToGgufStats st;

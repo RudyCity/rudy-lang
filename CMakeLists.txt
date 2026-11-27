@@ -148,6 +148,7 @@ set(RUDY_CORE_SOURCES
     src/core/chunk.c
     src/core/dynlib.c
     src/core/memory.c
+    src/core/tempfile.c
     src/core/value.c
     src/core/table.c
     src/core/object.c

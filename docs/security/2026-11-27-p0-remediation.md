@@ -146,11 +146,37 @@ rudy_test testSecurityP0DynamicLoading
 
 Suite tersebut menyalin DLL sah ke `rudy_cwd_probe.dll` di direktori kerja lalu memuatnya dengan nama polos: hasilnya **NULL**. Dengan `LoadLibraryA()` lama (urutan pencarian menyertakan CWD), file itu akan termuat. Regresi lain tetap hijau: `examples/01_hello.rdy`, `rudy model info test_react_model.rmdl`, driver 40 check, dan seluruh suite P0.
 
-## 7. Yang belum dikerjakan (Workstream B–D)
+## 7. Tranche B-4 — temp file aman
+
+**Masalah:** path sementara dibentuk dengan `snprintf("%s.tmp_%u_%u", path, clock(), rand())` lalu dibuka `fopen("wb")`. Nama dapat diprediksi dan `fopen` mengikuti symlink, sehingga direktori kerja yang bisa ditulis dapat mengalihkan penulisan; `repl.c` dan `main.c` bahkan memakai nama tetap (`_app_payload.tmp`, `_bundle_temp.rdyc`).
+
+**Perubahan:**
+
+| Berkas | Perubahan |
+|---|---|
+| `include/rudy/core/tempfile.h`, `src/core/tempfile.c` (baru) | `rudyReserveTempPath()` membuat nama unik dengan `O_CREAT｜O_EXCL` (plus `O_NOFOLLOW` dan mode 0600 di POSIX), mencoba ulang 64 nama; `rudyReserveTempPathBeside()` menurunkan direktori/prefix dari path target (file atau direktori). |
+| `src/tooling/repl.c` | `_app_payload.tmp` tetap → reservasi eksklusif; gagal → payload tidak dijalankan. |
+| `src/tooling/main.c` | `_bundle_temp.rdyc` tetap → reservasi eksklusif + cleanup saat gagal. |
+| `src/ai/ai_model_format.c` | 7 situs `tmp_exp`/`tmp_st`/`tmp_gguf`/`tmp_mlx` memakai reservasi di samping target; gagal → ekspor ditolak (atau jalur konversi dilewati). |
+| `src/ai/ai_serving.c` | bridge ephemeral `serve_tmp` (RMDL/GGUF) direservasi eksklusif; gagal → server berhenti dengan pesan jelas. |
+
+**Bukti:**
+
+```
+rudy_test testSecurityP0TempFiles
+  [PASS] temp files are created exclusively with unique names
+torch.export_model(test_react_model.rmdl, 'exp_test.safetensors') -> True
+torch.export_model(test_react_model.rmdl, 'exp_test.gguf')        -> True
+```
+
+Suite memverifikasi file benar-benar terbentuk, dapat ditulis/dibaca, dua reservasi tidak pernah memakai nama yang sama, dan bentuk "beside target" mempertahankan prefix target. Tidak ada file `.tmp_*` tersisa setelah ekspor; driver 40 check dan seluruh suite P0 tetap hijau.
+
+## 8. Yang belum dikerjakan (Workstream B–D)
 
 Perubahan ini menutup seluruh temuan **confirmed** (Workstream A), dua item needs-validation, dan B-3. Item berikut tetap terbuka:
 
 - **B-2** porting bounded reader ke parser yang tersisa (LoRA, ONNX, MLX, vocab, `.rasm`, `elems *= dims[d]` di GGUF, parser kedua `rudy model info`). RMDL mmap/stream sudah ditutup pada §4.
 - **B-3 sisa**: opsi `--bind` eksplisit dan worker/antrian agar satu koneksi tidak memonopoli handler.
-- **B-4** temp file aman (`mkstemp`/`O_EXCL`), **B-5** web framework fail-closed (CSRF/JWT/CORS/`ip_filter`), **B-7** init/import.
+- **B-4 sisa**: beberapa situs temp lain di `ai_mlx_converter.c`, `ai_model_cli.c` dan `ai_retrain_distill.c` masih memakai pola nama lama (tidak termasuk empat situs yang disebut rencana).
+- **B-5** web framework fail-closed (CSRF/JWT/CORS/`ip_filter`), **B-7** init/import.
 - **C-2/C-3**, serta libFuzzer target dan corpus nightly.
