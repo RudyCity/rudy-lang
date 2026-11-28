@@ -98,7 +98,13 @@ model assets:
 | F64 SDPA reference kernels (CPU oracle + batched/CUDA-shared reference) | `src/ai/native/mmbert_sdpa_reference.c`, `src/ai/native/mmbert_sdpa_batch.c` | **Yes** — compiled into `rudy` and `rudy_test` |
 | CPU reference tests | `tools/ai/rml10_sdpa_reference/`, `tools/ai/rml11_sdpa_batch/` | `-DRUDY_BUILD_MMBERT_TOOLS=ON` (registers CTest cases) |
 | CUDA SDPA reference | `src/cuda/rudy_mmbert_sdpa.cu`, `tools/ai/rml11_cuda_sdpa/` | `-DRUDY_BUILD_MMBERT_TOOLS=ON -DRUDY_BUILD_MMBERT_CUDA=ON`; the kernel is also compiled into `rudy_cuda.dll` by `build_cuda.bat` |
-| Rust-backed text pipeline (tokenizer + encoder + heads) | `src/ai/native/mmbert_pipeline.c`, `tools/ai/rml12_native_pipeline/` | `-DRUDY_BUILD_MMBERT_PIPELINE=ON` with `-DTOKEN_BIN=`, `-DMODEL_BIN=`, `-DTOKENIZER_JSON=`, `-DMODEL_SAFETENSORS=` |
+| Rust-backed text pipeline (tokenizer + encoder + heads) | `src/ai/native/mmbert_pipeline.c`, `tools/ai/rml12_native_pipeline/` | `-DRUDY_BUILD_MMBERT_PIPELINE=ON` with `-DTOKEN_BIN=`, `-DMODEL_BIN=`, `-DTOKENIZER_JSON=`, `-DMODEL_SAFETENSORS=` (this option also configures `tools/ai/rml10_tokenizer_ffi/` and `tools/ai/rml12_native_text_infer/`) |
+| Experimental FP32 SDPA shared library | `src/cuda/rudy_mmbert_sdpa_f32.cu`, `tools/ai/rml15_cuda_sdpa/` | `-DRUDY_BUILD_MMBERT_TOOLS=ON -DRUDY_BUILD_MMBERT_CUDA=ON` |
+| LoRA gradient audit | `tools/ai/rml12_lora_gradient_audit/` | Cargo project (not part of CMake): `cargo test --manifest-path tools/ai/rml12_lora_gradient_audit/Cargo.toml` |
+
+The CUDA projects need a generator with a CUDA toolset (Visual Studio's "CUDA
+toolset" component, or Ninja + `nvcc`); without one, build the DLL with
+`build_cuda.bat`, which is the path the shipped `rudy_cuda.dll` uses.
 
 ```bash
 # CPU reference oracles (no CUDA, no Rust, no model files needed):

@@ -611,7 +611,21 @@ if(RUDY_BUILD_MMBERT_TOOLS)
         endforeach()
     endif()
     if(RUDY_BUILD_MMBERT_CUDA)
-        add_subdirectory("tools/ai/rml11_cuda_sdpa" "${CMAKE_BINARY_DIR}/mmbert/rml11_cuda_sdpa")
+        # check_language() probes without aborting the configure when the
+        # generator has no CUDA toolset (e.g. VS without the CUDA component).
+        include(CheckLanguage)
+        check_language(CUDA)
+        if(CMAKE_CUDA_COMPILER)
+            add_subdirectory("tools/ai/rml11_cuda_sdpa" "${CMAKE_BINARY_DIR}/mmbert/rml11_cuda_sdpa")
+            # Experimental FP32 SDPA shared library (same toolkit requirement).
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/ai/rml15_cuda_sdpa/CMakeLists.txt")
+                add_subdirectory("tools/ai/rml15_cuda_sdpa" "${CMAKE_BINARY_DIR}/mmbert/rml15_cuda_sdpa")
+            endif()
+        else()
+            message(WARNING "RUDY_BUILD_MMBERT_CUDA=ON but this generator has no CUDA compiler/toolset; "
+                            "skipping the CUDA reference projects. Build the kernels with build_cuda.bat, "
+                            "or configure with -G Ninja and nvcc on PATH.")
+        endif()
     else()
         message(STATUS "mmBERT CUDA reference project not requested (set -DRUDY_BUILD_MMBERT_CUDA=ON); "
                        "the kernels are still shipped in src/cuda/rudy_mmbert_sdpa.cu and build_cuda.bat compiles them into rudy_cuda.dll")
@@ -621,7 +635,16 @@ if(RUDY_BUILD_MMBERT_PIPELINE)
     if(NOT RUDY_BUILD_MMBERT_TOOLS)
         message(WARNING "RUDY_BUILD_MMBERT_PIPELINE=ON also needs RUDY_BUILD_MMBERT_TOOLS=ON; enabling the CPU tools")
     endif()
-    add_subdirectory("tools/ai/rml12_native_pipeline" "${CMAKE_BINARY_DIR}/mmbert/rml12_native_pipeline")
+    # Tokenizer ABI probe and the end-to-end text-inference driver both need the
+    # pinned Rust cdylibs and model assets passed as cache variables; the
+    # sub-projects fail closed with a clear message when they are missing.
+    foreach(mmbert_asset_tool rml10_tokenizer_ffi rml12_native_text_infer rml12_native_pipeline)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/ai/${mmbert_asset_tool}/CMakeLists.txt")
+            add_subdirectory("tools/ai/${mmbert_asset_tool}" "${CMAKE_BINARY_DIR}/mmbert/${mmbert_asset_tool}")
+        else()
+            message(WARNING "mmBERT tool project '${mmbert_asset_tool}' is missing; skipping")
+        endif()
+    endforeach()
 endif()
 
 # Single Source of Truth: keep README.md and CHANGELOG.md in sync
