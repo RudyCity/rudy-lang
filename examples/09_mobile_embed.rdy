@@ -15,19 +15,26 @@ print("Screen Resolution  :", screen["width"], "x", screen["height"])
 # Native mobile toast
 mobile.show_toast("RudyLang Pure C Mobile Engine Loaded")
 
-# Native camera tensor capture
-camera_frame = mobile.camera_capture(128, 128)
-print("Camera Frame Tensor:", camera_frame.shape())
+# Native camera tensor capture. Hosts without a camera backend (CI, desktop
+# Linux, plain Windows) fail closed: the example must degrade, not abort.
+try:
+    camera_frame = mobile.camera_capture(128, 128)
+    print("Camera Frame Tensor:", camera_frame.shape())
+except Exception as e:
+    print("Camera Frame Tensor: unavailable (", e, ")")
 
 print("=== Rudy WebGPU Compute Shader Pipeline Demo ===")
 print("WebGPU Available:", webgpu.is_available())
 adapter = webgpu.request_adapter()
 print("Adapter Device  :", adapter["name"])
 
-buf = webgpu.create_buffer(4096, "STORAGE | COPY_SRC")
-print("Allocated GPU Buffer:", buf["type"], "size:", buf["size"], "bytes")
+try:
+    buf = webgpu.create_buffer(4096, "STORAGE | COPY_SRC")
+    print("Allocated GPU Buffer:", buf["type"], "size:", buf["size"], "bytes")
 
-shader = webgpu.create_shader_module("compute_shader_main")
-dispatched = webgpu.dispatch_compute(shader, 2, 1, 1)
-print("Compute Shader Dispatch:", dispatched)
+    shader = webgpu.create_shader_module("compute_shader_main")
+    dispatched = webgpu.dispatch_compute(shader, 2, 1, 1)
+    print("Compute Shader Dispatch:", dispatched)
+except Exception as e:
+    print("WebGPU compute pipeline: unavailable (", e, ")")
 print("Universal Mobile & WebGPU: OK!")

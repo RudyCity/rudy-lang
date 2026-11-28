@@ -418,7 +418,12 @@ static Value redisClientConstructor(int argc, Value* args) {
     dictSetByCString(client, "_type", OBJ_VAL(copyString("RedisConn", 9)));
     dictSet(client, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
     dictSetByCString(client, "simulated", BOOL_VAL(wire == NULL));
-    dictSetByCString(client, "engine", OBJ_VAL(copyString(wire ? "Redis (wire)" : "Redis 7.2.4 (simulated)", 28)));
+    {
+        /* The two literals have different lengths; a fixed count read past the
+         * shorter one (ASan global-buffer-overflow in hashString). */
+        const char* engineName = wire ? "Redis (wire)" : "Redis 7.2.4 (simulated)";
+        dictSetByCString(client, "engine", OBJ_VAL(copyString(engineName, (int)strlen(engineName))));
+    }
     dictSetByCString(client, "host", OBJ_VAL(copyString(hostBuf, (int)strlen(hostBuf))));
     dictSet(client, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
     if (wire) {
@@ -521,15 +526,42 @@ static Value mongoGetDatabaseNative(int argc, Value* args) {
     return pop();
 }
 
+static void mongoParseUri(const char* uri, char* host, size_t hostLen, int* port,
+                          char* dbName, size_t dbLen);
+static Value mongoMakeDatabase(DbWire* wire, const char* dbName, bool simulated);
+static Value mongoMakeCollection(DbWire* wire, const char* dbName, const char* collName, bool simulated);
+
 static Value mongoClientConstructor(int argc, Value* args) {
     const char* uri = (argc > 0 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "mongodb://localhost:27017";
+
+    char host[128], defaultDb[64];
+    int port = 27017;
+    mongoParseUri(uri, host, sizeof(host), &port, defaultDb, sizeof(defaultDb));
+
+    int timeoutMs = (argc >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 800;
+    char wireErr[256] = {0};
+    DbWire* wire = dbWireOpen(host, port, timeoutMs, wireErr, sizeof(wireErr));
 
     ObjDict* client = newDict();
     push(OBJ_VAL(client));
 
+    dictSetByCString(client, "_type", OBJ_VAL(copyString("MongoConn", 9)));
+    dictSet(client, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
+    dictSetByCString(client, "simulated", BOOL_VAL(wire == NULL));
     dictSetByCString(client, "uri", OBJ_VAL(copyString(uri, (int)strlen(uri))));
-    dictSetByCString(client, "simulated", BOOL_VAL(true)); /* in-memory BSON store, no wire client */
-    dictSetByCString(client, "version", OBJ_VAL(copyString("MongoDB 7.0 (Rudy Native BSON Client)", 37)));
+    dictSetByCString(client, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSet(client, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    dictSetByCString(client, "database", OBJ_VAL(copyString(defaultDb, (int)strlen(defaultDb))));
+    if (wire) {
+        trackVmResource(wire, closeDbWireResource);
+        dictSetByCString(client, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+        dictSetByCString(client, "version", OBJ_VAL(copyString("MongoDB (wire)", 14)));
+    } else {
+        dictSetByCString(client, "version", OBJ_VAL(copyString("MongoDB 7.0 (simulated)", 23)));
+        if (wireErr[0]) {
+            dictSetByCString(client, "connect_error", OBJ_VAL(copyString(wireErr, (int)strlen(wireErr))));
+        }
+    }
     dictSetByCString(client, "get_database", OBJ_VAL(newNative(mongoGetDatabaseNative, "get_database", 1)));
 
     return pop();
@@ -613,8 +645,8 @@ void initDatabaseModules(void) {
     const char* mongoNames[] = { "mongo", "mongodb" };
     for (int i = 0; i < 2; i++) {
         ObjModule* mMod = getOrCreateModule(mongoNames[i]);
-        defineNativeInTable(&mMod->globals, "MongoClient", mongoClientConstructor, 0);
-        defineNativeInTable(&mMod->globals, "connect", mongoClientConstructor, 0);
+        defineNativeInTable(&mMod->globals, "MongoClient", mongoClientConstructor, -1);
+        defineNativeInTable(&mMod->globals, "connect", mongoClientConstructor, -1);
     }
 
     // 5. Cassandra Module
@@ -976,6 +1008,275 @@ bool mysqlConnDispatch(Value receiver, const char* methodName, int argCount, Val
             }
         }
         *outResult = pop();
+        return true;
+    }
+    return false;
+}
+
+// =============================================================================
+// MongoDB wire-backed handles (OP_MSG)
+// =============================================================================
+static void mongoParseUri(const char* uri, char* host, size_t hostLen, int* port, char* dbName, size_t dbLen) {
+    snprintf(host, hostLen, "127.0.0.1");
+    *port = 27017;
+    snprintf(dbName, dbLen, "test");
+    if (!uri) return;
+    const char* p = uri;
+    if (strncmp(p, "mongodb://", 10) == 0) p += 10;
+    const char* at = strchr(p, '@');
+    if (at) p = at + 1;
+    const char* endHost = p;
+    while (*endHost && *endHost != ':' && *endHost != '/' && *endHost != '?') endHost++;
+    size_t hl = (size_t)(endHost - p);
+    if (hl > 0) {
+        if (hl >= hostLen) hl = hostLen - 1;
+        memcpy(host, p, hl); host[hl] = '\0';
+    }
+    if (*endHost == ':') {
+        int v = atoi(endHost + 1);
+        if (v > 0 && v < 65536) *port = v;
+    }
+    const char* slash = strchr(p, '/');
+    if (slash && slash[1]) {
+        size_t n = strcspn(slash + 1, "?");
+        if (n >= dbLen) n = dbLen - 1;
+        memcpy(dbName, slash + 1, n); dbName[n] = '\0';
+    }
+}
+
+static Value mongoMakeCollection(DbWire* wire, const char* dbName, const char* collName, bool simulated);
+static Value mongoMakeDatabase(DbWire* wire, const char* dbName, bool simulated);
+
+static Value mongoMakeCollection(DbWire* wire, const char* dbName, const char* collName, bool simulated) {
+    ObjDict* col = newDict();
+    push(OBJ_VAL(col));
+    dictSetByCString(col, "_type", OBJ_VAL(copyString("MongoCollection", 15)));
+    dictSetByCString(col, "database", OBJ_VAL(copyString(dbName, (int)strlen(dbName))));
+    dictSetByCString(col, "collection", OBJ_VAL(copyString(collName, (int)strlen(collName))));
+    dictSetByCString(col, "simulated", BOOL_VAL(simulated));
+    if (wire) dictSetByCString(col, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+    return pop();
+}
+
+static Value mongoMakeDatabase(DbWire* wire, const char* dbName, bool simulated) {
+    ObjDict* db = newDict();
+    push(OBJ_VAL(db));
+    dictSetByCString(db, "_type", OBJ_VAL(copyString("MongoDb", 7)));
+    dictSetByCString(db, "database", OBJ_VAL(copyString(dbName, (int)strlen(dbName))));
+    dictSetByCString(db, "simulated", BOOL_VAL(simulated));
+    if (wire) dictSetByCString(db, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+    return pop();
+}
+
+/* Locate the connection from any handle dict. */
+static DbWire* mongoWireOf(ObjDict* d) { return dbWireFromDict(d); }
+
+static bool mongoRun(DbWire* w, ObjDict* handle, const char* command, Value extra, Value* reply) {
+    char err[512] = {0};
+    const char* dbName = "test";
+    const char* collName = "collection";
+    Value v;
+    if (dictGetByCString(handle, "database", &v) && IS_STRING(v)) dbName = objStringChars(AS_STRING(v));
+    if (dictGetByCString(handle, "collection", &v) && IS_STRING(v)) collName = objStringChars(AS_STRING(v));
+    Value filter = NONE_VAL;
+    if (!IS_NONE(extra) && IS_DICT(extra)) {
+        Value f;
+        if (dictGetByCString(AS_DICT(extra), "filter", &f)) filter = f;
+    }
+    bool ok = mongoWireCommand(w, dbName, command, collName, filter, extra, reply, err, sizeof(err));
+    if (!ok) runtimeError("%s", err[0] ? err : "mongo: command failed");
+    return ok;
+}
+
+bool mongoConnDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjDict* d = AS_DICT(receiver);
+    DbWire* w = mongoWireOf(d);
+    if (!w) {
+        if (strcmp(methodName, "get_database") == 0) { *outResult = mongoGetDatabaseNative(argCount, args); return true; }
+        if (strcmp(methodName, "close") == 0) {
+            dictSetByCString(d, "is_connected", BOOL_VAL(false));
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+        return false;
+    }
+    if (strcmp(methodName, "close") == 0) {
+        untrackVmResource(w);
+        dbWireFree(w);
+        dictSetByCString(d, "_sock", INT_VAL(0));
+        dictSetByCString(d, "is_connected", BOOL_VAL(false));
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+    if (strcmp(methodName, "ping") == 0) {
+        ObjDict* cmd = newDict();
+        push(OBJ_VAL(cmd));
+        dictSet(cmd, OBJ_VAL(copyString("ping", 4)), INT_VAL(1));
+        char err[512] = {0};
+        Value reply = NONE_VAL;
+        bool ok = mongoWireSend(w, "admin", OBJ_VAL(cmd), &reply, err, sizeof(err));
+        pop();
+        if (!ok) { runtimeError("%s", err[0] ? err : "mongo: ping failed"); return true; }
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+    if (strcmp(methodName, "get_database") == 0) {
+        const char* name = (argCount >= 1 && IS_STRING(args[0])) ? objStringChars(AS_STRING(args[0])) : "test";
+        *outResult = mongoMakeDatabase(w, name, false);
+        return true;
+    }
+    return false;
+}
+
+bool mongoDbDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjDict* d = AS_DICT(receiver);
+    DbWire* w = mongoWireOf(d);
+    Value nameVal;
+    const char* dbName = (dictGetByCString(d, "database", &nameVal) && IS_STRING(nameVal))
+                         ? objStringChars(AS_STRING(nameVal)) : "test";
+    if (!w) {
+        if (strcmp(methodName, "get_collection") == 0) { *outResult = mongoGetCollectionNative(argCount, args); return true; }
+        return false;
+    }
+    if (strcmp(methodName, "get_collection") == 0) {
+        const char* coll = (argCount >= 1 && IS_STRING(args[0])) ? objStringChars(AS_STRING(args[0])) : "collection";
+        *outResult = mongoMakeCollection(w, dbName, coll, false);
+        return true;
+    }
+    if (strcmp(methodName, "list_collections") == 0) {
+        ObjDict* cmd = newDict();
+        push(OBJ_VAL(cmd));
+        dictSet(cmd, OBJ_VAL(copyString("listCollections", 15)), INT_VAL(1));
+        char err[512] = {0};
+        Value reply = NONE_VAL;
+        bool ok = mongoWireSend(w, dbName, OBJ_VAL(cmd), &reply, err, sizeof(err));
+        pop();
+        if (!ok) { runtimeError("%s", err[0] ? err : "mongo: listCollections failed"); return true; }
+        ObjList* names = newList();
+        push(OBJ_VAL(names));
+        Value cursor;
+        if (IS_DICT(reply) && dictGetByCString(AS_DICT(reply), "cursor", &cursor) && IS_DICT(cursor)) {
+            Value batch;
+            if (dictGetByCString(AS_DICT(cursor), "firstBatch", &batch) && IS_LIST(batch)) {
+                ObjList* rows = AS_LIST(batch);
+                for (int i = 0; i < rows->items.count; i++) {
+                    Value row = rows->items.values[i];
+                    Value nm;
+                    if (IS_DICT(row) && dictGetByCString(AS_DICT(row), "name", &nm)) listAppend(names, nm);
+                }
+            }
+        }
+        *outResult = pop();
+        return true;
+    }
+    return false;
+}
+
+bool mongoCollectionDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjDict* d = AS_DICT(receiver);
+    DbWire* w = mongoWireOf(d);
+    if (!w) {
+        if (strcmp(methodName, "insert_one") == 0) { *outResult = mongoInsertOneNative(argCount, args); return true; }
+        if (strcmp(methodName, "find") == 0) { *outResult = mongoFindNative(argCount, args); return true; }
+        return false;
+    }
+    if (strcmp(methodName, "insert_one") == 0) {
+        if (argCount < 1 || !IS_DICT(args[0])) { runtimeError("insert_one(document) requires a dict."); return true; }
+        ObjList* docs = newList();
+        push(OBJ_VAL(docs));
+        listAppend(docs, args[0]);
+        ObjDict* extra = newDict();
+        push(OBJ_VAL(extra));
+        dictSet(extra, OBJ_VAL(copyString("documents", 9)), OBJ_VAL(docs));
+        Value reply = NONE_VAL;
+        bool ok = mongoRun(w, d, "insert", OBJ_VAL(extra), &reply);
+        pop(); pop();
+        *outResult = BOOL_VAL(ok);
+        return true;
+    }
+    if (strcmp(methodName, "find") == 0) {
+        Value filter = (argCount >= 1 && IS_DICT(args[0])) ? args[0] : NONE_VAL;
+        int limit = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
+        ObjDict* extra = newDict();
+        push(OBJ_VAL(extra));
+        if (!IS_NONE(filter)) dictSetByCString(extra, "filter", filter);
+        if (limit > 0) dictSetByCString(extra, "limit", INT_VAL(limit));
+        Value reply = NONE_VAL;
+        bool ok = mongoRun(w, d, "find", OBJ_VAL(extra), &reply);
+        pop();
+        if (!ok) return true;
+        ObjList* rows = newList();
+        push(OBJ_VAL(rows));
+        Value cursor;
+        if (IS_DICT(reply) && dictGetByCString(AS_DICT(reply), "cursor", &cursor) && IS_DICT(cursor)) {
+            Value batch;
+            if (dictGetByCString(AS_DICT(cursor), "firstBatch", &batch) && IS_LIST(batch)) {
+                ObjList* src = AS_LIST(batch);
+                for (int i = 0; i < src->items.count; i++) listAppend(rows, src->items.values[i]);
+            }
+        }
+        *outResult = pop();
+        return true;
+    }
+    if (strcmp(methodName, "count") == 0) {
+        Value filter = (argCount >= 1 && IS_DICT(args[0])) ? args[0] : NONE_VAL;
+        ObjDict* extra = newDict();
+        push(OBJ_VAL(extra));
+        if (!IS_NONE(filter)) dictSetByCString(extra, "query", filter);
+        Value reply = NONE_VAL;
+        bool ok = mongoRun(w, d, "count", OBJ_VAL(extra), &reply);
+        pop();
+        if (!ok) return true;
+        Value n = INT_VAL(0);
+        if (IS_DICT(reply)) dictGetByCString(AS_DICT(reply), "n", &n);
+        *outResult = n;
+        return true;
+    }
+    if (strcmp(methodName, "delete_many") == 0) {
+        Value filter = (argCount >= 1 && IS_DICT(args[0])) ? args[0] : NONE_VAL;
+        ObjDict* spec = newDict();
+        push(OBJ_VAL(spec));
+        if (!IS_NONE(filter)) dictSetByCString(spec, "q", filter);
+        dictSet(spec, OBJ_VAL(copyString("limit", 5)), INT_VAL(0));
+        ObjList* deletes = newList();
+        push(OBJ_VAL(deletes));
+        listAppend(deletes, OBJ_VAL(spec));
+        ObjDict* extra = newDict();
+        push(OBJ_VAL(extra));
+        dictSet(extra, OBJ_VAL(copyString("deletes", 7)), OBJ_VAL(deletes));
+        Value reply = NONE_VAL;
+        bool ok = mongoRun(w, d, "delete", OBJ_VAL(extra), &reply);
+        pop(); pop(); pop();
+        if (!ok) return true;
+        Value n = INT_VAL(0);
+        if (IS_DICT(reply)) dictGetByCString(AS_DICT(reply), "n", &n);
+        *outResult = n;
+        return true;
+    }
+    if (strcmp(methodName, "update_one") == 0) {
+        if (argCount < 2 || !IS_DICT(args[1])) { runtimeError("update_one(filter, {col: value}) requires a filter and a dict."); return true; }
+        Value filter = IS_DICT(args[0]) ? args[0] : NONE_VAL;
+        ObjDict* setDoc = newDict();
+        push(OBJ_VAL(setDoc));
+        dictSet(setDoc, OBJ_VAL(copyString("$set", 4)), args[1]);
+        ObjDict* spec = newDict();
+        push(OBJ_VAL(spec));
+        if (!IS_NONE(filter)) dictSetByCString(spec, "q", filter);
+        dictSet(spec, OBJ_VAL(copyString("u", 1)), OBJ_VAL(setDoc));
+        dictSet(spec, OBJ_VAL(copyString("multi", 5)), BOOL_VAL(false));
+        ObjList* updates = newList();
+        push(OBJ_VAL(updates));
+        listAppend(updates, OBJ_VAL(spec));
+        ObjDict* extra = newDict();
+        push(OBJ_VAL(extra));
+        dictSet(extra, OBJ_VAL(copyString("updates", 7)), OBJ_VAL(updates));
+        Value reply = NONE_VAL;
+        bool ok = mongoRun(w, d, "update", OBJ_VAL(extra), &reply);
+        pop(); pop(); pop(); pop();
+        if (!ok) return true;
+        Value n = INT_VAL(0);
+        if (IS_DICT(reply)) dictGetByCString(AS_DICT(reply), "n", &n);
+        *outResult = n;
         return true;
     }
     return false;

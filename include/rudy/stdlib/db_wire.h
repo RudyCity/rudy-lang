@@ -45,6 +45,16 @@ void mysqlParseUrl(const char* url, char* host, size_t hostLen, int* port,
                    char* user, size_t userLen, char* password, size_t passLen,
                    char* database, size_t dbLen);
 
+/* --- MongoDB ------------------------------------------------------------ */
+/* Send one OP_MSG command document (already containing the command name as its
+ * first field) and decode the BSON reply. */
+bool mongoWireSend(DbWire* wire, const char* dbName, Value cmdDoc, Value* reply,
+                   char* err, size_t errLen);
+/* {<command>: <collection>, ...extra, $db: <db>} */
+bool mongoWireCommand(DbWire* wire, const char* dbName, const char* command,
+                      const char* collection, Value filter, Value extra,
+                      Value* reply, char* err, size_t errLen);
+
 /* Parse "postgresql://user:pass@host:port/dbname". Missing parts fall back to
  * the supplied defaults. */
 void pgParseUrl(const char* url, char* host, size_t hostLen, int* port,

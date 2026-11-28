@@ -1,5 +1,5 @@
 // =============================================================================
-// db_mock_server.c â€” loopback Redis (RESP) and PostgreSQL mock servers
+// db_mock_server.c Ã¢â‚¬â€ loopback Redis (RESP) and PostgreSQL mock servers
 // =============================================================================
 // Test-only helpers: they speak just enough of each protocol for the rudy
 // wire clients (db_wire.c) to be exercised over a real TCP socket. Each server
@@ -397,6 +397,8 @@ static int mysqlReadPacket(mock_socket c, unsigned char* seq, char* payload, int
 }
 
 static void mysqlServe(mock_socket c) {
+    /* MySQL capability bytes are 0xFF; a constant cast to char trips MSVC C4310. */
+    const char ff = -1;
     static const char salt[] = "12345678abcdefghijkl"; /* 20 bytes */
     char hs[256];
     int p = 0;
@@ -406,10 +408,10 @@ static void mysqlServe(mock_socket c) {
     hs[p++] = 42; hs[p++] = 0; hs[p++] = 0; hs[p++] = 0;   /* thread id */
     memcpy(hs + p, salt, 8); p += 8;
     hs[p++] = '\0';
-    hs[p++] = (char)0xFF; hs[p++] = (char)0xFF;       /* capability flags lower */
+    hs[p++] = ff; hs[p++] = ff;       /* capability flags lower */
     hs[p++] = 33;                                     /* charset */
     hs[p++] = 2; hs[p++] = 0;                         /* status */
-    hs[p++] = (char)0xFF; hs[p++] = 0;                /* capability flags upper */
+    hs[p++] = ff; hs[p++] = 0;                /* capability flags upper */
     hs[p++] = 21;                                     /* auth data length */
     memset(hs + p, 0, 10); p += 10;
     memcpy(hs + p, salt + 8, 12); p += 12;
@@ -431,7 +433,7 @@ static void mysqlServe(mock_socket c) {
         unsigned char cmd = (unsigned char)buf[0];
         if (cmd == 0x01) break; /* COM_QUIT */
         if (cmd != 0x03) { /* ERR */
-            char errp[32] = { (char)0xFF, 0x28, 0x04, '#', '4', '2', '0', '0', '0', 'x' };
+            char errp[32] = { ff, 0x28, 0x04, '#', '4', '2', '0', '0', '0', 'x' };
             mysqlSendPacket(c, (unsigned char)(seq + 1), errp, 10);
             continue;
         }
@@ -456,7 +458,7 @@ static void mysqlServe(mock_socket c) {
             col[q++] = 0;                              /* decimals */
             col[q++] = 0; col[q++] = 0;                /* filler */
             mysqlSendPacket(c, 2, col, q);
-            char eof[5] = { (char)0xFE, 0, 0, 2, 0 };
+            char eof[5] = { (char)-2, 0, 0, 2, 0 };
             mysqlSendPacket(c, 3, eof, 5);
             mysqlSendPacket(c, 4, "\x02" "42", 3);      /* lenenc "42" */
             mysqlSendPacket(c, 5, eof, 5);

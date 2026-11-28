@@ -19,6 +19,12 @@ bool pgConnDispatch(Value receiver, const char* methodName, int argCount,
                     Value* args, Value* outResult);
 bool mysqlConnDispatch(Value receiver, const char* methodName, int argCount,
                        Value* args, Value* outResult);
+bool mongoConnDispatch(Value receiver, const char* methodName, int argCount,
+                       Value* args, Value* outResult);
+bool mongoDbDispatch(Value receiver, const char* methodName, int argCount,
+                     Value* args, Value* outResult);
+bool mongoCollectionDispatch(Value receiver, const char* methodName, int argCount,
+                             Value* args, Value* outResult);
 
 // Core database constructors & module initializers
 Value createPostgresModule(void);

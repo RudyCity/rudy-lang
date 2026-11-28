@@ -1,5 +1,5 @@
-// =============================================================================
-// db_wire.c â€” Redis (RESP2) and PostgreSQL (v3 simple query) wire clients
+﻿// =============================================================================
+// db_wire.c ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Redis (RESP2) and PostgreSQL (v3 simple query) wire clients
 // =============================================================================
 // Blocking TCP with a timeout, implemented directly on the platform socket API.
 // Redis: command encoder + RESP reply parser.
@@ -1348,4 +1348,357 @@ void mysqlParseUrl(const char* url, char* host, size_t hostLen, int* port,
     }
     const char* dbSlash = strchr(p, '/');
     if (dbSlash && dbSlash[1]) snprintf(database, dbLen, "%s", dbSlash + 1);
+}
+
+// =============================================================================
+// MongoDB client (OP_MSG + BSON, no auth)
+// =============================================================================
+// Implements the subset needed for CRUD: insert / find / update / delete /
+// count / ping / listCollections. Documents are exchanged as BSON; ObjectId
+// values surface as 24-char hex strings and dates as epoch milliseconds.
+// Authentication (SCRAM) is not implemented: a server that requires auth
+// returns its error verbatim.
+
+typedef struct { char* data; size_t len; size_t cap; } BsonBuf;
+
+static bool bsonInit(BsonBuf* b, size_t cap) {
+    b->data = (char*)malloc(cap);
+    if (!b->data) return false;
+    b->cap = cap;
+    b->len = 0;
+    return true;
+}
+
+static bool bsonEnsure(BsonBuf* b, size_t need) {
+    if (b->len + need <= b->cap) return true;
+    size_t cap = b->cap * 2 + need + 64;
+    char* next = (char*)realloc(b->data, cap);
+    if (!next) return false;
+    b->data = next;
+    b->cap = cap;
+    return true;
+}
+
+static bool bsonRaw(BsonBuf* b, const void* data, size_t len) {
+    if (!bsonEnsure(b, len)) return false;
+    memcpy(b->data + b->len, data, len);
+    b->len += len;
+    return true;
+}
+
+static bool bsonByte(BsonBuf* b, unsigned char v) { return bsonRaw(b, &v, 1); }
+
+static bool bsonCString(BsonBuf* b, const char* s) {
+    return bsonRaw(b, s, strlen(s) + 1);
+}
+
+static bool bsonInt32At(BsonBuf* b, const char* name, int32_t v) {
+    bsonByte(b, 0x10); bsonCString(b, name);
+    char tmp[4] = { (char)(v & 0xFF), (char)((v >> 8) & 0xFF), (char)((v >> 16) & 0xFF), (char)((v >> 24) & 0xFF) };
+    return bsonRaw(b, tmp, 4);
+}
+
+static bool bsonInt64At(BsonBuf* b, const char* name, int64_t v) {
+    bsonByte(b, 0x12); bsonCString(b, name);
+    char tmp[8];
+    for (int i = 0; i < 8; i++) tmp[i] = (char)((v >> (8 * i)) & 0xFF);
+    return bsonRaw(b, tmp, 8);
+}
+
+static bool bsonDoubleAt(BsonBuf* b, const char* name, double d) {
+    bsonByte(b, 0x01); bsonCString(b, name);
+    int64_t bits;
+    memcpy(&bits, &d, 8);
+    return bsonRaw(b, &bits, 8);
+}
+
+static bool bsonStringAt(BsonBuf* b, const char* name, const char* s, int len) {
+    bsonByte(b, 0x02); bsonCString(b, name);
+    char tmp[4] = { (char)((len + 1) & 0xFF), (char)(((len + 1) >> 8) & 0xFF), (char)(((len + 1) >> 16) & 0xFF), (char)(((len + 1) >> 24) & 0xFF) };
+    if (!bsonRaw(b, tmp, 4)) return false;
+    if (!bsonRaw(b, s, (size_t)len)) return false;
+    return bsonByte(b, 0);
+}
+
+static bool bsonBoolAt(BsonBuf* b, const char* name, bool v) {
+    bsonByte(b, 0x08); bsonCString(b, name);
+    return bsonByte(b, v ? 1 : 0);
+}
+
+static bool bsonNullAt(BsonBuf* b, const char* name) {
+    bsonByte(b, 0x0A); return bsonCString(b, name);
+}
+
+static bool bsonEncodeValue(BsonBuf* b, const char* name, Value v);
+
+static bool bsonEncodeArray(BsonBuf* b, const char* name, Value list) {
+    BsonBuf inner;
+    if (!bsonInit(&inner, 256)) return false;
+    ObjList* l = AS_LIST(list);
+    for (int i = 0; i < l->items.count; i++) {
+        char key[16];
+        snprintf(key, sizeof(key), "%d", i);
+        if (!bsonEncodeValue(&inner, key, l->items.values[i])) { free(inner.data); return false; }
+    }
+    bsonByte(b, 0x04); bsonCString(b, name);
+    int32_t total = (int32_t)(inner.len + 5);
+    char tmp[4] = { (char)(total & 0xFF), (char)((total >> 8) & 0xFF), (char)((total >> 16) & 0xFF), (char)((total >> 24) & 0xFF) };
+    bool ok = bsonRaw(b, tmp, 4) && bsonRaw(b, inner.data, inner.len) && bsonByte(b, 0);
+    free(inner.data);
+    return ok;
+}
+
+static bool bsonEncodeDocInto(BsonBuf* b, Value dict) {
+    ObjDict* d = AS_DICT(dict);
+    for (int i = 0; i < d->capacity; i++) {
+        if (!d->entries[i].isOccupied || d->entries[i].isTombstone) continue;
+        Value k = d->entries[i].key;
+        if (!IS_STRING(k)) continue;
+        if (!bsonEncodeValue(b, objStringChars(AS_STRING(k)), d->entries[i].value)) return false;
+    }
+    return true;
+}
+
+static bool bsonEncodeValue(BsonBuf* b, const char* name, Value v) {
+    if (IS_DICT(v)) {
+        BsonBuf inner;
+        if (!bsonInit(&inner, 256)) return false;
+        if (!bsonEncodeDocInto(&inner, v)) { free(inner.data); return false; }
+        bsonByte(b, 0x03); bsonCString(b, name);
+        int32_t total = (int32_t)(inner.len + 5);
+        char tmp[4] = { (char)(total & 0xFF), (char)((total >> 8) & 0xFF), (char)((total >> 16) & 0xFF), (char)((total >> 24) & 0xFF) };
+        bool ok = bsonRaw(b, tmp, 4) && bsonRaw(b, inner.data, inner.len) && bsonByte(b, 0);
+        free(inner.data);
+        return ok;
+    }
+    if (IS_LIST(v)) return bsonEncodeArray(b, name, v);
+    if (IS_BOOL(v)) return bsonBoolAt(b, name, AS_BOOL(v));
+    if (IS_NONE(v)) return bsonNullAt(b, name);
+    if (IS_INT(v)) return bsonInt64At(b, name, AS_INT(v));
+    if (IS_FLOAT(v)) return bsonDoubleAt(b, name, AS_FLOAT(v));
+    if (IS_STRING(v)) {
+        ObjString* s = AS_STRING(v);
+        /* 24-char hex is treated as an ObjectId by the caller's convention. */
+        if (s->length == 24) {
+            bool hex = true;
+            for (int i = 0; i < 24; i++) {
+                char c = objStringChars(s)[i];
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) { hex = false; break; }
+            }
+            if (hex) {
+                unsigned char oid[12];
+                for (int i = 0; i < 12; i++) {
+                    char hi = objStringChars(s)[i * 2], lo = objStringChars(s)[i * 2 + 1];
+                    int hv = (hi <= '9') ? hi - '0' : (hi | 0x20) - 'a' + 10;
+                    int lv = (lo <= '9') ? lo - '0' : (lo | 0x20) - 'a' + 10;
+                    oid[i] = (unsigned char)((hv << 4) | lv);
+                }
+                bsonByte(b, 0x07); bsonCString(b, name);
+                return bsonRaw(b, oid, 12);
+            }
+        }
+        return bsonStringAt(b, name, objStringChars(s), s->length);
+    }
+    return bsonNullAt(b, name);
+}
+
+
+static int32_t bsonReadInt32(const unsigned char* p) {
+    return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
+}
+
+static int64_t bsonReadInt64(const unsigned char* p) {
+    int64_t v = 0;
+    for (int i = 0; i < 8; i++) v |= (int64_t)((uint64_t)p[i] << (8 * i));
+    return v;
+}
+
+static Value bsonDecodeDoc(const unsigned char* data, int32_t len);
+
+static Value bsonDecodeValue(const unsigned char* p, int32_t remaining, int* used) {
+    unsigned char type = p[0];
+    const char* name = (const char*)p + 1;
+    size_t nameLen = strlen(name);
+    const unsigned char* v = p + 1 + nameLen + 1;
+    *used = 0;
+    switch (type) {
+        case 0x01: { /* double */
+            double d;
+            int64_t bits = bsonReadInt64(v);
+            memcpy(&d, &bits, 8);
+            *used = (int)(v - p) + 8;
+            return FLOAT_VAL(d);
+        }
+        case 0x02: { /* string */
+            int32_t slen = bsonReadInt32(v);
+            if (slen < 0 || slen > remaining) { *used = remaining; return NONE_VAL; }
+            *used = (int)(v - p) + 4 + slen;
+            return OBJ_VAL(copyString((const char*)v + 4, slen - 1));
+        }
+        case 0x03: case 0x04: { /* doc / array */
+            int32_t dlen = bsonReadInt32(v);
+            if (dlen < 5 || dlen > remaining) { *used = remaining; return NONE_VAL; }
+            *used = (int)(v - p) + dlen;
+            Value decoded = bsonDecodeDoc(v, dlen);
+            if (type == 0x04 && IS_DICT(decoded)) {
+                ObjDict* d = AS_DICT(decoded);
+                ObjList* list = newList();
+                push(OBJ_VAL(list));
+                for (int i = 0; d && i < d->capacity; i++) {
+                    if (!d->entries[i].isOccupied || d->entries[i].isTombstone) continue;
+                    listAppend(list, d->entries[i].value);
+                }
+                return pop();
+            }
+            return decoded;
+        }
+        case 0x05: { /* binary */
+            int32_t blen = bsonReadInt32(v);
+            if (blen < 0 || blen > remaining) { *used = remaining; return NONE_VAL; }
+            *used = (int)(v - p) + 5 + blen;
+            return OBJ_VAL(copyString((const char*)v + 5, blen));
+        }
+        case 0x07: { /* ObjectId -> hex string */
+            static const char* hex = "0123456789abcdef";
+            char out[25];
+            for (int i = 0; i < 12; i++) {
+                out[i * 2] = hex[v[i] >> 4];
+                out[i * 2 + 1] = hex[v[i] & 0x0F];
+            }
+            out[24] = '\0';
+            *used = (int)(v - p) + 12;
+            return OBJ_VAL(copyString(out, 24));
+        }
+        case 0x08: *used = (int)(v - p) + 1; return BOOL_VAL(v[0] != 0);
+        case 0x09: *used = (int)(v - p) + 8; return INT_VAL(bsonReadInt64(v));
+        case 0x0A: *used = (int)(v - p); return NONE_VAL;
+        case 0x10: *used = (int)(v - p) + 4; return INT_VAL(bsonReadInt32(v));
+        case 0x12: *used = (int)(v - p) + 8; return INT_VAL(bsonReadInt64(v));
+        case 0x13: *used = (int)(v - p) + 16; return FLOAT_VAL(0.0);
+        default:
+            *used = remaining;
+            return NONE_VAL;
+    }
+}
+
+static Value bsonDecodeDoc(const unsigned char* data, int32_t len) {
+    ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
+    int32_t pos = 4;
+    while (pos < len - 1 && data[pos] != 0) {
+        int used = 0;
+        Value v = bsonDecodeValue(data + pos, len - pos, &used);
+        if (used <= 0) break;
+        const char* name = (const char*)data + pos + 1;
+        ObjString* key = copyString(name, (int)strlen(name));
+        push(OBJ_VAL(key));
+        push(v);
+        dictSet(dict, OBJ_VAL(key), v);
+        pop();
+        pop();
+        pos += used;
+    }
+    return pop();
+}
+
+/* --- OP_MSG ------------------------------------------------------------- */
+bool mongoWireSend(DbWire* w, const char* dbName, Value cmdDoc,
+                             Value* reply, char* err, size_t errLen) {
+    /* Elements first, then $db, then wrap with the BSON document length. */
+    BsonBuf doc;
+    if (!bsonInit(&doc, 512)) { werr(err, errLen, "out of memory"); return false; }
+    if (!bsonEncodeDocInto(&doc, cmdDoc)) { free(doc.data); werr(err, errLen, "out of memory"); return false; }
+    if (!bsonStringAt(&doc, "$db", dbName, (int)strlen(dbName))) {
+        free(doc.data);
+        werr(err, errLen, "out of memory");
+        return false;
+    }
+    int32_t total = (int32_t)(doc.len + 5);
+
+    BsonBuf finalDoc;
+    if (!bsonInit(&finalDoc, doc.len + 5)) { free(doc.data); werr(err, errLen, "out of memory"); return false; }
+    char lenBytes[4] = { (char)(total & 0xFF), (char)((total >> 8) & 0xFF), (char)((total >> 16) & 0xFF), (char)((total >> 24) & 0xFF) };
+    bsonRaw(&finalDoc, lenBytes, 4);
+    bsonRaw(&finalDoc, doc.data, doc.len);
+    bsonByte(&finalDoc, 0);
+    free(doc.data);
+
+    /* OP_MSG: header + flagBits + section kind 0 + doc */
+    char msg[16];
+    int32_t msgLen = (int32_t)(16 + 4 + 1 + finalDoc.len);
+    msg[0] = (char)(msgLen & 0xFF); msg[1] = (char)((msgLen >> 8) & 0xFF);
+    msg[2] = (char)((msgLen >> 16) & 0xFF); msg[3] = (char)((msgLen >> 24) & 0xFF);
+    msg[4] = 1; msg[5] = 0; msg[6] = 0; msg[7] = 0;     /* requestID */
+    msg[8] = 0; msg[9] = 0; msg[10] = 0; msg[11] = 0;   /* responseTo */
+    int opMsg = 2013;
+    msg[12] = (char)(opMsg & 0xFF); msg[13] = (char)((opMsg >> 8) & 0xFF); msg[14] = 0; msg[15] = 0; /* OP_MSG */
+    char flags[4] = { 0, 0, 0, 0 };
+    char kind = 0;
+
+    bool sent = wireWriteAll(w, msg, 16, err, errLen) &&
+                wireWriteAll(w, flags, 4, err, errLen) &&
+                wireWriteAll(w, &kind, 1, err, errLen) &&
+                wireWriteAll(w, finalDoc.data, finalDoc.len, err, errLen);
+    free(finalDoc.data);
+    if (!sent) return false;
+
+    /* Reply: header(16) + flags(4) + section kind 0 + doc */
+    char rh[16];
+    if (!wireReadExact(w, rh, 16, err, errLen)) return false;
+    int32_t replyLen = bsonReadInt32((const unsigned char*)rh);
+    int32_t opCode = bsonReadInt32((const unsigned char*)rh + 12);
+    if (opCode != 2013) { werr(err, errLen, "mongo: unexpected reply opcode %d", opCode); return false; }
+    int32_t bodyLen = replyLen - 16;
+    if (bodyLen < 5 || bodyLen > 64 * 1024 * 1024) { werr(err, errLen, "mongo: bad reply length"); return false; }
+    char* bodyBuf = (char*)malloc((size_t)bodyLen);
+    if (!bodyBuf) { werr(err, errLen, "out of memory"); return false; }
+    if (!wireReadExact(w, bodyBuf, (size_t)bodyLen, err, errLen)) { free(bodyBuf); return false; }
+    /* bodyBuf: flags(4) + kind(1) + BSON answer */
+    Value answer = bsonDecodeDoc((const unsigned char*)bodyBuf + 5, bodyLen - 5);
+    free(bodyBuf);
+
+    if (IS_DICT(answer)) {
+        Value okVal;
+        if (dictGetByCString(AS_DICT(answer), "ok", &okVal) && IS_NUMBER(okVal) && AS_NUMBER(okVal) == 0.0) {
+            Value msgVal;
+            if (dictGetByCString(AS_DICT(answer), "errmsg", &msgVal) && IS_STRING(msgVal)) {
+                werr(err, errLen, "mongo: %s", objStringChars(AS_STRING(msgVal)));
+            } else {
+                werr(err, errLen, "mongo: command failed");
+            }
+            return false;
+        }
+    }
+    *reply = answer;
+    return true;
+}
+
+static Value mongoBuildCommand(const char* name, const char* collection, Value filter, Value extra) {
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSetByCString(d, name, OBJ_VAL(copyString(collection, (int)strlen(collection))));
+    if (!IS_NONE(filter)) {
+        Value key = OBJ_VAL(copyString("filter", 6));
+        push(key);
+        dictSet(d, key, filter);
+        pop();
+    }
+    if (!IS_NONE(extra) && IS_DICT(extra)) {
+        ObjDict* e = AS_DICT(extra);
+        for (int i = 0; i < e->capacity; i++) {
+            if (!e->entries[i].isOccupied || e->entries[i].isTombstone) continue;
+            dictSet(d, e->entries[i].key, e->entries[i].value);
+        }
+    }
+    return pop();
+}
+
+bool mongoWireCommand(DbWire* w, const char* dbName, const char* command,
+                      const char* collection, Value filter, Value extra,
+                      Value* reply, char* err, size_t errLen) {
+    Value cmd = mongoBuildCommand(command, collection ? collection : "test", filter, extra);
+    push(cmd);
+    bool ok = mongoWireSend(w, dbName ? dbName : "test", cmd, reply, err, errLen);
+    pop();
+    return ok;
 }
