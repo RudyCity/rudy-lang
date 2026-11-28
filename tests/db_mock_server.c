@@ -1,5 +1,5 @@
 // =============================================================================
-// db_mock_server.c — loopback Redis (RESP) and PostgreSQL mock servers
+// db_mock_server.c â€” loopback Redis (RESP) and PostgreSQL mock servers
 // =============================================================================
 // Test-only helpers: they speak just enough of each protocol for the rudy
 // wire clients (db_wire.c) to be exercised over a real TCP socket. Each server
@@ -44,7 +44,12 @@ typedef struct {
 
 static MockServer g_redis;
 static MockServer g_pg;
+static MockServer g_mysql;
 static volatile int g_stop = 0;
+
+static void redisServe(mock_socket c);
+static void pgServe(mock_socket c);
+static void mysqlServe(mock_socket c);
 
 static void mockClose(mock_socket s) {
 #ifdef _WIN32
@@ -66,7 +71,13 @@ static int mockOpenListener(mock_socket* out) {
     addr.sin_port = 0;
     if (bind(s, (struct sockaddr*)&addr, sizeof(addr)) != 0) { mockClose(s); return 0; }
     if (listen(s, 4) != 0) { mockClose(s); return 0; }
+    /* getsockname() takes int* on Winsock but socklen_t* on POSIX; using int
+     * everywhere trips -Wpointer-sign on GCC/Clang builds. */
+#ifdef _WIN32
     int len = (int)sizeof(addr);
+#else
+    socklen_t len = (socklen_t)sizeof(addr);
+#endif
     if (getsockname(s, (struct sockaddr*)&addr, &len) != 0) { mockClose(s); return 0; }
     *out = s;
     return ntohs(addr.sin_port);
@@ -304,7 +315,8 @@ static void serveLoop(MockServer* server) {
         mock_socket client = accept(server->listener, NULL, NULL);
         if (client == MOCK_INVALID) continue;
         if (server->kind == 0) redisServe(client);
-        else pgServe(client);
+        else if (server->kind == 1) pgServe(client);
+        else mysqlServe(client);
         mockClose(client);
     }
 }
@@ -354,9 +366,103 @@ static void stopServer(MockServer* server) {
 
 int dbMockStartRedis(void) { return startServer(&g_redis, 0); }
 int dbMockStartPostgres(void) { return startServer(&g_pg, 1); }
+int dbMockStartMysql(void) { return startServer(&g_mysql, 2); }
 
 void dbMockStopAll(void) {
     g_stop = 1;
     stopServer(&g_redis);
     stopServer(&g_pg);
+    stopServer(&g_mysql);
+}
+
+/* ------------------------------- MySQL ---------------------------------- */
+static void mysqlSendPacket(mock_socket c, unsigned char seq, const char* payload, int len) {
+    char header[4];
+    header[0] = (char)(len & 0xFF);
+    header[1] = (char)((len >> 8) & 0xFF);
+    header[2] = (char)((len >> 16) & 0xFF);
+    header[3] = (char)seq;
+    send(c, header, 4, 0);
+    if (len > 0) send(c, payload, len, 0);
+}
+
+static int mysqlReadPacket(mock_socket c, unsigned char* seq, char* payload, int cap) {
+    char header[4];
+    if (mockReadExact(c, header, 4) < 0) return -1;
+    int len = (unsigned char)header[0] | ((unsigned char)header[1] << 8) | ((unsigned char)header[2] << 16);
+    *seq = (unsigned char)header[3];
+    if (len > cap) return -1;
+    if (len > 0 && mockReadExact(c, payload, len) < 0) return -1;
+    return len;
+}
+
+static void mysqlServe(mock_socket c) {
+    static const char salt[] = "12345678abcdefghijkl"; /* 20 bytes */
+    char hs[256];
+    int p = 0;
+    hs[p++] = 10;                                     /* protocol */
+    memcpy(hs + p, "8.0.36-mock", 11); p += 11;
+    hs[p++] = '\0';
+    hs[p++] = 42; hs[p++] = 0; hs[p++] = 0; hs[p++] = 0;   /* thread id */
+    memcpy(hs + p, salt, 8); p += 8;
+    hs[p++] = '\0';
+    hs[p++] = (char)0xFF; hs[p++] = (char)0xFF;       /* capability flags lower */
+    hs[p++] = 33;                                     /* charset */
+    hs[p++] = 2; hs[p++] = 0;                         /* status */
+    hs[p++] = (char)0xFF; hs[p++] = 0;                /* capability flags upper */
+    hs[p++] = 21;                                     /* auth data length */
+    memset(hs + p, 0, 10); p += 10;
+    memcpy(hs + p, salt + 8, 12); p += 12;
+    hs[p++] = '\0';
+    memcpy(hs + p, "mysql_native_password", 21); p += 21;
+    hs[p++] = '\0';
+    mysqlSendPacket(c, 0, hs, p);
+
+    unsigned char seq = 0;
+    char buf[4096];
+    if (mysqlReadPacket(c, &seq, buf, sizeof(buf)) < 0) return;
+    /* Accept the token (OK packet: header, affected, last id, status, warnings). */
+    char ok[7] = { 0, 0, 0, 2, 0, 0, 0 };
+    mysqlSendPacket(c, (unsigned char)(seq + 1), ok, 7);
+
+    for (;;) {
+        int len = mysqlReadPacket(c, &seq, buf, sizeof(buf));
+        if (len <= 0) break;
+        unsigned char cmd = (unsigned char)buf[0];
+        if (cmd == 0x01) break; /* COM_QUIT */
+        if (cmd != 0x03) { /* ERR */
+            char errp[32] = { (char)0xFF, 0x28, 0x04, '#', '4', '2', '0', '0', '0', 'x' };
+            mysqlSendPacket(c, (unsigned char)(seq + 1), errp, 10);
+            continue;
+        }
+        int isSelect = (len > 4 && (buf[1] == 'S' || buf[1] == 's'));
+        if (isSelect) {
+            char one[1] = { 1 };
+            mysqlSendPacket(c, 1, one, 1);
+            /* Column definition: 6 lenenc strings + fixed fields (type LONG). */
+            char col[128];
+            int q = 0;
+            const char* parts[6] = { "def", "appdb", "t", "t", "n", "n" };
+            for (int i = 0; i < 6; i++) {
+                size_t l = strlen(parts[i]);
+                col[q++] = (char)l;
+                memcpy(col + q, parts[i], l); q += (int)l;
+            }
+            col[q++] = 0x0C;
+            col[q++] = 33; col[q++] = 0;
+            col[q++] = 11; col[q++] = 0; col[q++] = 0; col[q++] = 0;
+            col[q++] = 0x03;                           /* LONG */
+            col[q++] = 0; col[q++] = 0;                /* flags */
+            col[q++] = 0;                              /* decimals */
+            col[q++] = 0; col[q++] = 0;                /* filler */
+            mysqlSendPacket(c, 2, col, q);
+            char eof[5] = { (char)0xFE, 0, 0, 2, 0 };
+            mysqlSendPacket(c, 3, eof, 5);
+            mysqlSendPacket(c, 4, "\x02" "42", 3);      /* lenenc "42" */
+            mysqlSendPacket(c, 5, eof, 5);
+        } else {
+            char okp[7] = { 0, 1, 7, 2, 0, 0, 0 };      /* affected=1, last id=7 */
+            mysqlSendPacket(c, 1, okp, 7);
+        }
+    }
 }

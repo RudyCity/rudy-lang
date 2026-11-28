@@ -33,6 +33,18 @@ bool pgWireStartup(DbWire* wire, const char* user, const char* password,
  * {status, command, columns:[...], rows:[{col: value}], row_count}. */
 bool pgWireQuery(DbWire* wire, const char* sql, Value* out, char* err, size_t errLen);
 
+/* --- MySQL / MariaDB --------------------------------------------------- */
+/* Handshake + authentication (mysql_native_password, caching_sha2_password
+ * fast auth, mysql_clear_password) and COM_QUERY. */
+bool mysqlWireConnect(DbWire* wire, const char* user, const char* password,
+                      const char* database, char* err, size_t errLen);
+/* Runs a query; returns {status, engine, columns, rows, row_count,
+ * affected_rows, command}. */
+bool mysqlWireQuery(DbWire* wire, const char* sql, Value* out, char* err, size_t errLen);
+void mysqlParseUrl(const char* url, char* host, size_t hostLen, int* port,
+                   char* user, size_t userLen, char* password, size_t passLen,
+                   char* database, size_t dbLen);
+
 /* Parse "postgresql://user:pass@host:port/dbname". Missing parts fall back to
  * the supplied defaults. */
 void pgParseUrl(const char* url, char* host, size_t hostLen, int* port,

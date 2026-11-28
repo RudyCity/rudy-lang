@@ -225,8 +225,9 @@ void testDatabaseSuite(void) {
      * servers (Redis RESP + PostgreSQL simple protocol). */
     int redisPort = dbMockStartRedis();
     int pgPort = dbMockStartPostgres();
-    if (redisPort > 0 && pgPort > 0) {
-        char wire[2048];
+    int mysqlPort = dbMockStartMysql();
+    if (redisPort > 0 && pgPort > 0 && mysqlPort > 0) {
+        char wire[2560];
         snprintf(wire, sizeof(wire),
             "import redis\n"
             "import postgres\n"
@@ -250,8 +251,19 @@ void testDatabaseSuite(void) {
             "ddl = p.execute('CREATE TABLE t (a int)')\n"
             "assert ddl['command'] == 'OK'\n"
             "p.close()\n"
-            "print('DB wire clients: redis + postgres OK')\n",
-            redisPort, pgPort);
+            "import mysql\n"
+            "m = mysql.connect('mysql://root:secret@127.0.0.1:%d/appdb', 2000)\n"
+            "assert m['simulated'] == False\n"
+            "mres = m.query('SELECT 42')\n"
+            "assert mres['status'] == 'success'\n"
+            "assert mres['columns'] == ['n']\n"
+            "assert mres['rows'][0]['n'] == 42\n"
+            "mddl = m.execute('INSERT INTO t VALUES (1)')\n"
+            "assert mddl['affected_rows'] == 1\n"
+            "assert mddl['last_insert_id'] == 7\n"
+            "m.close()\n"
+            "print('DB wire clients: redis + postgres + mysql OK')\n",
+            redisPort, pgPort, mysqlPort);
         initVM();
         InterpretResult wireRes = interpret(wire);
         freeVM();

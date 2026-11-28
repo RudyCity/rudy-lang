@@ -104,6 +104,8 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (redisConnDispatch(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "PgConn") == 0) {
                 if (pgConnDispatch(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "MySqlConn") == 0) {
+                if (mysqlConnDispatch(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "datetime") == 0 || strcmp(typeStr, "date") == 0) {
                 if (datetimeDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "Path") == 0) {

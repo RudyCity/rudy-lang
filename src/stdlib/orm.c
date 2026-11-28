@@ -146,7 +146,7 @@ Value ormCreateQueryBuilder(int argCount, Value* args) {
     ObjDict* qb = newDict();
     push(OBJ_VAL(qb));
 
-    dictSetByCString(qb, "_type", OBJ_VAL(copyString("OrmQueryBuilder", 16)));
+    dictSetByCString(qb, "_type", OBJ_VAL(copyString("OrmQueryBuilder", 15)));
     {
         ObjList* paramList = newList();
         push(OBJ_VAL(paramList));

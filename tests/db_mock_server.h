@@ -10,6 +10,7 @@ extern "C" {
  * on failure; dbMockStopAll() shuts every server down. */
 int dbMockStartRedis(void);
 int dbMockStartPostgres(void);
+int dbMockStartMysql(void);
 void dbMockStopAll(void);
 
 #ifdef __cplusplus

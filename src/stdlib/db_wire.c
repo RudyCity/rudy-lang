@@ -1,5 +1,5 @@
 // =============================================================================
-// db_wire.c — Redis (RESP2) and PostgreSQL (v3 simple query) wire clients
+// db_wire.c â€” Redis (RESP2) and PostgreSQL (v3 simple query) wire clients
 // =============================================================================
 // Blocking TCP with a timeout, implemented directly on the platform socket API.
 // Redis: command encoder + RESP reply parser.
@@ -8,6 +8,7 @@
 // =============================================================================
 
 #include "rudy/stdlib/db_wire.h"
+#include "rudy_sha256.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/runtime/vm.h"
@@ -472,6 +473,12 @@ static void pgErrorMessage(const char* payload, uint32_t len, char* err, size_t 
     else werr(err, errLen, "postgres returned an error");
 }
 
+/* Drain messages until the server's ReadyForQuery ('Z'). Kept for the query
+ * path that is not wired yet; GCC/Clang -Wunused-function would otherwise fail
+ * the -Werror build. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
 static bool pgSkipUntilReady(DbWire* w, char* err, size_t errLen) {
     for (;;) {
         char type = 0;
@@ -769,4 +776,576 @@ void pgParseUrl(const char* url, char* host, size_t hostLen, int* port,
     if (dbSlash && dbSlash[1]) {
         snprintf(database, dbLen, "%s", dbSlash + 1);
     }
+}
+
+// =============================================================================
+// MySQL / MariaDB client (protocol 41, text result sets)
+// =============================================================================
+// Supports mysql_native_password (SHA1 scramble), caching_sha2_password fast
+// auth (SHA256, no TLS) and mysql_clear_password. Queries use COM_QUERY and
+// parse the text protocol; binary protocol/prepared statements are not used.
+
+typedef struct { uint32_t a, b, c, d, e; uint64_t len; unsigned char block[64]; size_t blockLen; } Sha1Ctx;
+
+static uint32_t sha1Rotl(uint32_t x, int c) { return (x << c) | (x >> (32 - c)); }
+
+static void sha1Transform(Sha1Ctx* ctx, const unsigned char* data) {
+    uint32_t w[80];
+    for (int i = 0; i < 16; i++) {
+        const unsigned char* p = data + i * 4;
+        w[i] = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+    }
+    for (int i = 16; i < 80; i++) w[i] = sha1Rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+
+    uint32_t a = ctx->a, b = ctx->b, c = ctx->c, d = ctx->d, e = ctx->e;
+    for (int i = 0; i < 80; i++) {
+        uint32_t f, k;
+        if (i < 20) { f = (b & c) | (~b & d); k = 0x5A827999; }
+        else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+        else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+        else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+        uint32_t tmp = sha1Rotl(a, 5) + f + e + k + w[i];
+        e = d; d = c; c = sha1Rotl(b, 30); b = a; a = tmp;
+    }
+    ctx->a += a; ctx->b += b; ctx->c += c; ctx->d += d; ctx->e += e;
+}
+
+static void sha1Init(Sha1Ctx* ctx) {
+    ctx->a = 0x67452301; ctx->b = 0xEFCDAB89; ctx->c = 0x98BADCFE; ctx->d = 0x10325476; ctx->e = 0xC3D2E1F0;
+    ctx->len = 0; ctx->blockLen = 0;
+}
+
+static void sha1Update(Sha1Ctx* ctx, const void* data, size_t len) {
+    const unsigned char* p = (const unsigned char*)data;
+    ctx->len += len;
+    while (len > 0) {
+        size_t take = 64 - ctx->blockLen;
+        if (take > len) take = len;
+        memcpy(ctx->block + ctx->blockLen, p, take);
+        ctx->blockLen += take;
+        p += take;
+        len -= take;
+        if (ctx->blockLen == 64) { sha1Transform(ctx, ctx->block); ctx->blockLen = 0; }
+    }
+}
+
+static void sha1Final(Sha1Ctx* ctx, unsigned char digest[20]) {
+    uint64_t bits = ctx->len * 8;
+    unsigned char pad[72];
+    size_t padLen = (ctx->blockLen < 56) ? (56 - ctx->blockLen) : (120 - ctx->blockLen);
+    memset(pad, 0, sizeof(pad));
+    pad[0] = 0x80;
+    sha1Update(ctx, pad, padLen);
+    unsigned char lenBytes[8];
+    for (int i = 0; i < 8; i++) lenBytes[i] = (unsigned char)((bits >> (56 - 8 * i)) & 0xFF);
+    sha1Update(ctx, lenBytes, 8);
+    uint32_t vals[5] = { ctx->a, ctx->b, ctx->c, ctx->d, ctx->e };
+    for (int i = 0; i < 5; i++) {
+        digest[i * 4 + 0] = (unsigned char)(vals[i] >> 24);
+        digest[i * 4 + 1] = (unsigned char)(vals[i] >> 16);
+        digest[i * 4 + 2] = (unsigned char)(vals[i] >> 8);
+        digest[i * 4 + 3] = (unsigned char)vals[i];
+    }
+}
+
+static void sha1Raw(const void* data, size_t len, unsigned char out[20]) {
+    Sha1Ctx ctx;
+    sha1Init(&ctx);
+    sha1Update(&ctx, data, len);
+    sha1Final(&ctx, out);
+}
+
+static void sha256RawLocal(const void* data, size_t len, unsigned char out[32]) {
+    compute_sha256_raw((const uint8_t*)data, len, out);
+}
+
+/* --- packet framing ----------------------------------------------------- */
+static bool myReadPacket(DbWire* w, unsigned char* seq, char** payload, uint32_t* outLen,
+                         char* err, size_t errLen) {
+    unsigned char header[4];
+    if (!wireReadExact(w, header, 4, err, errLen)) return false;
+    uint32_t len = (uint32_t)header[0] | ((uint32_t)header[1] << 8) | ((uint32_t)header[2] << 16);
+    if (seq) *seq = header[3];
+    if (len > 64u * 1024u * 1024u) { werr(err, errLen, "mysql: packet too large (%u)", len); return false; }
+    char* buf = (char*)malloc(len + 1);
+    if (!buf) { werr(err, errLen, "out of memory"); return false; }
+    if (len > 0 && !wireReadExact(w, buf, len, err, errLen)) { free(buf); return false; }
+    buf[len] = '\0';
+    *payload = buf;
+    *outLen = len;
+    return true;
+}
+
+static bool myWritePacket(DbWire* w, unsigned char seq, const void* payload, size_t len,
+                          char* err, size_t errLen) {
+    unsigned char header[4];
+    header[0] = (unsigned char)(len & 0xFF);
+    header[1] = (unsigned char)((len >> 8) & 0xFF);
+    header[2] = (unsigned char)((len >> 16) & 0xFF);
+    header[3] = seq;
+    if (!wireWriteAll(w, header, 4, err, errLen)) return false;
+    if (len > 0 && !wireWriteAll(w, payload, len, err, errLen)) return false;
+    return true;
+}
+
+static void myErrorFromPacket(const char* payload, uint32_t len, char* err, size_t errLen) {
+    /* ERR: 0xFF, error code (2), '#' sqlstate (5), message */
+    if (len >= 9 && payload[0] == (char)-1) {
+        const char* msg = payload + 9;
+        werr(err, errLen, "mysql: %s", msg);
+    } else {
+        werr(err, errLen, "mysql: server error");
+    }
+}
+
+/* --- authentication tokens --------------------------------------------- */
+static void myNativePasswordToken(const char* password, const unsigned char* scramble,
+                                  size_t scrambleLen, unsigned char out[20]) {
+    unsigned char stage1[20], stage2[20], combined[64];
+    size_t pwLen = strlen(password);
+    sha1Raw(password, pwLen, stage1);
+    sha1Raw(stage1, 20, stage2);
+    size_t n = scrambleLen < 20 ? scrambleLen : 20;
+    memcpy(combined, scramble, n);
+    memcpy(combined + n, stage2, 20);
+    unsigned char stage3[20];
+    sha1Raw(combined, n + 20, stage3);
+    for (int i = 0; i < 20; i++) out[i] = (unsigned char)(stage1[i] ^ stage3[i]);
+}
+
+static void myCachingSha2Token(const char* password, const unsigned char* nonce,
+                               size_t nonceLen, unsigned char out[32]) {
+    unsigned char stage1[32], stage2[32], combined[96];
+    size_t pwLen = strlen(password);
+    sha256RawLocal(password, pwLen, stage1);
+    sha256RawLocal(stage1, 32, stage2);
+    size_t n = nonceLen < 20 ? nonceLen : 20;
+    memcpy(combined, stage2, 32);
+    memcpy(combined + 32, nonce, n);
+    unsigned char stage3[32];
+    sha256RawLocal(combined, 32 + n, stage3);
+    for (int i = 0; i < 32; i++) out[i] = (unsigned char)(stage1[i] ^ stage3[i]);
+}
+
+/* --- connect ------------------------------------------------------------ */
+bool mysqlWireConnect(DbWire* w, const char* user, const char* password,
+                      const char* database, char* err, size_t errLen) {
+    unsigned char seq = 0;
+    char* packet = NULL;
+    uint32_t len = 0;
+    if (!myReadPacket(w, &seq, &packet, &len, err, errLen)) return false;
+
+    if (len > 0 && packet[0] == (char)-1) {
+        myErrorFromPacket(packet, len, err, errLen);
+        free(packet);
+        return false;
+    }
+    if (len < 1 + 1 || (unsigned char)packet[0] != 10) {
+        free(packet);
+        werr(err, errLen, "mysql: unsupported handshake version");
+        return false;
+    }
+
+    /* Parse HandshakeV10. */
+    size_t p = 1;
+    while (p < len && packet[p]) p++;      /* server version */
+    p++;                                    /* NUL */
+    p += 4;                                 /* thread id */
+    unsigned char scramble[32];
+    size_t scrambleLen = 0;
+    if (p + 8 > len) { free(packet); werr(err, errLen, "mysql: truncated handshake"); return false; }
+    memcpy(scramble, packet + p, 8);
+    scrambleLen = 8;
+    p += 8 + 1;                             /* part1 + filler */
+    if (p + 2 > len) { free(packet); werr(err, errLen, "mysql: truncated handshake"); return false; }
+    uint16_t capLower = (uint16_t)((unsigned char)packet[p] | ((unsigned char)packet[p + 1] << 8));
+    p += 2;
+    p += 1 + 2;                             /* charset + status */
+    uint16_t capUpper = 0;
+    if (p + 2 <= len) {
+        capUpper = (uint16_t)((unsigned char)packet[p] | ((unsigned char)packet[p + 1] << 8));
+        p += 2;
+    }
+    uint32_t serverCaps = ((uint32_t)capUpper << 16) | capLower;
+    size_t authDataLen = 0;
+    if (p < len) { authDataLen = (unsigned char)packet[p]; p += 1; }
+    p += 10;                                /* reserved */
+    size_t part2Len = (authDataLen > 8) ? (authDataLen - 8) : 13;
+    if (part2Len > 13) part2Len = 13;
+    if (p + part2Len <= len) {
+        size_t copy = part2Len;
+        while (copy > 0 && packet[p + copy - 1] == 0) copy--; /* strip the trailing NUL */
+        if (scrambleLen + copy <= sizeof(scramble)) {
+            memcpy(scramble + scrambleLen, packet + p, copy);
+            scrambleLen += copy;
+        }
+        p += part2Len;
+    }
+    char plugin[64] = "mysql_native_password";
+    if ((serverCaps & 0x00080000) && p < len) {
+        size_t i = 0;
+        while (p < len && packet[p] && i + 1 < sizeof(plugin)) plugin[i++] = packet[p++];
+        plugin[i] = '\0';
+    }
+    free(packet);
+
+    uint32_t clientCaps = 0x00000001  /* LONG_PASSWORD */
+                        | 0x00000004  /* LONG_FLAG */
+                        | 0x00000008  /* CONNECT_WITH_DB */
+                        | 0x00000200  /* PROTOCOL_41 */
+                        | 0x00008000  /* SECURE_CONNECTION */
+                        | 0x00080000; /* PLUGIN_AUTH */
+
+    unsigned char token[32];
+    size_t tokenLen = 0;
+    if (strcmp(plugin, "mysql_native_password") == 0) {
+        myNativePasswordToken(password ? password : "", scramble, scrambleLen, token);
+        tokenLen = 20;
+    } else if (strcmp(plugin, "caching_sha2_password") == 0) {
+        myCachingSha2Token(password ? password : "", scramble, scrambleLen, token);
+        tokenLen = 32;
+    } else if (strcmp(plugin, "mysql_clear_password") == 0) {
+        size_t n = strlen(password ? password : "");
+        if (n >= sizeof(token)) n = sizeof(token) - 1;
+        memcpy(token, password ? password : "", n);
+        token[n] = '\0';
+        tokenLen = n + 1;
+    } else {
+        werr(err, errLen, "mysql: unsupported auth plugin '%s'", plugin);
+        return false;
+    }
+
+    char response[1024];
+    size_t rp = 0;
+    memcpy(response + rp, &clientCaps, 4); rp += 4;
+    uint32_t maxPacket = 16u * 1024u * 1024u;
+    memcpy(response + rp, &maxPacket, 4); rp += 4;
+    response[rp++] = 33;                    /* utf8_general_ci */
+    memset(response + rp, 0, 23); rp += 23;
+    size_t userLen = strlen(user ? user : "root");
+    if (rp + userLen + 1 > sizeof(response)) { werr(err, errLen, "mysql: auth packet too large"); return false; }
+    memcpy(response + rp, user ? user : "root", userLen); rp += userLen;
+    response[rp++] = '\0';
+    response[rp++] = (char)tokenLen;
+    memcpy(response + rp, token, tokenLen); rp += tokenLen;
+    if (database && *database) {
+        size_t dbLen = strlen(database);
+        if (rp + dbLen + 1 > sizeof(response)) { werr(err, errLen, "mysql: auth packet too large"); return false; }
+        memcpy(response + rp, database, dbLen); rp += dbLen;
+    }
+    response[rp++] = '\0';
+    size_t pluginLen = strlen(plugin);
+    memcpy(response + rp, plugin, pluginLen); rp += pluginLen;
+    response[rp++] = '\0';
+
+    if (!myWritePacket(w, (unsigned char)(seq + 1), response, rp, err, errLen)) return false;
+
+    /* Auth result: OK / ERR / auth switch / caching_sha2 more-data. */
+    for (int rounds = 0; rounds < 4; rounds++) {
+        unsigned char rseq = 0;
+        char* reply = NULL;
+        uint32_t rlen = 0;
+        if (!myReadPacket(w, &rseq, &reply, &rlen, err, errLen)) return false;
+        unsigned char first = (rlen > 0) ? (unsigned char)reply[0] : 0;
+        if (first == 0x00) { free(reply); return true; }               /* OK */
+        if (first == 0xFF) { myErrorFromPacket(reply, rlen, err, errLen); free(reply); return false; }
+        if (first == 0xFE && rlen > 1) {                                /* AuthSwitchRequest */
+            const char* newPlugin = reply + 1;
+            size_t plen = strlen(newPlugin);
+            const unsigned char* newScramble = (const unsigned char*)reply + 1 + plen + 1;
+            size_t newScrambleLen = rlen - (1 + plen + 1);
+            while (newScrambleLen > 0 && newScramble[newScrambleLen - 1] == 0) newScrambleLen--;
+            unsigned char newToken[32];
+            size_t newLen = 0;
+            if (strcmp(newPlugin, "mysql_native_password") == 0) {
+                myNativePasswordToken(password ? password : "", newScramble, newScrambleLen, newToken);
+                newLen = 20;
+            } else if (strcmp(newPlugin, "caching_sha2_password") == 0) {
+                myCachingSha2Token(password ? password : "", newScramble, newScrambleLen, newToken);
+                newLen = 32;
+            } else {
+                werr(err, errLen, "mysql: unsupported auth switch plugin '%s'", newPlugin);
+                free(reply);
+                return false;
+            }
+            free(reply);
+            if (!myWritePacket(w, (unsigned char)(rseq + 1), newToken, newLen, err, errLen)) return false;
+            continue;
+        }
+        if (first == 0x01) {                                           /* AuthMoreData */
+            if (rlen >= 2 && (unsigned char)reply[1] == 0x03) { free(reply); continue; } /* fast auth ok */
+            free(reply);
+            werr(err, errLen, "mysql: server requires full authentication (TLS/RSA); "
+                              "use a user with mysql_native_password or enable TLS");
+            return false;
+        }
+        free(reply);
+        werr(err, errLen, "mysql: unexpected authentication response");
+        return false;
+    }
+    werr(err, errLen, "mysql: authentication did not complete");
+    return false;
+}
+
+/* --- query -------------------------------------------------------------- */
+static bool myReadLenenc(const unsigned char* p, uint32_t len, size_t* pos, uint64_t* out) {
+    if (*pos >= len) return false;
+    unsigned char first = p[*pos];
+    if (first < 0xFB) { *out = first; (*pos)++; return true; }
+    if (first == 0xFC) {
+        if (*pos + 3 > len) return false;
+        *out = (uint64_t)p[*pos + 1] | ((uint64_t)p[*pos + 2] << 8);
+        *pos += 3;
+        return true;
+    }
+    if (first == 0xFD) {
+        if (*pos + 4 > len) return false;
+        *out = (uint64_t)p[*pos + 1] | ((uint64_t)p[*pos + 2] << 8) | ((uint64_t)p[*pos + 3] << 16);
+        *pos += 4;
+        return true;
+    }
+    if (first == 0xFE) {
+        if (*pos + 9 > len) return false;
+        uint64_t v = 0;
+        for (int i = 0; i < 8; i++) v |= (uint64_t)p[*pos + 1 + i] << (8 * i);
+        *out = v;
+        *pos += 9;
+        return true;
+    }
+    return false;
+}
+
+static Value myValueFromText(const char* text, int textLen, unsigned char type) {
+    switch (type) {
+        case 0x01: /* TINY */
+        case 0x02: /* SHORT */
+        case 0x03: /* LONG */
+        case 0x08: /* LONGLONG */
+        case 0x09: /* INT24 */
+        case 0x0D: /* YEAR */
+            return INT_VAL((int64_t)strtoll(text, NULL, 10));
+        case 0x04: /* FLOAT */
+        case 0x05: /* DOUBLE */
+        case 0x00: /* DECIMAL */
+        case 0xF6: /* NEWDECIMAL */
+            return FLOAT_VAL(strtod(text, NULL));
+        default:
+            return OBJ_VAL(copyString(text, textLen));
+    }
+}
+
+bool mysqlWireQuery(DbWire* w, const char* sql, Value* out, char* err, size_t errLen) {
+    if (!sql) { werr(err, errLen, "empty query"); return false; }
+    size_t sqlLen = strlen(sql);
+    char* payload = (char*)malloc(sqlLen + 1);
+    if (!payload) { werr(err, errLen, "out of memory"); return false; }
+    payload[0] = 0x03; /* COM_QUERY */
+    memcpy(payload + 1, sql, sqlLen);
+    bool sent = myWritePacket(w, 0, payload, sqlLen + 1, err, errLen);
+    free(payload);
+    if (!sent) return false;
+
+    unsigned char seq = 0;
+    char* first = NULL;
+    uint32_t firstLen = 0;
+    if (!myReadPacket(w, &seq, &first, &firstLen, err, errLen)) return false;
+    if (firstLen > 0 && (unsigned char)first[0] == 0xFF) {
+        myErrorFromPacket(first, firstLen, err, errLen);
+        free(first);
+        return false;
+    }
+    if (firstLen > 0 && (unsigned char)first[0] == 0x00) {
+        /* OK packet: affected rows, last insert id (both lenenc), status, warnings */
+        uint64_t affected = 0, lastId = 0;
+        size_t pos = 1;
+        myReadLenenc((const unsigned char*)first, firstLen, &pos, &affected);
+        myReadLenenc((const unsigned char*)first, firstLen, &pos, &lastId);
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
+        dictSetByCString(res, "engine", OBJ_VAL(copyString("MySQL (wire)", 12)));
+        dictSetByCString(res, "command", OBJ_VAL(copyString("OK", 2)));
+        dictSet(res, OBJ_VAL(copyString("affected_rows", 13)), INT_VAL((int64_t)affected));
+        dictSet(res, OBJ_VAL(copyString("last_insert_id", 14)), INT_VAL((int64_t)lastId));
+        dictSet(res, OBJ_VAL(copyString("rows", 4)), OBJ_VAL(newList()));
+        dictSet(res, OBJ_VAL(copyString("columns", 7)), OBJ_VAL(newList()));
+        dictSet(res, OBJ_VAL(copyString("row_count", 9)), INT_VAL(0));
+        free(first);
+        *out = pop();
+        return true;
+    }
+
+    size_t pos = 0;
+    uint64_t columnCount = 0;
+    if (!myReadLenenc((const unsigned char*)first, firstLen, &pos, &columnCount) ||
+        columnCount == 0 || columnCount > 4096) {
+        free(first);
+        werr(err, errLen, "mysql: malformed result header");
+        return false;
+    }
+    free(first);
+
+    char** names = (char**)calloc((size_t)columnCount, sizeof(char*));
+    unsigned char* types = (unsigned char*)calloc((size_t)columnCount, 1);
+    if (!names || !types) {
+        free(names); free(types);
+        werr(err, errLen, "out of memory");
+        return false;
+    }
+
+    /* Column definitions. */
+    for (uint64_t i = 0; i < columnCount; i++) {
+        char* def = NULL;
+        uint32_t dlen = 0;
+        if (!myReadPacket(w, &seq, &def, &dlen, err, errLen)) goto fail;
+        if (dlen > 0 && (unsigned char)def[0] == 0xFF) { myErrorFromPacket(def, dlen, err, errLen); free(def); goto fail; }
+        size_t dp = 0;
+        /* catalog, schema, table, org_table, name, org_name */
+        for (int field = 0; field < 6; field++) {
+            uint64_t flen = 0;
+            if (!myReadLenenc((const unsigned char*)def, dlen, &dp, &flen)) break;
+            if (dp + flen > dlen) break;
+            if (field == 4) {
+                names[i] = (char*)malloc((size_t)flen + 1);
+                if (names[i]) { memcpy(names[i], def + dp, (size_t)flen); names[i][flen] = '\0'; }
+            }
+            dp += (size_t)flen;
+        }
+        /* fixed fields: 0x0c, charset(2), length(4), type(1) */
+        if (dp + 10 <= dlen) types[i] = (unsigned char)def[dp + 7];
+        free(def);
+    }
+
+    /* EOF after column definitions. */
+    {
+        char* eof = NULL;
+        uint32_t elen = 0;
+        if (!myReadPacket(w, &seq, &eof, &elen, err, errLen)) goto fail;
+        bool isEof = (elen > 0 && (unsigned char)eof[0] == 0xFE && elen < 9);
+        free(eof);
+        if (!isEof) { /* server may have sent an ERR instead */ }
+    }
+
+    ObjList* rows = newList();
+    push(OBJ_VAL(rows));
+    int rowCount = 0;
+    for (;;) {
+        char* row = NULL;
+        uint32_t rlen = 0;
+        if (!myReadPacket(w, &seq, &row, &rlen, err, errLen)) { pop(); goto fail; }
+        if (rlen == 0) { free(row); break; }
+        unsigned char firstByte = (unsigned char)row[0];
+        if (firstByte == 0xFF) { myErrorFromPacket(row, rlen, err, errLen); free(row); pop(); goto fail; }
+        if (firstByte == 0xFE && rlen < 9) { free(row); break; } /* EOF */
+        if (firstByte == 0x00 && rlen > 0) {
+            /* OK packet terminating the result set (CLIENT_DEPRECATE_EOF style) */
+            free(row);
+            break;
+        }
+        ObjDict* dict = newDict();
+        push(OBJ_VAL(dict));
+        size_t rp = 0;
+        for (uint64_t c = 0; c < columnCount; c++) {
+            if (rp >= rlen) break;
+            if ((unsigned char)row[rp] == 0xFB) { rp++; continue; } /* NULL */
+            uint64_t vlen = 0;
+            if (!myReadLenenc((const unsigned char*)row, rlen, &rp, &vlen)) break;
+            if (rp + vlen > rlen) break;
+            Value v = myValueFromText(row + rp, (int)vlen, types[c]);
+            rp += (size_t)vlen;
+            if (names[c]) {
+                ObjString* key = copyString(names[c], (int)strlen(names[c]));
+                push(OBJ_VAL(key));
+                push(v);
+                dictSet(dict, OBJ_VAL(key), v);
+                pop();
+                pop();
+            }
+        }
+        listAppend(rows, OBJ_VAL(dict));
+        pop();
+        rowCount++;
+        free(row);
+    }
+
+    {
+        ObjList* columns = newList();
+        push(OBJ_VAL(columns));
+        for (uint64_t i = 0; i < columnCount; i++) {
+            if (!names[i]) continue;
+            ObjString* s = copyString(names[i], (int)strlen(names[i]));
+            push(OBJ_VAL(s));
+            listAppend(columns, OBJ_VAL(s));
+            pop();
+        }
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
+        dictSetByCString(res, "engine", OBJ_VAL(copyString("MySQL (wire)", 12)));
+        dictSetByCString(res, "command", OBJ_VAL(copyString("SELECT", 6)));
+        dictSet(res, OBJ_VAL(copyString("columns", 7)), OBJ_VAL(columns));
+        dictSet(res, OBJ_VAL(copyString("rows", 4)), OBJ_VAL(rows));
+        dictSet(res, OBJ_VAL(copyString("row_count", 9)), INT_VAL(rowCount));
+        dictSet(res, OBJ_VAL(copyString("affected_rows", 13)), INT_VAL(rowCount));
+        Value result = pop();
+        pop(); /* columns */
+        pop(); /* rows */
+        for (uint64_t i = 0; i < columnCount; i++) free(names[i]);
+        free(names);
+        free(types);
+        *out = result;
+        return true;
+    }
+
+fail:
+    for (uint64_t i = 0; i < columnCount; i++) free(names[i]);
+    free(names);
+    free(types);
+    return false;
+}
+
+void mysqlParseUrl(const char* url, char* host, size_t hostLen, int* port,
+                   char* user, size_t userLen, char* password, size_t passLen,
+                   char* database, size_t dbLen) {
+    snprintf(host, hostLen, "localhost");
+    *port = 3306;
+    snprintf(user, userLen, "root");
+    password[0] = '\0';
+    snprintf(database, dbLen, "appdb");
+    if (!url || !*url) return;
+
+    const char* p = url;
+    if (strncmp(p, "mysql://", 8) == 0) p += 8;
+    const char* at = strchr(p, '@');
+    const char* slash = strchr(p, '/');
+    if (at && (!slash || at < slash)) {
+        const char* colon = NULL;
+        for (const char* q = p; q < at; q++) if (*q == ':') { colon = q; break; }
+        if (colon) {
+            size_t ul = (size_t)(colon - p);
+            if (ul >= userLen) ul = userLen - 1;
+            memcpy(user, p, ul); user[ul] = '\0';
+            size_t pl = (size_t)(at - colon - 1);
+            if (pl >= passLen) pl = passLen - 1;
+            memcpy(password, colon + 1, pl); password[pl] = '\0';
+        } else {
+            size_t ul = (size_t)(at - p);
+            if (ul >= userLen) ul = userLen - 1;
+            memcpy(user, p, ul); user[ul] = '\0';
+        }
+        p = at + 1;
+    }
+    const char* endHost = p;
+    while (*endHost && *endHost != ':' && *endHost != '/') endHost++;
+    size_t hl = (size_t)(endHost - p);
+    if (hl > 0) {
+        if (hl >= hostLen) hl = hostLen - 1;
+        memcpy(host, p, hl); host[hl] = '\0';
+    }
+    if (*endHost == ':') {
+        int v = atoi(endHost + 1);
+        if (v > 0 && v < 65536) *port = v;
+    }
+    const char* dbSlash = strchr(p, '/');
+    if (dbSlash && dbSlash[1]) snprintf(database, dbLen, "%s", dbSlash + 1);
 }

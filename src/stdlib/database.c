@@ -175,7 +175,7 @@ static Value pgConnectNative(int argc, Value* args) {
         dictSetByCString(conn, "_sock", INT_VAL((int64_t)(intptr_t)wire));
         dictSetByCString(conn, "version", OBJ_VAL(copyString("PostgreSQL (wire)", 17)));
     } else {
-        dictSetByCString(conn, "version", OBJ_VAL(copyString("PostgreSQL 16.2 (simulated)", 28)));
+        dictSetByCString(conn, "version", OBJ_VAL(copyString("PostgreSQL 16.2 (simulated)", 27)));
         if (wireErr[0]) {
             dictSetByCString(conn, "connect_error", OBJ_VAL(copyString(wireErr, (int)strlen(wireErr))));
         }
@@ -237,13 +237,40 @@ static Value mysqlShowTablesNative(int argc, Value* args) {
 static Value mysqlConnectNative(int argc, Value* args) {
     const char* connStr = (argc > 0 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "mysql://root:password@localhost:3306/appdb";
 
+    char host[128], user[64], password[128], database[128];
+    int port = 3306;
+    mysqlParseUrl(connStr, host, sizeof(host), &port, user, sizeof(user),
+                  password, sizeof(password), database, sizeof(database));
+
+    int timeoutMs = (argc >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 800;
+    char wireErr[256] = {0};
+    DbWire* wire = dbWireOpen(host, port, timeoutMs, wireErr, sizeof(wireErr));
+    if (wire && !mysqlWireConnect(wire, user, password, database, wireErr, sizeof(wireErr))) {
+        dbWireFree(wire);
+        wire = NULL;
+    }
+
     ObjDict* conn = newDict();
     push(OBJ_VAL(conn));
 
+    dictSetByCString(conn, "_type", OBJ_VAL(copyString("MySqlConn", 9)));
     dictSet(conn, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSetByCString(conn, "simulated", BOOL_VAL(true)); /* in-memory simulation, no wire client */
+    dictSetByCString(conn, "simulated", BOOL_VAL(wire == NULL));
     dictSetByCString(conn, "uri", OBJ_VAL(copyString(connStr, (int)strlen(connStr))));
-    dictSetByCString(conn, "engine", OBJ_VAL(copyString("MySQL 8.3 / MariaDB 11.2", 24)));
+    dictSetByCString(conn, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSet(conn, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    dictSetByCString(conn, "user", OBJ_VAL(copyString(user, (int)strlen(user))));
+    dictSetByCString(conn, "database", OBJ_VAL(copyString(database, (int)strlen(database))));
+    if (wire) {
+        trackVmResource(wire, closeDbWireResource);
+        dictSetByCString(conn, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+        dictSetByCString(conn, "engine", OBJ_VAL(copyString("MySQL (wire)", 12)));
+    } else {
+        dictSetByCString(conn, "engine", OBJ_VAL(copyString("MySQL 8.3 / MariaDB 11.2 (simulated)", 36)));
+        if (wireErr[0]) {
+            dictSetByCString(conn, "connect_error", OBJ_VAL(copyString(wireErr, (int)strlen(wireErr))));
+        }
+    }
 
     dictSetByCString(conn, "query", OBJ_VAL(newNative(mysqlQueryNative, "query", 1)));
     dictSetByCString(conn, "execute", OBJ_VAL(newNative(mysqlQueryNative, "execute", 1)));
@@ -572,7 +599,7 @@ void initDatabaseModules(void) {
     const char* myNames[] = { "mysql", "mariadb" };
     for (int i = 0; i < 2; i++) {
         ObjModule* myMod = getOrCreateModule(myNames[i]);
-        defineNativeInTable(&myMod->globals, "connect", mysqlConnectNative, 1);
+        defineNativeInTable(&myMod->globals, "connect", mysqlConnectNative, -1);
         defineNativeInTable(&myMod->globals, "query", mysqlQueryNative, 1);
     }
 
@@ -870,6 +897,80 @@ bool pgConnDispatch(Value receiver, const char* methodName, int argCount, Value*
                     Value name;
                     if (IS_DICT(row) && dictGetByCString(AS_DICT(row), "table_name", &name)) {
                         listAppend(names, name);
+                    }
+                }
+            }
+        }
+        *outResult = pop();
+        return true;
+    }
+    return false;
+}
+
+bool mysqlConnDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjDict* d = AS_DICT(receiver);
+    DbWire* w = dbWireFromDict(d);
+
+    if (!w) {
+        if (strcmp(methodName, "query") == 0 || strcmp(methodName, "execute") == 0) {
+            *outResult = mysqlQueryNative(argCount, args);
+            return true;
+        }
+        if (strcmp(methodName, "show_tables") == 0) {
+            *outResult = mysqlShowTablesNative(argCount, args);
+            return true;
+        }
+        if (strcmp(methodName, "close") == 0) {
+            dictSetByCString(d, "is_connected", BOOL_VAL(false));
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+        return false;
+    }
+
+    if (strcmp(methodName, "close") == 0) {
+        untrackVmResource(w);
+        dbWireFree(w);
+        dictSetByCString(d, "_sock", INT_VAL(0));
+        dictSetByCString(d, "is_connected", BOOL_VAL(false));
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+    if (strcmp(methodName, "query") == 0 || strcmp(methodName, "execute") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) {
+            runtimeError("mysql.query(sql) requires a SQL string.");
+            return true;
+        }
+        char err[512] = {0};
+        Value result = NONE_VAL;
+        if (!mysqlWireQuery(w, objStringChars(AS_STRING(args[0])), &result, err, sizeof(err))) {
+            runtimeError("mysql: %s", err[0] ? err : "query failed");
+            return true;
+        }
+        *outResult = result;
+        return true;
+    }
+    if (strcmp(methodName, "show_tables") == 0) {
+        char err[512] = {0};
+        Value result = NONE_VAL;
+        if (!mysqlWireQuery(w, "SHOW TABLES", &result, err, sizeof(err))) {
+            runtimeError("mysql: %s", err[0] ? err : "SHOW TABLES failed");
+            return true;
+        }
+        ObjList* names = newList();
+        push(OBJ_VAL(names));
+        if (IS_DICT(result)) {
+            Value rowsVal;
+            if (dictGetByCString(AS_DICT(result), "rows", &rowsVal) && IS_LIST(rowsVal)) {
+                ObjList* rows = AS_LIST(rowsVal);
+                for (int i = 0; i < rows->items.count; i++) {
+                    Value row = rows->items.values[i];
+                    if (!IS_DICT(row)) continue;
+                    ObjDict* rd = AS_DICT(row);
+                    for (int k = 0; k < rd->capacity; k++) {
+                        if (!rd->entries[k].isOccupied || rd->entries[k].isTombstone) continue;
+                        listAppend(names, rd->entries[k].value);
+                        break;
                     }
                 }
             }
