@@ -232,8 +232,6 @@ bool rmdlRetrainModelEx(const char* inputPath, const char* outputPath, const cha
     }
 
     printf("[Retrain Engine] Initializing student model with target precision '%s'...\n", precision);
-    uint32_t targetFlags = rmdlStringToFlag(precision);
-    targetFlags |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
 
     RetrainSample customSamples[64];
     int customCount = 0;
