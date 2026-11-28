@@ -3006,6 +3006,10 @@ static void testBitNetFullModel30LayerForward(void) {
     }
 
 indonesian_phase:
+    /* C23 allows a declaration straight after a label; earlier C standards do
+     * not, and clang warns under -Werror (-Wc23-extensions). Keep an empty
+     * statement in between. */
+    ;
     // Phase R4 Remediation: P1-02 Multi-Prompt Oracle Parity on Indonesian Prompt
     // Prompt: "User: Ibu kota Indonesia adalah<|eot_id|>Assistant: "
     const char* indo_prompt = "User: Ibu kota Indonesia adalah<|eot_id|>Assistant: ";
