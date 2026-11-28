@@ -78,7 +78,7 @@ jobs:
             echo "Section: devel"
             echo "Priority: optional"
             echo "Architecture: amd64"
-            echo "Maintainer: Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>"
+            echo "Maintainer: Rudy Hermawan <hrudy715@gmail.com>"
             echo "Description: Modern dynamic programming language with ANSI C11 runtime, AI engine, and polyglot ecosystem."
           } > "$PKG_DIR/DEBIAN/control"
           dpkg-deb --build "$PKG_DIR" "dist/rudy_${RAW_VER}_amd64.deb"

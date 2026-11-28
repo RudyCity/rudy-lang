@@ -10,7 +10,7 @@ outsider at all times.**
 For *how to contribute*, start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
 This charter is about *how decisions get made and who can make them*.
 
-**Lead maintainer contact:** [@RudyCity](https://github.com/RudyCity).
+**Lead maintainer contact:** [@RudyCity](https://github.com/RudyCity) · <hrudy715@gmail.com>.
 For security vulnerabilities, follow the coordinated-disclosure process in
 [SECURITY.md](SECURITY.md).
 

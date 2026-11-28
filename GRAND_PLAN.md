@@ -4,7 +4,7 @@
 **Scope:** RudyLang core/runtime, local AI, developer tooling, releases, and maintainership.
 **Base audited:** `master` at `2dba5f6` (plus current local validation).
 **Historical plan:** [Original 12-month Grand Plan](docs/archive/GRAND_PLAN_2026-10-28_before_checklist.md) — preserved byte-for-byte, including Phase 4 Task 47.
-**Maintainer:** [Rudy Hermawan](MAINTAINERS.md) · [@RudyCity](https://github.com/RudyCity).
+**Maintainer:** [Rudy Hermawan](MAINTAINERS.md) · [@RudyCity](https://github.com/RudyCity) · <hrudy715@gmail.com>.
 
 > **Rule:** A checked task means its **acceptance criteria** have supporting evidence, not merely that code or a document exists. A task with implemented components but no full proof remains unchecked. Historic reported measurements are labeled *historical*; they must not be presented as fresh CI passes. Do not make up passing test results, release signatures, third-party publications, or 32B/70B inference results.
 

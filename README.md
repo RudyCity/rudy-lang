@@ -3,8 +3,9 @@
 [![CI](https://github.com/RudyCity/rudy-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/RudyCity/rudy-lang/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![GitHub](https://img.shields.io/badge/source-RudyCity%2Frudy--lang-181717?logo=github)](https://github.com/RudyCity/rudy-lang)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/rudycity)
 
-> Created & actively developed by **Rudy Hermawan** ([@RudyCity](https://github.com/RudyCity))
+> Created & actively developed by **Rudy Hermawan** ([@RudyCity](https://github.com/RudyCity), [hrudy715@gmail.com](mailto:hrudy715@gmail.com))
 
 **RudyLang** is a Python-inspired, dynamically typed programming language with a C11-based bytecode compiler and virtual machine. It includes an x86-64 JIT, concurrency primitives, garbage collection, a tensor/autograd stack, and local GGUF model inference through llama.cpp. Platform-specific acceleration and integrations use optional native dependencies; not every feature is available on every OS or backend.
 
@@ -182,9 +183,22 @@ dependencies of those examples only and are never committed. PyTorch, NumPy, Qui
 SQLite, Flutter, npm, and other product names referenced in this repository belong to their
 respective owners and are used for identification and interoperability purposes only.
 
+## ☕ Support RudyLang
+
+RudyLang and its companion tools are built in the open, largely on evenings and weekends.
+If they save you time, a coffee is a lovely way to keep the updates coming:
+
+[![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/rudycity)
+
+- **Ko-fi (one-off or monthly):** <https://ko-fi.com/rudycity>
+- **Maintainer:** [@RudyCity](https://github.com/RudyCity) · <hrudy715@gmail.com>
+
+Donations are optional and never buy support, features or roadmap influence;
+the [T1/T2 support tiers](SUPPORT.md) are unchanged.
+
 ## 📜 License & Author
 
-RudyLang is created and maintained by **Rudy Hermawan** ([@RudyCity](https://github.com/RudyCity)).
+RudyLang is created and maintained by **Rudy Hermawan** ([@RudyCity](https://github.com/RudyCity), [hrudy715@gmail.com](mailto:hrudy715@gmail.com)).
 The RudyLang-authored source is distributed under the **Apache License, Version 2.0** ([LICENSE](LICENSE)). Copyright © 2025–2026 Rudy Hermawan. Third-party components remain under their respective licenses. See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Third-party trademarks belong to their respective owners; see the **Credits & Attribution**
