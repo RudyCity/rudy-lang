@@ -13,7 +13,7 @@
 #define RUDY_VERSION "7.256.1"
 #define RUDY_NAME    "Rudy"
 #define RUDY_AUTHOR  "Rudy Hermawan"
-#define RUDY_EMAIL   "82188919+RudyCity@users.noreply.github.com"
+#define RUDY_EMAIL   "hrudy715@gmail.com"
 
 #define UINT8_COUNT (UINT8_MAX + 1)
 #define FRAMES_MAX 1024

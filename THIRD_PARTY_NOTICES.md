@@ -10,8 +10,10 @@ upstream copyright and license notices when redistributing.
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | GGUF inference; `third_party/llama.cpp` Git submodule | MIT; see upstream `LICENSE` |
 | [QuickJS-NG](https://github.com/quickjs-ng/quickjs) | JavaScript engine; `third_party/quickjs` Git submodule | MIT; see upstream `LICENSE` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | C API header and license in `third_party/onnxruntime/` | MIT; see [vendored license](third_party/onnxruntime/LICENSE) |
-| [CPython](https://www.python.org/) | Windows Python DLLs in `third_party/python/windows/` | Python Software Foundation License and applicable notices; consult [Python licensing](https://docs.python.org/3/license.html) and redistribute with required notices |
+| [CPython](https://www.python.org/) | Windows Python 3.12 DLLs in `third_party/python/windows/` | Python Software Foundation License Version 2; full text in [`third_party/python/LICENSE-PSF.txt`](third_party/python/LICENSE-PSF.txt) and provenance in [`third_party/python/README.md`](third_party/python/README.md) |
 | [SQLite](https://www.sqlite.org/copyright.html) | Database engine / interface | Public domain (upstream SQLite code); confirm licensing for any optional packaged extensions |
+| [NVIDIA CUDA runtime](https://developer.nvidia.com/cuda-toolkit) | `cublas*` / `cudart*` DLLs under `third_party/llama_bin/` (git-ignored, never committed) | NVIDIA CUDA Toolkit EULA; do not redistribute those DLLs without reviewing the EULA |
+| Qwen tokenizer snapshots | Frozen tokenizer/vocab copies in `experiments/jade_nextgen_v2/vendor/` (origin recorded in `vendor/SOURCES.md`) | Upstream model license (not audited here); confirm the upstream terms before redistributing |
 
 The [Python](https://www.python.org/), [PyTorch](https://pytorch.org/), and
 [NumPy](https://numpy.org/) interfaces referenced in documentation do not
@@ -19,7 +21,10 @@ imply those organizations sponsor or endorse RudyLang.
 
 ## Distribution checklist
 
-1. Include RudyLang's [LICENSE](LICENSE) and [NOTICE](NOTICE).
+1. Include RudyLang's [LICENSE](LICENSE) and [NOTICE](NOTICE). The release workflow
+   bundles them at the archive root (Linux/macOS `.tar.gz`, Windows `.zip`) and in
+   the `.deb`'s `/usr/share/doc/rudy/`, together with the upstream license texts
+   under `licenses/`.
 2. For Git submodules, distribute the applicable upstream license and notices.
 3. If distributing CPython DLLs, include the relevant PSF license, notices, and
    licenses for any bundled third-party components in that Python distribution.

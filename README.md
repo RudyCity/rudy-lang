@@ -20,9 +20,9 @@
 - **Security** — [SECURITY.md](SECURITY.md) publishes the disclosure policy, the model-loader threat model and the trusted boundary (running a script *is* code execution; `.rmdl` files are data). Audit remediation evidence lives in [docs/security/](docs/security/).
 - **Governance & license** — Apache-2.0 for Rudy-authored code, maintained by Rudy Hermawan ([@RudyCity](https://github.com/RudyCity)); semantic/syntax/API/format changes go through [rfcs/](rfcs/README.md).
 
-## ✨ Key Features of Rudy v7.256.1
+## ✨ Key Features (v7.256.1 release line)
 
-The complete curated catalog lives in **[FEATURES.md](FEATURES.md)**; the exhaustive historical lists are preserved in [docs/showcase.md](docs/showcase.md).
+The complete curated catalog lives in **[FEATURES.md](FEATURES.md)**; the exhaustive historical lists are preserved in [docs/showcase.md](docs/showcase.md). Development on `master` also carries unreleased work tracked under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 
 - **Python-style language, pure C11 core** — significant whitespace, OOP, closures, decorators, generators, pattern matching, `with`, multi-assignment
 - **Concurrency** — `asyncio` coroutines, lock-free isolated `actor` model, `threading`, supervisors & channels
@@ -52,6 +52,9 @@ sudo dpkg -i rudy_amd64.deb
 # Windows (PowerShell 1-liner):
 irm https://raw.githubusercontent.com/RudyCity/rudy-lang/master/scripts/get-rudy.ps1 | iex
 ```
+
+Every release archive ships `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the upstream
+third-party license texts (QuickJS, llama.cpp, ONNX Runtime, CPython).
 
 ## 🛠️ Build from Source
 
@@ -93,7 +96,7 @@ class Dog(Animal):
 Dog("Buddy", "Woof").fetch("ball")
 ```
 
-```python
+```rudy
 # PyTorch-compatible tensors (CPU or CUDA)
 import torch
 A = torch.tensor([[4.0, 7.0], [2.0, 6.0]])
@@ -109,15 +112,15 @@ print("norm :", torch.linalg.norm(A).item())
 | [GRAND_PLAN.md](GRAND_PLAN.md) | Development checklist, test evidence and open release blockers |
 | [docs/README.md](docs/README.md) | Full documentation index (40+ reference pages) |
 | [docs/repository-layout.md](docs/repository-layout.md) | Root directory structure, legacy files and safe artifact cleanup |
-| [docs/showcase.md](docs/showcase.md) | Historical v7.256.1 feature showcase (verbatim) |
+| [docs/showcase.md](docs/showcase.md) | Historical v7.256.1 feature showcase (pre-restructure text; encoding and contact refreshed) |
 | [SUPPORT.md](SUPPORT.md) | Support tiers T1/T2/T3 — what is covered, and how |
 | [SECURITY.md](SECURITY.md) | Disclosure policy, model-loader threat model, trusted boundary |
-| [docs/security/](docs/security/) | Security audit remediation evidence (Workstream A–D) and C-2 triage ledger |
+| [docs/security/](docs/security/) | Security remediation evidence (Workstream A), Workstream B–D status and the C-2 triage ledger |
 | [rfcs/README.md](rfcs/README.md) | RFC process for semantic/syntax/API/format changes |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
-| [LICENSE](LICENSE) · [NOTICE](NOTICE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Apache-2.0 terms, copyright and dependency notices |
+| [LICENSE](LICENSE) · [NOTICE](NOTICE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Apache-2.0 terms, copyright and dependency notices — bundled with every release archive |
 | [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) | Contribution guide · engineering rules |
-| [`examples/`](examples/) | Verified runnable scripts, `01_hello.rdy` → `126_tri_benchmark` |
+| [`examples/`](examples/) | Runnable sample scripts, `01_hello.rdy` … `126_tri_benchmark_100_questions.rdy` (160+ in total) |
 
 ## 🏷️ Support Tiers
 
@@ -161,6 +164,10 @@ upstream components are credited below:
   (`sys`, `os`, `json`, `asyncio`, ...). Rudy is an independent project: it is **not** affiliated
   with, certified by, or endorsed by the Python Software Foundation; "Python" and the Python
   logos are trademarks of the PSF.
+* **CPython 3.12 runtime DLLs** (© Python Software Foundation, [PSF License](https://docs.python.org/3/license.html)) —
+  the optional `import py` bridge on Windows, vendored under `third_party/python/` with its own
+  license text ([`third_party/python/LICENSE-PSF.txt`](third_party/python/LICENSE-PSF.txt)) and
+  provenance notes.
 * **Crafting Interpreters (clox) — Robert Nystrom** ([MIT](https://github.com/munificent/craftinginterpreters)) —
   the classic bytecode-compiler + stack-VM architecture tradition that Rudy's core interpreter
   follows.
@@ -179,7 +186,9 @@ Third-party components including `third_party/quickjs`, `third_party/llama.cpp`,
 `third_party/onnxruntime` retain their **own licenses and copyright notices** and are not
 relicensed under Apache-2.0. See [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
 and upstream license files. Node.js packages under `examples/*/node_modules/` are local build-time
-dependencies of those examples only and are never committed. PyTorch, NumPy, QuickJS, llama.cpp,
+dependencies of those examples only and are never committed. Downloaded or user-supplied model
+weights (GGUF/RMDL) and other model assets remain under their own upstream licenses and are **not**
+relicensed under Apache-2.0. PyTorch, NumPy, QuickJS, llama.cpp,
 SQLite, Flutter, npm, and other product names referenced in this repository belong to their
 respective owners and are used for identification and interoperability purposes only.
 
@@ -199,7 +208,7 @@ the [T1/T2 support tiers](SUPPORT.md) are unchanged.
 ## 📜 License & Author
 
 RudyLang is created and maintained by **Rudy Hermawan** ([@RudyCity](https://github.com/RudyCity), [hrudy715@gmail.com](mailto:hrudy715@gmail.com)).
-The RudyLang-authored source is distributed under the **Apache License, Version 2.0** ([LICENSE](LICENSE)). Copyright © 2025–2026 Rudy Hermawan. Third-party components remain under their respective licenses. See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The RudyLang-authored source is distributed under the **Apache License, Version 2.0** ([LICENSE](LICENSE)). Copyright © 2025–2026 Rudy Hermawan. Third-party components remain under their respective licenses. See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the license and notice files (including the upstream MIT/PSF texts) are bundled with every prebuilt release archive.
 
 Third-party trademarks belong to their respective owners; see the **Credits & Attribution**
 section above for the vendored-component licensing summary.

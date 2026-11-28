@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 project(rudy C CXX)
 # Rudy Programming Language (RudyLang)
-# Developed by Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>
+# Developed by Rudy Hermawan <hrudy715@gmail.com>
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

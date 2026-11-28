@@ -6,9 +6,9 @@
   "publisher": "rudylang",
   "author": {
     "name": "Rudy Hermawan",
-    "email": "82188919+RudyCity@users.noreply.github.com"
+    "email": "hrudy715@gmail.com"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "vscode": "^1.75.0"
   },

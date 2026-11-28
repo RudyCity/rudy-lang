@@ -63,15 +63,45 @@ jobs:
           RAW_VER: ${{ steps.ver.outputs.version }}
         run: |
           mkdir -p dist
-          # 1. Standalone archive
-          tar -czvf dist/rudy-linux-x86_64.tar.gz -C build rudy
+          # License/notice set shipped with every binary distribution
+          # (Apache-2.0 §4(a)/(d) for Rudy-authored code, plus the MIT notices
+          # for the statically linked QuickJS and llama.cpp).
+          STAGE="stage/linux"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/licenses"
+          cp build/rudy "$STAGE/"
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "$STAGE/"
+          cp third_party/quickjs/LICENSE "$STAGE/licenses/QuickJS-LICENSE.txt"
+          cp third_party/llama.cpp/LICENSE "$STAGE/licenses/llama.cpp-LICENSE.txt"
+          cp third_party/onnxruntime/LICENSE "$STAGE/licenses/ONNXRuntime-LICENSE.txt"
+          cp third_party/python/LICENSE-PSF.txt "$STAGE/licenses/CPython-LICENSE.txt"
+
+          # 1. Standalone archive (binary + notices at the archive root)
+          tar -czvf dist/rudy-linux-x86_64.tar.gz -C "$STAGE" \
+            rudy LICENSE NOTICE THIRD_PARTY_NOTICES.md licenses
 
           # 2. Debian / Ubuntu package
           PKG_DIR="rudy-deb"
+          DOC_DIR="$PKG_DIR/usr/share/doc/rudy"
           mkdir -p "$PKG_DIR/usr/local/bin"
+          mkdir -p "$DOC_DIR/licenses"
           mkdir -p "$PKG_DIR/DEBIAN"
           cp build/rudy "$PKG_DIR/usr/local/bin/rudy"
           chmod 755 "$PKG_DIR/usr/local/bin/rudy"
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "$DOC_DIR/"
+          cp third_party/quickjs/LICENSE "$DOC_DIR/licenses/QuickJS-LICENSE.txt"
+          cp third_party/llama.cpp/LICENSE "$DOC_DIR/licenses/llama.cpp-LICENSE.txt"
+          cp third_party/onnxruntime/LICENSE "$DOC_DIR/licenses/ONNXRuntime-LICENSE.txt"
+          cp third_party/python/LICENSE-PSF.txt "$DOC_DIR/licenses/CPython-LICENSE.txt"
+          # Debian policy expects a copyright file under /usr/share/doc/<pkg>/.
+          {
+            echo "RudyLang"
+            echo "Copyright 2025-2026 Rudy Hermawan"
+            echo ""
+            echo "The RudyLang-authored portions are licensed under the Apache"
+            echo "License, Version 2.0 (see LICENSE). Third-party components retain"
+            echo "their own licenses (see THIRD_PARTY_NOTICES.md and licenses/)."
+          } > "$DOC_DIR/copyright"
           {
             echo "Package: rudy"
             echo "Version: ${RAW_VER}"
@@ -115,8 +145,19 @@ jobs:
       - name: Package ZIP
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist
-          Compress-Archive -Path build\Release\rudy.exe -DestinationPath dist\rudy-windows-x86_64.zip
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          # Stage outside dist/ so the uploaded artifact stays a single archive
+          # (the manifest collector rejects duplicate asset names).
+          $Stage = "stage\windows"
+          Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "$Stage\licenses" | Out-Null
+          Copy-Item build\Release\rudy.exe -Destination $Stage
+          Copy-Item LICENSE, NOTICE, THIRD_PARTY_NOTICES.md -Destination $Stage
+          Copy-Item third_party\quickjs\LICENSE -Destination "$Stage\licenses\QuickJS-LICENSE.txt"
+          Copy-Item third_party\llama.cpp\LICENSE -Destination "$Stage\licenses\llama.cpp-LICENSE.txt"
+          Copy-Item third_party\onnxruntime\LICENSE -Destination "$Stage\licenses\ONNXRuntime-LICENSE.txt"
+          Copy-Item third_party\python\LICENSE-PSF.txt -Destination "$Stage\licenses\CPython-LICENSE.txt"
+          Compress-Archive -Path "$Stage\rudy.exe", "$Stage\LICENSE", "$Stage\NOTICE", "$Stage\THIRD_PARTY_NOTICES.md", "$Stage\licenses" -DestinationPath dist\rudy-windows-x86_64.zip
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -151,7 +192,18 @@ jobs:
       - name: Package tar.gz
         run: |
           mkdir -p dist
-          tar -czvf dist/rudy-macos-arm64.tar.gz -C build rudy
+          # Same license/notice set as the Linux archive (see build-linux).
+          STAGE="stage/macos"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/licenses"
+          cp build/rudy "$STAGE/"
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "$STAGE/"
+          cp third_party/quickjs/LICENSE "$STAGE/licenses/QuickJS-LICENSE.txt"
+          cp third_party/llama.cpp/LICENSE "$STAGE/licenses/llama.cpp-LICENSE.txt"
+          cp third_party/onnxruntime/LICENSE "$STAGE/licenses/ONNXRuntime-LICENSE.txt"
+          cp third_party/python/LICENSE-PSF.txt "$STAGE/licenses/CPython-LICENSE.txt"
+          tar -czvf dist/rudy-macos-arm64.tar.gz -C "$STAGE" \
+            rudy LICENSE NOTICE THIRD_PARTY_NOTICES.md licenses
 
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4

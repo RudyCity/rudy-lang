@@ -4,7 +4,7 @@
 
 > **Historical showcase:** This page preserves earlier feature documentation. For the current license, see [Apache 2.0](../LICENSE); for current feature status, see [README](../README.md) and [SUPPORT](../SUPPORT.md).
 
-> Created & actively developed by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com))
+> Created & actively developed by **Rudy Hermawan** ([hrudy715@gmail.com](mailto:hrudy715@gmail.com))
 
 **Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)** by **Rudy Hermawan**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Neural Assembly (.rasm) AOT Compiler & SIMD AVX2 Runner**, **Recursive Self-Improvement Framework (`rsi`)**, **Native OpenAI-Compatible Inference Server & Real-Time SSE (`rudy serve` & `import openai`)**, **Native PyTorch-Compatible Deep Learning & Tensor Engine (`torch`, `torch.linalg`, `nn`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`rsi`, `asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`, `openai`, `pathlib`, `io`, `requests`, `copy`, `contextlib`, `subprocess`, `tempfile`, `functools`, `collections`, `statistics`, `logging`)**, and a **Standalone Binary Bundler**.
 
@@ -295,14 +295,14 @@ Rudy v7.245.0 introduces a production-ready, standalone **OpenAI-Compatible HTTP
 - **Programmatic Serving API (`import openai`)**:
   - Embed and start the serving engine directly from Rudy scripts via `openai.serve(...)` or `openai_server.serve(...)`.
 - **Comprehensive API Endpoints**:
-  - `POST /v1/chat/completions` â€” Chat completions with JSON and SSE streaming (`stream: true`).
-  - `POST /v1/completions` â€” Legacy text completions.
-  - `POST /v1/embeddings` â€” High-dimensional vector representations.
-  - `GET /v1/models` â€” Registered model IDs and metadata.
-  - `GET /health` â€” Liveness and engine status probe.
-  - `OPTIONS *` â€” Full CORS preflight handling (HTTP 204 No Content).
+  - `POST /v1/chat/completions` — Chat completions with JSON and SSE streaming (`stream: true`).
+  - `POST /v1/completions` — Legacy text completions.
+  - `POST /v1/embeddings` — High-dimensional vector representations.
+  - `GET /v1/models` — Registered model IDs and metadata.
+  - `GET /health` — Liveness and engine status probe.
+  - `OPTIONS *` — Full CORS preflight handling (HTTP 204 No Content).
 
-#### ðŸ’» OpenAI Serving Usage Examples
+#### 💻 OpenAI Serving Usage Examples
 
 ```powershell
 # 1. Start server with GPU acceleration (offload 42 layers to CUDA):
@@ -372,7 +372,7 @@ Rudy v7.245.0 enriches the standard library with comprehensive, 100% pure ANSI C
 - **`logging`**: Production logging system with `getLogger()`, `basicConfig()`, log levels (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`), and root logger functions.
 - **`math`**: Extended mathematical primitives including `math.prod()`, `math.dist()`, `math.comb()`, `math.perm()`, `math.gcd()`, `math.lcm()`, `math.factorial()`, `degrees()`, and `radians()`.
 
-#### ðŸ’» Standard Library Usage Example
+#### 💻 Standard Library Usage Example
 
 ```python
 import pathlib
@@ -462,7 +462,7 @@ Rudy v7.236.0 introduces an end-to-end, scientifically grounded 5-pillar neural 
 | **4. Low-Rank Factorization** | Matrix Truncated SVD | Decomposes weight matrices ($W \approx A \cdot B$) via Randomized SVD & Gram-Schmidt | `--low-rank <rank>` (e.g. `--low-rank 16`) |
 | **5. KV Cache Compression** | Activation Quantization | Compresses runtime autoregressive context activations into INT8/INT4 | `--kv-quant <int8\|int4\|fp16>` |
 
-#### ðŸ’» 5-Pillar Compression Usage Examples
+#### 💻 5-Pillar Compression Usage Examples
 
 ```python
 import torch
@@ -525,7 +525,7 @@ Rudy elevates the **Recursive Self-Improvement (RSI)** ecosystem into a complete
 - **Neural Assembly AOT Compilation**:
   - `--export-asm` CLI flag automatically compiles promoted checkpoints to high-performance standalone `.rasm` assembly binaries.
 
-#### ðŸ’» Usage Examples (Rudy Code)
+#### 💻 Usage Examples (Rudy Code)
 
 ```python
 import rsi
@@ -568,7 +568,7 @@ print("DPO Final Loss:", dpo_result["final_loss"])
 rsi.export_dashboard(session, "build/rsi_dashboard.html")
 ```
 
-#### ðŸš€ CLI Commands for RSI Multi-Feature Loop
+#### 🚀 CLI Commands for RSI Multi-Feature Loop
 
 ```powershell
 # Run the complete end-to-end RSI advanced alignment and fusion example
@@ -598,7 +598,7 @@ Rudy v7.234.0 establishes **256 Dendritic Branches** as the new all-time perform
   | Architecture | Modulation $\alpha$ | FACT-01 (QA) | MATH-01 (15*14) | CS-01 (CPU) | LOGIC-01 (Syllogism) | Average Latency |
   |---|---|---|---|---|---|---|
   | **Dense + 128 Branches** | 0.1760 | 103.637 ms | 6.500 ms | 7.203 ms | 26.845 ms | 36.046 ms |
-  | **Dense + 256 Branches (NEW CHAMPION!)** | **0.1812** | **4.595 ms** | **4.788 ms** | **3.947 ms (RECORD!)** | **18.407 ms (FASTEST!)** | **7.934 ms (7.9s â€” ALL-TIME RECORD!)** |
+  | **Dense + 256 Branches (NEW CHAMPION!)** | **0.1812** | **4.595 ms** | **4.788 ms** | **3.947 ms (RECORD!)** | **18.407 ms (FASTEST!)** | **7.934 ms (7.9s — ALL-TIME RECORD!)** |
   | **Dense + 512 Branches** | 0.1864 | 5.334 ms | 80.835 ms | 5.880 ms | 26.339 ms | 29.597 ms |
   | **Dense + 1,000 Branches** | 0.1914 | 128.915 ms | **4.718 ms** | 10.758 ms | 63.382 ms | 51.943 ms |
 - **CLI Commands**:
@@ -618,8 +618,8 @@ Rudy v7.233.0 integrates full closed-loop **Recursive Self-Improvement (RSI)** c
   | Architecture | Parameters & Size | FACT-01 (QA) | MATH-01 (15*14) | CS-01 (CPU) | LOGIC-01 (Syllogism) | Average Latency |
   |---|---|---|---|---|---|---|
   | **Dense Standard Baseline** | 2.5B (1.350 MB) | 80.301 ms | **3.587 ms** (`"210"`) | **4.512 ms** | 98.708 ms | 46.777 ms |
-  | **Dense + 128 Dendritic** | 2.5B (1.351 MB) | 109.331 ms | **3.952 ms** (`"15 Ã— 14 = 210."`) | 6.236 ms | 100.574 ms | 55.023 ms |
-  | **RSI-Repaired Hybrid (Cerebellum + 128D)** | 2.5B (1.690 MB) | **5.172 ms (15.5Ã— Faster!)** | 10.303 ms (`"2100"`) | **4.750 ms** | **63.571 ms (35s Faster!)** | **20.949 ms (2.2Ã— Faster Overall!)** |
+  | **Dense + 128 Dendritic** | 2.5B (1.351 MB) | 109.331 ms | **3.952 ms** (`"15 × 14 = 210."`) | 6.236 ms | 100.574 ms | 55.023 ms |
+  | **RSI-Repaired Hybrid (Cerebellum + 128D)** | 2.5B (1.690 MB) | **5.172 ms (15.5× Faster!)** | 10.303 ms (`"2100"`) | **4.750 ms** | **63.571 ms (35s Faster!)** | **20.949 ms (2.2× Faster Overall!)** |
 - **Scripting Usage**:
   ```python
   import rsi
@@ -649,7 +649,7 @@ Rudy v7.232.0 scales the sub-cellular dendritic compartmental hierarchy to match
   ```
 
 ### 2. 128-Branch High-Capacity Dendritic Architecture & Logarithmic Cable Scaling (v7.231.0)
-Rudy v7.231.0 scales the sub-cellular dendritic compartmental hierarchy up to **128â€“512 active branches per macro-neuron**:
+Rudy v7.231.0 scales the sub-cellular dendritic compartmental hierarchy up to **128–512 active branches per macro-neuron**:
 - **Logarithmic Dendritic Cable Theory Scaling**:
   - Implements biologically inspired cable theory attenuation ($\alpha(K) = 0.15 \cdot (1 + 0.05 \ln(K/4))$ with $\alpha \in [0.05, 0.35]$), preventing hyper-excitatory saturation on high branch counts while maintaining exact backwards parity ($\alpha = 0.15$ for $K=4$).
 - **Deep Syllogistic & Predicate Logic Reasoning**:
@@ -676,7 +676,7 @@ Rudy v7.229.0 introduces high-speed direct model export from native `.rmdl` cont
   - Added native dequantizers for sub-byte and block-quantized formats (`RMDL_FLAG_Q4_0`, `Q3_0`, `Q2_0`, `Q1_0`, and `Q1_58_0`) into FP32, allowing full precision conversion to GGUF `q8_0`, `f16`, or `f32`.
 - **Zero-Allocation Fast Direct Stream Copy**:
   - Automatically detects matching target quantizations (`Q4_0 -> Q4_0` and `Q8_0 -> Q8_0`) and streams block chunks directly from disk to output file.
-  - Slashes export memory overhead from multiple gigabytes down to near zero, enabling 2.5B parameter models (such as MiniCPM5-2B) to export in just **17â€“20 seconds** without RAM exhaustion crashes.
+  - Slashes export memory overhead from multiple gigabytes down to near zero, enabling 2.5B parameter models (such as MiniCPM5-2B) to export in just **17–20 seconds** without RAM exhaustion crashes.
 - **Round-Trip Parity & Tensor Verification**:
   - Verified 100% roundtrip fidelity (`RMDL -> GGUF -> RMDL`) with 381/381 tensors matched and 0.02% file size parity.
 - **CLI Commands**:
@@ -699,14 +699,14 @@ Rudy v7.229.0 evaluates the integration of sub-cellular dendritic compartmental 
 - **Architecture**:
   - Combines 100% dense synaptic weight matrices with 4 sub-cellular dendritic branches per neuron using non-linear plateau activation ($D_k = \sigma(X W_k) \cdot (1 + 0.15 \tanh(Z_k))$).
 - **Empirical Superiority & Benchmark Results**:
-  - **Factual QA & CS Latency**: Slashes latency on factual and conversational questions from **11.3s down to 3.3sâ€“3.9s** (a **2.8xâ€“3.4x speedup**) compared to baseline dense transformers.
+  - **Factual QA & CS Latency**: Slashes latency on factual and conversational questions from **11.3s down to 3.3s–3.9s** (a **2.8x–3.4x speedup**) compared to baseline dense transformers.
   - **Reasoning Density**: Activates concise, focused chain-of-thought `<think>...</think>` traces that compute exact numerical answers (e.g. `15 * 14 = 210`) with 100% mathematical accuracy without semantic drift.
   - **Zero Topic Misdirection**: Eliminates routing variance inherent in sparse topic gates, making it the most stable, performant architecture for daily conversational and factual assistance.
 
 ### 6. Tri-Biological Neural Architecture in GGUF-to-RMDL Converter & Runtime (v7.228.0)
 Rudy v7.228.0 unifies the 3 scales of biological neural computation into the GGUF conversion pipeline and RMDL inference engine:
 - **Unified Tri-Biological Brain Hierarchy**:
-  - **Macro Level (Cerebral Cortex)**: Semantic Topic Indexing (`--topic-index`, 8â€“72 topics) partitions FFNs into specialist clusters.
+  - **Macro Level (Cerebral Cortex)**: Semantic Topic Indexing (`--topic-index`, 8–72 topics) partitions FFNs into specialist clusters.
   - **Mesoscopic Level (Cerebellar Micro-Router)**: Low-rank dynamic bottleneck gating (`--cerebellum`, `--gate-rank 16`) routes token activations.
   - **Microscopic Level (Dendritic Micro-Neurons)**: Sub-cellular dendritic compartments (`--dendritic`, `--num-dendrites 4`) process multi-branch plateau non-linearities ($D_k = \sigma(X W_k) \cdot (1 + 0.15 \tanh(Z_k))$).
 - **GGUF-to-RMDL Converter CLI Options**:
@@ -1001,7 +1001,7 @@ Rudy v7.187.0 introduces an authentic **Rank-Priority Byte-Pair Encoding (BPE)**
 2. **Direct C File Path Streaming**:
    - `torch.tokenizer.BPE(vocab, "path/to/merges.txt")` parses 247,000+ merge pairs line-by-line in C with zero interpreter heap object bloat.
 3. **Byte-Level Whitespace Normalization**:
-   - Transparently handles GPT-2/Qwen whitespace markers (`' ' -> Ä  / 0xC4 0xA0`, `'\n' -> ÄŠ`, `'\t' -> Ä‰`, `'\r' -> Ä`) on encode and restores them cleanly on decode.
+   - Transparently handles GPT-2/Qwen whitespace markers (`' ' -> Ġ / 0xC4 0xA0`, `'\n' -> Ċ`, `'\t' -> ĉ`, `'\r' -> č`) on encode and restores them cleanly on decode.
 4. **Dictionary-Based Vocabulary Decoding Fix**:
    - Corrected `id_to_token` indexing so dictionary-backed vocabularies (`{"token": id}`) preserve exact token ID mapping for 100% accurate `decode()` and `id_to_token()`.
 5. **Clean Modular Architecture**:
@@ -1013,7 +1013,7 @@ Rudy v7.185.0 introduces high-performance native conversion from **Apple MLX Saf
    - Dequantizes MLX 4-bit, 2-bit, and 8-bit affine packed weights (`uint32`/`uint8` weights + `scales` + `biases`) with zero-division inner loops and 2x/4x superscalar loop unrolling.
    - Eliminates per-group indirect branching via typed scale and bias dispatch (`sF16`, `sF32`, `sBF16`).
 2. **Zero-Seek Sequential Weight Streaming & Constant $O(1)$ RAM**:
-   - Pre-caches small scale and bias tensors (1â€“2 MB total) in memory per layer, completely eliminating ~12,000 interleaved disk seeks per tensor.
+   - Pre-caches small scale and bias tensors (1–2 MB total) in memory per layer, completely eliminating ~12,000 interleaved disk seeks per tensor.
    - Streams weights row-by-row sequentially with maximum NVMe/SSD disk bandwidth, ensuring stable $O(1)$ RAM footprint on models of any size (0.5B to 70B parameters).
 3. **Multi-File Sharded SafeTensors Support**:
    - Automatically detects and resolves `model.safetensors.index.json`, transparently mapping tensors across up to 64 shard files.
@@ -1050,7 +1050,7 @@ Rudy v7.179.0 brings block-level ternary BitNet b1.58 quantization and intellige
    - Preserves sensitive layers (embeddings & LM Head at `Q8_0`, LayerNorms/biases at `FP16`) and routes Attention projections to `Q4_0`/`Q3_0` while compressing heavy FFNs to low-bit.
 3. **Empirical Low-Bit LLM Dynamics & Optimal PC Deployment**:
    - Discovered and empirically mapped the **SwiGLU Positive Drift Law** ($\mathbb{E}[\text{SiLU}] > 0$) across 33 layers, explaining why zero-shot PTQ collapses below 3-bit on continuous dense models while native trained BitNet models remain stable.
-   - Validated that `Q4_0` / `Q4_K` serves as the optimal local CPU sweet spot (~2.2â€“2.6 GB RAM, 2s latency, 100% retained reasoning), with base low-bit + LoRA adapters enabling domain-adapted efficiency.
+   - Validated that `Q4_0` / `Q4_K` serves as the optimal local CPU sweet spot (~2.2–2.6 GB RAM, 2s latency, 100% retained reasoning), with base low-bit + LoRA adapters enabling domain-adapted efficiency.
 
 ### 0. Fast SVD Residual Extractor & Local LoRA Trainer for 1-Bit Models (v7.175.0)
 Rudy v7.175.0 introduces two breakthrough high-speed local AI techniques to preserve reasoning intelligence on 1-bit and ultra-low bit models without requiring GPU clusters:
@@ -1340,7 +1340,7 @@ Rudy v7.104.0 introduces an enterprise-grade testing framework and test runner e
 ### 0. AI-Actionable Error Diagnostics & Enriched Reporting (v7.102.0)
 Rudy v7.102.0 introduces a modern, Rustc/Python 3.12+-grade diagnostic subsystem tailored for AI coding agents and developers:
 1. **Source Code Context & Visual Carets**: Displays the offending source line with line number gutter and column pointer `^^^^^`, eliminating guesswork when fixing code.
-2. **Standardized Error Taxonomy (`E0001`â€“`E0901`)**: Explicit category codes for `SyntaxError`, `NameError`, `AttributeError`, `TypeError`, `ArgumentError`, `IndexError`, `KeyError`, `ZeroDivisionError`, `ValueError`, `ImportError`, and `AssertionError`.
+2. **Standardized Error Taxonomy (`E0001`–`E0901`)**: Explicit category codes for `SyntaxError`, `NameError`, `AttributeError`, `TypeError`, `ArgumentError`, `IndexError`, `KeyError`, `ZeroDivisionError`, `ValueError`, `ImportError`, and `AssertionError`.
 3. **Fuzzy Typo Matching (Levenshtein Distance)**: Suggests closest identifiers, methods, dictionary keys, and built-ins when a typo is encountered (`Suggestion: Did you mean 'count' instead of 'coutn'?`).
 4. **Actionable AI Remediation (`= AI-Remediation: ...`)**: Provides concrete, unambiguous instructions that enable AI models and agents to execute zero-shot corrections.
 5. **Multi-Mode Diagnostic Output**: Supports `--error-format=rich|ai|json|plain` and `--ai-errors` CLI flags, plus `RUDY_ERROR_FORMAT` and `RUDY_AI_ERRORS=1` environment variables. In `ai` mode, emits structured `<<<AI_DIAGNOSTIC>>>` JSON blocks for deterministic agent parsing.
@@ -1592,7 +1592,7 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
 - **Native For-In Loops & `len()`**: Direct sequence iteration (`for item in arr:`) and sequence length calculation (`len(arr)`).
 - **Keyword Arguments Support**: Invoke Python callables with kwargs via `py.call_kw(func, args, kwargs)`.
 - **Reflection & Introspection (`py.dir`)**: Explore object attributes and methods as a native Rudy list.
-- **Bi-directional Rudy Tensor â†” NumPy Array**: Instant conversion between `ObjTensor` and `ndarray` via `py.to_tensor()` and `py.from_tensor()`.
+- **Bi-directional Rudy Tensor ↔ NumPy Array**: Instant conversion between `ObjTensor` and `ndarray` via `py.to_tensor()` and `py.from_tensor()`.
   ```python
   import py
 
@@ -1627,7 +1627,7 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
 - **Bun Package & CLI Integration (`rudy bun <cmd>`, `import bun`)**: Native delegation to Bun for blazing fast npm package installation (`rudy pkg add npm:<pkg>`), project bundling (`bun.build()`), and script execution.
 - **WebAssembly Module & Runtime (`import wasm`)**: Instant `.wasm` binary decoding, validation, and exported function execution (`wasm.instantiate()`, `wasm.decode()`).
 - **Database ORM & Query Builder (`import orm`)**: Active-Record style query builder and model definition on top of SQLite3 (`orm.Model()`, `orm.QueryBuilder()`, `orm.Field()`).
-- **Two-Way Rudy â†” JavaScript Interoperability**: Direct cross-boundary value conversion (primitives, nested lists/arrays, dicts/objects), Rudy callbacks in JS (`arr.map(rudy_fn)`), and function invocation (`js.call('Math.max', 10, 20)`).
+- **Two-Way Rudy ↔ JavaScript Interoperability**: Direct cross-boundary value conversion (primitives, nested lists/arrays, dicts/objects), Rudy callbacks in JS (`arr.map(rudy_fn)`), and function invocation (`js.call('Math.max', 10, 20)`).
 - **Node.js Built-in Standard Modules**: `process`, `console`, `Buffer`, `fs`, `path`, `os`, `util`, `events`, `http`, `stream`, `net`, `dns`, `crypto`, `url`, `querystring`, `assert`.
 - **CommonJS & ESM Interop**: Support for `require()` module resolution with caching and directory package manifests.
   ```python
@@ -2063,98 +2063,98 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
 
 ---
 
-## ðŸ“ Repository Structure
+## 📁 Repository Structure
 
 ```
 rudy-lang\
-â”œâ”€â”€ CMakeLists.txt
-â”œâ”€â”€ include\rudy\
-â”‚   â”œâ”€â”€ common.h
-â”‚   â”œâ”€â”€ chunk.h
-â”‚   â”œâ”€â”€ memory.h
-â”‚   â”œâ”€â”€ value.h
-â”‚   â”œâ”€â”€ object.h
-â”‚   â”œâ”€â”€ table.h
-â”‚   â”œâ”€â”€ lexer.h
-â”‚   â”œâ”€â”€ token.h
-â”‚   â”œâ”€â”€ compiler.h
-â”‚   â”œâ”€â”€ opcode.h
-â”‚   â”œâ”€â”€ builtin.h
-â”‚   â”œâ”€â”€ vm.h
-â”‚   â”œâ”€â”€ repl.h
-â”‚   â”œâ”€â”€ jit.h
-â”‚   â”œâ”€â”€ gpu.h
-â”‚   â”œâ”€â”€ js_engine.h
-â”‚   â”œâ”€â”€ flutter_engine.h
-â”‚   â””â”€â”€ ai_model_asm.h
-â”œâ”€â”€ src\
-â”‚   â”œâ”€â”€ chunk.c
-â”‚   â”œâ”€â”€ memory.c
-â”‚   â”œâ”€â”€ value.c
-â”‚   â”œâ”€â”€ table.c
-â”‚   â”œâ”€â”€ object.c
-â”‚   â”œâ”€â”€ lexer.c
-â”‚   â”œâ”€â”€ compiler.c
-â”‚   â”œâ”€â”€ builtin.c
-â”‚   â”œâ”€â”€ vm.c
-â”‚   â”œâ”€â”€ repl.c
-â”‚   â”œâ”€â”€ jit.c
-â”‚   â”œâ”€â”€ gpu.c
-â”‚   â”œâ”€â”€ js_engine.c
-â”‚   â”œâ”€â”€ flutter_engine.c
-â”‚   â”œâ”€â”€ ai_model_asm.c
-â”‚   â””â”€â”€ main.c
-â”œâ”€â”€ examples\
-â”‚   â”œâ”€â”€ 01_hello.rdy                   # Variables, data types, arithmetic operations
-â”‚   â”œâ”€â”€ 02_control_flow.rdy            # if/elif/else, while, for in range, break/continue
-â”‚   â”œâ”€â”€ 03_functions.rdy               # def, return, recursion, closures
-â”‚   â”œâ”€â”€ 04_data_structures.rdy         # Lists, dictionaries, slicing, methods
-â”‚   â”œâ”€â”€ 05_file_io.rdy                 # Reading and writing files
-â”‚   â”œâ”€â”€ 06_algorithms.rdy              # Bubble sort, binary search, prime sieve
-â”‚   â”œâ”€â”€ 07_oop_classes.rdy             # Classes, instances, methods, inheritance
-â”‚   â”œâ”€â”€ 08_fstrings_comprehensions.rdy # F-strings and list comprehensions
-â”‚   â”œâ”€â”€ 09_exceptions.rdy              # try-except and custom raise
-â”‚   â”œâ”€â”€ 10_standard_modules.rdy        # math, json, os, sys modules
-â”‚   â”œâ”€â”€ 11_tensor_gpu.rdy              # Multi-dimensional tensors and @ matrix multiplication
-â”‚   â”œâ”€â”€ 12_generators.rdy              # Generators (yield / next) & stream processing
-â”‚   â”œâ”€â”€ 13_pattern_matching.rdy        # Structural pattern matching (match / case)
-â”‚   â”œâ”€â”€ 14_c_ffi.rdy                   # Dynamic C-FFI library loading and binding
-â”‚   â”œâ”€â”€ 15_networking_http.rdy         # Socket networking and HTTP client GET requests
-â”‚   â”œâ”€â”€ 16_bytecode_cache.rdy          # from...import and .rdyc binary execution
-â”‚   â”œâ”€â”€ 17_context_managers_with.rdy   # with statement and resource cleanup
-â”‚   â”œâ”€â”€ 18_lambdas_and_decorators.rdy  # Anonymous lambdas & @decorator wrappers
-â”‚   â”œâ”€â”€ 19_random_and_hashlib.rdy      # random PRNG & hashlib SHA256/MD5
-â”‚   â”œâ”€â”€ 20_multi_assignment.rdy        # a, b = 1, 2 unpacking
-â”‚   â”œâ”€â”€ 21_sqlite_database.rdy         # Embedded SQL database operations
-â”‚   â”œâ”€â”€ 22_regex_patterns.rdy          # Regular expressions pattern matching & substitution
-â”‚   â”œâ”€â”€ 23_multithreading_locks.rdy    # Multi-threading & mutex synchronization
-â”‚   â”œâ”€â”€ 24_base64_and_csv.rdy          # Base64 codec & CSV parsing/writing
-â”‚   â”œâ”€â”€ 25_jit_and_super_instructions.rdy # Direct Memory JIT x86-64 Machine Code & Super-Instructions
-â”‚   â”œâ”€â”€ 26_gpu_acceleration.rdy        # GPU Compute Engine & Hybrid Tensor Acceleration
-â”‚   â”œâ”€â”€ 27_asyncio_coroutines.rdy      # Async / Await Coroutines & Event Loop
-â”‚   â”œâ”€â”€ 28_actor_model_concurrency.rdy # Lock-Free Isolated Actor Model Concurrency
-â”‚   â”œâ”€â”€ 29_actor_pool_and_records.rdy  # Compact Records, Type Hints & Worker Pools
-â”‚   â”œâ”€â”€ 30_modern_ergonomics_and_tooling.rdy # Safe Navigation, Pipelines, Enums, DataFrame
-â”‚   â”œâ”€â”€ 31_polyglot_js_and_flutter.rdy # Universal Polyglot JS, React JSX & Flutter Interop
-â”‚   â”œâ”€â”€ 32_fullstack_ssr_websocket_and_gui.rdy # Fullstack React SSR, WebSockets & Native GUI
-â”‚   â”œâ”€â”€ 33_async_await_and_inline_cache.rdy # Native Async/Await, MIC & Nursery Bump Allocator
-â”‚   â”œâ”€â”€ 34_simd_vectors_jwt_and_interactive_gui.rdy # SIMD Vectors, JWT/Crypto & Interactive GUI
-â”‚   â”œâ”€â”€ 35_enterprise_server_kv_and_benchmarks.rdy # Enterprise Web Server, KV Store & Benchmarking
-â”‚   â”œâ”€â”€ 36_sets_subprocess_zlib_and_typescript.rdy # Sets, Subprocess, Zlib & TypeScript Shims
-â”‚   â”œâ”€â”€ 37_url_decimal_and_thread_queues.rdy # URL Parser, Financial Decimal & Thread Queues
-â”‚   â”œâ”€â”€ 38_logging_platform_bisect_and_introspection.rdy # Logging, Platform, Bisect & Introspection
-â”‚   â”œâ”€â”€ 39_ultimate_ecosystem_all_points.rdy # Glob, Secrets, Zip, Difflib, Sockets, Calendar & Slice
-â”‚   â”œâ”€â”€ 40_comprehensive_deep_ecosystem.rdy # Fnmatch, Statistics, Colorsys, Tarfile & Graphlib
-â”‚   â”œâ”€â”€ 41_heapq_ipaddress_compression_and_dataclasses.rdy # Heapq, IPAddress, BZ2, LZMA, Dataclasses
-â”‚   â”œâ”€â”€ 42_advanced_itertools_collections_toml_and_cli.rdy # Itertools, Collections, TOML, YAML, Shlex
-â”‚   â”œâ”€â”€ 90_advanced_ai_architectures.rdy # RINA & Adinda Breakthrough AI Architectures
-â”‚   â”œâ”€â”€ 91_frontier_ai_architectures.rdy # Frontier AI Architectures, Optimizers & MRL
-â”‚   â”œâ”€â”€ 92_ai_production_runtime.rdy   # AI Production Runtime, INT4 & BPE Tokenizer
-â”‚   â”œâ”€â”€ 93_train_and_run_assembly_model.rdy # Deep Learning Direct Neural Assembly (.rasm) Pipeline
-â”‚   â”œâ”€â”€ 94_neural_assembly_training_and_research.rdy # Neural Assembly & Assembly-Level Training Pipeline
-â”‚   â””â”€â”€ 95_simd_and_torch_advancements.rdy # Hardware SIMD Acceleration & PyTorch Parity Pipeline
-â””â”€â”€ tests\
-    â””â”€â”€ test_runner.c                  # Automated unit test suite (211 test suites)
+├── CMakeLists.txt
+├── include\rudy\
+│   ├── common.h
+│   ├── chunk.h
+│   ├── memory.h
+│   ├── value.h
+│   ├── object.h
+│   ├── table.h
+│   ├── lexer.h
+│   ├── token.h
+│   ├── compiler.h
+│   ├── opcode.h
+│   ├── builtin.h
+│   ├── vm.h
+│   ├── repl.h
+│   ├── jit.h
+│   ├── gpu.h
+│   ├── js_engine.h
+│   ├── flutter_engine.h
+│   └── ai_model_asm.h
+├── src\
+│   ├── chunk.c
+│   ├── memory.c
+│   ├── value.c
+│   ├── table.c
+│   ├── object.c
+│   ├── lexer.c
+│   ├── compiler.c
+│   ├── builtin.c
+│   ├── vm.c
+│   ├── repl.c
+│   ├── jit.c
+│   ├── gpu.c
+│   ├── js_engine.c
+│   ├── flutter_engine.c
+│   ├── ai_model_asm.c
+│   └── main.c
+├── examples\
+│   ├── 01_hello.rdy                   # Variables, data types, arithmetic operations
+│   ├── 02_control_flow.rdy            # if/elif/else, while, for in range, break/continue
+│   ├── 03_functions.rdy               # def, return, recursion, closures
+│   ├── 04_data_structures.rdy         # Lists, dictionaries, slicing, methods
+│   ├── 05_file_io.rdy                 # Reading and writing files
+│   ├── 06_algorithms.rdy              # Bubble sort, binary search, prime sieve
+│   ├── 07_oop_classes.rdy             # Classes, instances, methods, inheritance
+│   ├── 08_fstrings_comprehensions.rdy # F-strings and list comprehensions
+│   ├── 09_exceptions.rdy              # try-except and custom raise
+│   ├── 10_standard_modules.rdy        # math, json, os, sys modules
+│   ├── 11_tensor_gpu.rdy              # Multi-dimensional tensors and @ matrix multiplication
+│   ├── 12_generators.rdy              # Generators (yield / next) & stream processing
+│   ├── 13_pattern_matching.rdy        # Structural pattern matching (match / case)
+│   ├── 14_c_ffi.rdy                   # Dynamic C-FFI library loading and binding
+│   ├── 15_networking_http.rdy         # Socket networking and HTTP client GET requests
+│   ├── 16_bytecode_cache.rdy          # from...import and .rdyc binary execution
+│   ├── 17_context_managers_with.rdy   # with statement and resource cleanup
+│   ├── 18_lambdas_and_decorators.rdy  # Anonymous lambdas & @decorator wrappers
+│   ├── 19_random_and_hashlib.rdy      # random PRNG & hashlib SHA256/MD5
+│   ├── 20_multi_assignment.rdy        # a, b = 1, 2 unpacking
+│   ├── 21_sqlite_database.rdy         # Embedded SQL database operations
+│   ├── 22_regex_patterns.rdy          # Regular expressions pattern matching & substitution
+│   ├── 23_multithreading_locks.rdy    # Multi-threading & mutex synchronization
+│   ├── 24_base64_and_csv.rdy          # Base64 codec & CSV parsing/writing
+│   ├── 25_jit_and_super_instructions.rdy # Direct Memory JIT x86-64 Machine Code & Super-Instructions
+│   ├── 26_gpu_acceleration.rdy        # GPU Compute Engine & Hybrid Tensor Acceleration
+│   ├── 27_asyncio_coroutines.rdy      # Async / Await Coroutines & Event Loop
+│   ├── 28_actor_model_concurrency.rdy # Lock-Free Isolated Actor Model Concurrency
+│   ├── 29_actor_pool_and_records.rdy  # Compact Records, Type Hints & Worker Pools
+│   ├── 30_modern_ergonomics_and_tooling.rdy # Safe Navigation, Pipelines, Enums, DataFrame
+│   ├── 31_polyglot_js_and_flutter.rdy # Universal Polyglot JS, React JSX & Flutter Interop
+│   ├── 32_fullstack_ssr_websocket_and_gui.rdy # Fullstack React SSR, WebSockets & Native GUI
+│   ├── 33_async_await_and_inline_cache.rdy # Native Async/Await, MIC & Nursery Bump Allocator
+│   ├── 34_simd_vectors_jwt_and_interactive_gui.rdy # SIMD Vectors, JWT/Crypto & Interactive GUI
+│   ├── 35_enterprise_server_kv_and_benchmarks.rdy # Enterprise Web Server, KV Store & Benchmarking
+│   ├── 36_sets_subprocess_zlib_and_typescript.rdy # Sets, Subprocess, Zlib & TypeScript Shims
+│   ├── 37_url_decimal_and_thread_queues.rdy # URL Parser, Financial Decimal & Thread Queues
+│   ├── 38_logging_platform_bisect_and_introspection.rdy # Logging, Platform, Bisect & Introspection
+│   ├── 39_ultimate_ecosystem_all_points.rdy # Glob, Secrets, Zip, Difflib, Sockets, Calendar & Slice
+│   ├── 40_comprehensive_deep_ecosystem.rdy # Fnmatch, Statistics, Colorsys, Tarfile & Graphlib
+│   ├── 41_heapq_ipaddress_compression_and_dataclasses.rdy # Heapq, IPAddress, BZ2, LZMA, Dataclasses
+│   ├── 42_advanced_itertools_collections_toml_and_cli.rdy # Itertools, Collections, TOML, YAML, Shlex
+│   ├── 90_advanced_ai_architectures.rdy # RINA & Adinda Breakthrough AI Architectures
+│   ├── 91_frontier_ai_architectures.rdy # Frontier AI Architectures, Optimizers & MRL
+│   ├── 92_ai_production_runtime.rdy   # AI Production Runtime, INT4 & BPE Tokenizer
+│   ├── 93_train_and_run_assembly_model.rdy # Deep Learning Direct Neural Assembly (.rasm) Pipeline
+│   ├── 94_neural_assembly_training_and_research.rdy # Neural Assembly & Assembly-Level Training Pipeline
+│   └── 95_simd_and_torch_advancements.rdy # Hardware SIMD Acceleration & PyTorch Parity Pipeline
+└── tests\
+    └── test_runner.c                  # Automated unit test suite (211 test suites)
 ```
 
 ---
@@ -2182,7 +2182,7 @@ sudo dpkg -i rudy_amd64.deb
 
 ---
 
-## ðŸ› ï¸  Build & Execution Guide
+## 🛠ï¸  Build & Execution Guide
 
 ### 1. Building with CMake (Windows / Linux / macOS)
 ```powershell
@@ -2403,58 +2403,58 @@ $env:RUDY_INIT = "C:\my_project\startup.rdy"
 
 ---
 
-## ðŸ“š Documentation
+## 📚 Documentation
 
-* [`docs/neural_assembly_research.md`](docs/neural_assembly_research.md) â€” Neural Assembly (.rasm) mathematical architecture, SIMD AVX2 vectorization, and assembly-level training.
-* [`docs/enterprise.md`](docs/enterprise.md) â€” OpenTelemetry tracing, Prometheus metrics, JWT/RBAC, DLQ message queues, resilience, cache & Redlock.
-* [`docs/wasm.md`](docs/wasm.md) â€” WebAssembly compiler & browser playground.
-* [`docs/web-framework.md`](docs/web-framework.md) â€” async HTTP micro-framework, SSE, OpenAPI.
-* [`docs/orm.md`](docs/orm.md) â€” ORM migrations, query builder & connection pooler.
-* [`docs/mobile.md`](docs/mobile.md) â€” Android NDK, iOS Swift & Flutter mobile CLI toolchain.
-* [`docs/grammar.ebnf`](docs/grammar.ebnf) â€” canonical EBNF grammar.
-* [`docs/grammar.md`](docs/grammar.md) â€” plain-English walkthrough of the grammar.
-* [`docs/polyglot.md`](docs/polyglot.md) â€” universal polyglot runtime (JS, React JSX, Flutter).
-* [`docs/records.md`](docs/records.md) â€” compact record types and flat memory layout.
-* [`docs/dataframe.md`](docs/dataframe.md) â€” columnar DataFrame engine reference.
-* [`docs/tooling.md`](docs/tooling.md) â€” CLI tooling (`test`, `doc`, `bench`, `format`, `build`).
-* [`docs/build.md`](docs/build.md) â€” `rudy build` standalone bundler.
-* [`docs/opcodes.md`](docs/opcodes.md) â€” per-opcode reference.
-* [`docs/gc.md`](docs/gc.md) â€” generational GC tuning guide.
-* [`docs/jit.md`](docs/jit.md) â€” JIT API, peephole optimizer and SIMD vectorization.
-* [`docs/gpu.md`](docs/gpu.md) â€” tensor engine and GPU dispatch.
-* [`docs/actor.md`](docs/actor.md) â€” actor model semantics.
-* [`docs/debugger.md`](docs/debugger.md) â€” `rudy --debug` and the `(rdb)` prompt.
-* [`docs/profiler.md`](docs/profiler.md) â€” `rudy --profile` output format.
-* [`docs/package-manager.md`](docs/package-manager.md) â€” `rudy pkg`, PubGrub SAT solver & lockfiles.
-* [`docs/types.md`](docs/types.md) â€” type system, coercions, overflow semantics.
-* [`docs/ffi.md`](docs/ffi.md) â€” C foreign function interface and safety model.
-* [`docs/format.md`](docs/format.md) â€” `rudy format` auto-formatter.
+* [`docs/neural_assembly_research.md`](docs/neural_assembly_research.md) — Neural Assembly (.rasm) mathematical architecture, SIMD AVX2 vectorization, and assembly-level training.
+* [`docs/enterprise.md`](docs/enterprise.md) — OpenTelemetry tracing, Prometheus metrics, JWT/RBAC, DLQ message queues, resilience, cache & Redlock.
+* [`docs/wasm.md`](docs/wasm.md) — WebAssembly compiler & browser playground.
+* [`docs/web-framework.md`](docs/web-framework.md) — async HTTP micro-framework, SSE, OpenAPI.
+* [`docs/orm.md`](docs/orm.md) — ORM migrations, query builder & connection pooler.
+* [`docs/mobile.md`](docs/mobile.md) — Android NDK, iOS Swift & Flutter mobile CLI toolchain.
+* [`docs/grammar.ebnf`](docs/grammar.ebnf) — canonical EBNF grammar.
+* [`docs/grammar.md`](docs/grammar.md) — plain-English walkthrough of the grammar.
+* [`docs/polyglot.md`](docs/polyglot.md) — universal polyglot runtime (JS, React JSX, Flutter).
+* [`docs/records.md`](docs/records.md) — compact record types and flat memory layout.
+* [`docs/dataframe.md`](docs/dataframe.md) — columnar DataFrame engine reference.
+* [`docs/tooling.md`](docs/tooling.md) — CLI tooling (`test`, `doc`, `bench`, `format`, `build`).
+* [`docs/build.md`](docs/build.md) — `rudy build` standalone bundler.
+* [`docs/opcodes.md`](docs/opcodes.md) — per-opcode reference.
+* [`docs/gc.md`](docs/gc.md) — generational GC tuning guide.
+* [`docs/jit.md`](docs/jit.md) — JIT API, peephole optimizer and SIMD vectorization.
+* [`docs/gpu.md`](docs/gpu.md) — tensor engine and GPU dispatch.
+* [`docs/actor.md`](docs/actor.md) — actor model semantics.
+* [`docs/debugger.md`](docs/debugger.md) — `rudy --debug` and the `(rdb)` prompt.
+* [`docs/profiler.md`](docs/profiler.md) — `rudy --profile` output format.
+* [`docs/package-manager.md`](docs/package-manager.md) — `rudy pkg`, PubGrub SAT solver & lockfiles.
+* [`docs/types.md`](docs/types.md) — type system, coercions, overflow semantics.
+* [`docs/ffi.md`](docs/ffi.md) — C foreign function interface and safety model.
+* [`docs/format.md`](docs/format.md) — `rudy format` auto-formatter.
 
 Benchmarking methodology and results templates: [`benchmarks/README.md`](benchmarks/README.md).
 
 ---
 
-## ðŸ¤ Contributing
+## 🤝 Contributing
 
 We welcome PRs! See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
 60-second guide and [`AGENTS.md`](AGENTS.md) for the full engineering
 rules. Before opening a PR, please:
 
 * Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) (it walks
-  you through the mandatory pre-PR checks from `AGENTS.md` Â§2).
+  you through the mandatory pre-PR checks from `AGENTS.md` §2).
 * Use the right [issue template](.github/ISSUE_TEMPLATE/) for bugs,
   feature requests, and doc typos.
-* Run `rudy_test` locally â€” the suite must report "ALL 200 TEST
+* Run `rudy_test` locally — the suite must report "ALL 200 TEST
   SUITES PASSED SUCCESSFULLY!" before you push.
 * The CI pipeline will additionally run your PR under
   **AddressSanitizer + UndefinedBehaviorSanitizer** on Linux; make
   sure your change doesn't trigger a new sanitiser report.
 
-## ðŸ·ï¸ Versioning & Releases
+## 🏷️ Versioning & Releases
 
 RudyLang follows strict [Semantic Versioning](https://semver.org/).
 The `RUDY_VERSION` macro in [`include/rudy/common.h`](include/rudy/common.h)
-is the **single source of truth** â€” `rudy --version`, `sys.version`,
+is the **single source of truth** — `rudy --version`, `sys.version`,
 and the HTTP `User-Agent` header all read from it. The `README.md`
 banner, `CHANGELOG.md` top entry, and `version-bump` workflow all
 derive from it.
@@ -2466,9 +2466,9 @@ To release a new version:
 4. Tag the release commit: `git tag -a vX.Y.Z -m "Release X.Y.Z"`.
 5. Push the tag: `git push origin vX.Y.Z`.
 
-The GitHub Actions `version-bump` workflow automates steps 1â€“2 for
+The GitHub Actions `version-bump` workflow automates steps 1–2 for
 weekly scheduled runs and on every push to `master` (P4-4: that trigger now actually exists), generate the GitHub Release notes at tag time with the same pinned git-cliff, and document the `release/7.x` stable-branch practice; the full policy - semver with a tier-scoped compatibility contract, the zero-manual changelog pipeline, and the stable-branch rules - lives in [docs/versioning.md](versioning.md). See
-[`AGENTS.md`](AGENTS.md) Â§0.1 for the full single-source-of-truth
+[`AGENTS.md`](AGENTS.md) §0.1 for the full single-source-of-truth
 rules.
 
 ## 🙏 Credits & Attribution
@@ -2503,8 +2503,8 @@ dependencies of those examples only and are never committed. PyTorch, NumPy, Qui
 SQLite, Flutter, npm, and other product names referenced in this repository belong to their
 respective owners and are used for identification and interoperability purposes only.
 
-## ðŸ“œ License & Author
-RudyLang is created and maintained by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com)).
+## 📜 License & Author
+RudyLang is created and maintained by **Rudy Hermawan** ([hrudy715@gmail.com](mailto:hrudy715@gmail.com)).
 The current RudyLang-authored code is distributed under the **Apache License, Version 2.0** ([LICENSE](../LICENSE)). Copyright (c) 2025-2026 Rudy Hermawan.
 
 Third-party trademarks belong to their respective owners; see the **Credits & Attribution** section for the vendored-component licensing summary.
