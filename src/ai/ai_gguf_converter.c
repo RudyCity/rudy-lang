@@ -516,9 +516,28 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     RmdlVocab* vocab = rmdlVocabParseFromGguf(ggufPath);
     uint32_t vBytes = 0;
     if (vocab) {
-        vBytes = 12;
+        uint32_t acc = 12;
+        bool vocabOk = true;
         for (int32_t i = 0; i < vocab->count; i++) {
-            vBytes += 2 + (uint32_t)strlen(vocab->id_to_token[i]);
+            /* Triage 3.3: a NULL template must never reach strlen(); the hardened
+             * loader rejects partial vocabs, so this is an internal inconsistency
+             * - drop the whole vocab rather than emit an empty token. */
+            const char* tok = vocab->id_to_token[i];
+            if (tok == NULL) { vocabOk = false; break; }
+            size_t tokLen = strlen(tok);
+            if (tokLen > UINT32_MAX - 2u || acc > UINT32_MAX - 2u - (uint32_t)tokLen) {
+                vocabOk = false;
+                break;
+            }
+            acc += 2u + (uint32_t)tokLen;
+        }
+        if (vocabOk) {
+            vBytes = acc;
+        } else {
+            fprintf(stderr, "[GGUF] Warning: inconsistent tokenizer table in '%s'; "
+                            "writing the model without an embedded vocab.\n", ggufPath);
+            rmdlVocabFree(vocab);
+            vocab = NULL;
         }
     }
 

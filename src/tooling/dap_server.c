@@ -68,6 +68,7 @@ typedef struct {
     char stLocalsSnapshot[4096];
 
     const char* scriptPath;
+    char* scriptPathOwned;    /* owns scriptPath when it did not come from argv */
     char* scriptSource;
 
     bool attached;
@@ -650,9 +651,18 @@ static int dapMainLoop(void) {
             if (program[0] != '\0') {
                 char* src = dapReadFile(program);
                 if (src != NULL) {
+                    /* `program` points into the request JSON, which is freed by
+                     * lspJsonFree() below; dapRunDebuggee() later reads
+                     * g_dap.scriptPath, so keep an owned copy (triage 10.1). */
+                    char* pathCopy = (char*)malloc(strlen(program) + 1);
+                    if (pathCopy != NULL) {
+                        memcpy(pathCopy, program, strlen(program) + 1);
+                        free(g_dap.scriptPathOwned);
+                        g_dap.scriptPathOwned = pathCopy;
+                        g_dap.scriptPath = pathCopy;
+                    }
                     free(g_dap.scriptSource);
                     g_dap.scriptSource = src;
-                    g_dap.scriptPath = program;
                 }
             }
             g_dap.attached = true;

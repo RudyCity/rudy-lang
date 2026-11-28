@@ -271,6 +271,36 @@ r = shell_run(quoted(RUDY) + " " + quoted(cors_script) + " 2>&1")
 failures = failures + check("cors allowlist contract", r["returncode"] == 0, "exit=" + str(r["returncode"]))
 failures = failures + check("cors fixture completed", "CORS_OK" in r["stdout"], "fixture did not finish")
 
+# ---------------------------------------------------------------- C-2 9.2
+print("\n[13] C-2 9.2: sensitive-data masking covers credentials, not just schemes")
+import security
+m1 = security.mask("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret")
+failures = failures + check("bearer scheme and credential masked",
+                            "*" in m1 and "eyJhbGci" not in m1 and "Bearer" not in m1, m1)
+m2 = security.mask("{\"password\": \"hunter2\", \"api_key\": \"abc123\"}")
+failures = failures + check("json password and api_key masked",
+                            "hunter2" not in m2 and "abc123" not in m2, m2)
+m3 = security.mask("token=xyz123 next=keepme")
+failures = failures + check("token value masked, neighbour kept",
+                            "xyz123" not in m3 and "keepme" in m3, m3)
+m4 = security.mask("x-api-key: 0123456789abcdef")
+failures = failures + check("hyphenated api-key masked", "0123456789" not in m4, m4)
+m5 = security.mask("nothing sensitive here")
+failures = failures + check("plain text untouched", m5 == "nothing sensitive here", m5)
+
+# ---------------------------------------------------------------- C-2 10.2
+print("\n[14] C-2 10.2: LSP rejects an unbounded Content-Length instead of wrapping malloc")
+frame_path = os.path.abspath(OUT + "/lsp_huge_frame.bin")
+f = open(frame_path, "w")
+f.write("Content-Length: 18446744073709551615\r\n\r\n")
+f.close()
+r = shell_run(quoted(RUDY) + " lsp < " + quoted(frame_path) + " 2>&1")
+failures = failures + check("oversized frame handled without crash",
+                            r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("oversized frame rejected explicitly",
+                            "Protocol error" in r["stdout"] and "frame cap" in r["stdout"],
+                            r["stdout"])
+
 # ---------------------------------------------------------------- summary
 print("\n==============================================================")
 if failures == 0:

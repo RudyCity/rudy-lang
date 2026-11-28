@@ -461,7 +461,7 @@ Value maskSensitiveData(const char* input) {
     if (!buf) return OBJ_VAL(copyString("", 0));
     memcpy(buf, input, inLen + 1);
 
-    const char* sensitiveKeys[] = {"password", "secret", "token", "apikey", "api_key", "bearer", "authorization"};
+    const char* sensitiveKeys[] = {"api-key", "passwd", "password", "secret", "token", "apikey", "api_key", "bearer", "authorization"};
     int numKeys = sizeof(sensitiveKeys) / sizeof(sensitiveKeys[0]);
 
     for (int k = 0; k < numKeys; k++) {
@@ -485,7 +485,33 @@ Value maskSensitiveData(const char* input) {
                 }
                 size_t valLen = (size_t)(valEnd - valStart);
                 if (valLen > 0) {
+                    /* Triage 9.2: "Authorization: Bearer <credential>" used to
+                     * mask only the scheme, leaving the credential in the log.
+                     * Mask the scheme, then swallow the credential after it. */
+                    static const char* authSchemes[] = {"bearer", "basic", "digest", "token", "negotiate"};
+                    bool isAuthScheme = false;
+                    for (size_t s = 0; s < sizeof(authSchemes) / sizeof(authSchemes[0]); s++) {
+                        size_t sl = strlen(authSchemes[s]);
+                        if (valLen == sl) {
+                            size_t m = 0;
+                            while (m < sl && tolower((unsigned char)valStart[m]) == authSchemes[s][m]) m++;
+                            if (m == sl) { isAuthScheme = true; break; }
+                        }
+                    }
                     memset(valStart, '*', valLen);
+                    if (isAuthScheme) {
+                        char* cred = valEnd;
+                        while (*cred == ' ' || *cred == '\t') cred++;
+                        char* credEnd = cred;
+                        while (*credEnd && *credEnd != ' ' && *credEnd != '\t' &&
+                               *credEnd != '\"' && *credEnd != '\'' && *credEnd != ',' &&
+                               *credEnd != '}' && *credEnd != ']' && *credEnd != '\r' &&
+                               *credEnd != '\n' && *credEnd != '&') {
+                            credEnd++;
+                        }
+                        if (credEnd > cred) memset(cred, '*', (size_t)(credEnd - cred));
+                        if (credEnd > valEnd) valEnd = credEnd;
+                    }
                 }
                 searchStart = valEnd;
             } else {

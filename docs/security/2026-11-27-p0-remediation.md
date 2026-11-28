@@ -329,7 +329,7 @@ Seluruh Workstream A (FIX-01…06), tiga item needs-validation (VAL-01/02/03), k
 
 - **B-3 sisa (opsional)**: worker/antrian agar satu koneksi tidak memonopoli handler.
 - **B-7 sisa**: keputusan MAJOR untuk menjadikan `./rudy.config.rdy` opt-in secara default; kontrol `--no-config-init`/`RUDY_NO_CONFIG_INIT` sudah tersedia (§9).
-- **C-2 tersisa**: 4 kandidat valid yang belum dipatch (serving single handler 7.2, RBAC `maskSensitiveData` 9.2, DAP UAF 10.1, LSP frame length 10.2) — lihat §12/triage untuk lokasi dan fixture.
+- **C-2 tersisa**: satu kandidat saja — **7.2** (satu koneksi memonopoli satu handler di `ai_serving.c`), yang merupakan perubahan desain (worker/antrian) dan sudah ditandai opsional. Kandidat 9.2 (`maskSensitiveData`), 10.1 (DAP UAF) dan 10.2 (LSP `Content-Length`) sudah ditambal dan diverifikasi; 1.5 (slot PEFT duplikat) tertutup oleh tranche B-2. Rincian ada di addendum §14 `docs/security/2026-11-27-c2-triage.md`.
 - **Hardening lanjutan yang tercatat** (bukan temuan valid): action GitHub dipin ke SHA, toolchain rilis reproducible, build provenance, signature git-cliff, serta `ai_gguf_converter.c:521` `strlen(vocab->id_to_token[i])` tanpa cek NULL.
 
 **Ringkasan commit remediasi:** `07261e8` (P0), `271155c` (VAL), `f7b8761` (B-3), `ba8b4b7` (B-6), `fa1a6e5` (B-4), `4c14ff8` (B-5 auth/CSRF), `cca353a` (B-7), `dc4da5c` (B-5 ip_filter + header plumbing), `af16cea` (B-5 CORS/--bind), `311b6a8` (B-7 config opt-out), plus tranche tim ini (B-2, C-3, D, C-2 triage). Driver regresi: **56 check**; seluruh suite P0 dan suite parser/web/import terkait hijau.

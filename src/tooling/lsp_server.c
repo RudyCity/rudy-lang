@@ -1228,6 +1228,7 @@ static int lspReadHeaderLine(char* buf, size_t cap) {
 }
 
 /* Read one framed message. Returns a malloc'd body string, or NULL on EOF. */
+#define LSP_MAX_FRAME_BYTES (16u * 1024u * 1024u)
 char* lspReadFrame(void) {
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
@@ -1239,7 +1240,24 @@ char* lspReadFrame(void) {
         if (lspReadHeaderLine(line, sizeof(line)) != 0) return NULL;
         if (line[0] == '\0') break; /* end of headers */
         if (strncmp(line, "Content-Length:", 15) == 0) {
-            contentLength = (size_t)strtoull(line + 15, NULL, 10);
+            /* Triage 10.2: the length is attacker-controlled. Unbounded, it
+             * wrapped malloc(len+1) to a tiny buffer while fread() asked for
+             * size_t-max bytes. Reject anything that is not a plausible frame
+             * instead of allocating from the claimed size. */
+            char* endp = NULL;
+            unsigned long long parsed = strtoull(line + 15, &endp, 10);
+            if (endp == line + 15) {
+                fprintf(stderr, "[RUDY LSP] Protocol error: non-numeric Content-Length; closing.\n");
+                return NULL;
+            }
+            if (parsed == 0 || parsed > (unsigned long long)LSP_MAX_FRAME_BYTES) {
+                fprintf(stderr,
+                        "[RUDY LSP] Protocol error: Content-Length %llu outside 1..%u "
+                        "(frame cap); closing to stay in sync.\n",
+                        parsed, (unsigned)LSP_MAX_FRAME_BYTES);
+                return NULL;
+            }
+            contentLength = (size_t)parsed;
             sawHeader = true;
         }
     }
