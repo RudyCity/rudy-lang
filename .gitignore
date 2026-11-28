@@ -74,3 +74,13 @@ build_*/
 
 # Local security-remediation build (portable config used to verify Workstream A)
 /build-sec/
+
+# Local cross-build / portable-runtime build trees (keeping the names here means
+# `git status` stays useful instead of listing every machine's build output).
+/build-*/
+
+# Rust build output (cargo target directory kept in-tree by the UI experiments)
+/bui/
+
+# Tool state (kilo worktrees)
+/.kilo/
