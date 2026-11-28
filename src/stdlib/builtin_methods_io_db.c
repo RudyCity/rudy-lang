@@ -278,8 +278,20 @@ bool callSqliteMethod(Value receiver, const char* methodName, int argCount, Valu
                 runtimeError("execute() requires a SQL string argument.");
                 return false;
             }
+            /* Optional second argument: positional '?' parameters. */
+            int paramCount = 0;
+            Value* params = NULL;
+            if (argCount >= 2 && !IS_NONE(args[1])) {
+                if (!IS_LIST(args[1])) {
+                    runtimeError("execute() parameters must be a list or tuple.");
+                    return false;
+                }
+                ObjList* paramList = AS_LIST(args[1]);
+                paramCount = paramList->items.count;
+                params = paramList->items.values;
+            }
             int affected = 0;
-            if (!sqliteExecuteInternal(db, AS_CSTRING(args[0]), &affected)) {
+            if (!sqliteDbExecute(db, AS_CSTRING(args[0]), paramCount, params, &affected)) {
                 return false;
             }
             *outResult = INT_VAL((int64_t)affected);
@@ -291,12 +303,23 @@ bool callSqliteMethod(Value receiver, const char* methodName, int argCount, Valu
                 runtimeError("query() requires a SQL string argument.");
                 return false;
             }
-            *outResult = sqliteQueryInternal(db, AS_CSTRING(args[0]));
+            int paramCount = 0;
+            Value* params = NULL;
+            if (argCount >= 2 && !IS_NONE(args[1])) {
+                if (!IS_LIST(args[1])) {
+                    runtimeError("query() parameters must be a list or tuple.");
+                    return false;
+                }
+                ObjList* paramList = AS_LIST(args[1]);
+                paramCount = paramList->items.count;
+                params = paramList->items.values;
+            }
+            *outResult = sqliteDbQuery(db, AS_CSTRING(args[0]), paramCount, params);
             return true;
         }
 
         if (strcmp(methodName, "close") == 0) {
-            db->isOpen = false;
+            sqliteDbClose(db);
             *outResult = NONE_VAL;
             return true;
         }

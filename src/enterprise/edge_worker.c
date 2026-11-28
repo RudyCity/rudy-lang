@@ -280,10 +280,13 @@ int edgeBuildProject(const char* sourceFile, const char* outputFile) {
     printf("==================================================================\n");
     printf("  - Source Script   : %s\n", src);
     printf("  - Target Output   : %s\n", out);
-    printf("  [1] Transpiling %s -> C11 source...\n", src);
-    printf("  [2] Emscripten WASM compilation pipeline ready.\n");
-    printf("  [OK] Build pipeline verified successfully!\n\n");
-    return 0;
+    /* T3 honesty fix: this used to print "Build pipeline verified successfully"
+     * and return 0 without transpiling anything or writing a .wasm file. No
+     * Emscripten pipeline is wired into the build, so say so instead. */
+    printf("  [X] NOT IMPLEMENTED: no WASM artifact is produced by this build.\n");
+    printf("      The Emscripten pipeline is not wired in; build the module with\n");
+    printf("      your own toolchain and deploy it with wrangler.\n\n");
+    return 1;
 }
 
 int edgeDevServer(const char* scriptFile, int port) {
@@ -292,11 +295,14 @@ int edgeDevServer(const char* scriptFile, int port) {
     printf("   Rudy Edge CLI - Local Cloudflare Worker Simulator Server       \n");
     printf("==================================================================\n");
     printf("  - Entrypoint      : %s\n", script);
-    printf("  - Local Edge URL  : http://localhost:%d\n", port);
-    printf("  - Edge Emulation  : V8 Isolate, Cloudflare KV, D1 SQLite, CORS\n");
-    printf("  - Hot Reloading   : Active (watching %s)\n", script);
-    printf("  [OK] Local Edge server initialized at http://127.0.0.1:%d\n\n", port);
-    return 0;
+    printf("  - Requested Port  : %d\n", port);
+    /* T3 honesty fix: no simulator process was ever started (the command
+     * returned immediately while claiming a listening server). Use the real
+     * web listener (app.listen) or `wrangler dev`. */
+    printf("  [X] NOT IMPLEMENTED: the local edge simulator is not wired up; no\n");
+    printf("      server is listening on port %d. Use `app.listen(%d)` from a Rudy\n", port, port);
+    printf("      script, or run `wrangler dev` against a built worker.\n\n");
+    return 1;
 }
 
 int handleEdgeCommand(int argc, const char** argv) {

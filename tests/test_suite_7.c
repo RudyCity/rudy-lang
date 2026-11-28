@@ -11,6 +11,7 @@
 #include "rudy/ai/nn.h"
 #include "rudy/ai/nn_extra.h"
 #include "test_suites.h"
+#include "db_mock_server.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -219,6 +220,50 @@ void testDatabaseSuite(void) {
         exit(1);
     }
     freeVM();
+
+    /* Wire clients over a real TCP socket, against the in-process mock
+     * servers (Redis RESP + PostgreSQL simple protocol). */
+    int redisPort = dbMockStartRedis();
+    int pgPort = dbMockStartPostgres();
+    if (redisPort > 0 && pgPort > 0) {
+        char wire[2048];
+        snprintf(wire, sizeof(wire),
+            "import redis\n"
+            "import postgres\n"
+            "r = redis.connect('127.0.0.1', %d)\n"
+            "assert r['simulated'] == False\n"
+            "assert r.ping() == 'PONG'\n"
+            "assert r.set('k', 'v') == True\n"
+            "assert r.get('k') == 'v'\n"
+            "assert r.incr('n', 5) == 5\n"
+            "assert r.exists('k') == 1\n"
+            "assert r.delete('k') == 1\n"
+            "assert r.get('k') == None\n"
+            "r.close()\n"
+            "p = postgres.connect('postgresql://tester@127.0.0.1:%d/appdb', 2000)\n"
+            "assert p['simulated'] == False\n"
+            "res = p.execute('SELECT 1')\n"
+            "assert res['status'] == 'success'\n"
+            "assert res['columns'] == ['n']\n"
+            "assert res['rows'][0]['n'] == 42\n"
+            "assert res['row_count'] == 1\n"
+            "ddl = p.execute('CREATE TABLE t (a int)')\n"
+            "assert ddl['command'] == 'OK'\n"
+            "p.close()\n"
+            "print('DB wire clients: redis + postgres OK')\n",
+            redisPort, pgPort);
+        initVM();
+        InterpretResult wireRes = interpret(wire);
+        freeVM();
+        dbMockStopAll();
+        if (wireRes != INTERPRET_OK) {
+            printf("DB wire client test failed with error code %d\n", wireRes);
+            exit(1);
+        }
+    } else {
+        printf("DB mock servers unavailable; skipping wire assertions\n");
+    }
+
     printf("Passed!\n\n");
 }
 

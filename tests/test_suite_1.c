@@ -1,4 +1,4 @@
-﻿#include "rudy/common.h"
+#include "rudy/common.h"
 #include "rudy/tooling/cli.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/tooling/format.h"
@@ -560,7 +560,24 @@ void testSqliteDatabase(void) {
         "db.execute(\"INSERT INTO users (id, name) VALUES (1, 'Rudy')\")\n"
         "rows = db.query('SELECT * FROM users')\n"
         "print('SQLite query rows:', rows)\n"
-        "db.close()\n";
+        "db.close()\n"
+        /* Native-engine coverage: bound parameters, UPDATE and typed columns.
+         * Skipped when the host has no loadable SQLite library, in which case
+         * the in-memory subset (literal SQL only) is the active engine. */
+        "assert sqlite3.engine() in ('native', 'simulation')\n"
+        "db2 = sqlite3.connect(':memory:')\n"
+        "db2.execute('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, score REAL)')\n"
+        "if sqlite3.engine() == 'native':\n"
+        "    db2.execute('INSERT INTO t (name, score) VALUES (?, ?)', ['alice', 9.5])\n"
+        "    db2.execute('INSERT INTO t (name, score) VALUES (?, ?)', ['bob', 7.25])\n"
+        "    assert len(db2.query('SELECT * FROM t')) == 2\n"
+        "    db2.execute('UPDATE t SET name = ? WHERE id = ?', ['carol', 1])\n"
+        "    row = db2.query('SELECT name, score FROM t WHERE id = ?', [1])[0]\n"
+        "    assert row['name'] == 'carol'\n"
+        "    assert row['score'] == 9.5\n"
+        "    assert db2.execute('DELETE FROM t WHERE name = ?', ['bob']) == 1\n"
+        "    assert len(db2.query('SELECT * FROM t')) == 1\n"
+        "db2.close()\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

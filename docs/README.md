@@ -52,7 +52,7 @@ Authoritative reference manual, architectural specifications, and module guides 
 | [`opcodes.md`](opcodes.md) | 64 bytecode instruction specifications, stack effects, and super-instructions. |
 | [`ffi.md`](ffi.md) | Dynamic Foreign Function Interface (`import ffi`) for loading native C `.so`/`.dll` libraries. |
 | [`gpu.md`](gpu.md) | Tensor SIMD AVX2 acceleration and GPU matrix operations (`import gpu`). |
-| [`webgpu.md`](webgpu.md) | Cross-platform WebGPU compute shaders and WGSL pipelines (`import webgpu`). |
+| [`webgpu.md`](webgpu.md) | WebGPU-shaped compute API — simulated adapter/buffers, no GPU dispatch (`import webgpu`). |
 
 ### 4. AI, Deep Learning & LLM Runtime
 | Document | Topic & Scope |
@@ -65,15 +65,15 @@ Authoritative reference manual, architectural specifications, and module guides 
 ### 5. Universal Polyglot, Web & Mobile
 | Document | Topic & Scope |
 |---|---|
-| [`polyglot.md`](polyglot.md) | Multi-language runtime across JavaScript/JSX Virtual DOM, Node/Bun, and Dart. |
-| [`wasm.md`](wasm.md) | Native WebAssembly (`.wasm`) binary loader, decoder, and function execution engine. |
-| [`mobile.md`](mobile.md) | Mobile device capabilities (Haptics, Battery, Camera) and embedded Flutter UI bridge. |
+| [`polyglot.md`](polyglot.md) | QuickJS JavaScript/JSX bridge, Node/Bun module shims, and Dart/Flutter delegation. |
+| [`wasm.md`](wasm.md) | WebAssembly (`.wasm`) binary decoder & instantiator: section table and export listing (no function invocation). |
+| [`mobile.md`](mobile.md) | Mobile device bridge (platform/is_mobile real; battery, screen and haptics simulated on desktop) and Flutter message channel. |
 | [`cloudflare-workers.md`](cloudflare-workers.md) | Cloudflare Workers & Serverless Edge runtime, KV, D1, R2, Vectorize, AI, Queues, Cron, CDN Cache, Durable Objects. |
 
 ### 6. Systems, Databases & Embedder SDK
 | Document | Topic & Scope |
 |---|---|
-| [`orm.md`](orm.md) | Active-Record Object-Relational Mapper, declarative modeling, and SQL QueryBuilder. |
+| [`orm.md`](orm.md) | Schema/DDL helpers, migration registry and mutable SQL QueryBuilder (CRUD runs through `sqlite3`). |
 | [`psutil.md`](psutil.md) | Real-time system and process telemetry (CPU, RAM, Disks, Network, ASCII curves). |
 | [`embed.md`](embed.md) | Embedding Rudy in host C/C++ applications via the `rudy_embed.h` SDK. |
 | [`stdlib.md`](stdlib.md) | Master reference for all 70+ built-in standard library modules. |

@@ -1,107 +1,115 @@
-# WebAssembly Engine & Runtime (wasm) in RudyLang
+# WebAssembly Runtime (`wasm`)
 
-RudyLang features a native **`wasm`** runtime engine written in ANSI C (C11). It allows Rudy applications to load, validate, decode, and execute compiled **WebAssembly (`.wasm`)** binary modules directly within the Rudy VM.
+The `wasm` module parses WebAssembly MVP binaries and executes their exported
+functions inside the Rudy VM. There is no external toolchain, no JIT and no
+dependency: the parser and interpreter are plain C11 in
+`src/polyglot/wasm_runtime.c`.
+
+> **Support tier:** T3 Best-effort — see [SUPPORT.md](../SUPPORT.md).
+>
+> **Supported subset:** `i32`/`i64`/`f32`/`f64` values, one result per function,
+> `block`/`loop`/`if`/`else`/`br`/`br_if`, direct `call` (recursion works),
+> locals, memory loads/stores with bounds checks, and `memory.size`. Modules
+> that import functions, use tables/globals, or rely on reference types,
+> `br_table` or bulk-memory opcodes are rejected at parse time with an explicit
+> error — they are not silently ignored.
 
 ---
 
-## ⚡ Key Highlights
+## 📦 API
 
-* **Pure C11 WebAssembly Runtime**: Direct binary deserialization and execution of WASM MVP and extensions.
-* **Bi-Directional Host Interop**: Call exported WASM functions from Rudy and pass primitive types (`i32`, `i64`, `f32`, `f64`) seamlessly.
-* **Linear Memory Access**: Safe inspection and manipulation of WASM linear memory buffers.
+| Call | Returns |
+|---|---|
+| `wasm.is_available()` | `True` |
+| `wasm.instantiate(path_or_byte_list)` | instance dict: `is_wasm`, `exports` (name → `function`/`memory`/`global`), `memory_pages` |
+| `wasm.call(instance, "name", ...args)` | int/float result of the exported function |
+| `wasm.memory_pages(instance)` | current linear-memory page count (64 KiB pages) |
+| `wasm.memory_read(instance, offset, length)` | string of `length` bytes |
+| `wasm.memory_write(instance, offset, data)` | `True` |
+| `wasm.decode(byte_list)` | raw section table (`valid`, `version`, `size`, `sections`) |
+| `wasm.compile(source)` | metadata stub (`format: "wasm32"`, `size`, `is_valid`) |
 
 ---
 
-## 📦 API Reference & Guide
-
-### 1. Checking Availability & Decoding Modules
+### 1. Load and call
 
 ```python
 import wasm
 
-print("WASM Engine Available:", wasm.is_available()) # True
-
-# Read binary wasm file
-wasm_bytes = readFile("math_module.wasm")
-
-# Decode WASM sections & metadata
-module_info = wasm.decode(wasm_bytes)
-print("WASM Magic    :", module_info['magic'])
-print("WASM Version  :", module_info['version'])
-print("Exports Found :", module_info['exports']) # e.g. ['add', 'fibonacci', 'memory']
-```
-
----
-
-### 2. Instantiating & Executing WASM Functions
-
-```python
-import wasm
-
-# 1. Instantiate WASM binary
 instance = wasm.instantiate("math_module.wasm")
+print(instance["exports"])      # {'add': 'function', 'memory': 'memory'}
+print(wasm.call(instance, "add", 40, 2))   # 42
+```
 
-# 2. Call exported WASM functions
-result = instance.exports.add(40, 2)
-print("Result from WASM add(40, 2):", result) # 42
+Arguments are coerced to the function's signature (`int`/`bool`/`float`); an
+arity or type mismatch raises a normal Rudy exception naming the function.
 
-fib_res = instance.exports.fibonacci(10)
-print("Fibonacci(10) from WASM   :", fib_res) # 55
+Recursion works — a `fib(n)` export:
+
+```python
+print(wasm.call(instance, "fib", 20))      # 6765
 ```
 
 ---
 
-### 3. Linear Memory Bridging
+### 2. Linear memory
 
 ```python
-import wasm
-
-instance = wasm.instantiate("string_processor.wasm")
-
-# Access WASM linear memory
-memory = instance.memory
-print("Initial memory size in pages (64KB):", memory.size())
-
-# Write data into WASM linear memory
-memory.write_bytes(offset=1024, data="Hello from RudyLang")
-
-# Execute WASM function that processes the memory buffer
-instance.exports.process_string(1024, 19)
-
-# Read transformed output from memory
-processed = memory.read_bytes(offset=1024, length=19)
-print("Processed Memory String:", processed)
+pages = wasm.memory_pages(instance)        # e.g. 1
+wasm.memory_write(instance, 16, "Hello WASM")
+print(wasm.memory_read(instance, 16, 10))  # "Hello WASM"
 ```
 
-### 4. Compiling Rudy/Expressions to WebAssembly & Web Playground
-
-```python
-import wasm
-
-# 1. Compile source code to WASM module
-compiled = wasm.compile("def add(a, b): return a + b")
-print("WASM Format :", compiled['format'])  # 'wasm32'
-print("WASM Size   :", compiled['size'])    # 41 bytes
-print("WASM Valid  :", compiled['is_valid'])# True
-```
-
-### 5. Interactive Browser Playground (`web/playground/`)
-
-Rudy includes a standalone client-side web playground powered by WebAssembly (`wasm32-wasi`):
-- **Location**: `web/playground/index.html`
-- **Assets**: `playground.js`, `playground.css`
-- **Building WASM Binary**: Run `bash tools/build_wasm.sh` using Emscripten (`emcc`) to generate `rudy.wasm` and `rudy.js`.
+Reads and writes are bounds-checked against `pages * 65536`; an out-of-range
+access raises instead of touching host memory. Guest code that uses
+`i32.load`/`i32.store` sees the same buffer.
 
 ---
 
-## 🔒 Safety Model
+### 3. Inspect without executing
 
-* **Sandboxed Execution**: WASM binaries execute within isolated linear memory spaces. Out-of-bounds memory accesses raise standard Rudy runtime exceptions without crashing the host process.
-* **Deterministic Resource Limits**: Stack depth and memory growth limits prevent uncontrolled consumption.
+```python
+import pathlib
+import wasm
+
+raw = pathlib.Path("math_module.wasm").read_bytes()
+info = wasm.decode([ord(ch) for ch in raw])
+print(info["valid"], info["version"], info["sections"])
+```
+
+`decode()` reports the section table only (ids and lengths); use
+`instantiate()` to validate the code and export table.
+
+---
+
+### 4. CLI
+
+`rudy module.wasm` decodes the module and prints its exports:
+
+```text
+[RUDY WASM RUNTIME] Module: math_module.wasm
+Exported symbols: 2
+  - add
+  - memory
+Note: running a module from the CLI only reports it. To invoke exports use
+`wasm.instantiate()` + `wasm.call()` in a .rdy script.
+```
+
+---
+
+## 🔒 Safety model
+
+* Parsing validates magic/version, section bounds and every LEB128 field before
+  any execution.
+* The interpreter runs on a fixed value stack and a bounded call depth (256);
+  traps raise Rudy exceptions, they do not crash the host.
+* Linear memory is allocated on the host heap and every access is bounds
+  checked.
+* No WASI, imports or syscalls are reachable from guest code.
 
 ---
 
 ## 🔗 See Also
 
-* [`polyglot.md`](polyglot.md) — Multi-language execution across JS, JSX, Dart, and Rudy.
-* [`ffi.md`](ffi.md) — C Foreign Function Interface for native shared libraries.
+* [polyglot.md](polyglot.md) — JavaScript/JSX execution via QuickJS.
+* [cloudflare-workers.md](cloudflare-workers.md) — edge packaging (`edge build` is not implemented).

@@ -1,4 +1,5 @@
 #include "rudy/stdlib/orm_migrations.h"
+#include "rudy/stdlib/sqlite_native.h"
 #include "rudy/core/object.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
@@ -11,6 +12,11 @@ static OrmMigration g_migrations[MAX_MIGRATIONS];
 static int g_migrationCount = 0;
 static OrmConnectionPool g_pool = {"localhost", 5432, 10, 0};
 
+#define MIGRATIONS_TABLE_SQL \
+    "CREATE TABLE IF NOT EXISTS schema_migrations (" \
+    "id TEXT PRIMARY KEY, name TEXT NOT NULL, " \
+    "applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+
 bool ormRegisterMigration(const char* id, const char* name, const char* upSql, const char* downSql) {
     if (g_migrationCount >= MAX_MIGRATIONS) return false;
     OrmMigration* m = &g_migrations[g_migrationCount++];
@@ -22,30 +28,200 @@ bool ormRegisterMigration(const char* id, const char* name, const char* upSql, c
     return true;
 }
 
-int ormRunMigrations(const char* dbPath) {
-    (void)dbPath;
-    int applied = 0;
-    for (int i = 0; i < g_migrationCount; i++) {
-        if (!g_migrations[i].isApplied) {
-            g_migrations[i].isApplied = true;
-            applied++;
+static bool migrationRowHasId(Value rows, const char* id) {
+    if (!IS_LIST(rows) || !id) return false;
+    ObjList* list = AS_LIST(rows);
+    for (int i = 0; i < list->items.count; i++) {
+        Value row = list->items.values[i];
+        if (!IS_DICT(row)) continue;
+        Value v;
+        if (dictGetByCString(AS_DICT(row), "id", &v) && IS_STRING(v) &&
+            strcmp(objStringChars(AS_STRING(v)), id) == 0) {
+            return true;
         }
     }
+    return false;
+}
+
+/* Open the migration database, or report why it could not be opened. */
+static void* migrationOpenDb(const char* dbPath, char* err, size_t errLen) {
+    if (!sqliteNativeAvailable()) {
+        runtimeError("orm migrations need the native SQLite engine; no SQLite library was found "
+                     "(Windows: winsqlite3.dll, Linux/macOS: libsqlite3)");
+        return NULL;
+    }
+    const char* path = (dbPath && *dbPath) ? dbPath : ":memory:";
+    void* db = sqliteNativeOpen(path, err, errLen);
+    if (!db) {
+        runtimeError("orm migration database '%s' cannot be opened: %s", path, err);
+        return NULL;
+    }
+    if (!sqliteNativeExecute(db, MIGRATIONS_TABLE_SQL, 0, NULL, NULL, err, errLen)) {
+        sqliteNativeClose(db);
+        runtimeError("orm migrations: cannot create schema_migrations: %s", err);
+        return NULL;
+    }
+    return db;
+}
+
+int ormRunMigrations(const char* dbPath) {
+    char err[512] = {0};
+    void* db = migrationOpenDb(dbPath, err, sizeof(err));
+    if (!db) return 0;
+
+    Value rows = sqliteNativeQuery(db, "SELECT id FROM schema_migrations", 0, NULL, err, sizeof(err));
+    if (IS_NONE(rows)) {
+        sqliteNativeClose(db);
+        runtimeError("orm migrations: %s", err);
+        return 0;
+    }
+    push(rows); /* rooted across the loop's allocations */
+
+    int applied = 0;
+    for (int i = 0; i < g_migrationCount; i++) {
+        OrmMigration* m = &g_migrations[i];
+        if (migrationRowHasId(rows, m->id)) {
+            m->isApplied = true;
+            continue;
+        }
+        if (!sqliteNativeExecute(db, "BEGIN", 0, NULL, NULL, err, sizeof(err))) {
+            pop();
+            sqliteNativeClose(db);
+            runtimeError("orm migrations: BEGIN failed: %s", err);
+            return applied;
+        }
+        if (m->upSql[0] &&
+            !sqliteNativeExecute(db, m->upSql, 0, NULL, NULL, err, sizeof(err))) {
+            sqliteNativeExecute(db, "ROLLBACK", 0, NULL, NULL, NULL, 0);
+            pop();
+            sqliteNativeClose(db);
+            runtimeError("orm migration '%s' (%s) failed: %s", m->id, m->name, err);
+            return applied;
+        }
+
+        Value idVal = OBJ_VAL(copyString(m->id, (int)strlen(m->id)));
+        push(idVal);
+        Value nameVal = OBJ_VAL(copyString(m->name, (int)strlen(m->name)));
+        push(nameVal);
+        Value params[2] = { idVal, nameVal };
+        bool recorded = sqliteNativeExecute(
+            db, "INSERT INTO schema_migrations (id, name) VALUES (?, ?)",
+            2, params, NULL, err, sizeof(err));
+        pop();
+        pop();
+
+        if (!recorded) {
+            sqliteNativeExecute(db, "ROLLBACK", 0, NULL, NULL, NULL, 0);
+            pop();
+            sqliteNativeClose(db);
+            runtimeError("orm migration '%s' could not be recorded: %s", m->id, err);
+            return applied;
+        }
+        if (!sqliteNativeExecute(db, "COMMIT", 0, NULL, NULL, err, sizeof(err))) {
+            pop();
+            sqliteNativeClose(db);
+            runtimeError("orm migration '%s': COMMIT failed: %s", m->id, err);
+            return applied;
+        }
+        m->isApplied = true;
+        applied++;
+    }
+
+    pop();
+    sqliteNativeClose(db);
     return applied;
 }
 
 int ormRollbackMigration(const char* dbPath) {
-    (void)dbPath;
-    for (int i = g_migrationCount - 1; i >= 0; i--) {
-        if (g_migrations[i].isApplied) {
-            g_migrations[i].isApplied = false;
-            return 1;
+    char err[512] = {0};
+    void* db = migrationOpenDb(dbPath, err, sizeof(err));
+    if (!db) return 0;
+
+    Value rows = sqliteNativeQuery(db,
+        "SELECT id FROM schema_migrations ORDER BY applied_at DESC, rowid DESC LIMIT 1",
+        0, NULL, err, sizeof(err));
+    if (IS_NONE(rows)) {
+        sqliteNativeClose(db);
+        runtimeError("orm rollback: %s", err);
+        return 0;
+    }
+    if (!IS_LIST(rows) || AS_LIST(rows)->items.count == 0) {
+        sqliteNativeClose(db);
+        return 0;
+    }
+
+    char lastId[64] = {0};
+    Value firstRow = AS_LIST(rows)->items.values[0];
+    if (IS_DICT(firstRow)) {
+        Value idVal;
+        if (dictGetByCString(AS_DICT(firstRow), "id", &idVal) && IS_STRING(idVal)) {
+            snprintf(lastId, sizeof(lastId), "%s", objStringChars(AS_STRING(idVal)));
         }
     }
-    return 0;
+    if (lastId[0] == '\0') {
+        sqliteNativeClose(db);
+        return 0;
+    }
+
+    OrmMigration* target = NULL;
+    for (int i = 0; i < g_migrationCount; i++) {
+        if (strcmp(g_migrations[i].id, lastId) == 0) { target = &g_migrations[i]; break; }
+    }
+    if (!target) {
+        sqliteNativeClose(db);
+        runtimeError("orm rollback: migration '%s' is applied but was not registered in this process; "
+                     "register it before rolling back so its down SQL is available", lastId);
+        return 0;
+    }
+
+    if (!sqliteNativeExecute(db, "BEGIN", 0, NULL, NULL, err, sizeof(err))) {
+        sqliteNativeClose(db);
+        runtimeError("orm rollback: BEGIN failed: %s", err);
+        return 0;
+    }
+    if (target->downSql[0] &&
+        !sqliteNativeExecute(db, target->downSql, 0, NULL, NULL, err, sizeof(err))) {
+        sqliteNativeExecute(db, "ROLLBACK", 0, NULL, NULL, NULL, 0);
+        sqliteNativeClose(db);
+        runtimeError("orm rollback '%s' failed: %s", target->id, err);
+        return 0;
+    }
+
+    Value idVal = OBJ_VAL(copyString(target->id, (int)strlen(target->id)));
+    push(idVal);
+    Value params[1] = { idVal };
+    bool removed = sqliteNativeExecute(db, "DELETE FROM schema_migrations WHERE id = ?",
+                                       1, params, NULL, err, sizeof(err));
+    pop();
+
+    if (!removed || !sqliteNativeExecute(db, "COMMIT", 0, NULL, NULL, err, sizeof(err))) {
+        sqliteNativeExecute(db, "ROLLBACK", 0, NULL, NULL, NULL, 0);
+        sqliteNativeClose(db);
+        runtimeError("orm rollback '%s': %s", target->id, err);
+        return 0;
+    }
+
+    target->isApplied = false;
+    sqliteNativeClose(db);
+    return 1;
 }
 
-Value ormGetMigrationStatus(void) {
+Value ormGetMigrationStatus(const char* dbPath) {
+    /* With a database path, report what that database actually recorded. */
+    if (dbPath && *dbPath && sqliteNativeAvailable()) {
+        char err[512] = {0};
+        void* db = sqliteNativeOpen(dbPath, err, sizeof(err));
+        if (db) {
+            Value rows = sqliteNativeQuery(db, "SELECT id FROM schema_migrations", 0, NULL, err, sizeof(err));
+            if (!IS_NONE(rows)) {
+                for (int i = 0; i < g_migrationCount; i++) {
+                    g_migrations[i].isApplied = migrationRowHasId(rows, g_migrations[i].id);
+                }
+            }
+            sqliteNativeClose(db);
+        }
+    }
+
     ObjList* list = newList();
     push(OBJ_VAL(list));
 

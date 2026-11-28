@@ -112,6 +112,30 @@ void testReactEngineAndAiExportSuite(void) {
         "assert '19.0.0' in react.version()\n";
     TEST_ASSERT(runScript(script5) == INTERPRET_OK, "react.export_for_ai dataset generation");
 
+    // 6. js.eval_jsx expression props / children (T3 regression).
+    // Attribute expressions are JavaScript and must be evaluated in expression
+    // position (object literals, function expressions), a raising expression
+    // must propagate as a catchable Rudy exception, and the parser must stay in
+    // a sane state afterwards. Before the fix an expression prop that raised
+    // left the value stack unwound and segfaulted the process.
+    const char* script6 =
+        "import js\n"
+        "js.eval('function onTap() { return 1; }')\n"
+        "v = js.eval_jsx('<button class=\"primary\" style={{color: \"red\"}} onClick={onTap}>Go</button>')\n"
+        "assert v['tag'] == 'button'\n"
+        "assert v['props']['class'] == 'primary'\n"
+        "assert v['props']['style']['color'] == 'red'\n"
+        "assert v['children'][0] == 'Go'\n"
+        "try:\n"
+        "    js.eval_jsx('<b onClick={missing_handler}>X</b>')\n"
+        "except Exception:\n"
+        "    caught = True\n"
+        "assert caught\n"
+        "after = js.eval_jsx('<i>{1 + 1}</i>')\n"
+        "assert after['tag'] == 'i'\n"
+        "assert after['children'][0] == 2\n";
+    TEST_ASSERT(runScript(script6) == INTERPRET_OK, "js.eval_jsx expression props and error recovery");
+
     freeVM();
     printf("React Engine & Unified AI Export Test Suite: ALL CHECKS PASSED!\nPassed!\n\n");
 }

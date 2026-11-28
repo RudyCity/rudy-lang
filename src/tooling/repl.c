@@ -4,6 +4,7 @@
 #include "rudy/core/diagnostic.h"
 #include "rudy/polyglot/js_engine.h"
 #include "rudy/polyglot/quickjs_bridge.h"
+#include "rudy/polyglot/wasm_engine.h"
 #include "rudy/tooling/flutter_engine.h"
 
 static char* readFileToString(const char* path) {
@@ -72,6 +73,32 @@ void runFileWithOptions(const char* path, bool skipFirstLine) {
     if (len >= 5 && strcmp(path + len - 5, ".dart") == 0) {
         int r = runDartFile(path);
         if (r != 0) exit(70);
+        return;
+    }
+
+    // 2b. WebAssembly module (.wasm): report the decoded module instead of
+    //     falling through to the Rudy lexer, which used to walk the binary
+    //     and exit 0 without running anything.
+    if (len >= 5 && strcmp(path + len - 5, ".wasm") == 0) {
+        Value instance = wasmInstantiateFile(path);
+        if (!IS_DICT(instance)) {
+            fprintf(stderr, "Not a valid WebAssembly module: %s\n", path);
+            exit(65);
+        }
+        printf("[RUDY WASM RUNTIME] Module: %s\n", path);
+        Value exportsVal;
+        if (dictGetByCString(AS_DICT(instance), "exports", &exportsVal) && IS_DICT(exportsVal)) {
+            ObjDict* exports = AS_DICT(exportsVal);
+            printf("Exported symbols: %d\n", exports->count);
+            for (int i = 0; i < exports->capacity; i++) {
+                if (exports->entries[i].isOccupied && !exports->entries[i].isTombstone &&
+                    IS_STRING(exports->entries[i].key)) {
+                    printf("  - %s\n", objStringChars(AS_STRING(exports->entries[i].key)));
+                }
+            }
+        }
+        printf("Note: running a module from the CLI only reports it. To invoke "
+               "exports use `wasm.instantiate()` + `wasm.call()` in a .rdy script.\n");
         return;
     }
 

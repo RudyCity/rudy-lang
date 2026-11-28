@@ -61,6 +61,12 @@ Value dataframeDataFrameNative(int argc, Value* args);
 Value callRudyFunction(Value target, int argc, Value* args);
 bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected);
 Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql);
+
+/* Engine-agnostic entry points: use the runtime-loaded native library when the
+ * handle is native, otherwise the in-memory subset. */
+bool sqliteDbExecute(ObjSqliteDb* db, const char* sql, int argc, Value* argv, int* outAffected);
+Value sqliteDbQuery(ObjSqliteDb* db, const char* sql, int argc, Value* argv);
+void sqliteDbClose(ObjSqliteDb* db);
 Value jwtDecodeNative(int argCount, Value* args);
 
 // Cryptographic and hashing primitives shared across runtime & enterprise

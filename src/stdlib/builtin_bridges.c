@@ -5,6 +5,7 @@
 #include "rudy/polyglot/node_compat.h"
 #include "rudy/polyglot/bun_bridge.h"
 #include "rudy/polyglot/wasm_engine.h"
+#include "rudy/polyglot/wasm_runtime.h"
 #include "rudy/stdlib/orm.h"
 #include "rudy/tooling/flutter_engine.h"
 #include "rudy/web/react_native.h"
@@ -194,6 +195,8 @@ static Value quickjsRuntimeNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
+    dictSetByCString(d, "_type", OBJ_VAL(copyString("QjsRuntime", 10)));
+    dictSetByCString(d, "_ptr", INT_VAL((int64_t)(intptr_t)rt));
     dictSet(d, OBJ_VAL(copyString("memory_limit_mb", 15)), INT_VAL(memoryLimitMB));
     dictSetByCString(d, "version", OBJ_VAL(copyString(qjsGetVersion(), (int)strlen(qjsGetVersion()))));
     dictSet(d, OBJ_VAL(copyString("is_active", 9)), BOOL_VAL(true));
@@ -244,28 +247,156 @@ static Value wasmIsAvailableNative(int argCount, Value* args) {
     return BOOL_VAL(wasmIsAvailable());
 }
 
+static void closeWasmModuleResource(void* p) {
+    wasmRuntimeFree((WasmRuntimeModule*)p);
+}
+
+/* Build the instance dict: export table, memory size and the module pointer the
+ * call/memory natives read back. The module is owned by the VM resource
+ * registry, so it is freed with the VM lifetime. */
+static Value wasmBuildInstance(WasmRuntimeModule* module) {
+    ObjDict* exports = newDict();
+    push(OBJ_VAL(exports));
+    for (int i = 0; i < wasmRuntimeExportCount(module); i++) {
+        const char* name = NULL;
+        const char* kind = NULL;
+        if (!wasmRuntimeExportAt(module, i, &name, &kind)) continue;
+        dictSetByCString(exports, name, OBJ_VAL(copyString(kind, (int)strlen(kind))));
+    }
+
+    ObjDict* instance = newDict();
+    push(OBJ_VAL(instance));
+    dictSet(instance, OBJ_VAL(copyString("is_wasm", 7)), BOOL_VAL(true));
+    dictSet(instance, OBJ_VAL(copyString("exports", 7)), OBJ_VAL(exports));
+    dictSet(instance, OBJ_VAL(copyString("memory_pages", 12)), INT_VAL((int64_t)wasmRuntimeMemoryPages(module)));
+    dictSet(instance, OBJ_VAL(copyString("_ptr", 4)), INT_VAL((int64_t)(intptr_t)module));
+    pop();
+    pop();
+    return OBJ_VAL(instance);
+}
+
 static Value wasmInstantiateNative(int argCount, Value* args) {
     if (argCount < 1) {
         runtimeError("wasm.instantiate() requires a file path or bytes list.");
         return NONE_VAL;
     }
+    uint8_t* bytes = NULL;
+    size_t size = 0;
+    bool owned = false;
+
     if (IS_STRING(args[0])) {
-        return wasmInstantiateFile(objStringChars(AS_STRING(args[0])));
-    }
-    if (IS_LIST(args[0])) {
-        ObjList* list = AS_LIST(args[0]);
-        size_t sz = (size_t)list->items.count;
-        uint8_t* b = (uint8_t*)malloc(sz);
-        if (!b) return NONE_VAL;
-        for (size_t i = 0; i < sz; i++) {
-            b[i] = IS_INT(list->items.values[i]) ? (uint8_t)AS_INT(list->items.values[i]) : 0;
+        const char* path = objStringChars(AS_STRING(args[0]));
+        FILE* f = fopen(path, "rb");
+        if (!f) {
+            runtimeError("wasm.instantiate(): cannot open '%s'", path);
+            return NONE_VAL;
         }
-        Value res = wasmInstantiateBytes(b, sz);
-        free(b);
-        return res;
+        fseek(f, 0, SEEK_END);
+        long sizeSigned = ftell(f);
+        rewind(f);
+        if (sizeSigned < 0) { fclose(f); runtimeError("wasm.instantiate(): cannot size '%s'", path); return NONE_VAL; }
+        size = (size_t)sizeSigned;
+        bytes = (uint8_t*)malloc(size ? size : 1);
+        if (!bytes) { fclose(f); runtimeError("wasm.instantiate(): out of memory"); return NONE_VAL; }
+        size_t got = fread(bytes, 1, size, f);
+        fclose(f);
+        size = got;
+        owned = true;
+    } else if (IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        size = (size_t)list->items.count;
+        bytes = (uint8_t*)malloc(size ? size : 1);
+        if (!bytes) { runtimeError("wasm.instantiate(): out of memory"); return NONE_VAL; }
+        for (size_t i = 0; i < size; i++) {
+            bytes[i] = IS_INT(list->items.values[i]) ? (uint8_t)AS_INT(list->items.values[i]) : 0;
+        }
+        owned = true;
+    } else {
+        runtimeError("wasm.instantiate() argument must be string path or byte list.");
+        return NONE_VAL;
     }
-    runtimeError("wasm.instantiate() argument must be string path or byte list.");
-    return NONE_VAL;
+    (void)owned;
+
+    char err[256] = {0};
+    WasmRuntimeModule* module = wasmRuntimeParse(bytes, size, err, sizeof(err));
+    free(bytes);
+    if (!module) {
+        runtimeError("wasm.instantiate(): %s", err[0] ? err : "invalid module");
+        return NONE_VAL;
+    }
+    trackVmResource(module, closeWasmModuleResource);
+    return wasmBuildInstance(module);
+}
+
+static WasmRuntimeModule* wasmModuleFromInstance(Value instance, const char* what) {
+    Value ptrVal;
+    if (!IS_DICT(instance) || !dictGetByCString(AS_DICT(instance), "_ptr", &ptrVal) || !IS_INT(ptrVal)) {
+        runtimeError("%s: expected a module returned by wasm.instantiate()", what);
+        return NULL;
+    }
+    return (WasmRuntimeModule*)(intptr_t)AS_INT(ptrVal);
+}
+
+static Value wasmCallNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[1])) {
+        runtimeError("wasm.call(instance, \"function\", ...args) requires a module and an export name.");
+        return NONE_VAL;
+    }
+    WasmRuntimeModule* module = wasmModuleFromInstance(args[0], "wasm.call()");
+    if (!module) return NONE_VAL;
+
+    char err[256] = {0};
+    Value result = NONE_VAL;
+    if (!wasmRuntimeCall(module, objStringChars(AS_STRING(args[1])), argCount - 2, args + 2,
+                         &result, err, sizeof(err))) {
+        runtimeError("wasm.call(): %s", err[0] ? err : "execution failed");
+        return NONE_VAL;
+    }
+    return result;
+}
+
+static Value wasmMemorySizeNative(int argCount, Value* args) {
+    if (argCount < 1) { runtimeError("wasm.memory_pages(instance) requires a module."); return NONE_VAL; }
+    WasmRuntimeModule* module = wasmModuleFromInstance(args[0], "wasm.memory_pages()");
+    if (!module) return NONE_VAL;
+    return INT_VAL((int64_t)wasmRuntimeMemoryPages(module));
+}
+
+static Value wasmMemoryReadNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_INT(args[1]) || !IS_INT(args[2])) {
+        runtimeError("wasm.memory_read(instance, offset, length) requires integers.");
+        return NONE_VAL;
+    }
+    WasmRuntimeModule* module = wasmModuleFromInstance(args[0], "wasm.memory_read()");
+    if (!module) return NONE_VAL;
+    char err[256] = {0};
+    char* buf = NULL;
+    uint32_t offset = (uint32_t)AS_INT(args[1]);
+    uint32_t length = (uint32_t)AS_INT(args[2]);
+    if (!wasmRuntimeMemoryRead(module, offset, length, &buf, err, sizeof(err))) {
+        runtimeError("wasm.memory_read(): %s", err[0] ? err : "read failed");
+        return NONE_VAL;
+    }
+    Value out = OBJ_VAL(copyString(buf, (int)length));
+    free(buf);
+    return out;
+}
+
+static Value wasmMemoryWriteNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_INT(args[1]) || !IS_STRING(args[2])) {
+        runtimeError("wasm.memory_write(instance, offset, data) requires an offset and a string.");
+        return NONE_VAL;
+    }
+    WasmRuntimeModule* module = wasmModuleFromInstance(args[0], "wasm.memory_write()");
+    if (!module) return NONE_VAL;
+    ObjString* data = AS_STRING(args[2]);
+    char err[256] = {0};
+    if (!wasmRuntimeMemoryWrite(module, (uint32_t)AS_INT(args[1]), objStringChars(data),
+                                (uint32_t)data->length, err, sizeof(err))) {
+        runtimeError("wasm.memory_write(): %s", err[0] ? err : "write failed");
+        return NONE_VAL;
+    }
+    return BOOL_VAL(true);
 }
 
 static Value wasmDecodeNative(int argCount, Value* args) {
@@ -333,8 +464,8 @@ static Value ormRollbackNative(int argCount, Value* args) {
 }
 
 static Value ormStatusNative(int argCount, Value* args) {
-    (void)argCount; (void)args;
-    return ormGetMigrationStatus();
+    const char* path = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : NULL;
+    return ormGetMigrationStatus(path);
 }
 
 static Value ormHasManyNative(int argCount, Value* args) {
@@ -840,10 +971,15 @@ void registerBuiltinBridges(void) {
 
     ObjModule* wasmMod = getOrCreateModule("wasm");
     REG_NAT(wasmMod, "is_available", wasmIsAvailableNative, 0);
-    REG_NAT(wasmMod, "instantiate", wasmInstantiateNative, 1);
+    REG_NAT(wasmMod, "instantiate", wasmInstantiateNative, -1);
     REG_NAT(wasmMod, "decode", wasmDecodeNative, 1);
     REG_NAT(wasmMod, "compile", wasmCompileNative, 1);
     REG_NAT(wasmMod, "eval", wasmEvalNative, 1);
+    REG_NAT(wasmMod, "call", wasmCallNative, -1);
+    REG_NAT(wasmMod, "memory_size", wasmMemorySizeNative, 1);
+    REG_NAT(wasmMod, "memory_pages", wasmMemorySizeNative, 1);
+    REG_NAT(wasmMod, "memory_read", wasmMemoryReadNative, 3);
+    REG_NAT(wasmMod, "memory_write", wasmMemoryWriteNative, 3);
 
     ObjModule* ormMod = getOrCreateModule("orm");
     REG_NAT(ormMod, "Model", ormModelNative, -1);
@@ -855,7 +991,7 @@ void registerBuiltinBridges(void) {
     REG_NAT(ormMod, "migration", ormMigrationNative, -1);
     REG_NAT(ormMod, "migrate", ormMigrateNative, -1);
     REG_NAT(ormMod, "rollback", ormRollbackNative, -1);
-    REG_NAT(ormMod, "status", ormStatusNative, 0);
+    REG_NAT(ormMod, "status", ormStatusNative, -1);
     REG_NAT(ormMod, "has_many", ormHasManyNative, 2);
     REG_NAT(ormMod, "belongs_to", ormBelongsToNative, 2);
     REG_NAT(ormMod, "pool", ormPoolNative, -1);
@@ -931,4 +1067,71 @@ void registerBuiltinBridges(void) {
     REG_NAT(hrMod, "run", hotReloadRunNative, -1);
 
     initLlamaEngineModules();
+}
+
+/* ---------------------------------------------------------------------------
+ * Isolated QuickJS runtime handles (quickjs.Runtime()).
+ * The dict keeps the runtime pointer as an integer and this dispatcher routes
+ * eval/set_global/... to that specific runtime, so sandboxes no longer share
+ * the process-wide default context.
+ * ------------------------------------------------------------------------- */
+static QuickJSRuntime* qjsRuntimeFromReceiver(Value receiver) {
+    Value ptrVal;
+    if (!IS_DICT(receiver) || !dictGetByCString(AS_DICT(receiver), "_ptr", &ptrVal) || !IS_INT(ptrVal)) {
+        return NULL;
+    }
+    return (QuickJSRuntime*)(intptr_t)AS_INT(ptrVal);
+}
+
+bool qjsRuntimeDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    Value ptrVal;
+    if (!IS_DICT(receiver) || !dictGetByCString(AS_DICT(receiver), "_ptr", &ptrVal) || !IS_INT(ptrVal)) {
+        return false;
+    }
+    QuickJSRuntime* rt = (QuickJSRuntime*)(intptr_t)AS_INT(ptrVal);
+    if (!rt) {
+        runtimeError("QuickJS runtime is closed.");
+        return true;
+    }
+
+    if (strcmp(methodName, "eval") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) { runtimeError("runtime.eval(source) requires a string."); return true; }
+        *outResult = qjsEval(rt, objStringChars(AS_STRING(args[0])), "<runtime>");
+        return true;
+    }
+    if (strcmp(methodName, "eval_file") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) { runtimeError("runtime.eval_file(path) requires a path."); return true; }
+        *outResult = qjsEvalFile(rt, objStringChars(AS_STRING(args[0])));
+        return true;
+    }
+    if (strcmp(methodName, "set_global") == 0) {
+        if (argCount < 2 || !IS_STRING(args[0])) { runtimeError("runtime.set_global(name, value) requires a name and a value."); return true; }
+        qjsSetGlobal(rt, objStringChars(AS_STRING(args[0])), args[1]);
+        *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "get_global") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) { runtimeError("runtime.get_global(name) requires a name."); return true; }
+        *outResult = qjsGetGlobal(rt, objStringChars(AS_STRING(args[0])));
+        return true;
+    }
+    if (strcmp(methodName, "call") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) { runtimeError("runtime.call(name, ...args) requires a function name."); return true; }
+        *outResult = qjsCallFunction(rt, objStringChars(AS_STRING(args[0])), argCount - 1, args + 1);
+        return true;
+    }
+    if (strcmp(methodName, "stringify") == 0) {
+        if (argCount < 1) { runtimeError("runtime.stringify(value) requires a value."); return true; }
+        *outResult = qjsStringify(rt, args[0], 0);
+        return true;
+    }
+    if (strcmp(methodName, "close") == 0) {
+        untrackVmResource(rt);
+        qjsRuntimeFree(rt);
+        dictSetByCString(AS_DICT(receiver), "_ptr", INT_VAL(0));
+        dictSetByCString(AS_DICT(receiver), "is_active", BOOL_VAL(false));
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+    return false;
 }

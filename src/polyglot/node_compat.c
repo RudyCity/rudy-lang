@@ -1,6 +1,7 @@
 #include "rudy/polyglot/node_compat.h"
 #include "rudy/web/react_native.h"
 #include "rudy/polyglot/v8_engine.h"
+#include "rudy/polyglot/jsx_transform.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -532,17 +533,48 @@ int nodeRunScript(const char* filePath, int argc, const char* argv[]) {
     src[got] = '\0';
     fclose(f);
 
+    /* JSX/TSX files carry markup that QuickJS cannot parse; transpile it to
+     * helper calls first (see docs/polyglot.md for the supported subset). */
+    size_t pathLen = strlen(filePath);
+    bool isJsx = (pathLen >= 4 && strcmp(filePath + pathLen - 4, ".jsx") == 0) ||
+                 (pathLen >= 4 && strcmp(filePath + pathLen - 4, ".tsx") == 0);
+    if (isJsx) {
+        char jsxErr[256] = {0};
+        char* transformed = jsxTransformSource(src, jsxErr, sizeof(jsxErr));
+        if (!transformed) {
+            fprintf(stderr, "Error: JSX transform failed for '%s': %s\n", filePath,
+                    jsxErr[0] ? jsxErr : "unknown error");
+            free(src);
+            return 1;
+        }
+        free(src);
+        src = transformed;
+        if (getenv("RUDY_JSX_DEBUG")) {
+            fprintf(stderr, "--- transformed JSX ---\n%s\n--- end ---\n", src);
+        }
+    }
+
     printf("[RUDY NODE.JS RUNTIME] Executing: %s\n", filePath);
     printf("--------------------------------------------------\n");
 
     V8Engine* eng = v8GetDefaultEngine();
     Value res = v8Eval(eng, src, filePath);
+    /* T3 fix: the runner used to print "Completed Successfully" and exit 0
+     * even when the script failed to parse or threw - a syntax error in a
+     * .jsx/.ts file looked like a clean run. */
+    const char* lastError = v8GetLastError(eng);
+    bool failed = (lastError != NULL && lastError[0] != '\0');
     if (!IS_NONE(res)) {
         printValue(res);
         printf("\n");
     }
 
     printf("--------------------------------------------------\n");
+    if (failed) {
+        printf("[Node.js Runtime Execution Failed]\n");
+        free(src);
+        return 1;
+    }
     printf("[Node.js Runtime Execution Completed Successfully]\n");
     free(src);
     return 0;

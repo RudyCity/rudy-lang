@@ -121,9 +121,46 @@ app.get("/users", get_users_handler)
 
 ---
 
-## 6. Performance & Memory Telemetry
+## 6. Serving over HTTP
 
-- **Route Dispatch Latency**: Sub-millisecond route dispatch (< 0.05 ms).
-- **RAM Footprint**: Under 13.8 MB baseline.
-- **Concurrency**: Native compatibility with the 1,000,000 Actor concurrency engine.
+`app.fetch()` is the in-process router. To accept real sockets, call
+`app.listen(port)` (aliases `serve`, `start`):
+
+```python
+import web
+import time
+
+app = web.App()
+app.use(web.cors())
+app.get("/health", lambda c: c.text("OK", 200))
+app.get("/api/users/:id", lambda c: c.json({"id": c.param("id")}, 200))
+
+app.listen(18099)          # spawns the worker-pool server thread, returns
+print(app.is_listening())  # True
+
+time.sleep(60)             # keep the script (and thus the process) alive
+app.stop()                 # optional: closes the listener
+```
+
+> **Keep the script alive.** `listen()` starts a background thread and
+> returns; when the script ends the VM shuts down and the process exits, so a
+> lone `app.listen(8080)` at the end of a script serves nothing. Block on a
+> sleep loop, a blocking call, or your own event loop instead.
+
+Responses are written with the headers you set plus the framework defaults
+(`Server`, security headers, CORS). `c.json()` serializes the payload with the
+JSON encoder, so the wire body is valid JSON
+(`{"id": "7", "ok": true}`) — not a Python-repr string.
+
+## 7. Performance & Memory Telemetry
+
+Routing is a linear scan over the registered route table with path-pattern
+matching; there is no radix tree. Dispatch cost therefore scales with route
+count. No latency, throughput or RSS number is published here — measure your
+own workload with `rudy bench <script>` rather than relying on a headline
+figure.
+
+The server uses a fixed worker thread pool (`http_thread_pool.c`) with reusable
+per-connection contexts, so steady-state request handling does not allocate a
+thread per connection.
 

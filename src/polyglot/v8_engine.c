@@ -20,8 +20,13 @@
 // Lazy-initialized on first call to v8GetDefaultEngine() / v8Eval().
 static QuickJSRuntime* g_qjs = NULL;
 
+/* T3 fix: this shim used to create its own runtime while the quickjs module's
+ * set_global/get_global/run_event_loop helpers operated on
+ * qjsGetDefaultRuntime(). Two live runtimes meant set_global() silently wrote
+ * into a context that eval() never consults (ReferenceError on read) and the
+ * process paid for two QuickJS heaps. Share the one default runtime. */
 static QuickJSRuntime* getOrCreateQjs(void) {
-    if (!g_qjs) g_qjs = qjsRuntimeNew();
+    if (!g_qjs) g_qjs = qjsGetDefaultRuntime();
     return g_qjs;
 }
 

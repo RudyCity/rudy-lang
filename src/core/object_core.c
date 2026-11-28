@@ -1034,6 +1034,7 @@ ObjSqliteDb* newSqliteDb(const char* path) {
     ObjSqliteDb* db = ALLOCATE_OBJ(ObjSqliteDb, OBJ_SQLITE_DB);
     db->path = _strdup(path);
     db->isOpen = true;
+    db->nativeDb = NULL;
     initTable(&db->tables);
     return db;
 }

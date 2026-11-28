@@ -222,6 +222,24 @@ static void jsonStringifyRecursiveIndent(FastJsonBuffer* b, Value val, int depth
     }
 }
 
+char* jsonStringifyValueAlloc(Value val) {
+    FastJsonBuffer b;
+    fastJsonInit(&b, 512);
+    jsonStringifyRecursive(&b, val, 0);
+    if (b.data == NULL) {
+        char* out = (char*)malloc(5);
+        if (out) memcpy(out, "null", 5);
+        return out;
+    }
+    b.data[b.len] = '\0';
+    if (b.data == b.localBuf) {
+        char* out = (char*)malloc(b.len + 1);
+        if (out) memcpy(out, b.data, b.len + 1);
+        return out;
+    }
+    return b.data; /* heap buffer: ownership transfers to the caller */
+}
+
 static Value jsonDumps(int argc, Value* args) {
     if (argc < 1) return NONE_VAL;
     FastJsonBuffer b;

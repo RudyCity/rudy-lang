@@ -15,6 +15,11 @@ extern "C" {
 
 typedef struct QuickJSRuntime QuickJSRuntime;
 
+// Per-instance method dispatch for the dict returned by quickjs.Runtime():
+// eval, eval_file, set_global, get_global, call, stringify, close.
+bool qjsRuntimeDispatchMethod(Value receiver, const char* methodName, int argCount,
+                              Value* args, Value* outResult);
+
 // Lifecycle
 QuickJSRuntime* qjsRuntimeNew(void);
 void qjsRuntimeFree(QuickJSRuntime* rt);

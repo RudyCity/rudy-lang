@@ -1,0 +1,362 @@
+// =============================================================================
+// db_mock_server.c — loopback Redis (RESP) and PostgreSQL mock servers
+// =============================================================================
+// Test-only helpers: they speak just enough of each protocol for the rudy
+// wire clients (db_wire.c) to be exercised over a real TCP socket. Each server
+// listens on 127.0.0.1 with an ephemeral port and serves connections until
+// dbMockStopAll().
+// =============================================================================
+
+#include "db_mock_server.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <process.h>
+typedef SOCKET mock_socket;
+#define MOCK_INVALID INVALID_SOCKET
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <errno.h>
+typedef int mock_socket;
+#define MOCK_INVALID (-1)
+#endif
+
+typedef struct {
+    mock_socket listener;
+    int port;
+    int kind; /* 0 = redis, 1 = postgres */
+#ifdef _WIN32
+    HANDLE thread;
+#else
+    pthread_t thread;
+#endif
+} MockServer;
+
+static MockServer g_redis;
+static MockServer g_pg;
+static volatile int g_stop = 0;
+
+static void mockClose(mock_socket s) {
+#ifdef _WIN32
+    closesocket(s);
+#else
+    close(s);
+#endif
+}
+
+static int mockOpenListener(mock_socket* out) {
+    mock_socket s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s == MOCK_INVALID) return 0;
+    int one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof(one));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    if (bind(s, (struct sockaddr*)&addr, sizeof(addr)) != 0) { mockClose(s); return 0; }
+    if (listen(s, 4) != 0) { mockClose(s); return 0; }
+    int len = (int)sizeof(addr);
+    if (getsockname(s, (struct sockaddr*)&addr, &len) != 0) { mockClose(s); return 0; }
+    *out = s;
+    return ntohs(addr.sin_port);
+}
+
+/* Read one CRLF-terminated line (without the terminator). */
+static int mockReadLine(mock_socket c, char* out, int cap) {
+    int n = 0;
+    for (;;) {
+        char ch;
+        int got = recv(c, &ch, 1, 0);
+        if (got <= 0) return -1;
+        if (ch == '\n') break;
+        if (ch == '\r') continue;
+        if (n < cap - 1) out[n++] = ch;
+    }
+    out[n] = '\0';
+    return n;
+}
+
+static int mockReadExact(mock_socket c, char* out, int len) {
+    int n = 0;
+    while (n < len) {
+        int got = recv(c, out + n, len - n, 0);
+        if (got <= 0) return -1;
+        n += got;
+    }
+    return n;
+}
+
+/* Parse one RESP array command: returns the argument count, fills args. */
+static int redisReadCommand(mock_socket c, char args[][128], int maxArgs) {
+    char line[128];
+    if (mockReadLine(c, line, sizeof(line)) < 0) return -1;
+    if (line[0] != '*') return -1;
+    int n = atoi(line + 1);
+    if (n <= 0 || n > maxArgs) return -1;
+    for (int i = 0; i < n; i++) {
+        if (mockReadLine(c, line, sizeof(line)) < 0) return -1;
+        if (line[0] != '$') return -1;
+        int len = atoi(line + 1);
+        if (len < 0 || len >= (int)sizeof(args[0])) return -1;
+        if (mockReadExact(c, args[i], len) < 0) return -1;
+        args[i][len] = '\0';
+        char crlf[2];
+        if (mockReadExact(c, crlf, 2) < 0) return -1;
+    }
+    return n;
+}
+
+/* ------------------------------- Redis ---------------------------------- */
+static void redisServe(mock_socket c) {
+    char store[32][2][128];
+    int count = 0;
+    for (;;) {
+        char tokens[6][128];
+        int n = redisReadCommand(c, tokens, 6);
+        if (n <= 0) break;
+        char cmd[128];
+        snprintf(cmd, sizeof(cmd), "%s", tokens[0]);
+        char args[5][128];
+        int argCount = n - 1;
+        for (int i = 0; i < argCount && i < 5; i++) memcpy(args[i], tokens[i + 1], sizeof(args[0]));
+        for (size_t i = 0; cmd[i]; i++) if (cmd[i] >= 'a' && cmd[i] <= 'z') cmd[i] = (char)(cmd[i] - 'a' + 'A');
+
+        if (strcmp(cmd, "PING") == 0) {
+            send(c, "+PONG\r\n", 7, 0);
+        } else if (strcmp(cmd, "SET") == 0 && argCount >= 2) {
+            int found = -1;
+            for (int i = 0; i < count; i++) if (strcmp(store[i][0], args[0]) == 0) { found = i; break; }
+            if (found < 0 && count < 32) found = count++;
+            if (found >= 0) {
+                snprintf(store[found][0], sizeof(store[found][0]), "%s", args[0]);
+                snprintf(store[found][1], sizeof(store[found][1]), "%s", args[1]);
+            }
+            send(c, "+OK\r\n", 5, 0);
+        } else if (strcmp(cmd, "GET") == 0 && argCount >= 1) {
+            const char* value = NULL;
+            for (int i = 0; i < count; i++) if (strcmp(store[i][0], args[0]) == 0) { value = store[i][1]; break; }
+            char out[256];
+            if (value) {
+                int len = (int)strlen(value);
+                int h = snprintf(out, sizeof(out), "$%d\r\n%s\r\n", len, value);
+                send(c, out, h, 0);
+            } else {
+                send(c, "$-1\r\n", 5, 0);
+            }
+        } else if (strcmp(cmd, "DEL") == 0 || strcmp(cmd, "EXISTS") == 0) {
+            int hit = 0;
+            for (int i = 0; i < count; i++) {
+                if (strcmp(store[i][0], argCount ? args[0] : "") == 0) {
+                    hit = 1;
+                    if (strcmp(cmd, "DEL") == 0) {
+                        for (int j = i; j < count - 1; j++) memcpy(store[j], store[j + 1], sizeof(store[0]));
+                        count--;
+                    }
+                    break;
+                }
+            }
+            char out[32];
+            int h = snprintf(out, sizeof(out), ":%d\r\n", hit);
+            send(c, out, h, 0);
+        } else if (strcmp(cmd, "INCRBY") == 0 && argCount >= 2) {
+            long value = 0;
+            for (int i = 0; i < count; i++) if (strcmp(store[i][0], args[0]) == 0) value = atol(store[i][1]);
+            value += atol(args[1]);
+            int found = -1;
+            for (int i = 0; i < count; i++) if (strcmp(store[i][0], args[0]) == 0) { found = i; break; }
+            if (found < 0 && count < 32) found = count++;
+            if (found >= 0) {
+                snprintf(store[found][0], sizeof(store[found][0]), "%s", args[0]);
+                snprintf(store[found][1], sizeof(store[found][1]), "%ld", value);
+            }
+            char out[32];
+            int h = snprintf(out, sizeof(out), ":%ld\r\n", value);
+            send(c, out, h, 0);
+        } else if (strcmp(cmd, "KEYS") == 0) {
+            char out[1024];
+            int h = snprintf(out, sizeof(out), "*%d\r\n", count);
+            for (int i = 0; i < count; i++) {
+                int len = (int)strlen(store[i][0]);
+                h += snprintf(out + h, sizeof(out) - (size_t)h, "$%d\r\n%s\r\n", len, store[i][0]);
+            }
+            send(c, out, h, 0);
+        } else if (strcmp(cmd, "INFO") == 0) {
+            const char* info = "# Server\r\nredis_version:7.9.9-mock\r\nconnected_clients:1\r\n";
+            char out[512];
+            int h = snprintf(out, sizeof(out), "$%d\r\n%s\r\n", (int)strlen(info), info);
+            send(c, out, h, 0);
+        } else if (strcmp(cmd, "FLUSHDB") == 0) {
+            count = 0;
+            send(c, "+OK\r\n", 5, 0);
+        } else if (strcmp(cmd, "EXPIRE") == 0) {
+            send(c, ":1\r\n", 4, 0);
+        } else if (strcmp(cmd, "TTL") == 0) {
+            send(c, ":42\r\n", 5, 0);
+        } else if (strcmp(cmd, "SELECT") == 0) {
+            send(c, "+OK\r\n", 5, 0);
+        } else {
+            send(c, "-ERR unknown command\r\n", 22, 0);
+        }
+    }
+}
+
+/* ----------------------------- PostgreSQL ------------------------------- */
+static void pgSendMessage(mock_socket c, char type, const char* payload, int len) {
+    char header[5];
+    header[0] = type;
+    header[1] = (char)((len + 4) >> 24);
+    header[2] = (char)((len + 4) >> 16);
+    header[3] = (char)((len + 4) >> 8);
+    header[4] = (char)(len + 4);
+    send(c, header, 5, 0);
+    if (len > 0) send(c, payload, len, 0);
+}
+
+static void pgServe(mock_socket c) {
+    char buf[8192];
+    /* Startup packet: length (4) + protocol (4) + parameters. */
+    int n = (int)recv(c, buf, 4, 0);
+    if (n != 4) return;
+    unsigned int len = ((unsigned char)buf[0] << 24) | ((unsigned char)buf[1] << 16) |
+                       ((unsigned char)buf[2] << 8) | (unsigned char)buf[3];
+    if (len < 8 || len > sizeof(buf)) return;
+    int got = 0;
+    while (got < (int)len - 4) {
+        int r = (int)recv(c, buf + got, (int)len - 4 - got, 0);
+        if (r <= 0) return;
+        got += r;
+    }
+    /* AuthenticationOk (trust) + ReadyForQuery. */
+    char auth[4] = { 0, 0, 0, 0 };
+    pgSendMessage(c, 'R', auth, 4);
+    pgSendMessage(c, 'Z', "I", 1);
+
+    for (;;) {
+        n = (int)recv(c, buf, 5, 0);
+        if (n != 5) break;
+        char type = buf[0];
+        unsigned int mlen = ((unsigned char)buf[1] << 24) | ((unsigned char)buf[2] << 16) |
+                            ((unsigned char)buf[3] << 8) | (unsigned char)buf[4];
+        if (mlen < 4 || mlen > sizeof(buf)) break;
+        int body = 0;
+        while (body < (int)mlen - 4) {
+            int r = (int)recv(c, buf + body, (int)mlen - 4 - body, 0);
+            if (r <= 0) break;
+            body += r;
+        }
+        if (type == 'X') break;
+        if (type != 'Q') {
+            pgSendMessage(c, 'Z', "I", 1);
+            continue;
+        }
+        buf[body] = '\0';
+        int isSelect = (buf[0] == 'S' || buf[0] == 's');
+        if (isSelect) {
+            /* RowDescription: one int4 column "n" */
+            char t[64];
+            int p = 0;
+            t[p++] = 0; t[p++] = 1;             /* 1 field */
+            memcpy(t + p, "n", 2); p += 2;
+            t[p++] = 0; t[p++] = 0; t[p++] = 0; t[p++] = 0; /* table oid */
+            t[p++] = 0; t[p++] = 0;                          /* column number */
+            t[p++] = 0; t[p++] = 0; t[p++] = 0; t[p++] = 23; /* type oid int4 */
+            t[p++] = 0; t[p++] = 4;                          /* type len */
+            t[p++] = 0xFF; t[p++] = 0xFF; t[p++] = 0xFF; t[p++] = 0xFF; /* typmod -1 */
+            t[p++] = 0; t[p++] = 0;                          /* format text */
+            pgSendMessage(c, 'T', t, p);
+
+            char d[16];
+            int q = 0;
+            d[q++] = 0; d[q++] = 1;      /* 1 column */
+            d[q++] = 0; d[q++] = 0; d[q++] = 0; d[q++] = 2; /* value length 2 */
+            d[q++] = '4'; d[q++] = '2';
+            pgSendMessage(c, 'D', d, q);
+            pgSendMessage(c, 'C', "SELECT 1", 8);
+        } else {
+            pgSendMessage(c, 'C', "OK", 2);
+        }
+        pgSendMessage(c, 'Z', "I", 1);
+    }
+}
+
+/* ------------------------------- Threads -------------------------------- */
+static void serveLoop(MockServer* server) {
+    while (!g_stop) {
+        fd_set readSet;
+        FD_ZERO(&readSet);
+        FD_SET(server->listener, &readSet);
+        struct timeval tv;
+        tv.tv_sec = 0;
+        tv.tv_usec = 100000;
+        int sel = select((int)server->listener + 1, &readSet, NULL, NULL, &tv);
+        if (sel <= 0) continue;
+        mock_socket client = accept(server->listener, NULL, NULL);
+        if (client == MOCK_INVALID) continue;
+        if (server->kind == 0) redisServe(client);
+        else pgServe(client);
+        mockClose(client);
+    }
+}
+
+#ifdef _WIN32
+static unsigned __stdcall mockThreadMain(void* arg) {
+    serveLoop((MockServer*)arg);
+    return 0;
+}
+#else
+static void* mockThreadMain(void* arg) {
+    serveLoop((MockServer*)arg);
+    return NULL;
+}
+#endif
+
+static int startServer(MockServer* server, int kind) {
+#ifdef _WIN32
+    static int winsockReady = 0;
+    if (!winsockReady) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 0;
+        winsockReady = 1;
+    }
+#endif
+    memset(server, 0, sizeof(*server));
+    server->kind = kind;
+    server->port = mockOpenListener(&server->listener);
+    if (server->port <= 0) return 0;
+#ifdef _WIN32
+    server->thread = (HANDLE)_beginthreadex(NULL, 0, mockThreadMain, server, 0, NULL);
+    if (!server->thread) return 0;
+#else
+    if (pthread_create(&server->thread, NULL, mockThreadMain, server) != 0) return 0;
+    pthread_detach(server->thread);
+#endif
+    return server->port;
+}
+
+static void stopServer(MockServer* server) {
+    if (server->listener != MOCK_INVALID) {
+        mockClose(server->listener);
+        server->listener = MOCK_INVALID;
+    }
+    server->port = 0;
+}
+
+int dbMockStartRedis(void) { return startServer(&g_redis, 0); }
+int dbMockStartPostgres(void) { return startServer(&g_pg, 1); }
+
+void dbMockStopAll(void) {
+    g_stop = 1;
+    stopServer(&g_redis);
+    stopServer(&g_pg);
+}

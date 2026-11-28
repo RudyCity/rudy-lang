@@ -3,6 +3,7 @@
 #define _stricmp(a, b) strcasecmp((a), (b))
 #endif
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/stdlib/sqlite_native.h"
 // ==========================================
 // 10. SQLite3 Embedded Database Engine
 // ==========================================
@@ -19,6 +20,34 @@
 // libsqlite3 and replace these functions with sqlite3_open / sqlite3_exec.
 //
 
+/* The built-in engine is an in-memory SQL subset simulation (see the note at
+ * the top of this file) with no prepared statements. A '?' placeholder used to
+ * be parsed as the number 0, so a parameterized INSERT silently stored a
+ * zeroed row; report the unsupported construct instead of corrupting data. */
+static bool sqliteHasPlaceholder(const char* sql) {
+    bool inString = false;
+    char quote = 0;
+    for (const char* p = sql; *p; p++) {
+        if (inString) {
+            if (*p == quote) inString = false;
+            continue;
+        }
+        if (*p == '\'' || *p == '"') { inString = true; quote = *p; continue; }
+        if (*p == '?') return true;
+    }
+    return false;
+}
+
+/* Opt-out knob for tests that specifically exercise the in-memory subset. */
+static bool sqliteForceSimulation(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        const char* mode = getenv("RUDY_SQLITE");
+        cached = (mode && (strcmp(mode, "simulation") == 0 || strcmp(mode, "subset") == 0)) ? 1 : 0;
+    }
+    return cached == 1;
+}
+
 static Value sqlite3Connect(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) {
         runtimeError("sqlite3.connect() requires a database path string.");
@@ -26,7 +55,92 @@ static Value sqlite3Connect(int argc, Value* args) {
     }
     const char* path = AS_CSTRING(args[0]);
     ObjSqliteDb* db = newSqliteDb(path);
+
+    /* Prefer the runtime-loaded native SQLite library; fall back to the
+     * in-memory subset only when no library is present (or when explicitly
+     * requested through RUDY_SQLITE=simulation). */
+    if (!sqliteForceSimulation() && sqliteNativeAvailable()) {
+        char err[256] = {0};
+        void* native = sqliteNativeOpen(path, err, sizeof(err));
+        if (!native) {
+            runtimeError("sqlite3: cannot open '%s': %s", path, err[0] ? err : "unknown error");
+            return NONE_VAL;
+        }
+        db->nativeDb = native;
+    }
     return OBJ_VAL(db);
+}
+
+bool sqliteDbExecute(ObjSqliteDb* db, const char* sql, int argc, Value* argv, int* outAffected) {
+    if (!db || !sql) return false;
+    if (!db->isOpen) {
+        runtimeError("Cannot execute on closed database.");
+        return false;
+    }
+    if (db->nativeDb) {
+        char err[512] = {0};
+        int64_t affected = 0;
+        if (!sqliteNativeExecute(db->nativeDb, sql, argc, argv, &affected, err, sizeof(err))) {
+            runtimeError("sqlite3: %s", err[0] ? err : "execution failed");
+            return false;
+        }
+        if (outAffected) *outAffected = (int)affected;
+        return true;
+    }
+    if (argc > 0) {
+        runtimeError("sqlite3: bound parameters need the native engine (no SQLite library found); "
+                     "inline literal values instead");
+        return false;
+    }
+    return sqliteExecuteInternal(db, sql, outAffected);
+}
+
+Value sqliteDbQuery(ObjSqliteDb* db, const char* sql, int argc, Value* argv) {
+    if (!db || !sql) return NONE_VAL;
+    if (!db->isOpen) {
+        runtimeError("Cannot query closed database.");
+        return NONE_VAL;
+    }
+    if (db->nativeDb) {
+        char err[512] = {0};
+        Value rows = sqliteNativeQuery(db->nativeDb, sql, argc, argv, err, sizeof(err));
+        if (IS_NONE(rows)) {
+            runtimeError("sqlite3: %s", err[0] ? err : "query failed");
+            return NONE_VAL;
+        }
+        return rows;
+    }
+    if (argc > 0) {
+        runtimeError("sqlite3: bound parameters need the native engine (no SQLite library found); "
+                     "inline literal values instead");
+        return NONE_VAL;
+    }
+    return sqliteQueryInternal(db, sql);
+}
+
+void sqliteDbClose(ObjSqliteDb* db) {
+    if (!db) return;
+    if (db->nativeDb) {
+        sqliteNativeClose(db->nativeDb);
+        db->nativeDb = NULL;
+    }
+    db->isOpen = false;
+}
+
+static Value sqliteEngineNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    const char* engine = (sqliteForceSimulation() || !sqliteNativeAvailable()) ? "simulation" : "native";
+    return OBJ_VAL(copyString(engine, (int)strlen(engine)));
+}
+
+static Value sqliteVersionNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    if (!sqliteForceSimulation() && sqliteNativeAvailable()) {
+        const char* v = sqliteNativeVersion();
+        return OBJ_VAL(copyString(v, (int)strlen(v)));
+    }
+    const char* fallback = "in-memory SQL subset (no native library)";
+    return OBJ_VAL(copyString(fallback, (int)strlen(fallback)));
 }
 
 bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
@@ -35,6 +149,17 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
         return false;
     }
     while (*sql == ' ' || *sql == '\t' || *sql == '\n' || *sql == '\r') sql++;
+
+    if (_strnicmp(sql, "UPDATE", 6) == 0) {
+        runtimeError("sqlite3: UPDATE is not implemented by the built-in in-memory SQL subset "
+                     "(supported: CREATE TABLE, INSERT, DELETE, SELECT).");
+        return false;
+    }
+    if (sqliteHasPlaceholder(sql)) {
+        runtimeError("sqlite3: bound parameters ('?') are not supported by the built-in in-memory "
+                     "SQL subset; inline literal values in the SQL text.");
+        return false;
+    }
 
     if (_strnicmp(sql, "CREATE TABLE", 12) == 0) {
         const char* p = sql + 12;
@@ -236,6 +361,11 @@ Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
         return NONE_VAL;
     }
     while (*sql == ' ') sql++;
+    if (sqliteHasPlaceholder(sql)) {
+        runtimeError("sqlite3: bound parameters ('?') are not supported by the built-in in-memory "
+                     "SQL subset; inline literal values in the SQL text.");
+        return NONE_VAL;
+    }
     if (_strnicmp(sql, "SELECT", 6) == 0) {
         const char* fromPos = strstr(sql, "FROM");
         if (!fromPos) fromPos = strstr(sql, "from");
@@ -311,5 +441,7 @@ Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
 
 void registerBuiltinSqlite(void) {
     ObjModule* sqlMod = getOrCreateModule("sqlite3");
-    defineNativeInTable(&sqlMod->globals, "connect", sqlite3Connect, 1);
+    defineNativeInTable(&sqlMod->globals, "connect", sqlite3Connect, -1);
+    defineNativeInTable(&sqlMod->globals, "engine", sqliteEngineNative, 0);
+    defineNativeInTable(&sqlMod->globals, "version", sqliteVersionNative, 0);
 }

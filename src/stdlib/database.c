@@ -1,4 +1,5 @@
-#include "rudy/stdlib/database.h"
+﻿#include "rudy/stdlib/database.h"
+#include "rudy/stdlib/db_wire.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -131,16 +132,54 @@ static Value pgTablesNative(int argc, Value* args) {
     return pop();
 }
 
+static void closeDbWireResource(void* p) {
+    dbWireFree((DbWire*)p);
+}
+
+static DbWire* dbWireFromDict(ObjDict* d) {
+    Value v;
+    if (!dictGetByCString(d, "_sock", &v) || !IS_INT(v)) return NULL;
+    return (DbWire*)(intptr_t)AS_INT(v);
+}
+
 static Value pgConnectNative(int argc, Value* args) {
     const char* connStr = (argc > 0 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "postgresql://localhost:5432/defaultdb";
+
+    char host[128], user[64], password[128], database[128];
+    int port = 5432;
+    pgParseUrl(connStr, host, sizeof(host), &port, user, sizeof(user),
+               password, sizeof(password), database, sizeof(database));
+
+    int timeoutMs = (argc >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 800;
+    char wireErr[256] = {0};
+    DbWire* wire = dbWireOpen(host, port, timeoutMs, wireErr, sizeof(wireErr));
+    if (wire && !pgWireStartup(wire, user, password, database, wireErr, sizeof(wireErr))) {
+        dbWireFree(wire);
+        wire = NULL;
+    }
 
     ObjDict* conn = newDict();
     push(OBJ_VAL(conn));
 
+    dictSetByCString(conn, "_type", OBJ_VAL(copyString("PgConn", 6)));
     dictSet(conn, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
+    dictSetByCString(conn, "simulated", BOOL_VAL(wire == NULL));
     dictSetByCString(conn, "connection_string", OBJ_VAL(copyString(connStr, (int)strlen(connStr))));
     dictSetByCString(conn, "dialect", OBJ_VAL(copyString("postgresql", 10)));
-    dictSetByCString(conn, "version", OBJ_VAL(copyString("PostgreSQL 16.2", 15)));
+    dictSetByCString(conn, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSet(conn, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    dictSetByCString(conn, "user", OBJ_VAL(copyString(user, (int)strlen(user))));
+    dictSetByCString(conn, "database", OBJ_VAL(copyString(database, (int)strlen(database))));
+    if (wire) {
+        trackVmResource(wire, closeDbWireResource);
+        dictSetByCString(conn, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+        dictSetByCString(conn, "version", OBJ_VAL(copyString("PostgreSQL (wire)", 17)));
+    } else {
+        dictSetByCString(conn, "version", OBJ_VAL(copyString("PostgreSQL 16.2 (simulated)", 28)));
+        if (wireErr[0]) {
+            dictSetByCString(conn, "connect_error", OBJ_VAL(copyString(wireErr, (int)strlen(wireErr))));
+        }
+    }
 
     dictSetByCString(conn, "execute", OBJ_VAL(newNative(pgExecuteNative, "execute", 1)));
     dictSetByCString(conn, "fetch_all", OBJ_VAL(newNative(pgFetchAllNative, "fetch_all", 0)));
@@ -202,6 +241,7 @@ static Value mysqlConnectNative(int argc, Value* args) {
     push(OBJ_VAL(conn));
 
     dictSet(conn, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
+    dictSetByCString(conn, "simulated", BOOL_VAL(true)); /* in-memory simulation, no wire client */
     dictSetByCString(conn, "uri", OBJ_VAL(copyString(connStr, (int)strlen(connStr))));
     dictSetByCString(conn, "engine", OBJ_VAL(copyString("MySQL 8.3 / MariaDB 11.2", 24)));
 
@@ -293,12 +333,73 @@ static Value redisInfoNative(int argc, Value* args) {
 }
 
 static Value redisClientConstructor(int argc, Value* args) {
-    (void)argc; (void)args;
+    const char* host = "127.0.0.1";
+    int port = 6379;
+    const char* password = NULL;
+    int dbIndex = 0;
+    char hostBuf[128];
+    snprintf(hostBuf, sizeof(hostBuf), "%s", host);
+
+    if (argc >= 1 && IS_STRING(args[0])) {
+        const char* first = AS_CSTRING(args[0]);
+        if (strncmp(first, "redis://", 8) == 0) {
+            const char* rest = first + 8;
+            const char* at = strchr(rest, '@');
+            if (at) {
+                const char* colon = memchr(rest, ':', (size_t)(at - rest));
+                if (colon) password = colon + 1;
+                rest = at + 1;
+            }
+            const char* slash = strchr(rest, '/');
+            size_t hl = slash ? (size_t)(slash - rest) : strlen(rest);
+            if (hl >= sizeof(hostBuf)) hl = sizeof(hostBuf) - 1;
+            memcpy(hostBuf, rest, hl);
+            hostBuf[hl] = '\0';
+            char* colon = strchr(hostBuf, ':');
+            if (colon) { *colon = '\0'; port = atoi(colon + 1); }
+            if (slash && slash[1]) dbIndex = atoi(slash + 1);
+        } else {
+            snprintf(hostBuf, sizeof(hostBuf), "%s", first);
+            if (argc >= 2 && IS_INT(args[1])) port = (int)AS_INT(args[1]);
+            if (argc >= 3 && IS_STRING(args[2])) password = AS_CSTRING(args[2]);
+        }
+    }
+
+    int timeoutMs = (argc >= 5 && IS_INT(args[4])) ? (int)AS_INT(args[4]) : 800;
+    char wireErr[256] = {0};
+    DbWire* wire = dbWireOpen(hostBuf, port, timeoutMs, wireErr, sizeof(wireErr));
+    if (wire && password && *password) {
+        const char* auth[2] = { "AUTH", password };
+        if (!redisWireCommand(wire, 2, auth, wireErr, sizeof(wireErr))) {
+            dbWireFree(wire);
+            wire = NULL;
+        }
+    }
+    if (wire && dbIndex > 0) {
+        char idx[16];
+        snprintf(idx, sizeof(idx), "%d", dbIndex);
+        const char* sel[2] = { "SELECT", idx };
+        if (!redisWireCommand(wire, 2, sel, wireErr, sizeof(wireErr))) {
+            dbWireFree(wire);
+            wire = NULL;
+        }
+    }
+
     ObjDict* client = newDict();
     push(OBJ_VAL(client));
 
+    dictSetByCString(client, "_type", OBJ_VAL(copyString("RedisConn", 9)));
     dictSet(client, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSetByCString(client, "engine", OBJ_VAL(copyString("Redis 7.2.4", 11)));
+    dictSetByCString(client, "simulated", BOOL_VAL(wire == NULL));
+    dictSetByCString(client, "engine", OBJ_VAL(copyString(wire ? "Redis (wire)" : "Redis 7.2.4 (simulated)", 28)));
+    dictSetByCString(client, "host", OBJ_VAL(copyString(hostBuf, (int)strlen(hostBuf))));
+    dictSet(client, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    if (wire) {
+        trackVmResource(wire, closeDbWireResource);
+        dictSetByCString(client, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+    } else if (wireErr[0]) {
+        dictSetByCString(client, "connect_error", OBJ_VAL(copyString(wireErr, (int)strlen(wireErr))));
+    }
 
     dictSetByCString(client, "set", OBJ_VAL(newNative(redisSetNative, "set", -1)));
     dictSetByCString(client, "get", OBJ_VAL(newNative(redisGetNative, "get", 1)));
@@ -400,6 +501,7 @@ static Value mongoClientConstructor(int argc, Value* args) {
     push(OBJ_VAL(client));
 
     dictSetByCString(client, "uri", OBJ_VAL(copyString(uri, (int)strlen(uri))));
+    dictSetByCString(client, "simulated", BOOL_VAL(true)); /* in-memory BSON store, no wire client */
     dictSetByCString(client, "version", OBJ_VAL(copyString("MongoDB 7.0 (Rudy Native BSON Client)", 37)));
     dictSetByCString(client, "get_database", OBJ_VAL(newNative(mongoGetDatabaseNative, "get_database", 1)));
 
@@ -425,6 +527,7 @@ static Value cassandraConnectNative(int argc, Value* args) {
     ObjDict* cluster = newDict();
     push(OBJ_VAL(cluster));
     dictSet(cluster, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
+    dictSetByCString(cluster, "simulated", BOOL_VAL(true)); /* in-memory simulation, no CQL wire client */
     dictSetByCString(cluster, "engine", OBJ_VAL(copyString("Cassandra 5.0", 13)));
     dictSetByCString(cluster, "execute_cql", OBJ_VAL(newNative(cassandraExecuteCqlNative, "execute_cql", 1)));
     return pop();
@@ -446,6 +549,7 @@ static Value neo4jConnectNative(int argc, Value* args) {
     ObjDict* driver = newDict();
     push(OBJ_VAL(driver));
     dictSet(driver, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
+    dictSetByCString(driver, "simulated", BOOL_VAL(true)); /* in-memory simulation, no Bolt wire client */
     dictSetByCString(driver, "engine", OBJ_VAL(copyString("Neo4j Bolt Protocol", 19)));
     dictSetByCString(driver, "run_cypher", OBJ_VAL(newNative(neo4jRunCypherNative, "run_cypher", 1)));
     return pop();
@@ -460,7 +564,7 @@ void initDatabaseModules(void) {
     const char* pgNames[] = { "postgres", "pg", "psycopg" };
     for (int i = 0; i < 3; i++) {
         ObjModule* pgMod = getOrCreateModule(pgNames[i]);
-        defineNativeInTable(&pgMod->globals, "connect", pgConnectNative, 1);
+        defineNativeInTable(&pgMod->globals, "connect", pgConnectNative, -1);
         defineNativeInTable(&pgMod->globals, "execute", pgExecuteNative, 1);
     }
 
@@ -474,9 +578,9 @@ void initDatabaseModules(void) {
 
     // 3. Redis Module
     ObjModule* redisMod = getOrCreateModule("redis");
-    defineNativeInTable(&redisMod->globals, "Redis", redisClientConstructor, 0);
-    defineNativeInTable(&redisMod->globals, "connect", redisClientConstructor, 0);
-    defineNativeInTable(&redisMod->globals, "from_url", redisClientConstructor, 1);
+    defineNativeInTable(&redisMod->globals, "Redis", redisClientConstructor, -1);
+    defineNativeInTable(&redisMod->globals, "connect", redisClientConstructor, -1);
+    defineNativeInTable(&redisMod->globals, "from_url", redisClientConstructor, -1);
 
     // 4. MongoDB Module
     const char* mongoNames[] = { "mongo", "mongodb" };
@@ -507,4 +611,271 @@ void initDatabaseModules(void) {
         redisSetItem("cache:user_count", "1420", 3600);
         redisSetItem("telemetry:qps", "84500", 60);
     }
+}
+
+// =============================================================================
+// Wire-backed dispatch (real TCP) with in-memory fallback
+// =============================================================================
+static bool redisWireExec(DbWire* w, int argc, const char** argv, Value* out) {
+    char err[512] = {0};
+    if (!redisWireCommand(w, argc, argv, err, sizeof(err))) {
+        runtimeError("redis: %s", err);
+        return false;
+    }
+    if (!redisWireReply(w, out, err, sizeof(err))) {
+        runtimeError("redis: %s", err);
+        return false;
+    }
+    return true;
+}
+
+/* INFO replies are "key:value" lines; present them as a dict. */
+static Value redisParseInfo(DbWire* w) {
+    char err[512] = {0};
+    Value reply = NONE_VAL;
+    const char* argv[1] = { "INFO" };
+    if (!redisWireCommand(w, 1, argv, err, sizeof(err)) ||
+        !redisWireReply(w, &reply, err, sizeof(err)) || !IS_STRING(reply)) {
+        runtimeError("redis: %s", err[0] ? err : "INFO failed");
+        return NONE_VAL;
+    }
+    ObjDict* info = newDict();
+    push(OBJ_VAL(info));
+    const char* text = objStringChars(AS_STRING(reply));
+    const char* line = text;
+    while (*line) {
+        const char* eol = strchr(line, '\n');
+        size_t len = eol ? (size_t)(eol - line) : strlen(line);
+        const char* colon = memchr(line, ':', len);
+        if (colon && colon != line) {
+            char key[96];
+            size_t kl = (size_t)(colon - line);
+            if (kl >= sizeof(key)) kl = sizeof(key) - 1;
+            memcpy(key, line, kl);
+            key[kl] = '\0';
+            for (size_t i = 0; i < kl; i++) if (key[i] >= 'A' && key[i] <= 'Z') key[i] = (char)(key[i] - 'A' + 'a');
+            size_t vl = len - kl - 1;
+            while (vl > 0 && (colon[1 + vl - 1] == '\r' || colon[1 + vl - 1] == ' ')) vl--;
+            if (vl > 0) {
+                ObjString* vs = copyString(colon + 1, (int)vl);
+                push(OBJ_VAL(vs));
+                dictSetByCString(info, key, OBJ_VAL(vs));
+                pop();
+            }
+        }
+        if (!eol) break;
+        line = eol + 1;
+    }
+    dictSetByCString(info, "engine", OBJ_VAL(copyString("Redis (wire)", 12)));
+    return pop();
+}
+
+bool redisConnDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjDict* d = AS_DICT(receiver);
+    DbWire* w = dbWireFromDict(d);
+
+    if (!w) {
+        if (strcmp(methodName, "set") == 0) { *outResult = redisSetNative(argCount, args); return true; }
+        if (strcmp(methodName, "get") == 0) { *outResult = redisGetNative(argCount, args); return true; }
+        if (strcmp(methodName, "delete") == 0) { *outResult = redisDeleteNative(argCount, args); return true; }
+        if (strcmp(methodName, "keys") == 0) { *outResult = redisKeysNative(argCount, args); return true; }
+        if (strcmp(methodName, "flushdb") == 0) { *outResult = redisFlushDbNative(argCount, args); return true; }
+        if (strcmp(methodName, "info") == 0) { *outResult = redisInfoNative(argCount, args); return true; }
+        if (strcmp(methodName, "ping") == 0) { *outResult = OBJ_VAL(copyString("PONG", 4)); return true; }
+        if (strcmp(methodName, "exists") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) { *outResult = INT_VAL(0); return true; }
+            *outResult = INT_VAL(redisGetItem(AS_CSTRING(args[0])) ? 1 : 0);
+            return true;
+        }
+        if (strcmp(methodName, "close") == 0) {
+            dictSetByCString(d, "is_connected", BOOL_VAL(false));
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+        return false;
+    }
+
+    if (strcmp(methodName, "close") == 0) {
+        untrackVmResource(w);
+        dbWireFree(w);
+        dictSetByCString(d, "_sock", INT_VAL(0));
+        dictSetByCString(d, "is_connected", BOOL_VAL(false));
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+    if (strcmp(methodName, "ping") == 0) {
+        const char* argv[1] = { "PING" };
+        Value reply = NONE_VAL;
+        if (!redisWireExec(w, 1, argv, &reply)) return true;
+        *outResult = reply;
+        return true;
+    }
+    if (strcmp(methodName, "set") == 0) {
+        if (argCount < 2) { runtimeError("redis.set(key, value, [ttl]) requires a key and value."); return true; }
+        char* key = valueToStringAlloc(args[0]);
+        char* val = valueToStringAlloc(args[1]);
+        char ttlBuf[32];
+        const char* argv[5];
+        int n = 3;
+        argv[0] = "SET"; argv[1] = key; argv[2] = val;
+        if (argCount >= 3 && IS_NUMBER(args[2]) && AS_NUMBER(args[2]) > 0) {
+            snprintf(ttlBuf, sizeof(ttlBuf), "%d", (int)AS_NUMBER(args[2]));
+            argv[3] = "EX"; argv[4] = ttlBuf; n = 5;
+        }
+        Value reply = NONE_VAL;
+        bool ok = redisWireExec(w, n, argv, &reply);
+        free(key); free(val);
+        *outResult = BOOL_VAL(ok);
+        return true;
+    }
+    if (strcmp(methodName, "get") == 0) {
+        if (argCount < 1) { runtimeError("redis.get(key) requires a key."); return true; }
+        char* key = valueToStringAlloc(args[0]);
+        const char* argv[2] = { "GET", key };
+        Value reply = NONE_VAL;
+        bool ok = redisWireExec(w, 2, argv, &reply);
+        free(key);
+        if (ok) *outResult = reply;
+        return true;
+    }
+    if (strcmp(methodName, "delete") == 0) {
+        if (argCount < 1) { *outResult = INT_VAL(0); return true; }
+        char* key = valueToStringAlloc(args[0]);
+        const char* argv[2] = { "DEL", key };
+        Value reply = NONE_VAL;
+        bool ok = redisWireExec(w, 2, argv, &reply);
+        free(key);
+        if (ok) *outResult = reply;
+        return true;
+    }
+    if (strcmp(methodName, "keys") == 0) {
+        char* pattern = (argCount >= 1) ? valueToStringAlloc(args[0]) : NULL;
+        const char* argv[2] = { "KEYS", pattern ? pattern : "*" };
+        Value reply = NONE_VAL;
+        bool ok = redisWireExec(w, 2, argv, &reply);
+        if (pattern) free(pattern);
+        if (ok) *outResult = reply;
+        return true;
+    }
+    if (strcmp(methodName, "incr") == 0) {
+        if (argCount < 1) { runtimeError("redis.incr(key, [by]) requires a key."); return true; }
+        char* key = valueToStringAlloc(args[0]);
+        char byBuf[32];
+        snprintf(byBuf, sizeof(byBuf), "%d", (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 1);
+        const char* argv[3] = { "INCRBY", key, byBuf };
+        Value reply = NONE_VAL;
+        bool ok = redisWireExec(w, 3, argv, &reply);
+        free(key);
+        if (ok) *outResult = reply;
+        return true;
+    }
+    if (strcmp(methodName, "exists") == 0) {
+        if (argCount < 1) { *outResult = INT_VAL(0); return true; }
+        char* key = valueToStringAlloc(args[0]);
+        const char* argv[2] = { "EXISTS", key };
+        Value reply = NONE_VAL;
+        bool ok = redisWireExec(w, 2, argv, &reply);
+        free(key);
+        if (ok) *outResult = reply;
+        return true;
+    }
+    if (strcmp(methodName, "expire") == 0 || strcmp(methodName, "ttl") == 0) {
+        bool isTtl = (methodName[0] == 't');
+        char* key = (argCount >= 1) ? valueToStringAlloc(args[0]) : NULL;
+        char secBuf[32];
+        const char* argv[3];
+        int n = 2;
+        argv[0] = isTtl ? "TTL" : "EXPIRE";
+        argv[1] = key ? key : "";
+        if (!isTtl) {
+            snprintf(secBuf, sizeof(secBuf), "%d", (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0);
+            argv[2] = secBuf; n = 3;
+        }
+        Value reply = NONE_VAL;
+        bool ok = redisWireExec(w, n, argv, &reply);
+        if (key) free(key);
+        if (ok) *outResult = reply;
+        return true;
+    }
+    if (strcmp(methodName, "flushdb") == 0) {
+        const char* argv[1] = { "FLUSHDB" };
+        Value reply = NONE_VAL;
+        bool ok = redisWireExec(w, 1, argv, &reply);
+        *outResult = BOOL_VAL(ok);
+        return true;
+    }
+    if (strcmp(methodName, "info") == 0) {
+        *outResult = redisParseInfo(w);
+        return true;
+    }
+    return false;
+}
+
+bool pgConnDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjDict* d = AS_DICT(receiver);
+    DbWire* w = dbWireFromDict(d);
+
+    if (!w) {
+        if (strcmp(methodName, "execute") == 0) { *outResult = pgExecuteNative(argCount, args); return true; }
+        if (strcmp(methodName, "fetch_all") == 0) { *outResult = pgFetchAllNative(argCount, args); return true; }
+        if (strcmp(methodName, "tables") == 0) { *outResult = pgTablesNative(argCount, args); return true; }
+        if (strcmp(methodName, "close") == 0) {
+            dictSetByCString(d, "is_connected", BOOL_VAL(false));
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+        return false;
+    }
+
+    if (strcmp(methodName, "close") == 0) {
+        untrackVmResource(w);
+        dbWireFree(w);
+        dictSetByCString(d, "_sock", INT_VAL(0));
+        dictSetByCString(d, "is_connected", BOOL_VAL(false));
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+    if (strcmp(methodName, "execute") == 0 || strcmp(methodName, "query") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) {
+            runtimeError("postgres.execute(sql) requires a SQL string.");
+            return true;
+        }
+        char err[512] = {0};
+        Value result = NONE_VAL;
+        if (!pgWireQuery(w, objStringChars(AS_STRING(args[0])), &result, err, sizeof(err))) {
+            runtimeError("postgres: %s", err[0] ? err : "query failed");
+            return true;
+        }
+        *outResult = result;
+        return true;
+    }
+    if (strcmp(methodName, "tables") == 0 || strcmp(methodName, "fetch_all") == 0) {
+        const char* sql = "SELECT table_name FROM information_schema.tables "
+                          "WHERE table_schema = 'public' ORDER BY table_name";
+        char err[512] = {0};
+        Value result = NONE_VAL;
+        if (!pgWireQuery(w, sql, &result, err, sizeof(err))) {
+            runtimeError("postgres: %s", err[0] ? err : "query failed");
+            return true;
+        }
+        if (strcmp(methodName, "fetch_all") == 0) { *outResult = result; return true; }
+        ObjList* names = newList();
+        push(OBJ_VAL(names));
+        if (IS_DICT(result)) {
+            Value rowsVal;
+            if (dictGetByCString(AS_DICT(result), "rows", &rowsVal) && IS_LIST(rowsVal)) {
+                ObjList* rows = AS_LIST(rowsVal);
+                for (int i = 0; i < rows->items.count; i++) {
+                    Value row = rows->items.values[i];
+                    Value name;
+                    if (IS_DICT(row) && dictGetByCString(AS_DICT(row), "table_name", &name)) {
+                        listAppend(names, name);
+                    }
+                }
+            }
+        }
+        *outResult = pop();
+        return true;
+    }
+    return false;
 }

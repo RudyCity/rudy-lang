@@ -9,6 +9,7 @@
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/llama_engine.h"
 #include "rudy/core/table.h"
+#include "rudy/stdlib/sqlite_native.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/web/http_server.h"
 #include "rudy/polyglot/python_bridge.h"
@@ -942,6 +943,7 @@ static void freeObject(Obj* object) {
         }
         case OBJ_SQLITE_DB: {
             ObjSqliteDb* db = (ObjSqliteDb*)object;
+            if (db->nativeDb) sqliteNativeClose(db->nativeDb);
             if (db->path) free(db->path);
             freeTable(&db->tables);
             FREE(ObjSqliteDb, object);

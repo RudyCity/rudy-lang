@@ -1,4 +1,7 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/stdlib/orm.h"
+#include "rudy/stdlib/database.h"
+#include "rudy/polyglot/quickjs_bridge.h"
 #include "rudy/polyglot/python_bridge.h"
 #include "rudy/ai/nn.h"
 #include "rudy/ai/nn_extra.h"
@@ -91,6 +94,16 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (edgeServiceDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "EdgeBrowser") == 0) {
                 if (edgeBrowserDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "OrmQueryBuilder") == 0) {
+                if (ormQueryBuilderDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "OrmModel") == 0) {
+                if (ormModelDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "QjsRuntime") == 0) {
+                if (qjsRuntimeDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "RedisConn") == 0) {
+                if (redisConnDispatch(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "PgConn") == 0) {
+                if (pgConnDispatch(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "datetime") == 0 || strcmp(typeStr, "date") == 0) {
                 if (datetimeDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "Path") == 0) {

@@ -199,6 +199,7 @@ set(RUDY_CORE_SOURCES
     src/stdlib/builtin_ffi.c
     src/stdlib/builtin_crypto.c
     src/stdlib/builtin_sqlite.c
+    src/stdlib/sqlite_native.c
     src/stdlib/builtin_text.c
     src/stdlib/builtin_re.c
     src/stdlib/builtin_argparse.c
@@ -231,6 +232,7 @@ set(RUDY_CORE_SOURCES
     src/stdlib/builtin_traceback.c
     src/stdlib/builtin_enterprise.c
     src/stdlib/database.c
+    src/stdlib/db_wire.c
     src/stdlib/orm.c
     src/stdlib/orm_migrations.c
     # ai: torch/nn/autograd, GGUF/llama, RMDL, ONNX, vector DB
@@ -366,9 +368,11 @@ set(RUDY_CORE_SOURCES
     src/polyglot/quickjs_bridge_eval.c
     src/polyglot/quickjs_bridge_node.c
     src/polyglot/node_compat.c
+    src/polyglot/jsx_transform.c
     src/polyglot/bun_bridge.c
     src/polyglot/hermes_bridge.c
     src/polyglot/wasm_engine.c
+    src/polyglot/wasm_runtime.c
     src/polyglot/webgpu.c
     src/polyglot/lua_bridge.c
     src/polyglot/python_bridge.c
@@ -438,6 +442,7 @@ add_executable(rudy ${RUDY_CORE_SOURCES} src/tooling/main.c)
 add_executable(rudy_test
     ${RUDY_CORE_SOURCES}
     tests/test_runner.c
+    tests/db_mock_server.c
     tests/test_suite_eval_exec.c
     tests/test_suite_bytes.c
     tests/test_suite_complex.c

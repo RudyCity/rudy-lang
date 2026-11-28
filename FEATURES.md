@@ -62,7 +62,10 @@ compiler + stack VM, all pure ANSI C11.
 
 ## 5. Standard Library & Data — **T1 core / T3 drivers**
 
-- Embedded **SQLite3**, Active-Record **ORM** with migrations & QueryBuilder ([docs/orm.md](docs/orm.md))
+- **SQLite3** loaded at runtime (`winsqlite3.dll` / `libsqlite3`): bound `?` parameters, persistence, full SQL; in-memory subset fallback ([docs/orm.md](docs/orm.md))
+- **ORM**: model CRUD (`save`/`find`/`all`/`count`/`update`/`delete`), parameterized QueryBuilder, persistent migrations
+- **PostgreSQL** (wire v3: trust/cleartext/md5 auth, simple query) and **Redis** (RESP2) clients open real sockets and fall back to an in-memory simulation (flagged `simulated: True` + `connect_error`) when no server is reachable
+- `mysql`/`mongo`/`cassandra`/`neo4j` remain **in-memory simulations** (`simulated: True` on the handle); they open no socket — see [docs/orm.md](docs/orm.md)
 - Ergonomic **pathlib**, in-memory `StringIO`, **HTTP requests**, **SSL/TLS** ([docs/ssl-tls.md](docs/ssl-tls.md))
 - System telemetry: CPU/RAM/disk/network via `psutil` ([docs/psutil.md](docs/psutil.md))
 - Codecs (`csv`, `base64`, `json`), `re` regular expressions, `hashlib`, `math`,
@@ -70,13 +73,13 @@ compiler + stack VM, all pure ANSI C11.
 
 ## 6. Polyglot, Web & Edge — **T3**
 
-- Embedded **QuickJS**: `import js` / `import quickjs`, React JSX SSR bridge ([docs/polyglot.md](docs/polyglot.md))
+- Embedded **QuickJS**: `import js` / `import quickjs` (isolated runtimes), JSX transpiler for `.jsx` files and React JSX SSR ([docs/polyglot.md](docs/polyglot.md))
 - Universal polyglot delegation: Node.js/Bun, Dart/Flutter toolchains
-- **WebAssembly** loader & runner ([docs/wasm.md](docs/wasm.md))
-- Async HTTP micro-framework with SSE + OpenAPI ([docs/web-framework.md](docs/web-framework.md))
+- **WebAssembly MVP runtime**: parse + instantiate + `wasm.call()` (recursion, i32/i64/f32/f64) and a bounds-checked linear-memory bridge ([docs/wasm.md](docs/wasm.md))
+- Async HTTP micro-framework with SSE + OpenAPI, real socket listener via `app.listen()` ([docs/web-framework.md](docs/web-framework.md))
 - **Cloudflare Workers** runtime: KV, D1, R2, Queues, Durable Objects ([docs/cloudflare-workers.md](docs/cloudflare-workers.md))
-- Mobile device bridge: haptics, battery, camera, Flutter UI ([docs/mobile.md](docs/mobile.md))
-- **WebGPU** compute shaders & WGSL pipelines ([docs/webgpu.md](docs/webgpu.md))
+- Mobile device bridge: real host battery/screen metrics, no-op haptics, no camera backend; Flutter message channel ([docs/mobile.md](docs/mobile.md))
+- **WebGPU**-shaped compute API (simulated adapter/buffers; no GPU dispatch) ([docs/webgpu.md](docs/webgpu.md))
 - Enterprise surface: OpenTelemetry, Prometheus, JWT/RBAC, DLQ, Redlock ([docs/enterprise.md](docs/enterprise.md))
 - C **FFI** for native `.so`/`.dll` loading ([docs/ffi.md](docs/ffi.md))
 

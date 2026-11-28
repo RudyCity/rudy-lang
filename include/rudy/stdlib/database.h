@@ -11,6 +11,13 @@ extern "C" {
 // Initialize and register all SQL & NoSQL database modules
 void initDatabaseModules(void);
 
+// Method dispatch for connection handles: wire client when a socket is open,
+// in-memory simulation otherwise.
+bool redisConnDispatch(Value receiver, const char* methodName, int argCount,
+                       Value* args, Value* outResult);
+bool pgConnDispatch(Value receiver, const char* methodName, int argCount,
+                    Value* args, Value* outResult);
+
 // Core database constructors & module initializers
 Value createPostgresModule(void);
 Value createMySQLModule(void);

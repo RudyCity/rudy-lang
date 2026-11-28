@@ -406,6 +406,9 @@ typedef struct {
     Obj obj;
     char* path;
     bool isOpen;
+    /* Non-NULL when the handle is backed by the runtime-loaded native SQLite
+     * library; NULL means the in-memory SQL subset simulation. */
+    void* nativeDb;
     Table tables;
 } ObjSqliteDb;
 

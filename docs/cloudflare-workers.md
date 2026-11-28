@@ -1,6 +1,18 @@
 # Cloudflare Workers & Serverless Edge in Rudy (`import edge`)
 
-RudyLang provides first-class support for **Cloudflare Workers**, **Fastly Compute@Edge**, and **Serverless V8 Isolates** through its built-in WebAssembly engine, declarative routing system, and edge CLI toolchain (`rudy edge`).
+Rudy ships an **in-process edge runtime model**: the `edge` module implements
+KV, D1, R2, Queues, Vectorize and the other bindings as in-memory stores driven
+by the same declarative router as `import web`. It also scaffolds a worker
+project (`rudy edge init`) and emits the JS bridge a Worker entrypoint expects.
+
+> **Support tier:** T3 Best-effort — see [SUPPORT.md](../SUPPORT.md).
+>
+> **What is real vs. simulated:** `app`, `app.fetch`, `edge.KV/D1/R2/Queue/
+> Vectorize/*`, `edge.trigger_scheduled` and `edge.trigger_queue` execute
+> in-process (no Cloudflare network, no V8 isolate, no D1 SQLite backend —
+> state lives in memory for the process lifetime). `rudy edge build` and
+> `rudy edge dev` are **not implemented** and now say so. Deploy with your own
+> bundler + wrangler.
 
 ---
 
@@ -181,12 +193,27 @@ app.get("/api/secure", protected_route)
 
 ## 6. Local Development & Simulator (`rudy edge dev`)
 
-Test your Cloudflare Worker locally without installing Node.js or Wrangler:
+> **Not implemented.** `rudy edge dev` reports the entrypoint and returns; it
+> does not start a simulator or listen on a port. The same applies to
+> `rudy edge build` — no `.wasm` artifact is produced (no Emscripten pipeline is
+> wired into this build). Both commands now fail with an explicit message
+> instead of printing a success banner.
 
-```powershell
-# Start local edge simulator on port 8787
-rudy edge dev app.rdy --port 8787
+To exercise worker logic locally today, run the handler in-process through the
+real web listener:
+
+```python
+import web
+import time
+
+app = web.App()
+app.get("/", lambda c: c.text("worker ok", 200))
+app.listen(8787)
+time.sleep(60)          # keep the process alive
 ```
+
+`app.fetch({...})` remains available for unit-style request dispatch without a
+socket.
 
 ---
 
@@ -194,7 +221,9 @@ rudy edge dev app.rdy --port 8787
 
 ### 1. Build WebAssembly Module
 ```powershell
-rudy edge build app.rdy -o app.wasm
+# NOT implemented: rudy edge build prints a diagnostic and produces no file.
+# Build the worker module with your own toolchain (e.g. Emscripten + wrangler),
+# or ship a plain JS module and let wrangler bundle it.
 ```
 
 ### 2. Test Locally with Wrangler

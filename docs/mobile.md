@@ -2,6 +2,21 @@
 
 RudyLang includes a native **`mobile`** and **`flutter`** bridge written in ANSI C (C11) that enables developers to build and run cross-platform applications targeting **Android, iOS, and Flutter UI** using Rudy scripts and direct platform channels.
 
+> **Support tier:** T3 Best-effort — see [SUPPORT.md](../SUPPORT.md).
+>
+> **What is real vs. simulated:** `mobile.platform()`, `mobile.is_mobile()`,
+> `mobile.battery_level()` and `mobile.screen_size()` read the host now —
+> Windows uses `GetSystemPowerStatus` / `GetSystemMetrics` + `GetDpiForSystem`
+> (Linux reads `/sys/class/power_supply/BAT0/capacity`). `battery_level()`
+> returns `-1.0` and the screen metrics return `0` when the platform cannot
+> report them. `mobile.show_toast()` / `mobile.vibrate()` remain no-ops on
+> desktop, and `mobile.camera_capture()` **raises** — no camera backend (JNI,
+> Media Foundation, V4L2) ships in this build. The Flutter bridge
+> (`flutter.Engine`) keeps a real in-process two-way message queue but does not
+> attach a Flutter embedder; `flutter.is_available()` reports whether the bridge
+> is compiled in, not whether a Flutter SDK exists. `rudy main.dart` needs a
+> real `dart` or `flutter` on `PATH`.
+
 ---
 
 ## ⚡ Key Highlights
@@ -29,7 +44,8 @@ print("Battery Level :", battery, "%")
 
 # 3. Screen Metrics
 screen = mobile.screen_size()
-print("Screen Dimensions:", screen['width'], "x", screen['height'], "| DPI:", screen['dpi'])
+# keys: width, height, density (e.g. 1080, 2400, 3.0)
+print("Screen Dimensions:", screen['width'], "x", screen['height'], "| Density:", screen['density'])
 
 # 4. Native UI & Haptic Feedback
 mobile.show_toast("Operation completed successfully!")

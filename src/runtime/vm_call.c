@@ -560,9 +560,20 @@ bool invoke(ObjString* name, int argCount) {
         return true;
     }
 
-    if (vm.exceptionRaised) return false;
+    /* A method that raised must not be reported as "no such method". When a
+     * handler is live, vm.exceptionRaised is still set and the exception has to
+     * be propagated (return true) so OP_INVOKE's CHECK_EXCEPTION_RAISED() jumps
+     * to the catch block; before this, a raising dict/object method inside
+     * try/except terminated the process instead of being catchable. An
+     * unhandled raise has already emptied the frame stack (resetStack) and the
+     * interpreter is unwinding, so report failure. */
+    if (vm.frameCount == 0) return false;
+    if (vm.exceptionRaised) return true;
     runtimeError("Object has no method '%s'.", objStringChars(name));
-    return false;
+    /* runtimeError() hands the error to a live handler (returns true so the
+     * caller jumps to the catch) or unwinds the interpreter for an unhandled
+     * one (frameCount==0, flag cleared => false => INTERPRET_RUNTIME_ERROR). */
+    return vm.exceptionRaised;
 }
 
 bool bindMethod(ObjClass* klass, ObjString* name) {

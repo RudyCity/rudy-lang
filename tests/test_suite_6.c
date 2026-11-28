@@ -166,10 +166,18 @@ void testWasmEngineAndModule(void) {
     const char* code =
         "import wasm\n"
         "is_avail = wasm.is_available()\n"
-        "wasm_bytes = [0, 97, 115, 109, 1, 0, 0, 0, 7, 8, 1, 3, 97, 100, 100, 0, 0]\n"
+        "wasm_bytes = [0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,5,3,1,0,1,7,16,2,3,97,100,100,0,0,6,109,101,109,111,114,121,2,0,10,9,1,7,0,32,0,32,1,106,11]\n"
         "decoded = wasm.decode(wasm_bytes)\n"
         "instance = wasm.instantiate(wasm_bytes)\n"
-        "print('WASM Available:', is_avail, 'Decoded valid:', decoded['valid'], 'Exports has add:', 'add' in instance['exports'])\n";
+        "print('WASM Available:', is_avail, 'Decoded valid:', decoded['valid'], 'Exports has add:', 'add' in instance['exports'])\n"
+        /* Execution + linear memory: a 55-byte module exporting add(i32,i32)
+         * and one page of memory. */
+        "m = [0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,5,3,1,0,1,7,16,2,3,97,100,100,0,0,6,109,101,109,111,114,121,2,0,10,9,1,7,0,32,0,32,1,106,11]\n"
+        "inst = wasm.instantiate(m)\n"
+        "assert inst['memory_pages'] == 1\n"
+        "assert wasm.call(inst, 'add', 40, 2) == 42\n"
+        "assert wasm.memory_write(inst, 8, 'WASM') == True\n"
+        "assert wasm.memory_read(inst, 8, 4) == 'WASM'\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
@@ -191,7 +199,26 @@ void testOrmAndQueryBuilder(void) {
         "    'email': orm.Field('TEXT')\n"
         "})\n"
         "schema_sql = User['schema_sql']()\n"
-        "print('ORM SQL:', sql_query, 'Schema:', schema_sql)\n";
+        "print('ORM SQL:', sql_query, 'Schema:', schema_sql)\n"
+        /* Native-engine CRUD + parameterized builder (skipped on hosts without
+         * a loadable SQLite library, where only the in-memory subset exists). */
+        "import sqlite3\n"
+        "if sqlite3.engine() == 'native':\n"
+        "    db = sqlite3.connect(':memory:')\n"
+        "    User.create_table(db)\n"
+        "    uid = User.save(db, {'name': 'alice', 'email': 'a@b.c'})\n"
+        "    assert uid == 1\n"
+        "    assert User.find(db, 1)['name'] == 'alice'\n"
+        "    assert User.count(db) == 1\n"
+        "    assert User.update(db, 1, {'email': 'new@b.c'}) == 1\n"
+        "    assert User.find(db, 1)['email'] == 'new@b.c'\n"
+        "    qb2 = User.query().select(['name']).where('id', '>', 0).order_by('id', True).limit(5)\n"
+        "    assert '?' in qb2.to_sql()\n"
+        "    assert qb2.params() == [0]\n"
+        "    assert len(qb2.execute(db)) == 1\n"
+        "    assert qb2.first(db)['name'] == 'alice'\n"
+        "    assert User.delete(db, 1) == 1\n"
+        "    assert User.count(db) == 0\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
@@ -253,8 +280,15 @@ void testMobileCBridgeAndEmbedding(void) {
         "battery = mobile.battery_level()\n"
         "screen = mobile.screen_size()\n"
         "toast_ok = mobile.show_toast('Hello Mobile Rudy!')\n"
-        "cam = mobile.camera_capture(64, 64)\n"
-        "print('Mobile plat:', plat, 'is_mob:', is_mob, 'battery:', battery, 'width:', screen['width'], 'toast:', toast_ok, 'cam shape:', cam.shape())\n";
+        /* No camera backend ships in this build; the call must say so instead
+         * of returning a fake frame. */
+        "cam_note = 'unavailable'\n"
+        "try:\n"
+        "    cam = mobile.camera_capture(64, 64)\n"
+        "    cam_note = str(cam.shape())\n"
+        "except Exception:\n"
+        "    cam_note = 'unavailable'\n"
+        "print('Mobile plat:', plat, 'is_mob:', is_mob, 'battery:', battery, 'width:', screen['width'], 'toast:', toast_ok, 'cam:', cam_note)\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }

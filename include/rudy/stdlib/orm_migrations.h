@@ -1,4 +1,4 @@
-﻿#ifndef RUDY_ORM_MIGRATIONS_H
+#ifndef RUDY_ORM_MIGRATIONS_H
 #define RUDY_ORM_MIGRATIONS_H
 
 #include "rudy/common.h"
@@ -7,8 +7,8 @@
 typedef struct {
     char id[32];
     char name[64];
-    char upSql[512];
-    char downSql[512];
+    char upSql[2048];
+    char downSql[2048];
     bool isApplied;
 } OrmMigration;
 
@@ -23,7 +23,9 @@ typedef struct {
 bool ormRegisterMigration(const char* id, const char* name, const char* upSql, const char* downSql);
 int ormRunMigrations(const char* dbPath);
 int ormRollbackMigration(const char* dbPath);
-Value ormGetMigrationStatus(void);
+/* dbPath may be NULL to report the in-process registry only; when a path is
+ * given the recorded rows in that database take precedence. */
+Value ormGetMigrationStatus(const char* dbPath);
 
 // Relationships & Pool
 Value ormDeclareRelation(const char* relationType, const char* targetModel, const char* foreignKey);

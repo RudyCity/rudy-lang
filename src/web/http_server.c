@@ -685,15 +685,23 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                 Value scVal, ctVal, bodyVal;
                 if (dictGetByCString(resDict, "status", &scVal) && IS_INT(scVal)) statusCode = (int)AS_INT(scVal);
                 const char* ctype = (dictGetByCString(resDict, "type", &ctVal) && IS_STRING(ctVal)) ? AS_CSTRING(ctVal) : "text/plain; charset=utf-8";
+                /* T3 fix: a JSON-typed response must serialize with the JSON
+                 * encoder; valueToStringAlloc() renders Python repr, which
+                 * produced {"Content-Type": "application/json"} bodies like
+                 * {'id': '7'} that no JSON client can parse. */
+                bool jsonBody = (strncmp(ctype, "application/json", 16) == 0);
                 const char* bodyStr = "";
                 char* allocBody = NULL;
                 if (dictGetByCString(resDict, "body", &bodyVal)) {
                     if (IS_STRING(bodyVal)) bodyStr = AS_CSTRING(bodyVal);
-                    else if (!IS_NONE(bodyVal)) { allocBody = valueToStringAlloc(bodyVal); if (allocBody) bodyStr = allocBody; }
+                    else if (!IS_NONE(bodyVal)) {
+                        allocBody = jsonBody ? jsonStringifyValueAlloc(bodyVal) : valueToStringAlloc(bodyVal);
+                        if (allocBody) bodyStr = allocBody;
+                    }
                 } else {
                     Value dataVal;
                     if (dictGetByCString(resDict, "data", &dataVal) && !IS_NONE(dataVal)) {
-                        allocBody = valueToStringAlloc(dataVal);
+                        allocBody = jsonBody ? jsonStringifyValueAlloc(dataVal) : valueToStringAlloc(dataVal);
                         if (allocBody) bodyStr = allocBody;
                     }
                 }
@@ -760,9 +768,10 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                                 INFERENCE_UNLOCK();
                                 return;
                             } else {
-                                char* bodyStr = valueToStringAlloc(res);
+                                bool isJson = IS_DICT(res) || IS_LIST(res);
+                                char* bodyStr = isJson ? jsonStringifyValueAlloc(res) : valueToStringAlloc(res);
                                 if (bodyStr) {
-                                    const char* ctype = (IS_DICT(res) || IS_LIST(res))
+                                    const char* ctype = isJson
                                         ? "application/json"
                                         : "text/plain; charset=utf-8";
                                     sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
@@ -790,9 +799,10 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                         INFERENCE_UNLOCK();
                         return;
                     } else {
-                        char* bodyStr = valueToStringAlloc(res);
+                        bool isJson = IS_DICT(res) || IS_LIST(res);
+                        char* bodyStr = isJson ? jsonStringifyValueAlloc(res) : valueToStringAlloc(res);
                         if (bodyStr) {
-                            const char* ctype = (IS_DICT(res) || IS_LIST(res))
+                            const char* ctype = isJson
                                 ? "application/json"
                                 : "text/plain; charset=utf-8";
                             sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);

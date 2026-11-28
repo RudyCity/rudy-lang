@@ -35,7 +35,75 @@ static const char* skipWs(const char* p) {
     return p;
 }
 
+/* T3: an expression attribute or child element is evaluated through
+ * jsEvalCode(), which raises through runtimeError(). Raising unwinds
+ * vm.stackTop to the enclosing try-handler - and on the unhandled path
+ * resetStack() clears the value stack entirely and *clears* exceptionRaised.
+ * Either way the GC roots this function pushed are gone, so parsing must stop
+ * immediately: continuing would pop below vm.stack and corrupt the VM. */
+static inline bool jsxAborted(int entryFrameCount) {
+    return vm.exceptionRaised || vm.frameCount < entryFrameCount;
+}
+
+/* Read a balanced {expression} group starting at *pp == '{'. The inner text is
+ * returned in a malloc'd buffer (caller frees) and *pp advances past the
+ * closing brace. Quoted literals are skipped so a '}' inside a string does not
+ * end the group early. Returns false when the group is unterminated. */
+static bool jsxReadBraceExpr(const char** pp, char** outExpr) {
+    const char* p = *pp;
+    if (*p != '{') return false;
+    p++;
+    const char* start = p;
+    int depth = 1;
+    while (*p) {
+        char c = *p;
+        if (c == '"' || c == '\'') {
+            char quote = c;
+            p++;
+            while (*p && *p != quote) {
+                if (*p == '\\' && *(p + 1)) p++;
+                p++;
+            }
+            if (!*p) break;
+            p++;
+            continue;
+        }
+        if (c == '{') depth++;
+        else if (c == '}') {
+            depth--;
+            if (depth == 0) break;
+        }
+        p++;
+    }
+    int len = (int)(p - start);
+    char* expr = (char*)malloc((size_t)len + 1);
+    if (!expr) return false;
+    memcpy(expr, start, (size_t)len);
+    expr[len] = '\0';
+    *pp = (*p == '}') ? p + 1 : p;
+    *outExpr = expr;
+    return true;
+}
+
+/* Evaluate a JSX expression in expression position. Semantically the braces
+ * hold an expression, so a bare '{a: 1}' is an object literal and
+ * 'function(){...}' a function expression - both only parse when parenthesized
+ * by the transform, exactly like a real JSX compiler. */
+static Value jsxEvalExpr(const char* expr) {
+    size_t n = strlen(expr);
+    char* wrapped = (char*)malloc(n + 3);
+    if (!wrapped) return jsEvalCode(expr);
+    wrapped[0] = '(';
+    memcpy(wrapped + 1, expr, n);
+    wrapped[n + 1] = ')';
+    wrapped[n + 2] = '\0';
+    Value v = jsEvalCode(wrapped);
+    free(wrapped);
+    return v;
+}
+
 Value jsEvalJsx(const char* jsxSource) {
+    int entryFrameCount = vm.frameCount;
     const char* p = skipWs(jsxSource);
     if (*p != '<') {
         return OBJ_VAL(copyString(jsxSource, (int)strlen(jsxSource)));
@@ -74,16 +142,13 @@ Value jsEvalJsx(const char* jsxSource) {
                 attrVal = OBJ_VAL(copyString(valStart, valLen));
                 if (*p == quote) p++;
             } else if (*p == '{') {
-                p++;
-                const char* exprStart = p;
-                while (*p && *p != '}') p++;
-                int exprLen = (int)(p - exprStart);
-                char* expr = (char*)malloc(exprLen + 1);
-                memcpy(expr, exprStart, exprLen);
-                expr[exprLen] = '\0';
-                attrVal = jsEvalCode(expr);
+                char* expr = NULL;
+                if (!jsxReadBraceExpr(&p, &expr)) {
+                    break; /* unterminated expression group */
+                }
+                attrVal = jsxEvalExpr(expr);
                 free(expr);
-                if (*p == '}') p++;
+                if (jsxAborted(entryFrameCount)) return NONE_VAL;
             }
         }
         dictSet(propsDict, OBJ_VAL(attrName), attrVal);
@@ -109,6 +174,9 @@ Value jsEvalJsx(const char* jsxSource) {
                 // Nested child element
                 const char* childStart = p;
                 Value childVNode = jsEvalJsx(childStart);
+                /* T3 fix: a child expression can raise; the stack roots this
+                 * frame installed are already gone, so stop parsing. */
+                if (jsxAborted(entryFrameCount)) return NONE_VAL;
                 listAppend(childrenList, childVNode);
                 // Advance p past this child element
                 int tagDepth = 1;
@@ -123,6 +191,16 @@ Value jsEvalJsx(const char* jsxSource) {
                 }
                 while (*p && *p != '>') p++;
                 if (*p == '>') p++;
+            } else if (*p == '{') {
+                /* Child expression, e.g. <div>{user.name}</div>. Evaluating it
+                 * is also what keeps the parser from looping forever: before,
+                 * the text branch consumed zero characters on '{' and spun. */
+                char* expr = NULL;
+                if (!jsxReadBraceExpr(&p, &expr)) { p++; break; }
+                Value childVal = jsxEvalExpr(expr);
+                free(expr);
+                if (jsxAborted(entryFrameCount)) return NONE_VAL;
+                if (!IS_NONE(childVal)) listAppend(childrenList, childVal);
             } else if (*p) {
                 // Text content child
                 const char* textStart = p;
@@ -131,6 +209,8 @@ Value jsEvalJsx(const char* jsxSource) {
                 while (textLen > 0 && isspace((unsigned char)textStart[textLen - 1])) textLen--;
                 if (textLen > 0) {
                     listAppend(childrenList, OBJ_VAL(copyString(textStart, textLen)));
+                } else {
+                    p++; /* guarantee forward progress */
                 }
             }
         }
