@@ -1075,14 +1075,6 @@ void registerBuiltinBridges(void) {
  * eval/set_global/... to that specific runtime, so sandboxes no longer share
  * the process-wide default context.
  * ------------------------------------------------------------------------- */
-static QuickJSRuntime* qjsRuntimeFromReceiver(Value receiver) {
-    Value ptrVal;
-    if (!IS_DICT(receiver) || !dictGetByCString(AS_DICT(receiver), "_ptr", &ptrVal) || !IS_INT(ptrVal)) {
-        return NULL;
-    }
-    return (QuickJSRuntime*)(intptr_t)AS_INT(ptrVal);
-}
-
 bool qjsRuntimeDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     Value ptrVal;
     if (!IS_DICT(receiver) || !dictGetByCString(AS_DICT(receiver), "_ptr", &ptrVal) || !IS_INT(ptrVal)) {
