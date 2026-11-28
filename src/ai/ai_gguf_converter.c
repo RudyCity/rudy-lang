@@ -676,7 +676,30 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     }
     if (maxRawBytes < kChunkElems * 4) maxRawBytes = kChunkElems * 4;
 
-    uint8_t* rawBuf   = (uint8_t*)malloc(maxRawBytes + 4096);
+    /* The raw buffer is filled by reading this tensor's payload from the source
+     * file, so it can never legitimately need more bytes than the file holds.
+     * A forged element count used to size it directly (libFuzzer: 5.3e18-byte
+     * malloc from a 145-byte input). Bound it by the file size, with a floor for
+     * the chunked pipeline and a hard ceiling when the file is not seekable. */
+    size_t rawLimit = (fileSize > 0) ? (size_t)fileSize : (size_t)(256u * 1024u * 1024u);
+    if (rawLimit < (size_t)(64u * 1024u * 1024u)) rawLimit = (size_t)(64u * 1024u * 1024u);
+    size_t rawBufBytes = 0;
+    if (maxRawBytes > rawLimit || !rudy_ck_add(maxRawBytes, 4096, &rawBufBytes)) {
+        fprintf(stderr,
+                "[GGUF Converter] Error: tensor payload of %zu bytes cannot be backed by the "
+                "source (%lld bytes) - refusing to convert '%s'\n",
+                maxRawBytes, (long long)fileSize, ggufPath);
+        free(tensors);
+        if (vocab) rmdlVocabFree(vocab);
+        fclose(fIn);
+        fclose(fOut);
+        if (inStreamBuf) free(inStreamBuf);
+        if (outStreamBuf) free(outStreamBuf);
+        remove(rmdlPath);
+        return false;
+    }
+
+    uint8_t* rawBuf   = (uint8_t*)malloc(rawBufBytes);
     float*   fp32Buf  = (float*)malloc(kChunkElems * sizeof(float));
     size_t   writeBufCap = (kChunkElems * 2) + 8192;
     int8_t*  writeBuf = (int8_t*)malloc(writeBufCap);

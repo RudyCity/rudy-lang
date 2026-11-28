@@ -34,11 +34,9 @@ void testLoraResidualAndQ3BlockSuite(void) {
         dequantizeRowQ3_0((const RmdlBlockQ3_0*)q3Bytes, reconstructed, n);
 
         double totalDiffSq = 0.0;
-        double totalOrigSq = 0.0;
         for (int i = 0; i < n; i++) {
             double diff = (double)original[i] - (double)reconstructed[i];
             totalDiffSq += diff * diff;
-            totalOrigSq += (double)original[i] * (double)original[i];
         }
         double rmse = sqrt(totalDiffSq / (double)n);
         assert(rmse < 0.25 && "Q3_0 RMSE must be within expected bounds (< 0.25)");
