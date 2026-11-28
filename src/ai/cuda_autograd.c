@@ -43,6 +43,8 @@ typedef int (*fn_cuda_rope_fwd)(const double*, const double*, const double*, dou
 typedef int (*fn_cuda_sdpa_fwd)(const double*, const double*, const double*, const double*, double*, int, int, int, int, int, double, int);
 typedef int (*fn_cuda_huber_loss_fwd)(const double*, const double*, double*, int, double);
 typedef int (*fn_cuda_huber_loss_bwd)(const double*, const double*, const double*, double*, int, double);
+typedef int (*fn_cuda_softmax_f64)(const double*, double*, int, int);
+typedef int (*fn_cuda_softmax_bwd_f64)(const double*, const double*, double*, int, int);
 typedef int (*fn_cuda_elem_math_fwd)(const double*, double*, int, int, double);
 typedef int (*fn_cuda_elem_binary_fwd)(const double*, const double*, double*, int, int);
 typedef int (*fn_cuda_norm_fwd)(const double*, double*, int, double);
@@ -80,6 +82,8 @@ static fn_cuda_rope_fwd g_cudaRoPEFwd = NULL;
 static fn_cuda_sdpa_fwd g_cudaSDPAFwd = NULL;
 static fn_cuda_huber_loss_fwd g_cudaHuberLossFwd = NULL;
 static fn_cuda_huber_loss_bwd g_cudaHuberLossBwd = NULL;
+static fn_cuda_softmax_f64 g_cudaSoftmaxFwd = NULL;
+static fn_cuda_softmax_bwd_f64 g_cudaSoftmaxBwd = NULL;
 static fn_cuda_elem_math_fwd g_cudaElemMathFwd = NULL;
 static fn_cuda_elem_binary_fwd g_cudaElemBinaryFwd = NULL;
 static fn_cuda_norm_fwd g_cudaNormFwd = NULL;
@@ -133,6 +137,8 @@ bool cudaAutogradInit(void) {
         g_cudaSDPAFwd = (fn_cuda_sdpa_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_sdpa_forward_f64");
         g_cudaHuberLossFwd = (fn_cuda_huber_loss_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_huber_loss_forward_f64");
         g_cudaHuberLossBwd = (fn_cuda_huber_loss_bwd)GetProcAddress(g_cudaDll, "rudy_cuda_huber_loss_backward_f64");
+        g_cudaSoftmaxFwd = (fn_cuda_softmax_f64)GetProcAddress(g_cudaDll, "rudy_cuda_softmax_rows_forward_f64");
+        g_cudaSoftmaxBwd = (fn_cuda_softmax_bwd_f64)GetProcAddress(g_cudaDll, "rudy_cuda_softmax_rows_backward_f64");
         g_cudaElemMathFwd = (fn_cuda_elem_math_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_elem_math_f64");
         g_cudaTotalMemMb = (fn_cuda_total_mem_mb)GetProcAddress(g_cudaDll, "rudy_cuda_total_mem_mb");
         g_cudaElemBinaryFwd = (fn_cuda_elem_binary_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_elem_binary_f64");
@@ -177,6 +183,8 @@ bool cudaAutogradInit(void) {
         g_cudaSDPAFwd = (fn_cuda_sdpa_fwd)dlsym(g_cudaDll, "rudy_cuda_sdpa_forward_f64");
         g_cudaHuberLossFwd = (fn_cuda_huber_loss_fwd)dlsym(g_cudaDll, "rudy_cuda_huber_loss_forward_f64");
         g_cudaHuberLossBwd = (fn_cuda_huber_loss_bwd)dlsym(g_cudaDll, "rudy_cuda_huber_loss_backward_f64");
+        g_cudaSoftmaxFwd = (fn_cuda_softmax_f64)dlsym(g_cudaDll, "rudy_cuda_softmax_rows_forward_f64");
+        g_cudaSoftmaxBwd = (fn_cuda_softmax_bwd_f64)dlsym(g_cudaDll, "rudy_cuda_softmax_rows_backward_f64");
         g_cudaElemMathFwd = (fn_cuda_elem_math_fwd)dlsym(g_cudaDll, "rudy_cuda_elem_math_f64");
         g_cudaElemBinaryFwd = (fn_cuda_elem_binary_fwd)dlsym(g_cudaDll, "rudy_cuda_elem_binary_f64");
         g_cudaTotalMemMb = (fn_cuda_total_mem_mb)dlsym(g_cudaDll, "rudy_cuda_total_mem_mb");
@@ -1131,6 +1139,50 @@ bool cudaHuberLossBackward(ObjTensor* pred, ObjTensor* target, ObjTensor* grad_l
 
     /* KI-7: mirror refresh replaces the unconditional onGpu claim. */
     cudaAutogradMirrorBackwardOutput(dx, pdX);
+    return true;
+}
+
+/* RML07: optional CUDA F64 row softmax. ABI loaded at runtime.
+ * All kernels use GPU-addressed tensors and mirror back for CPU consumers,
+ * matching KI-1/KI-1b tensor residency contracts. */
+bool cudaSoftmaxRowsForward(ObjTensor* in, ObjTensor* out) {
+    if (!cudaAutogradIsAvailable() || !g_cudaSoftmaxFwd ||
+        !in || !out || in->ndim != 2 || out->ndim != 2)
+        return false;
+    if (!in->onGpu || !in->gpuPointer) return false;
+    if (in->shape[0] <= 0 || in->shape[1] <= 0) return false;
+    if (!cudaTensorEnsureGpuBuffer(out)) return false;
+    const double* src=(const double*)in->gpuPointer;
+    double* dst=(double*)out->gpuPointer;
+    if (!g_cudaSoftmaxFwd(src,dst,(int)in->shape[0],(int)in->shape[1]))
+        return false;
+    cudaAutogradMirrorBackwardOutput(out,dst);
+    out->onGpu=true;
+    return true;
+}
+bool cudaSoftmaxRowsBackward(ObjTensor* y, ObjTensor* dy, ObjTensor* dx) {
+    if (!cudaAutogradIsAvailable() || !g_cudaSoftmaxBwd ||
+        !y || !dy || !dx || y->ndim!=2)
+        return false;
+    if (!y->onGpu || !y->gpuPointer || !dx->onGpu)
+        return false;
+    if (dy->totalElements!=y->totalElements ||
+        dx->totalElements!=y->totalElements)
+        return false;
+    if (!cudaTensorEnsureGpuBuffer(dx)) return false;
+    if (dx->data != NULL && !cudaTensorSyncToDevice(dx)) return false;
+    /* dy's host mirror can have been modified by CPU autograd nodes.
+     * Upload it when present; this deliberately prioritizes correctness
+     * over full zero-transfer CUDA training. */
+    if (dy->onGpu && dy->gpuPointer && dy->data != NULL &&
+        !cudaTensorSyncToDevice(dy)) return false;
+    const double* src=(const double*)y->gpuPointer;
+    const double* grad=(dy->onGpu && dy->gpuPointer) ?
+        (const double*)dy->gpuPointer : dy->data;
+    double* result=(double*)dx->gpuPointer;
+    if (!grad || !g_cudaSoftmaxBwd(src,grad,result,(int)y->shape[0],(int)y->shape[1]))
+        return false;
+    cudaAutogradMirrorBackwardOutput(dx,result);
     return true;
 }
 

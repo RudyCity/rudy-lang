@@ -464,6 +464,10 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_SOFTMAX: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureHostGrad(node->prev1);
+                    if (node->ndim==2 && node->onGpu &&
+                        node->grad && node->grad->onGpu &&
+                        cudaSoftmaxRowsBackward(node,node->grad,node->prev1->grad))
+                        break; /* Native CUDA row softmax gradient accumulated */
                     if (node->ndim == 2) {
                         int64_t rows = node->shape[0];
                         int64_t cols = node->shape[1];

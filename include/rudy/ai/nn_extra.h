@@ -80,6 +80,7 @@ Value schedulerGetLastLRNative(int argCount, Value* args);
 
 // Model Formats: SafeTensors & ONNX
 Value safetensorsSaveNative(int argCount, Value* args);
+Value safetensorsSaveF64Native(int argCount, Value* args);
 Value safetensorsLoadNative(int argCount, Value* args);
 Value torchOnnxExportNative(int argCount, Value* args);
 

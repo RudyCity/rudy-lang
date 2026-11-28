@@ -4,6 +4,7 @@
 // ==============================================================================
 
 #include "rudy_cuda_common.cuh"
+#include "rudy_cuda_softmax_f64.cuh" // RML07 GPU-resident softmax forward/backward
 
 // ------------------------------------------------------------------------------
 // 1. LayerNorm Kernels (Forward & Backward)

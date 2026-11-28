@@ -604,7 +604,13 @@ static int pkgListRegistryVersions(const char* nameDir, char versions[][64], int
     int kept = 0;
     for (int i = 0; i < count; i++) {
         Semver s;
-        if (parseSemver(versions[i], &s)) snprintf(versions[kept++], 64, "%s", versions[i]);
+        if (parseSemver(versions[i], &s)) {
+            /* Writing a string onto itself via snprintf is undefined
+             * behavior (glibc can clear the source). Do not copy when the
+             * row is already in place; use memmove for compaction. */
+            if (kept != i) memmove(versions[kept], versions[i], sizeof(versions[0]));
+            ++kept;
+        }
     }
     for (int i = 1; i < kept; i++) {
         char cur[64];

@@ -1,0 +1,19 @@
+[package]
+name = "rudy-mmbert-native-head-train"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "rudy-mmbert-native-head-train"
+path = "src/main.rs"
+
+[dependencies]
+rudy-mmbert-tokenizer = { path = "../mmbert_tokenizer" }
+rudy-mmbert-safetensors = { path = "../mmbert_safetensors" }
+serde_json = "=1.0.154"
+sha2 = "=0.10.9"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

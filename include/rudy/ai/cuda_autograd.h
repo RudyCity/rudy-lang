@@ -66,6 +66,8 @@ bool cudaHuberLossForward(ObjTensor* pred, ObjTensor* target, ObjTensor* loss, d
 bool cudaHuberLossBackward(ObjTensor* pred, ObjTensor* target, ObjTensor* grad_loss, ObjTensor* dx, double delta);
 
 // Elementwise Math & Binary Kernels
+bool cudaSoftmaxRowsForward(ObjTensor* in, ObjTensor* out);
+bool cudaSoftmaxRowsBackward(ObjTensor* y, ObjTensor* dy, ObjTensor* dx);
 bool cudaElemMathForward(ObjTensor* in, ObjTensor* out, int op_code, double scalar_param);
 bool cudaElemBinaryForward(ObjTensor* a, ObjTensor* b, ObjTensor* out, int op_code);
 bool cudaNormForward(ObjTensor* in, double* out_val, double p);

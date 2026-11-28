@@ -1,0 +1,13 @@
+[package]
+name = "rudy-mmbert-lora-gradient-audit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+rudy-mmbert-safetensors = { path = "../../../src/ai/native/mmbert_safetensors" }
+libm = "=0.2.11"
+rayon = "=1.12.0"

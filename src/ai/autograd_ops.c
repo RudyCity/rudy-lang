@@ -272,6 +272,11 @@ ObjTensor* autogradSoftmax(ObjTensor* a, int dim) {
     (void)dim;
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
+    bool cudaDone=(a->ndim==2 && a->onGpu && a->gpuPointer &&
+                   cudaSoftmaxRowsForward(a,out));
+    if (!cudaDone) {
+    if (a->onGpu && a->data==NULL && cudaAutogradIsAvailable())
+        cudaTensorSyncToHost(a);
     const double* aData = tensorGetDataOrDequant(a);
     if (a->ndim == 2) {
         int64_t rows = a->shape[0];
@@ -304,6 +309,7 @@ ObjTensor* autogradSoftmax(ObjTensor* a, int dim) {
             out->data[i] /= (sumExp > 0.0 ? sumExp : 1.0);
         }
     }
+    } /* !cudaDone */
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_SOFTMAX;

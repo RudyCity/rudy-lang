@@ -1,0 +1,17 @@
+# RML05: Validate OPT-IN F64 SafeTensors for double-native AdamW checkpointing.
+# Existing save() remains F32 for PEFT/ONNX interchange.
+import torch
+import safetensors
+x=torch.tensor([3.141592653589793,1.0000000596046448,-0.000000011234567891])
+d={"precise":x}
+assert safetensors.save_f64(d,"build/rudy_mmbert_lora/rml05_f64_contract.local.safetensors"),"F64_SAVE_FAILED"
+y=safetensors.load("build/rudy_mmbert_lora/rml05_f64_contract.local.safetensors")["precise"]
+f64_err=torch.nn.MSELoss()(x,y).item()
+print("RML05_F64_ROUNDTRIP_MSE",f64_err)
+assert f64_err==0.0,"F64 roundtrip not bit-exact"
+assert safetensors.save(d,"build/rudy_mmbert_lora/rml05_f32_compat.local.safetensors"),"F32_SAVE_FAILED"
+z=safetensors.load("build/rudy_mmbert_lora/rml05_f32_compat.local.safetensors")["precise"]
+f32_err=torch.nn.MSELoss()(x,z).item()
+print("RML05_F32_ROUNDTRIP_MSE",f32_err)
+assert f32_err>0.0,"F32 should quantize non-representable doubles"
+print("RML05_OPT_IN_F64_CHECKPOINT_AND_F32_COMPAT_PASS")

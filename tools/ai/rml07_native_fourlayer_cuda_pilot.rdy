@@ -1,0 +1,216 @@
+# Native Rudy C11 four real Q15 ModernBERT blocks with rank8 LoRA.
+# Full six-head QKV RoPE softmax/MLP gradient from SunGuard verdict.
+# Frozen layer0-17 hidden input, synthetic target (NO dataset/gold).
+import torch
+import safetensors
+import random
+random.seed(2188)
+nn = torch.nn
+d = safetensors.load('build/rudy_mmbert_lora/rml05_real_q15_pilot.local.safetensors')
+assert torch.cuda.is_available(), 'RML07_CUDA_NOT_AVAILABLE'
+print('RML07_GPU_DEVICE',torch.cuda.get_device_name(0))
+for key in d:
+    d[key]=d[key].to('cuda')
+print('RML07_GPU_MEMORY_AFTER_ASSETS',torch.cuda.memory_allocated())
+# Frozen 18-layer inputs vary per supervised TRAIN example
+# Three real Q15 AI-silver classification labels per example
+mse=nn.MSELoss()
+gelu=nn.GELU()
+fnorm=nn.LayerNorm(384,0.00001)
+fnorm["weight"]=d["original.finalnorm.weight"]
+qkv18=nn.LoRALinear(384,1152,8,16.0,False)
+qkv18["weight"]=d["layer18.base.qkv"]
+qkv18["lora_A"]=qkv18["lora_A"].to("cuda")
+qkv18["lora_B"]=qkv18["lora_B"].to("cuda")
+qkv18["parameters"]=[qkv18["lora_A"],qkv18["lora_B"]]
+wo18=nn.LoRALinear(384,384,8,16.0,False)
+wo18["weight"]=d["layer18.base.wo"]
+wo18["lora_A"]=wo18["lora_A"].to("cuda")
+wo18["lora_B"]=wo18["lora_B"].to("cuda")
+wo18["parameters"]=[wo18["lora_A"],wo18["lora_B"]]
+an18=nn.LayerNorm(384,0.00001)
+an18["weight"]=d["layer18.attnorm.weight"]
+mn18=nn.LayerNorm(384,0.00001)
+mn18["weight"]=d["layer18.mlpnorm.weight"]
+qkv19=nn.LoRALinear(384,1152,8,16.0,False)
+qkv19["weight"]=d["layer19.base.qkv"]
+qkv19["lora_A"]=qkv19["lora_A"].to("cuda")
+qkv19["lora_B"]=qkv19["lora_B"].to("cuda")
+qkv19["parameters"]=[qkv19["lora_A"],qkv19["lora_B"]]
+wo19=nn.LoRALinear(384,384,8,16.0,False)
+wo19["weight"]=d["layer19.base.wo"]
+wo19["lora_A"]=wo19["lora_A"].to("cuda")
+wo19["lora_B"]=wo19["lora_B"].to("cuda")
+wo19["parameters"]=[wo19["lora_A"],wo19["lora_B"]]
+an19=nn.LayerNorm(384,0.00001)
+an19["weight"]=d["layer19.attnorm.weight"]
+mn19=nn.LayerNorm(384,0.00001)
+mn19["weight"]=d["layer19.mlpnorm.weight"]
+qkv20=nn.LoRALinear(384,1152,8,16.0,False)
+qkv20["weight"]=d["layer20.base.qkv"]
+qkv20["lora_A"]=qkv20["lora_A"].to("cuda")
+qkv20["lora_B"]=qkv20["lora_B"].to("cuda")
+qkv20["parameters"]=[qkv20["lora_A"],qkv20["lora_B"]]
+wo20=nn.LoRALinear(384,384,8,16.0,False)
+wo20["weight"]=d["layer20.base.wo"]
+wo20["lora_A"]=wo20["lora_A"].to("cuda")
+wo20["lora_B"]=wo20["lora_B"].to("cuda")
+wo20["parameters"]=[wo20["lora_A"],wo20["lora_B"]]
+an20=nn.LayerNorm(384,0.00001)
+an20["weight"]=d["layer20.attnorm.weight"]
+mn20=nn.LayerNorm(384,0.00001)
+mn20["weight"]=d["layer20.mlpnorm.weight"]
+qkv21=nn.LoRALinear(384,1152,8,16.0,False)
+qkv21["weight"]=d["layer21.base.qkv"]
+qkv21["lora_A"]=qkv21["lora_A"].to("cuda")
+qkv21["lora_B"]=qkv21["lora_B"].to("cuda")
+qkv21["parameters"]=[qkv21["lora_A"],qkv21["lora_B"]]
+wo21=nn.LoRALinear(384,384,8,16.0,False)
+wo21["weight"]=d["layer21.base.wo"]
+wo21["lora_A"]=wo21["lora_A"].to("cuda")
+wo21["lora_B"]=wo21["lora_B"].to("cuda")
+wo21["parameters"]=[wo21["lora_A"],wo21["lora_B"]]
+an21=nn.LayerNorm(384,0.00001)
+an21["weight"]=d["layer21.attnorm.weight"]
+mn21=nn.LayerNorm(384,0.00001)
+mn21["weight"]=d["layer21.mlpnorm.weight"]
+def classify(sample,seq_len):
+    key="case"+str(sample)+"."
+    h=d[key+"input.layer17"]
+    normed=an18(h)
+    fused=qkv18(normed)
+    agg=torch.zeros([seq_len,384]).to("cuda")
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ d["select.q.head"+suffix]
+        k=fused @ d["select.k.head"+suffix]
+        v=fused @ d["select.v.head"+suffix]
+        q=(q.reshape([1,seq_len*64]) @ d[key+"rope.matrix"]).reshape([seq_len,64])
+        k=(k.reshape([1,seq_len*64]) @ d[key+"rope.matrix"]).reshape([seq_len,64])
+        probs=torch.softmax((q @ k.transpose()) * 0.125,1)
+        agg=agg + ((probs @ v) @ d["scatter.head"+suffix])
+    h=h+wo18(agg)
+    mid=mn18(h)
+    h=h+((gelu(mid @ d["layer18.mlpin.weight"]) * (mid @ d["layer18.mlpgate.weight"])) @ d["layer18.mlpout.weight"])
+    normed=an19(h)
+    fused=qkv19(normed)
+    agg=torch.zeros([seq_len,384]).to("cuda")
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ d["select.q.head"+suffix]
+        k=fused @ d["select.k.head"+suffix]
+        v=fused @ d["select.v.head"+suffix]
+        q=(q.reshape([1,seq_len*64]) @ d[key+"rope.matrix"]).reshape([seq_len,64])
+        k=(k.reshape([1,seq_len*64]) @ d[key+"rope.matrix"]).reshape([seq_len,64])
+        probs=torch.softmax((q @ k.transpose()) * 0.125,1)
+        agg=agg + ((probs @ v) @ d["scatter.head"+suffix])
+    h=h+wo19(agg)
+    mid=mn19(h)
+    h=h+((gelu(mid @ d["layer19.mlpin.weight"]) * (mid @ d["layer19.mlpgate.weight"])) @ d["layer19.mlpout.weight"])
+    normed=an20(h)
+    fused=qkv20(normed)
+    agg=torch.zeros([seq_len,384]).to("cuda")
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ d["select.q.head"+suffix]
+        k=fused @ d["select.k.head"+suffix]
+        v=fused @ d["select.v.head"+suffix]
+        q=(q.reshape([1,seq_len*64]) @ d[key+"rope.matrix"]).reshape([seq_len,64])
+        k=(k.reshape([1,seq_len*64]) @ d[key+"rope.matrix"]).reshape([seq_len,64])
+        probs=torch.softmax((q @ k.transpose()) * 0.125,1)
+        agg=agg + ((probs @ v) @ d["scatter.head"+suffix])
+    h=h+wo20(agg)
+    mid=mn20(h)
+    h=h+((gelu(mid @ d["layer20.mlpin.weight"]) * (mid @ d["layer20.mlpgate.weight"])) @ d["layer20.mlpout.weight"])
+    normed=an21(h)
+    fused=qkv21(normed)
+    agg=torch.zeros([seq_len,384]).to("cuda")
+    for head in range(6):
+        suffix=str(head)
+        q=fused @ d["select.q.head"+suffix]
+        k=fused @ d["select.k.head"+suffix]
+        v=fused @ d["select.v.head"+suffix]
+        q=(q.reshape([1,seq_len*64]) @ d[key+"rope.matrix"]).reshape([seq_len,64])
+        k=(k.reshape([1,seq_len*64]) @ d[key+"rope.matrix"]).reshape([seq_len,64])
+        probs=torch.softmax((q @ k.transpose()) * 0.125,1)
+        agg=agg + ((probs @ v) @ d["scatter.head"+suffix])
+    h=h+wo21(agg)
+    mid=mn21(h)
+    h=h+((gelu(mid @ d["layer21.mlpin.weight"]) * (mid @ d["layer21.mlpgate.weight"])) @ d["layer21.mlpout.weight"])
+    h=fnorm(h)
+    pool=d[key+"pool"] @ h
+    return [
+         (pool @ d["head.verdict.weight"]) + d["head.verdict.bias"],
+         (pool @ d["head.threat.weight"]) + d["head.threat.bias"],
+         (pool @ d["head.severity.weight"]) + d["head.severity.bias"]
+    ]
+
+# Each of the 4 TRAIN samples has a different actual tokenizer sequence length.
+lengths=[15, 12, 28, 28]
+ce=nn.CrossEntropyLoss()
+def supervised_loss(sample):
+    key="case"+str(sample)+"."
+    logits=classify(sample,lengths[sample])
+    assert logits[0].is_cuda() and logits[1].is_cuda() and logits[2].is_cuda(), "RML07_SILENT_GPU_LOGIT_FALLBACK"
+    return ce(logits[0],d[key+"label.verdict"]) + ce(logits[1],d[key+"label.threat"]) + ce(logits[2],d[key+"label.severity"])
+initial_total=0.0
+for sample in range(4):
+    before_logits=classify(sample,lengths[sample])
+    key="case"+str(sample)+"."
+    baseline=mse(before_logits[0],d[key+"reference.verdict"]).item()
+    print("RML05_ORIGINAL_Q15_VERDICT_PARITY_MSE",sample,baseline)
+    assert baseline < 0.001, "Original Q15 pretrained per-case parity failed"
+    initial_total=initial_total+supervised_loss(sample).item()
+print("RML05_PILOT_INITIAL_SUPERVISED_CE",initial_total)
+params=qkv18["parameters"] + wo18["parameters"] + qkv19["parameters"] + wo19["parameters"] + qkv20["parameters"] + wo20["parameters"] + qkv21["parameters"] + wo21["parameters"]
+print('RML07_MEMORY_BEFORE_TRAIN',torch.cuda.memory_allocated())
+opt=torch.optim.AdamW(params,0.0000002,0.0)
+for sample in range(4):
+    opt.zero_grad()
+    value=supervised_loss(sample)
+    print("RML05_TRAIN_CE_BEFORE_UPDATE",sample,value.item(),lengths[sample])
+    assert value.is_cuda(),"RML07_SILENT_GPU_LOSS_FALLBACK"
+    value.backward()
+    assert qkv18["lora_B"].grad() != None, "Q15 train Wqkv grad missing layer18"
+    assert wo18["lora_B"].grad() != None, "Q15 train Wo grad missing layer18"
+    assert qkv19["lora_B"].grad() != None, "Q15 train Wqkv grad missing layer19"
+    assert wo19["lora_B"].grad() != None, "Q15 train Wo grad missing layer19"
+    assert qkv20["lora_B"].grad() != None, "Q15 train Wqkv grad missing layer20"
+    assert wo20["lora_B"].grad() != None, "Q15 train Wo grad missing layer20"
+    assert qkv21["lora_B"].grad() != None, "Q15 train Wqkv grad missing layer21"
+    assert wo21["lora_B"].grad() != None, "Q15 train Wo grad missing layer21"
+    opt.step()
+final_total=0.0
+for sample in range(4):
+    final_total=final_total+supervised_loss(sample).item()
+print("RML05_PILOT_FINAL_SUPERVISED_CE",final_total)
+assert final_total < initial_total, "Rudy four-case actual Q15 TRAIN labels did not improve"
+assert mse(qkv18["weight"],d["layer18.base.qkv"]).item() == 0.0, "Original QKV layer18 changed"
+assert mse(wo18["weight"],d["layer18.base.wo"]).item() == 0.0, "Original Wo layer18 changed"
+assert mse(qkv19["weight"],d["layer19.base.qkv"]).item() == 0.0, "Original QKV layer19 changed"
+assert mse(wo19["weight"],d["layer19.base.wo"]).item() == 0.0, "Original Wo layer19 changed"
+assert mse(qkv20["weight"],d["layer20.base.qkv"]).item() == 0.0, "Original QKV layer20 changed"
+assert mse(wo20["weight"],d["layer20.base.wo"]).item() == 0.0, "Original Wo layer20 changed"
+assert mse(qkv21["weight"],d["layer21.base.qkv"]).item() == 0.0, "Original QKV layer21 changed"
+assert mse(wo21["weight"],d["layer21.base.wo"]).item() == 0.0, "Original Wo layer21 changed"
+adapter={}
+adapter["base_model.model.layers.18.attn.Wqkv.lora_A.weight"]=qkv18["lora_A"].transpose()
+adapter["base_model.model.layers.18.attn.Wqkv.lora_B.weight"]=qkv18["lora_B"].transpose()
+adapter["base_model.model.layers.18.attn.Wo.lora_A.weight"]=wo18["lora_A"].transpose()
+adapter["base_model.model.layers.18.attn.Wo.lora_B.weight"]=wo18["lora_B"].transpose()
+adapter["base_model.model.layers.19.attn.Wqkv.lora_A.weight"]=qkv19["lora_A"].transpose()
+adapter["base_model.model.layers.19.attn.Wqkv.lora_B.weight"]=qkv19["lora_B"].transpose()
+adapter["base_model.model.layers.19.attn.Wo.lora_A.weight"]=wo19["lora_A"].transpose()
+adapter["base_model.model.layers.19.attn.Wo.lora_B.weight"]=wo19["lora_B"].transpose()
+adapter["base_model.model.layers.20.attn.Wqkv.lora_A.weight"]=qkv20["lora_A"].transpose()
+adapter["base_model.model.layers.20.attn.Wqkv.lora_B.weight"]=qkv20["lora_B"].transpose()
+adapter["base_model.model.layers.20.attn.Wo.lora_A.weight"]=wo20["lora_A"].transpose()
+adapter["base_model.model.layers.20.attn.Wo.lora_B.weight"]=wo20["lora_B"].transpose()
+adapter["base_model.model.layers.21.attn.Wqkv.lora_A.weight"]=qkv21["lora_A"].transpose()
+adapter["base_model.model.layers.21.attn.Wqkv.lora_B.weight"]=qkv21["lora_B"].transpose()
+adapter["base_model.model.layers.21.attn.Wo.lora_A.weight"]=wo21["lora_A"].transpose()
+adapter["base_model.model.layers.21.attn.Wo.lora_B.weight"]=wo21["lora_B"].transpose()
+safetensors.save(adapter,'build/rudy_mmbert_lora/rml07_q15_cuda_supervised_pilot.local.safetensors')
+print('RML05_NATIVE_Q15_REAL_LABELS_FOUR_EXAMPLES_PASS')
+print('RML07_MEMORY_AFTER_TRAIN',torch.cuda.memory_allocated())
+print('RML07_FOUR_REAL_LORA_CUDA_SUPERVISED_PASS')

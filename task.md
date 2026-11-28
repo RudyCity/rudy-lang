@@ -1,0 +1,21 @@
+# Task Checklist: RML15 Rudy Native mmBERT Linux Rust Build Verification & 232 C Test Suites Audit
+
+- [x] Task 1: Audit and setup Rust toolchain in WSL Ubuntu user home (~/.cargo) without touching repo tracked files
+  - [x] 1.1 Check WSL environment and install minimal Rust toolchain in `~/.cargo` if missing
+  - [x] 1.2 Verify `cargo` and `rustc` versions and ensure repo tracked files remain clean
+- [x] Task 2: Verify current-source Rust Linux build & tests of the three existing crates
+  - [x] 2.1 Build and test `src/ai/native/mmbert_tokenizer` (`cargo build --release`, `cargo test`)
+  - [x] 2.2 Build and test `src/ai/native/mmbert_safetensors` (`cargo build --release`, `cargo test`)
+  - [x] 2.3 Build and test `src/ai/native/mmbert_lora_train` (`cargo build --release`, `cargo test`)
+- [x] Task 3: Build fresh-source `rudy_test` Linux binary in isolated build directory (`build/rml15-verification/`)
+  - [x] 3.1 Configure and compile `rudy_test` from current source in `build/rml15-verification/`
+  - [x] 3.2 Compute SHA256 and verify binary metadata and suite count (`--list`)
+- [/] Task 4: Execute Rudy C 232 test suites across three isolated process shards
+  - [ ] 4.1 Shard 1: suites 1..222 with per-suite timeout enforcement
+  - [ ] 4.2 Shard 2: suite 223 (unpartitioned `testNativeInferenceSuite`) verifying BitNet GGUF parity
+  - [ ] 4.3 Shard 3: suites 224..232 verifying native LFM3 suites and official trace
+- [ ] Task 5: Consolidate verification evidence and generate audit report
+  - [ ] 5.1 Verify all raw run logs and log SHA256 digests in `build/rml15-verification/`
+  - [ ] 5.2 Generate audit document `docs/audits/2026-11-03-rudy-mmbert-rml15-linux-rust-and-232.md`
+- [ ] Task 6: Finalize Walkthrough Document
+  - [ ] 6.1 Append complete execution results, commands, and artifact locations to `walkthrough.md`

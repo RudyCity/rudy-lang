@@ -1421,6 +1421,7 @@ void registerTorchModule(void) {
     // Module: safetensors
     ObjModule* safeMod = getOrCreateModule("safetensors");
     defineNativeInTable(&safeMod->globals, "save", safetensorsSaveNative, 2);
+    defineNativeInTable(&safeMod->globals, "save_f64", safetensorsSaveF64Native, 2);
     defineNativeInTable(&safeMod->globals, "load", safetensorsLoadNative, 1);
 
     ObjModule* plotMod = getOrCreateModule("plot");

@@ -2338,7 +2338,7 @@ Value schedulerGetLastLRNative(int argCount, Value* args) {
 // 4. SafeTensors & ONNX Model Persistence
 // ============================================================================
 
-Value safetensorsSaveNative(int argCount, Value* args) {
+static Value safetensorsSaveWithPrecision(int argCount, Value* args, bool f64) {
     if (argCount < 2 || !IS_DICT(args[0]) || !IS_STRING(args[1])) {
         runtimeError("safetensors.save(dict_of_tensors, filepath) requires dict and string.");
         return BOOL_VAL(false);
@@ -2363,7 +2363,7 @@ Value safetensorsSaveNative(int argCount, Value* args) {
         if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone && IS_TENSOR(dict->entries[i].value)) {
             char* name = valueToStringAlloc(dict->entries[i].key);
             ObjTensor* t = AS_TENSOR(dict->entries[i].value);
-            uint64_t tBytes = (uint64_t)t->totalElements * sizeof(float);
+            uint64_t tBytes = (uint64_t)t->totalElements * (f64 ? sizeof(double) : sizeof(float));
             uint64_t offStart = currentOffset;
             uint64_t offEnd = currentOffset + tBytes;
             currentOffset = offEnd;
@@ -2377,8 +2377,8 @@ Value safetensorsSaveNative(int argCount, Value* args) {
             strncat(shapeStr, "]", sizeof(shapeStr) - strlen(shapeStr) - 1);
 
             char entry[512];
-            snprintf(entry, sizeof(entry), ",\"%s\":{\"dtype\":\"F32\",\"shape\":%s,\"data_offsets\":[%llu,%llu]}",
-                     name, shapeStr, (unsigned long long)offStart, (unsigned long long)offEnd);
+            snprintf(entry, sizeof(entry), ",\"%s\":{\"dtype\":\"%s\",\"shape\":%s,\"data_offsets\":[%llu,%llu]}",
+                     name, f64 ? "F64" : "F32", shapeStr, (unsigned long long)offStart, (unsigned long long)offEnd);
             free(name);
 
             size_t elen = strlen(entry);
@@ -2400,13 +2400,25 @@ Value safetensorsSaveNative(int argCount, Value* args) {
     fwrite(jsonBuf, 1, jsonLen, f);
     free(jsonBuf);
 
-    // Write binary tensor buffers in standard IEEE 754 float32
+    // Write F64 state without rounding or original F32 for PEFT output
     for (int i = 0; i < dict->capacity; i++) {
         if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone && IS_TENSOR(dict->entries[i].value)) {
             ObjTensor* t = AS_TENSOR(dict->entries[i].value);
             size_t nElems = (size_t)t->totalElements;
-            float* fBuf = (float*)malloc(nElems * sizeof(float));
-            if (fBuf) {
+            /* The GPU-resident optimizer may have updated the device copy.
+             * Refresh host mirror before persisting an exact F64 state. */
+            if (f64 && t->onGpu && !cudaTensorSyncToHost(t)) {
+                fclose(f);
+                return BOOL_VAL(false);
+            }
+            if (f64) {
+                if (fwrite(t->data, sizeof(double), nElems, f) != nElems) {
+                    fclose(f);
+                    return BOOL_VAL(false);
+                }
+            } else {
+                float* fBuf = (float*)malloc(nElems * sizeof(float));
+                if (!fBuf) { fclose(f); return BOOL_VAL(false); }
                 for (size_t k = 0; k < nElems; k++) fBuf[k] = (float)t->data[k];
                 fwrite(fBuf, sizeof(float), nElems, f);
                 free(fBuf);
@@ -2416,6 +2428,14 @@ Value safetensorsSaveNative(int argCount, Value* args) {
 
     fclose(f);
     return BOOL_VAL(true);
+}
+
+Value safetensorsSaveNative(int argCount, Value* args) {
+    return safetensorsSaveWithPrecision(argCount, args, false);
+}
+
+Value safetensorsSaveF64Native(int argCount, Value* args) {
+    return safetensorsSaveWithPrecision(argCount, args, true);
 }
 
 static const char* stSkipWs(const char* s, const char* end) {
