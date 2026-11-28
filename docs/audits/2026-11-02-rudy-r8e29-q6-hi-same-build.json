@@ -1,0 +1,38 @@
+{
+  "status": "SCOPED_BF16_PARITY_PASS",
+  "model_preset": "quality",
+  "model_variant": "Q6_K",
+  "model_path": "<REPO>\\build\\lfm3_r8e12_official\\LFM3-1.7B-Q6_K.gguf",
+  "official_model_sha256_reverified": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "first_party_rudy_executable": "<REPO>\\build\\r8e29_quality\\Release\\rudy_test.exe",
+  "first_party_executable_sha256": "94d7479a8424a822a8f7a9e9131a8c277c2c5c934053e7a26335416eb5f2221e",
+  "official_bf16_reference": "<REPO>\\docs\\audits\\2026-11-02-rudy-r8e25-hi-stop-eos-bf16-rerun.json",
+  "official_bf16_reference_sha256": "2f6dd874e7a666aa2e585be3e5971cc05f2dc7dc85bc3cdc7e8f4eedc55b5b3d",
+  "official_bf16_checkpoint_sha256_verified_this_run": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "bf16_reference_full_length_required": true,
+  "case": "hi",
+  "tokens_requested": 32,
+  "rudy_exit_code": 0,
+  "rudy_suite_passed": true,
+  "elapsed_seconds": 41.407,
+  "comparison": {
+    "prompt_ids_identical": true,
+    "native_first_token": 35808,
+    "bf16_first_token": 35808,
+    "native_token_count": 10,
+    "reference_token_count": 10,
+    "matching_prefix_tokens": 10,
+    "scoped_reference_prefix_pass": true,
+    "full_reference_pass": true,
+    "first_divergence_index": null,
+    "note": "BF16 is OFFLINE reference only; after divergent autoregressive token contexts, logits cannot be compared."
+  },
+  "error": null,
+  "limitations": [
+    "This explicitly selects original verified Q6_K for quality mode; compact Q4 and maximum Q8 stay available.",
+    "No hardcoded logits, adjusted sampling probability or altered model weights.",
+    "A BF16 prefix match on these prompts does not certify broad model quality or future contexts.",
+    "Model checksum is verified; current source tree may contain unrelated uncommitted changes.",
+    "No Instabox live performance certification or multi-tenant serving guarantee."
+  ]
+}

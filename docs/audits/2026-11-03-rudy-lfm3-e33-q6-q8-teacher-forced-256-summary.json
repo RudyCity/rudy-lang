@@ -1,0 +1,73 @@
+{
+  "schema": "rudy.e33.q6-q8-teacher-forced-256.v1",
+  "status": "PASS_COMPARISON_COMPLETE",
+  "steps": 256,
+  "cases": [
+    {
+      "case": "id_refund",
+      "q6": {
+        "matches": 245,
+        "match_rate": 0.95703125,
+        "mismatches": 11,
+        "mismatch_steps": [
+          0,
+          27,
+          29,
+          36,
+          45,
+          50,
+          112,
+          115,
+          132,
+          182,
+          210
+        ],
+        "teacher_sequence_exact": true
+      },
+      "q8": {
+        "matches": 251,
+        "match_rate": 0.98046875,
+        "mismatches": 5,
+        "mismatch_steps": [
+          7,
+          39,
+          50,
+          115,
+          173
+        ],
+        "teacher_sequence_exact": true
+      },
+      "q8_match_gain_points": 2.34375
+    },
+    {
+      "case": "en_shipping",
+      "q6": {
+        "matches": 251,
+        "match_rate": 0.98046875,
+        "mismatches": 5,
+        "mismatch_steps": [
+          0,
+          38,
+          88,
+          168,
+          232
+        ],
+        "teacher_sequence_exact": true
+      },
+      "q8": {
+        "matches": 252,
+        "match_rate": 0.984375,
+        "mismatches": 4,
+        "mismatch_steps": [
+          0,
+          53,
+          95,
+          109
+        ],
+        "teacher_sequence_exact": true
+      },
+      "q8_match_gain_points": 0.390625
+    }
+  ],
+  "snapshot_binary_sha256": "9de4a539a29596964ac91062439a787f548467f58e78d507cd346d024e75a018"
+}

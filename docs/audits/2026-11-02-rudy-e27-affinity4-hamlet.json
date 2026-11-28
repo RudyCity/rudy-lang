@@ -1,0 +1,22 @@
+{
+    "status":  "PASS",
+    "is_cloud_4vcpu_8gib_certification":  false,
+    "cpu_affinity_logical_cpu_mask":  "0xF",
+    "cpu_affinity_logical_cpu_count":  4,
+    "configured_parallel_workers":  4,
+    "configured_process_helper_cpu_budget":  4,
+    "forward_partition":  "hamlet",
+    "elapsed_seconds":  18.677,
+    "peak_working_set_bytes_observed":  1198006272,
+    "exit_code":  0,
+    "timed_out":  false,
+    "real_gguf_fixture_exists":  true,
+    "unique_pass_marker_found":  true,
+    "stdout_log":  "<REPO>\\docs\\audits\\2026-11-02-rudy-e27-affinity4-hamlet.stdout.log",
+    "stderr_log":  "<REPO>\\docs\\audits\\2026-11-02-rudy-e27-affinity4-hamlet.stderr.log",
+    "limitations":  [
+                        "Windows processor affinity is not Linux cgroup CPU quota",
+                        "Process working set is not a container-wide 8 GiB memory limit",
+                        "Dirty-tree binary and only a real-model diagnostic partition"
+                    ]
+}

@@ -1,0 +1,94 @@
+{
+  "schema": "rudy.r8e31.prefill-batch-merge.v1",
+  "status": "SCOPED_MERGED_BENCHMARK_PASS",
+  "production_release": "NO_GO",
+  "identity": {
+    "schema": "rudy.r8e31.prefill-baseline.v1",
+    "case": "en_stock",
+    "quant_variant": "Q6_K",
+    "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+    "native_executable_sha256": "c6d137889cab7ddcfa54b7f88f94c19de21aa42e0efce4bf3e23d3f5c082f63f",
+    "workers": 4,
+    "prompt_tokens": 19,
+    "generated_tokens": 1,
+    "generated_token_ids": [
+      49
+    ],
+    "layer_profiler": false,
+    "experimental_winpool": false,
+    "experimental_stack_scratch": false,
+    "experimental_q6_direct_avx2": false
+  },
+  "batch_count": 3,
+  "measured_repetitions": 30,
+  "warmup_policy": "each input batch discarded its configured warmups",
+  "total_wall_seconds_including_batch_model_loads": 677.718,
+  "peak_process_rss_mib_max": 1419.0,
+  "prefill_ms": {
+    "median": 18515.385,
+    "p95": 21633.398,
+    "min": 18390.915,
+    "max": 22489.859,
+    "mean": 19327.852,
+    "samples": [
+      18814.489,
+      19097.219,
+      18834.029,
+      18390.915,
+      18556.569,
+      18472.344,
+      18483.645,
+      18507.319,
+      18484.113,
+      18484.45,
+      18455.461,
+      18468.876,
+      18447.389,
+      18455.886,
+      18477.728,
+      18504.162,
+      18456.153,
+      18523.45,
+      18483.704,
+      18464.968,
+      20410.894,
+      19971.053,
+      21720.853,
+      20958.005,
+      20394.733,
+      20439.152,
+      20604.926,
+      20456.7,
+      21526.508,
+      22489.859
+    ]
+  },
+  "batches": [
+    {
+      "path": "docs\\audits\\r8e31_base_w4_b1.json",
+      "measured_repetitions": 10,
+      "warmups_discarded": 1,
+      "working_tree_fingerprint_sha256": "0c333957ff648d07c77da9ce687ceea79db3149f2a62f9f12c24ca1ae4c8024f",
+      "git_head": "bda06e414a48f1112f26b3ba72455d4c0b5c455d"
+    },
+    {
+      "path": "docs\\audits\\r8e31_base_w4_b2.json",
+      "measured_repetitions": 10,
+      "warmups_discarded": 1,
+      "working_tree_fingerprint_sha256": "720cf4aed010c02875c0dc5f4eaefed8b5d931443a49087adca6463818709725",
+      "git_head": "bda06e414a48f1112f26b3ba72455d4c0b5c455d"
+    },
+    {
+      "path": "docs\\audits\\r8e31_base_w4_b3.json",
+      "measured_repetitions": 10,
+      "warmups_discarded": 1,
+      "working_tree_fingerprint_sha256": "80e6136193b3ea5c73d83a5b99102899975d3aeffafc75fe463ba7f0d65a4bb6",
+      "git_head": "bda06e414a48f1112f26b3ba72455d4c0b5c455d"
+    }
+  ],
+  "limits": [
+    "Merged batches share exact model SHA, executable SHA, inference configuration, prompt shape and generated token IDs.",
+    "Working-tree fingerprints may differ because benchmark output artifacts are created between batches; the native executable SHA is the frozen code identity.",
+    "This merged local Windows benchmark is not an Instabox/cgroup production certificate."
+  ]
+}

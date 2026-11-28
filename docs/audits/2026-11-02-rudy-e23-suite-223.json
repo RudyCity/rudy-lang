@@ -1,0 +1,20 @@
+{
+  "status": "INCOMPLETE_OR_FAILED",
+  "exit_code": 1,
+  "timed_out": true,
+  "elapsed_seconds": 480.25,
+  "requested_range": [
+    "223",
+    "223"
+  ],
+  "executed_suite_count": 1,
+  "passed_suite_count": 0,
+  "failed_suite_names": [],
+  "final_summary": null,
+  "log_path": "docs\\audits\\2026-11-02-rudy-e23-suite-223.log",
+  "limits": [
+    "A frozen executable, not a clean source tree build",
+    "A timeout is inconclusive, not a PASS",
+    "Tests on a shared development host, not production deployment"
+  ]
+}

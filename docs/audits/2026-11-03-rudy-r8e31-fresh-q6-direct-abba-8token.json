@@ -1,0 +1,70 @@
+{
+  "status": "PASS_ABBA_EXACT_NATIVE_TRACE",
+  "feature": "q6_direct_dot",
+  "quant": "Q6_K",
+  "tokens": 8,
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "rudy_binary_sha256": "64de0c96b3a9e5b9c7a2faf65dc9cfce9e5daa36321c04848ec0a9d4e203d522",
+  "sampling_baseline_median_ms": 1315.6075,
+  "sampling_direct_median_ms": 464.94399999999996,
+  "sampling_speed_ratio": 2.83,
+  "sample_size_per_variant": 2,
+  "production_certified": false,
+  "note": "Shared WSL host; no p95 guarantee and no official BF16 oracle",
+  "runs": [
+    {
+      "variant": "baseline",
+      "exit_code": 0,
+      "wall_ms": 21078.0,
+      "prefill_ms": 10533.878,
+      "sample_ms": 1290.852,
+      "decode_ms": 8058.197,
+      "log_path": "<REPO>\\docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-abba-8token-0-baseline.log",
+      "trace_path": "<REPO>\\docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-abba-8token-0-baseline-trace.json",
+      "trace_sha256": "b61be6814c5734c03dafc102c6408759df8da3344cfb4a730b3e6b7bc2c2ca71"
+    },
+    {
+      "variant": "direct",
+      "exit_code": 0,
+      "wall_ms": 7843.0,
+      "prefill_ms": 3205.931,
+      "sample_ms": 450.96,
+      "decode_ms": 2888.254,
+      "log_path": "<REPO>\\docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-abba-8token-1-direct.log",
+      "trace_path": "<REPO>\\docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-abba-8token-1-direct-trace.json",
+      "trace_sha256": "b61be6814c5734c03dafc102c6408759df8da3344cfb4a730b3e6b7bc2c2ca71"
+    },
+    {
+      "variant": "direct",
+      "exit_code": 0,
+      "wall_ms": 7891.0,
+      "prefill_ms": 3335.551,
+      "sample_ms": 478.928,
+      "decode_ms": 2884.586,
+      "log_path": "<REPO>\\docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-abba-8token-2-direct.log",
+      "trace_path": "<REPO>\\docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-abba-8token-2-direct-trace.json",
+      "trace_sha256": "b61be6814c5734c03dafc102c6408759df8da3344cfb4a730b3e6b7bc2c2ca71"
+    },
+    {
+      "variant": "baseline",
+      "exit_code": 0,
+      "wall_ms": 21625.0,
+      "prefill_ms": 10931.064,
+      "sample_ms": 1340.363,
+      "decode_ms": 8184.214,
+      "log_path": "<REPO>\\docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-abba-8token-3-baseline.log",
+      "trace_path": "<REPO>\\docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-abba-8token-3-baseline-trace.json",
+      "trace_sha256": "b61be6814c5734c03dafc102c6408759df8da3344cfb4a730b3e6b7bc2c2ca71"
+    }
+  ],
+  "generated_ids": [
+    35808,
+    9,
+    1712,
+    510,
+    358,
+    1300,
+    509,
+    3507
+  ]
+}

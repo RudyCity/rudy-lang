@@ -1,0 +1,20 @@
+{
+  "status": "PASS",
+  "exit_code": 0,
+  "timed_out": false,
+  "elapsed_seconds": 122.625,
+  "requested_range": [
+    "224",
+    "232"
+  ],
+  "executed_suite_count": 9,
+  "passed_suite_count": 9,
+  "failed_suite_names": [],
+  "final_summary": "ALL 9 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+  "log_path": "docs\\audits\\2026-11-02-rudy-e25-suites-224-232.log",
+  "limits": [
+    "A frozen executable, not a clean source tree build",
+    "A timeout is inconclusive, not a PASS",
+    "Tests on a shared development host, not production deployment"
+  ]
+}

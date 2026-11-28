@@ -1,0 +1,101 @@
+{
+  "reference": "ACTUAL pretrained LiquidAI/LFM3-1.7B BF16 safetensors via official source code",
+  "checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "checkpoint_bytes": 3457635448,
+  "transformers": "5.22.1",
+  "torch": "2.6.0+cu124",
+  "gpu": "NVIDIA GeForce RTX 3070 Ti Laptop GPU",
+  "case": "en_shipping",
+  "prompt": "My parcel is delayed. Can you explain what I should check first?",
+  "thinking": false,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    8069,
+    60525,
+    355,
+    23908,
+    22,
+    2076,
+    509,
+    6986,
+    1119,
+    358,
+    1252,
+    3498,
+    1008,
+    39,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    124902
+  ],
+  "stop_on_eos": false,
+  "generations": [
+    {
+      "step": 0,
+      "token_id": 20315,
+      "best_logit": 15.8125,
+      "logit_0": -1.9296875,
+      "logit_1": -2.9375,
+      "logit_EOS": 4.53125,
+      "top5_ids": [
+        20315,
+        2882,
+        92022,
+        3582,
+        49
+      ],
+      "top5_logits": [
+        15.8125,
+        15.75,
+        15.5,
+        15.1875,
+        15.0
+      ],
+      "candidate_logits": {
+        "873": 4.34375,
+        "24359": 4.75,
+        "124900": 4.53125
+      }
+    }
+  ],
+  "elapsed_seconds": 10.562000000034459,
+  "gpu_peak_allocated_mib": 3308.04,
+  "official_last_prompt_layer_l2": [
+    0.8412010600763732,
+    0.873127574377962,
+    0.9998696224220828,
+    1.0511947171956708,
+    1.0027757630089262,
+    1.2919563524388638,
+    1.5213859573847393,
+    1.5576961770629671,
+    1.6874985362017318,
+    2.1716675805815537,
+    2.5333032018993977,
+    2.6152581586502577,
+    2.8865666888423034,
+    3.3389020010944748,
+    4.503836126172691,
+    5.119002476875379,
+    5.623331891406595,
+    6.001845894094499,
+    6.577367064452344,
+    6.92041478327401,
+    7.505804452647407,
+    8.959218640359303,
+    10.248052500247866,
+    11.395611600105322
+  ],
+  "limitations": [
+    "BF16 vs GGUF Q4_K_M quantization may alter token ranking",
+    "Models compared only on same prefix until the first token mismatch",
+    "Single prompt is not complete production/generation certification"
+  ]
+}

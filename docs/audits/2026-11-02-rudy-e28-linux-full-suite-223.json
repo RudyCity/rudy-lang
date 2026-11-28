@@ -1,0 +1,33 @@
+{
+  "status": "PASS",
+  "is_monolithic_232_suite_run": false,
+  "is_unpartitioned_native_suite_223_run": true,
+  "is_instabox_4vcpu_8gib_certification": false,
+  "platform": "Ubuntu WSL2 Linux x86_64 GCC 13.3",
+  "exe": "/tmp/rudy-e28-linux-build/rudy_test",
+  "model_on_native_ext4": true,
+  "env": {
+    "RUDY_BITNET_EXPERIMENTAL_FULLBLOCK_F32": "1",
+    "RUDY_BITNET_EXPERIMENTAL_PARALLEL_F32": "4",
+    "RUDY_BITNET_PARALLEL_CPU_BUDGET": "4"
+  },
+  "exit_code": 0,
+  "elapsed_seconds_wall": 257,
+  "log_file": "/tmp/rudy-e28-linux-full-suite-223.log",
+  "log_sha256": "701de272f2f771f53bc2a1e53220961ad20e6d95128b488f1b5e1c4f6f8baaf5",
+  "required_markers": [
+    "BitNet 30-Layer Forward & Prompt Prefill Parity",
+    "R5 P1-G2 truncation defense",
+    "R5 P1-G3 detokenizer feed failure",
+    "R5 P1-G4 transactional callback abort",
+    "Native Inference Runtime Suite: ALL ASSERTIONS PASSED",
+    "Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY"
+  ],
+  "all_required_markers_present": true,
+  "no_skipped_fixture": true,
+  "limitations": [
+    "Windows-mounted source model copied to native ext4 for I/O fairness",
+    "Shared WSL host is not Linux container 4vCPU cgroup quota",
+    "Dirty working tree; frozen GCC-built binary; no clean CI"
+  ]
+}

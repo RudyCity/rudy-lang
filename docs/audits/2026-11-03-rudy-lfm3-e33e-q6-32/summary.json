@@ -1,0 +1,77 @@
+{
+  "status": "PASS",
+  "cases": [
+    {
+      "id": "id_shipping",
+      "ok": true,
+      "seconds": 183.046,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\00-id_shipping.json"
+    },
+    {
+      "id": "id_refund",
+      "ok": true,
+      "seconds": 24.469,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\01-id_refund.json"
+    },
+    {
+      "id": "id_stock",
+      "ok": true,
+      "seconds": 21.734,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\02-id_stock.json"
+    },
+    {
+      "id": "id_checkout",
+      "ok": true,
+      "seconds": 22.875,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\03-id_checkout.json"
+    },
+    {
+      "id": "id_cancel",
+      "ok": true,
+      "seconds": 25.14,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\04-id_cancel.json"
+    },
+    {
+      "id": "id_payment",
+      "ok": true,
+      "seconds": 24.922,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\05-id_payment.json"
+    },
+    {
+      "id": "en_shipping",
+      "ok": true,
+      "seconds": 22.844,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\06-en_shipping.json"
+    },
+    {
+      "id": "en_refund",
+      "ok": true,
+      "seconds": 21.156,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\07-en_refund.json"
+    },
+    {
+      "id": "en_stock",
+      "ok": true,
+      "seconds": 20.156,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\08-en_stock.json"
+    },
+    {
+      "id": "en_checkout",
+      "ok": true,
+      "seconds": 20.547,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\09-en_checkout.json"
+    },
+    {
+      "id": "en_cancel",
+      "ok": true,
+      "seconds": 21.172,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\10-en_cancel.json"
+    },
+    {
+      "id": "en_payment",
+      "ok": true,
+      "seconds": 22.5,
+      "trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33e-q6-32\\11-en_payment.json"
+    }
+  ]
+}

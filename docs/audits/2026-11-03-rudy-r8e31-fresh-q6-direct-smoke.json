@@ -1,0 +1,87 @@
+{
+  "schema": "rudy.r8e31.prefill-baseline.v1",
+  "status": "SCOPED_BASELINE_PASS",
+  "production_release": "NO_GO",
+  "benchmark_kind": "warm-model same-process session-reset repetitions",
+  "case": "en_stock",
+  "quant_variant": "Q6_K",
+  "model_path": "<REPO>\\build\\lfm3_r8e12_official\\LFM3-1.7B-Q6_K.gguf",
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "native_executable": "<REPO>\\build\\r8e31_cert\\Release\\rudy_test.exe",
+  "native_executable_sha256": "64de0c96b3a9e5b9c7a2faf65dc9cfce9e5daa36321c04848ec0a9d4e203d522",
+  "git": {
+    "head": "05e397a41bef2a8e383f782fd01de0b6a73672c4",
+    "dirty": true,
+    "working_tree_fingerprint_sha256": "ccf4e0f46efc4d13c026ae9cad7bed8b31c84b0008f5ad184b0570e0df186f53"
+  },
+  "host": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "system": "Windows",
+    "release": "11",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+    "processor_identifier": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+    "logical_cpu_count": 16,
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "python": "3.12.7"
+  },
+  "configuration": {
+    "workers": [
+      4
+    ],
+    "repetitions": 2,
+    "warmups": 1,
+    "layer_profiler": false,
+    "experimental_winpool": false,
+    "experimental_stack_scratch": false,
+    "experimental_q6_direct_avx2": true
+  },
+  "runs": [
+    {
+      "workers": 4,
+      "warmups_discarded": 1,
+      "measured_repetitions": 2,
+      "wall_seconds_including_model_load": 22.157,
+      "peak_process_rss_mib": 1419.02,
+      "prompt_tokens": 19,
+      "generated_tokens": 1,
+      "generated_token_ids": [
+        49
+      ],
+      "runner_log": "docs\\audits\\2026-11-03-rudy-r8e31-fresh-q6-direct-smoke.workers4.trace.runner.log",
+      "prefill_ms": {
+        "median": 6872.533,
+        "p95": 6893.229,
+        "min": 6849.538,
+        "max": 6895.529,
+        "mean": 6872.533,
+        "samples": [
+          6849.538,
+          6895.529
+        ]
+      }
+    }
+  ],
+  "limits": [
+    "Process RSS is sampled from the Rudy child when psutil is available; it is not container/cgroup peak memory.",
+    "Each worker configuration loads the model in a fresh process; measured repetitions are warm-model within that process after explicit warmups.",
+    "This baseline does not promote any experimental optimization and is not an Instabox production certificate."
+  ]
+}

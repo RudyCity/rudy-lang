@@ -1,0 +1,26 @@
+{
+  "schema": "rudy.e33.teacher-forced-top1-long.v1",
+  "status": "PASS_COMPARISON_COMPLETE",
+  "case": "id_refund",
+  "steps": 256,
+  "native_quant": "Q6_K",
+  "top1_matches": 245,
+  "top1_match_rate": 0.95703125,
+  "mismatches": 11,
+  "first_mismatch_step": 0,
+  "mismatch_steps": [
+    0,
+    27,
+    29,
+    36,
+    45,
+    50,
+    112,
+    115,
+    132,
+    182,
+    210
+  ],
+  "teacher_sequence_exact": true,
+  "top5_evaluated": false
+}

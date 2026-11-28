@@ -1,0 +1,31 @@
+{
+  "status": "PASS",
+  "model": "/tmp/rudy-e28-model-run/models/LFM3-1.7B-Q6_K.gguf",
+  "mode": "f32",
+  "env_f32_time_major": "1",
+  "prompt_tokens_count": 537,
+  "prompt_tokens_hash": "0x249faac2da5fdd64",
+  "generated_tokens_count": 8,
+  "generated_tokens_hash": "0xbe95876f5bbbb6bc",
+  "generated_token_ids": [52, 1655, 332, 57760, 45496, 309, 56235, 36448],
+  "generated_logits": [20.6491, 24.9998, 33.4963, 21.7497, 27.8961, 23.1474, 23.6074, 24.2194],
+  "timing": {
+    "ttft_ms": 554696.768,
+    "wall_total_ms": 563288.635
+  },
+  "memory": {
+    "init_vm_rss_kib": 57228,
+    "init_vm_hwm_kib": 57228,
+    "gen_vm_rss_kib": 1463140,
+    "gen_vm_hwm_kib": 1463140,
+    "gen_vm_size_kib": 1500800,
+    "kv_global_capacity": 1024,
+    "kv_required_bytes": 31213628
+  },
+  "branches": {
+    "total_steps": 5995,
+    "time_major_steps": 2283,
+    "legacy_f32_steps": 3712,
+    "paged_fp16_steps": 0
+  }
+}

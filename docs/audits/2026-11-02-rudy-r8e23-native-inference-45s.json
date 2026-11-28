@@ -1,0 +1,39 @@
+{
+  "tool": "Rudy Lang R8-E23 suite isolation runner",
+  "binary": "<REPO>\\build\\lfm3_f0_profile\\Release\\rudy_test.exe",
+  "binary_sha256": "44919a7b3fe5b3bc4b6842559a1262ca573e238745c784d15ebd79d33d45c80c",
+  "registered_suite_count": 232,
+  "selected_suite_count": 1,
+  "suite_names": [
+    "testNativeInferenceSuite"
+  ],
+  "timeout_per_suite_seconds": 45,
+  "results": [
+    {
+      "suite": "testNativeInferenceSuite",
+      "status": "TIMEOUT",
+      "exit_code": null,
+      "timed_out": true,
+      "duration_seconds": 45.64,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-native-inference-45s-logs\\001-testNativeInferenceSuite.log",
+      "log_bytes": 2836,
+      "last_lines": [
+        "  [PASS] BitNet Thread-Safe Aggregate KV Quota & Multithread Concurrency (Reservation, Rollback & Reinit)",
+        "  [PASS] BitNet Lifecycle Ownership, Poison Memory Defense & Measurable Quota Conservation (P0-R1 / P1-R3)",
+        "  [PASS] BitNet R4.2 Lifecycle Hardening & Failure Injection (P0-01, P0-02, P0-03, Quota Rollback & Borrow Gate)",
+        "  [PASS] BitNet R4.3 Durable Ownership, Model Registry Expansion, Poison Guard & Dual-Init State Machine",
+        "  [PASS] BitNet KV Cache Sequence Integrity & Transactional Invariants (P0-02)",
+        "  [PASS] BitNet BitLinear Kernel Parity (F32 Reference & Scale-Aware I8_S Quantization, CS=0.999988)",
+        "DEBUG diag_f32: norm_attn=0.8282, q=60.8069, k=64.7106, v=105.9003, attn_out=29.3689, l_out=1631.3319",
+        "  [PASS] BitNet Single Layer 0 Forward Parity (Acceptance Test R4.1, CS=0.999498, Norm=1631.33)"
+      ]
+    }
+  ],
+  "status": "INCOMPLETE_OR_FAILED",
+  "limits": [
+    "Unselected suites are not certified.",
+    "A timed-out test is NOT a pass.",
+    "Source tree may be dirty; binary hash identifies only executable bytes.",
+    "This does not certify target Instabox hardware or overall 232-suite CI."
+  ]
+}

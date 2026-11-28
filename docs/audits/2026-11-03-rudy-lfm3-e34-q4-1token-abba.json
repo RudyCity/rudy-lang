@@ -1,0 +1,62 @@
+{
+  "status": "PASS_ABBA_EXACT_NATIVE_TRACE",
+  "quant": "Q4_K_M",
+  "tokens": 1,
+  "model_sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+  "rudy_binary_sha256": "27647f76f36f76c63903490c8351109cc997e4a5e91134f08b4940ff404ba756",
+  "sampling_baseline_median_ms": 90.064,
+  "sampling_direct_median_ms": 82.8985,
+  "sampling_speed_ratio": 1.086,
+  "sample_size_per_variant": 2,
+  "production_certified": false,
+  "note": "Shared WSL host; no p95 guarantee and no official BF16 oracle",
+  "runs": [
+    {
+      "variant": "baseline",
+      "exit_code": 0,
+      "wall_ms": 6830.434,
+      "prefill_ms": 5475.23,
+      "sample_ms": 94.322,
+      "decode_ms": 690.539,
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e34-q4-1token-abba-0-baseline.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e34-q4-1token-abba-0-baseline-trace.json",
+      "trace_sha256": "878e356c937e35925948936a08e46b383191f61f49abee0c95aa9f3daeb227ec"
+    },
+    {
+      "variant": "direct",
+      "exit_code": 0,
+      "wall_ms": 6308.06,
+      "prefill_ms": 5190.459,
+      "sample_ms": 103.267,
+      "decode_ms": 466.843,
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e34-q4-1token-abba-1-direct.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e34-q4-1token-abba-1-direct-trace.json",
+      "trace_sha256": "878e356c937e35925948936a08e46b383191f61f49abee0c95aa9f3daeb227ec"
+    },
+    {
+      "variant": "direct",
+      "exit_code": 0,
+      "wall_ms": 5615.946,
+      "prefill_ms": 4740.892,
+      "sample_ms": 62.53,
+      "decode_ms": 383.55,
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e34-q4-1token-abba-2-direct.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e34-q4-1token-abba-2-direct-trace.json",
+      "trace_sha256": "878e356c937e35925948936a08e46b383191f61f49abee0c95aa9f3daeb227ec"
+    },
+    {
+      "variant": "baseline",
+      "exit_code": 0,
+      "wall_ms": 5746.917,
+      "prefill_ms": 4860.773,
+      "sample_ms": 85.806,
+      "decode_ms": 394.072,
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e34-q4-1token-abba-3-baseline.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e34-q4-1token-abba-3-baseline-trace.json",
+      "trace_sha256": "878e356c937e35925948936a08e46b383191f61f49abee0c95aa9f3daeb227ec"
+    }
+  ],
+  "generated_ids": [
+    35808
+  ]
+}

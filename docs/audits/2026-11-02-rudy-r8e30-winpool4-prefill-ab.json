@@ -1,0 +1,40 @@
+{
+  "status": "SCOPED_AB_PASS",
+  "production_release": "NO_GO",
+  "environment": "local Windows with shared OS load, NOT Instabox",
+  "native_executable_sha256": "275676ea342b7a89111ca00f9e0b9985b52da49b6355d8aa3f2cd99a852e7b14",
+  "gguf_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "workers": 4,
+  "runs": [
+    {
+      "variant": "legacy_per_projection_threads",
+      "experimental": false,
+      "native_test_pass": true,
+      "exit_code": 0,
+      "wall_seconds": 32.89,
+      "prefill_ms": 29634.605,
+      "sample_ms": 303.886,
+      "decode_ms": 1661.71,
+      "official_bf16_first_id_expected": 49,
+      "actual_native_first_id": 49
+    },
+    {
+      "variant": "experimental_win32_pool_stack",
+      "experimental": true,
+      "native_test_pass": true,
+      "exit_code": 0,
+      "wall_seconds": 33.25,
+      "prefill_ms": 29906.939,
+      "sample_ms": 319.253,
+      "decode_ms": 1625.016,
+      "official_bf16_first_id_expected": 49,
+      "actual_native_first_id": 49
+    }
+  ],
+  "limits": [
+    "Only single sample per mode; not controlled reproducible p95.",
+    "Winpool+stack enables TWO opt-in switches, cannot attribute speed delta to one.",
+    "No semantic response or serving API test; token 49 only.",
+    "Default native Rudy runtime remains unchanged."
+  ]
+}

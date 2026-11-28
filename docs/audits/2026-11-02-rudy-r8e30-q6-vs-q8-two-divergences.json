@@ -1,0 +1,42 @@
+{
+  "status": "VALIDATED_Q8_PRECISION_AUDIT_REMAINING_DIVERGENCE",
+  "production_gate": "NO_GO",
+  "environment": "local Linux/WSL, NOT Instabox",
+  "tested": 2,
+  "Q6_BF16_matches": 0,
+  "Q8_BF16_matches": 1,
+  "Rudy_native_binary_sha256": "c5c24cef216837f44f1770eb483282b78e7b6859e4d7ad5d699545b61b2581d0",
+  "original_Q8_0_model_sha256": "8f6b24182258205e9e01e21f1f24a1f208c1e8115578825d202ce39976af20b6",
+  "official_BF16_oracle_sha256": "bb6070a9dcf6fc0c25ab48c79969332f2941889f36b0809bb583b2ac2f0b9adf",
+  "original_Q8_native_queue_log_sha256": "05085aadc3b2850a300039bb82a5bc8763db80ba78b7459f18400a94f77349d4",
+  "cases": [
+    {
+      "case": "id_refund",
+      "official_BF16_first_id": 79635,
+      "native_Rudy_Q6_first_id": 962,
+      "native_Rudy_Q8_first_id": 79635,
+      "Q6_matches_BF16": false,
+      "Q8_matches_BF16": true,
+      "top2_BF16_margin": 0.375,
+      "native_prompt_tokens_exactly_match_official": true,
+      "Q8_native_seconds": 39.313
+    },
+    {
+      "case": "en_shipping",
+      "official_BF16_first_id": 20315,
+      "native_Rudy_Q6_first_id": 92022,
+      "native_Rudy_Q8_first_id": 92022,
+      "Q6_matches_BF16": false,
+      "Q8_matches_BF16": false,
+      "top2_BF16_margin": 0.0625,
+      "native_prompt_tokens_exactly_match_official": true,
+      "Q8_native_seconds": 11.14
+    }
+  ],
+  "limitations": [
+    "This is two deliberately selected borderline cases; not a randomized quality benchmark.",
+    "Higher precision is NOT guaranteed to yield BF16-identical first tokens.",
+    "Do not automatically route or bias logits based on oracle evaluation.",
+    "Q8 native process RSS ~1811 MiB; model allocation, fair scheduling and Instabox 8 GiB must be tested separately."
+  ]
+}

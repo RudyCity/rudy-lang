@@ -1,0 +1,17 @@
+{
+  "schema": "rudy.e33f.quality-eval-config.v2",
+  "status": "PREDECLARED_BEFORE_V2_HOLDOUT_RUN",
+  "dataset_sha256": "ad0f436d42d5f58cf2cabd80297c09013c3873c73a22a7c8a7a48e35a662b8d1",
+  "split": "pilot_holdout",
+  "records": 20,
+  "model_quant": "Q6_K",
+  "max_new_tokens": 96,
+  "reason": "v1 48-token cap truncated multiple otherwise on-track full answers; v1 scores remain immutable and are not replaced",
+  "thresholds_file": "docs/audits/e33f_quality/thresholds-v1.json",
+  "rules": [
+    "score all 20 holdout records, not only v1 failures",
+    "no threshold relaxation",
+    "v1 result retained as separate evidence",
+    "rule-based score remains non-human proxy"
+  ]
+}

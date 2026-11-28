@@ -1,0 +1,35 @@
+{
+  "schema": "rudy.e33f.holdout-v2-run.v1",
+  "status": "COMPLETE",
+  "records": 20,
+  "shards": 8,
+  "max_new_tokens": 96,
+  "model_quant": "Q6_K",
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "exe_sha256": "dec160f4133ab35bf31868162a0e4f13042a195cea96ea569d481f547906ef65",
+  "dataset_sha256": "ad0f436d42d5f58cf2cabd80297c09013c3873c73a22a7c8a7a48e35a662b8d1",
+  "pids": [
+    25288,
+    31904,
+    20384,
+    12456,
+    20904,
+    12656,
+    26568,
+    24360
+  ],
+  "started_unix": 1793685077.4998488,
+  "return_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "completed_records": 20,
+  "elapsed_seconds": 521.9415409564972,
+  "finished_unix": 1793685599.4413898
+}

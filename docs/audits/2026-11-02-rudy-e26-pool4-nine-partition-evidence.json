@@ -1,0 +1,129 @@
+{
+  "status": "ALL_NINE_DIAGNOSTIC_PARTITIONS_PASS",
+  "is_unpartitioned_suite_223_pass": false,
+  "is_clean_tree_ci_certification": false,
+  "provenance": "E26 nine independently executed real-GGUF diagnostic partitions",
+  "experimental_parallel_workers": 4,
+  "experimental_fullblock": true,
+  "executed_binary": "<REPO>\\build\\lfm3_f0_profile\\Release\\rudy_test.exe",
+  "model_fixture": "<REPO>\\models\\ggml-model-i2_s.gguf",
+  "fixture_size_bytes": 1187801280,
+  "git_head": "898c66245dd3ac5a6cd8a6431844f98ce58efacd",
+  "elapsed_seconds_sum": 290.063,
+  "partitions": [
+    {
+      "partition": "core",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 24.359,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-core-hamlet.core.log",
+      "sha256_log": "cf6407f7c8e9c0a6aede60421f1b0f5b07598e6729dca5292cddbc82466e337c"
+    },
+    {
+      "partition": "forward_hamlet",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 16.938,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-core-hamlet.forward_hamlet.log",
+      "sha256_log": "3d8083cb6b3f2aa1ddaddec228f705c8b1c7877081de9ff7ad6b995876795f4c"
+    },
+    {
+      "partition": "forward_indonesian",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 41.829,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-real-forward.forward_indonesian.log",
+      "sha256_log": "4f74e620015cc7c29351352d7d90b29e65788c7fffbdddeb84ebd9e97cd31192"
+    },
+    {
+      "partition": "forward_single",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 2.156,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-real-forward.forward_single.log",
+      "sha256_log": "a09cf9f91607802fd1aacfd01db860bda5d118b72e9ba51d215f80c30fea6da4"
+    },
+    {
+      "partition": "r5_abort",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 54.187,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-r5-failures.r5_abort.log",
+      "sha256_log": "5bed6fcfd914c6fba4aff8072e57499946a286505866cd32569abe83daa06081"
+    },
+    {
+      "partition": "r5_detok",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 26.579,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-r5-failures.r5_detok.log",
+      "sha256_log": "3a6fe3c2dd6b8ff6f46034d4cbca38eaa477dcf0d916ec8402a33789a64e1be5"
+    },
+    {
+      "partition": "r5_greedy",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 46.844,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-r5-greedy-text.r5_greedy.log",
+      "sha256_log": "ad96422754a12b1fa28a40d566ffdb1ff698442f2dee1bc444c1c99085d04bd9"
+    },
+    {
+      "partition": "r5_text",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 16.484,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-r5-greedy-text.r5_text.log",
+      "sha256_log": "b04b86ad5717d5b7a1d3ee850ced2d5c742e9892043e8e583fc36f3c78a5c158"
+    },
+    {
+      "partition": "r5_tiny",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 60.687,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-r5-failures.r5_tiny.log",
+      "sha256_log": "0a6296bae388c7de86956da50246020d2f246fe06aa67b3c5efbd9a02203f4f1"
+    }
+  ],
+  "source_manifests": [
+    "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-real-forward.json",
+    "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-core-hamlet.json",
+    "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-r5-greedy-text.json",
+    "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-r5-failures.json"
+  ]
+}

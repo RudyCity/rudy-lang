@@ -1,0 +1,39 @@
+{
+  "schema": "rudy.e33f.run100.v1",
+  "status": "COMPLETE",
+  "started_unix": 1793681304.5835195,
+  "records": 100,
+  "shards": 4,
+  "workers_per_shard": 1,
+  "max_new_tokens": 48,
+  "model_quant": "Q6_K",
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "exe_sha256": "dec160f4133ab35bf31868162a0e4f13042a195cea96ea569d481f547906ef65",
+  "dataset_sha256": "ad0f436d42d5f58cf2cabd80297c09013c3873c73a22a7c8a7a48e35a662b8d1",
+  "pids": [
+    44232,
+    114532,
+    33904,
+    69100
+  ],
+  "resume_shards": 8,
+  "resume_return_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "completed_records": 100,
+  "resume_elapsed_seconds": 1665.030002117157,
+  "resume_finished_unix": 1793684942.7838483,
+  "raw_result_lines": 100,
+  "duplicate_ids": [],
+  "missing_ids": [],
+  "extra_ids": [],
+  "stderr_nonempty_count": 0,
+  "finalized_unix": 1793685033.7856815
+}

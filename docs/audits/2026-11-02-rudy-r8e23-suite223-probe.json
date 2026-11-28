@@ -1,0 +1,19 @@
+{
+  "tool": "Rudy Lang R8-E23 suite isolation runner",
+  "binary": "<REPO>\\build\\lfm3_f0_profile\\Release\\rudy_test.exe",
+  "binary_sha256": "44919a7b3fe5b3bc4b6842559a1262ca573e238745c784d15ebd79d33d45c80c",
+  "registered_suite_count": 232,
+  "selected_suite_count": 1,
+  "suite_names": [
+    "testNativeInferenceSuite"
+  ],
+  "timeout_per_suite_seconds": 45,
+  "results": [],
+  "status": "NOT_RUN",
+  "limits": [
+    "Unselected suites are not certified.",
+    "A timed-out test is NOT a pass.",
+    "Source tree may be dirty; binary hash identifies only executable bytes.",
+    "This does not certify target Instabox hardware or overall 232-suite CI."
+  ]
+}

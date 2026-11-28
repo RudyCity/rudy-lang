@@ -1,0 +1,4 @@
+id-shipping-05	Tolong beri urutan tindakan yang aman dan relevan. Paket saya belum sampai. Apa yang perlu saya cek terlebih dahulu? Jawab maksimal 3 poin singkat.
+id-unicode-05	Tolong beri urutan tindakan yang aman dan relevan. Nama penerima José 😊 dan alamat mengandung “Jl. Merdeka No. 5”. Pastikan teks tidak rusak saat diringkas. Jawab maksimal 3 poin singkat.
+en-follow_up-05	Give me a safe and relevant sequence of actions. You suggested checking the tracking number. If it is valid but has not moved for two days, what next? Answer in no more than 3 short points.
+QUIT

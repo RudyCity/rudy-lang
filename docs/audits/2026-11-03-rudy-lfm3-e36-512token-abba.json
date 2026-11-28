@@ -1,0 +1,134 @@
+{
+  "status": "PASS",
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "prompt_tokens_count": 537,
+  "gen_tokens_count": 8,
+  "workers": 4,
+  "mode": "AB",
+  "exact_token_parity": true,
+  "max_logit_diff": 0.0,
+  "metrics": {
+    "baseline_median_ttft_ms": 632363.198,
+    "time_major_median_ttft_ms": 554696.768,
+    "ttft_speedup_ratio": 1.14,
+    "baseline_median_wall_sec": 642.1265622720239,
+    "time_major_median_wall_sec": 564.0211877709953,
+    "wall_speedup_ratio": 1.1385
+  },
+  "runs": [
+    {
+      "run_index": 0,
+      "mode": "baseline",
+      "is_paged": false,
+      "data": {
+        "status": "PASS",
+        "model": "/tmp/rudy-e28-model-run/models/LFM3-1.7B-Q6_K.gguf",
+        "mode": "f32",
+        "env_f32_time_major": "unset",
+        "prompt_tokens_count": 537,
+        "prompt_tokens_hash": "0x249faac2da5fdd64",
+        "generated_tokens_count": 8,
+        "generated_tokens_hash": "0xbe95876f5bbbb6bc",
+        "generated_token_ids": [
+          52,
+          1655,
+          332,
+          57760,
+          45496,
+          309,
+          56235,
+          36448
+        ],
+        "generated_logits": [
+          20.6491,
+          24.9998,
+          33.4963,
+          21.7497,
+          27.8961,
+          23.1474,
+          23.6074,
+          24.2194
+        ],
+        "timing": {
+          "ttft_ms": 632363.198,
+          "wall_total_ms": 641597.129
+        },
+        "memory": {
+          "init_vm_rss_kib": 57180,
+          "init_vm_hwm_kib": 57180,
+          "gen_vm_rss_kib": 1474568,
+          "gen_vm_hwm_kib": 1474568,
+          "gen_vm_size_kib": 1500804,
+          "kv_global_capacity": 1024,
+          "kv_required_bytes": 31213628
+        },
+        "branches": {
+          "total_steps": 5995,
+          "time_major_steps": 0,
+          "legacy_f32_steps": 5995,
+          "paged_fp16_steps": 0
+        },
+        "harness_stdout": "[E36] Starting native long-context harness...\n[E36] Model: /tmp/rudy-e28-model-run/models/LFM3-1.7B-Q6_K.gguf\n[E36] Target prompt tokens: 512, gen tokens: 8, mode: f32\n[E36] Prompt encoded: 537 tokens (target requested: 512)\n[E36] KV Global capacity: 1024 tokens, required cache: 29.77 MiB\n[E36] Process RSS after init: 57180 KiB, HWM: 57180 KiB, VmSize: 1475228 KiB\n[E36] Run 0: generated 8 tokens in 641597.13 ms (TTFT: 632363.20 ms). Branch stats: total=5995, time_major=0, legacy_f32=5995, paged_fp16=0\n[E36] Process RSS after gen: 1474568 KiB, HWM: 1474568 KiB, VmSize: 1500804 KiB\n[E36] Generated text: Liquid Neural Networks and Hybrid Architect\n[E36] Saved JSON trace to: <REPO>/docs/audits/e36_runs/run_0_baseline.json\n[E36] Harness completed cleanly with status 0.\n",
+        "measured_wall_sec": 642.1265622720239
+      },
+      "json_path": "<REPO>/docs/audits/e36_runs/run_0_baseline.json"
+    },
+    {
+      "run_index": 1,
+      "mode": "time_major",
+      "is_paged": false,
+      "data": {
+        "status": "PASS",
+        "model": "/tmp/rudy-e28-model-run/models/LFM3-1.7B-Q6_K.gguf",
+        "mode": "f32",
+        "env_f32_time_major": "1",
+        "prompt_tokens_count": 537,
+        "prompt_tokens_hash": "0x249faac2da5fdd64",
+        "generated_tokens_count": 8,
+        "generated_tokens_hash": "0xbe95876f5bbbb6bc",
+        "generated_token_ids": [
+          52,
+          1655,
+          332,
+          57760,
+          45496,
+          309,
+          56235,
+          36448
+        ],
+        "generated_logits": [
+          20.6491,
+          24.9998,
+          33.4963,
+          21.7497,
+          27.8961,
+          23.1474,
+          23.6074,
+          24.2194
+        ],
+        "timing": {
+          "ttft_ms": 554696.768,
+          "wall_total_ms": 563288.635
+        },
+        "memory": {
+          "init_vm_rss_kib": 57228,
+          "init_vm_hwm_kib": 57228,
+          "gen_vm_rss_kib": 1463140,
+          "gen_vm_hwm_kib": 1463140,
+          "gen_vm_size_kib": 1500800,
+          "kv_global_capacity": 1024,
+          "kv_required_bytes": 31213628
+        },
+        "branches": {
+          "total_steps": 5995,
+          "time_major_steps": 2283,
+          "legacy_f32_steps": 3712,
+          "paged_fp16_steps": 0
+        },
+        "harness_stdout": "[E36] Starting native long-context harness...\n[E36] Model: /tmp/rudy-e28-model-run/models/LFM3-1.7B-Q6_K.gguf\n[E36] Target prompt tokens: 512, gen tokens: 8, mode: f32\n[E36] Prompt encoded: 537 tokens (target requested: 512)\n[E36] KV Global capacity: 1024 tokens, required cache: 29.77 MiB\n[E36] Process RSS after init: 57228 KiB, HWM: 57228 KiB, VmSize: 1475224 KiB\n[E36] Run 0: generated 8 tokens in 563288.63 ms (TTFT: 554696.77 ms). Branch stats: total=5995, time_major=2283, legacy_f32=3712, paged_fp16=0\n[E36] Process RSS after gen: 1463140 KiB, HWM: 1463140 KiB, VmSize: 1500800 KiB\n[E36] Generated text: Liquid Neural Networks and Hybrid Architect\n[E36] Saved JSON trace to: <REPO>/docs/audits/e36_runs/run_1_time_major.json\n[E36] Harness completed cleanly with status 0.\n",
+        "measured_wall_sec": 564.0211877709953
+      },
+      "json_path": "<REPO>/docs/audits/e36_runs/run_1_time_major.json"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "experiment": "R8-E25 official BF16 reference / recorded Rudy native GGUF quality triage",
+  "bf16_checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "bf16_checkpoint_file_verified_this_run": true,
+  "sources": [
+    {
+      "case": "hi_until_eos",
+      "bf16": "docs\\audits\\2026-11-02-rudy-r8e25-hi-stop-eos-bf16-rerun.json",
+      "bf16_sha256": "2f6dd874e7a666aa2e585be3e5971cc05f2dc7dc85bc3cdc7e8f4eedc55b5b3d",
+      "rudy_native": "build\\lfm3_r8e8_native_trace32.json",
+      "rudy_trace_sha256": "f4e24c84b6ac03da96ca2831920b968e725604f99716795b58d1693893598fca"
+    },
+    {
+      "case": "math_indonesian",
+      "bf16": "docs\\audits\\2026-11-02-rudy-r8e25-math-id-bf16-official-rerun.json",
+      "bf16_sha256": "f5b4e9bffde3579b84e3f0c20d79b10933bd1f83aaeaf7eafeb8368eedaae88b",
+      "rudy_native": "build\\lfm3_r8e9_math_native8.json",
+      "rudy_trace_sha256": "36e6f0a4961c1368721f624aa6b7c5bda70065dcba0542f888b4a8bb0b58bcdc"
+    },
+    {
+      "case": "utf8_system",
+      "bf16": "docs\\audits\\2026-11-02-rudy-r8e25-utf8-bf16-official-rerun.json",
+      "bf16_sha256": "cb3fdbda36b0966d8b727acd5b6f314d3ff9090ea4fcc4fd66a6c34f45c6d0f1",
+      "rudy_native": "build\\lfm3_r8e9_utf8_native_first.json",
+      "rudy_trace_sha256": "ee69b12fdd61b9646ae423364646a0c068a55352bca273d94d63a70a518ba1d9"
+    }
+  ],
+  "cases": [
+    {
+      "case": "hi_until_eos",
+      "status": "EOS_PREFIX_PARITY_PASS",
+      "prompt_token_count": 12,
+      "reference_tokens_evaluated": 10,
+      "native_tokens_available": 32,
+      "matching_prefix_tokens": 10,
+      "first_mismatch_index": null,
+      "official_first_token": 35808,
+      "native_first_token": 35808,
+      "official_last_token": 124900,
+      "official_eos_index": 9,
+      "matched_until_official_eos": true,
+      "native_post_eos_tokens_not_counted": 22,
+      "is_official_bf16_equal_on_checked_prefix": true,
+      "limit": "Recorded Rudy Q4_K_M traces predate R8-E25, not generated from current source revision"
+    },
+    {
+      "case": "math_indonesian",
+      "status": "FIRST_TOKEN_DIVERGENCE",
+      "prompt_token_count": 21,
+      "reference_tokens_evaluated": 8,
+      "native_tokens_available": 8,
+      "matching_prefix_tokens": 0,
+      "first_mismatch_index": 0,
+      "official_first_token": 24359,
+      "native_first_token": 873,
+      "official_last_token": 229,
+      "official_eos_index": null,
+      "matched_until_official_eos": false,
+      "native_post_eos_tokens_not_counted": 0,
+      "is_official_bf16_equal_on_checked_prefix": false,
+      "limit": "Recorded Rudy Q4_K_M traces predate R8-E25, not generated from current source revision"
+    },
+    {
+      "case": "utf8_system",
+      "status": "SAMPLED_PREFIX_PARITY_PASS",
+      "prompt_token_count": 33,
+      "reference_tokens_evaluated": 1,
+      "native_tokens_available": 1,
+      "matching_prefix_tokens": 1,
+      "first_mismatch_index": null,
+      "official_first_token": 41,
+      "native_first_token": 41,
+      "official_last_token": 41,
+      "official_eos_index": null,
+      "matched_until_official_eos": false,
+      "native_post_eos_tokens_not_counted": 0,
+      "is_official_bf16_equal_on_checked_prefix": true,
+      "limit": "Recorded Rudy Q4_K_M traces predate R8-E25, not generated from current source revision"
+    }
+  ],
+  "quality_gate": "NO_GO",
+  "strict_bf16_prefix_pass_count": 2,
+  "sampled_case_count": 3,
+  "diverged_before_eos_count": 1,
+  "limitations": [
+    "BF16 official checkpoint was executed fresh, with previously generated first-party Rudy Q4_K_M native traces.",
+    "Model quantization Q4 versus BF16 can change argmax, but any mismatch is explicit, never silently passed.",
+    "Contextual logit comparisons are only valid up to and including the first divergent decision.",
+    "Saved 32-token Rudy trace may run past EOS; comparison stops at official EOS for normal generation.",
+    "This three-case corpus is not statistically representative and does not certify FP16-streaming or Q6/Q8.",
+    "Production GO requires regenerated current Rudy traces, Q6/Q8 oracle parity, long ID/EN prompts, and release tests."
+  ]
+}

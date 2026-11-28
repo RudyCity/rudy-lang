@@ -1,0 +1,210 @@
+{
+  "tool": "Rudy Lang R8-E23 suite isolation runner",
+  "binary": "<REPO>\\build\\r8e23_diagnostics\\Release\\rudy_test.exe",
+  "binary_sha256": "5a963a746274e75bf5ba080d0d580611b30a7ea7ad5aa81a09f0efc11c5aa3e8",
+  "registered_suite_count": 232,
+  "selected_suite_count": 9,
+  "suite_names": [
+    "testNativeLFM3Suite",
+    "testNativeLFM3TokenizerSuite",
+    "testNativeLFM3ShortConvSuite",
+    "testNativeLFM3ForwardSuite",
+    "testNativeLFM3SamplingSuite",
+    "testNativeLFM3GenerateSuite",
+    "testNativeLFM3ChatSuite",
+    "testNativeLFM3OfficialTraceSuite",
+    "testVersionSync"
+  ],
+  "timeout_per_suite_seconds": 300,
+  "timeout_overrides_seconds": {},
+  "trace_native_enabled": false,
+  "results": [
+    {
+      "suite": "testNativeLFM3Suite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 22.125,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\001-testNativeLFM3Suite.log",
+      "log_bytes": 3950,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 21.52 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3TokenizerSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 7.469,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\002-testNativeLFM3TokenizerSuite.log",
+      "log_bytes": 1977,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 6.77 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3ShortConvSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 2.375,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\003-testNativeLFM3ShortConvSuite.log",
+      "log_bytes": 1623,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 1.70 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3ForwardSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 105.344,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\004-testNativeLFM3ForwardSuite.log",
+      "log_bytes": 4559,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 104.46 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3SamplingSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 7.047,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\005-testNativeLFM3SamplingSuite.log",
+      "log_bytes": 1234,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 6.57 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3GenerateSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 24.593,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\006-testNativeLFM3GenerateSuite.log",
+      "log_bytes": 1357,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 24.20 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3ChatSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 1.016,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\007-testNativeLFM3ChatSuite.log",
+      "log_bytes": 1781,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 0.57 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3OfficialTraceSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 25.203,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\008-testNativeLFM3OfficialTraceSuite.log",
+      "log_bytes": 777,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 24.71 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testVersionSync",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 0.984,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-last9-logs\\009-testVersionSync.log",
+      "log_bytes": 793,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 0.08 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    }
+  ],
+  "status": "PASS",
+  "limits": [
+    "Unselected suites are not certified.",
+    "A timed-out test is NOT a pass.",
+    "Source tree may be dirty; binary hash identifies only executable bytes.",
+    "This does not certify target Instabox hardware or overall 232-suite CI."
+  ]
+}

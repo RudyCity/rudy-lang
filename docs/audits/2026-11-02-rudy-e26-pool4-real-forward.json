@@ -1,0 +1,45 @@
+{
+  "purpose": "E25 independently bounded BitNet suite #223 diagnostics",
+  "is_unpartitioned_suite_223_pass": false,
+  "executed_from_dirty_workspace": true,
+  "executed_binary": "<REPO>\\build\\lfm3_f0_profile\\Release\\rudy_test.exe",
+  "fixture": "<REPO>\\models\\ggml-model-i2_s.gguf",
+  "fixture_size_bytes": 1187801280,
+  "revision": {
+    "head": "898c66245dd3ac5a6cd8a6431844f98ce58efacd",
+    "dirty_files": 153
+  },
+  "selected_partitions": [
+    "forward_single",
+    "forward_indonesian"
+  ],
+  "complete_partition_manifest": false,
+  "experimental_fullblock": true,
+  "experimental_parallel_workers": 4,
+  "max_seconds_each": 180,
+  "runs": [
+    {
+      "partition": "forward_single",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 2.156,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-real-forward.forward_single.log"
+    },
+    {
+      "partition": "forward_indonesian",
+      "status": "PASS",
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 41.829,
+      "unique_success_marker": true,
+      "runner_success_footer": true,
+      "fixture_skip_found": false,
+      "log": "<REPO>\\docs\\audits\\2026-11-02-rudy-e26-pool4-real-forward.forward_indonesian.log"
+    }
+  ],
+  "status": "PARTIAL_PARTITIONS_PASS"
+}

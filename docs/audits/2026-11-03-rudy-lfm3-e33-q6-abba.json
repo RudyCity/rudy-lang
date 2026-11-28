@@ -1,0 +1,72 @@
+{
+  "status": "PASS_ABBA_REAL_GGUF_FULL_TRACE_EXACT",
+  "scope": "two runs per binary, Q6_K 12-token prefill/1-token native forward; shared WSL host",
+  "benchmark_is_production_p95": false,
+  "benchmark_is_official_bf16_parity": false,
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "baseline_executable_sha256": "d5d0f6c2261fa0826e5384efe3259804f522905cd3580d1e604dee939d40a318",
+  "candidate_executable_sha256": "4e9d0522fb9439012feada9fa3ee2d4cadd857c27a6138c621b234eb0d2bff73",
+  "runs": [
+    {
+      "iteration": 0,
+      "variant": "baseline",
+      "exit_code": 0,
+      "wall_ms": 21943.535,
+      "prefill_ms": 19792.801,
+      "sample_ms": 239.095,
+      "decode_ms": 1383.214,
+      "trace_sha256": "0e17caa6da4e417c38c4cfe0bfbcb521cdf678d540800e2e63acc5abfc3189ba",
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e33-q6-abba-0-baseline.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e33-q6-abba-0-baseline-trace.json"
+    },
+    {
+      "iteration": 1,
+      "variant": "candidate",
+      "exit_code": 0,
+      "wall_ms": 7968.999,
+      "prefill_ms": 6795.943,
+      "sample_ms": 104.643,
+      "decode_ms": 553.828,
+      "trace_sha256": "0e17caa6da4e417c38c4cfe0bfbcb521cdf678d540800e2e63acc5abfc3189ba",
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e33-q6-abba-1-candidate.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e33-q6-abba-1-candidate-trace.json"
+    },
+    {
+      "iteration": 2,
+      "variant": "candidate",
+      "exit_code": 0,
+      "wall_ms": 7221.092,
+      "prefill_ms": 6316.427,
+      "sample_ms": 68.537,
+      "decode_ms": 434.898,
+      "trace_sha256": "0e17caa6da4e417c38c4cfe0bfbcb521cdf678d540800e2e63acc5abfc3189ba",
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e33-q6-abba-2-candidate.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e33-q6-abba-2-candidate-trace.json"
+    },
+    {
+      "iteration": 3,
+      "variant": "baseline",
+      "exit_code": 0,
+      "wall_ms": 17679.233,
+      "prefill_ms": 15242.219,
+      "sample_ms": 335.024,
+      "decode_ms": 1642.041,
+      "trace_sha256": "0e17caa6da4e417c38c4cfe0bfbcb521cdf678d540800e2e63acc5abfc3189ba",
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e33-q6-abba-3-baseline.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e33-q6-abba-3-baseline-trace.json"
+    }
+  ],
+  "prefill_median_ms": {
+    "baseline": 17517.51,
+    "candidate": 6556.1849999999995
+  },
+  "prefill_median_ratio": 2.672,
+  "wall_median_ms": {
+    "baseline": 19811.384,
+    "candidate": 7595.0455
+  },
+  "wall_median_ratio": 2.608,
+  "generated_token_ids": [
+    35808
+  ]
+}

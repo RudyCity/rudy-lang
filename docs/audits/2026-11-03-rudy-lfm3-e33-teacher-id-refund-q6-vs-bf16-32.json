@@ -1,0 +1,949 @@
+{
+  "schema": "rudy.e33.teacher-forced-same-prefix.v1",
+  "status": "PASS_SAME_PREFIX_TEACHER_FORCED_COMPARISON",
+  "case": "id_refund",
+  "steps": 32,
+  "official_trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33-bf16-id-refund-32.json",
+  "official_trace_sha256": "7287c59b393d90dc2cd365f5fb83b27daea1f1fe1e735d18154d4db1a2bd5080",
+  "native_trace": "docs\\audits\\2026-11-03-rudy-lfm3-e33-teacher-id-refund-q6-32.json",
+  "native_trace_sha256": "ba8d0c4aaca78e3a0b361f1f4b4b066c63e84804bd3abeed5600232a50315b06",
+  "native_quant": "Q6_K",
+  "top1_matches": 29,
+  "top5_exact_order_steps": 11,
+  "top5_same_set_steps": 21,
+  "mean_top5_overlap": 4.65625,
+  "rows": [
+    {
+      "step": 0,
+      "teacher_id": 79635,
+      "official_bf16_best_id": 79635,
+      "native_best_id": 962,
+      "top1_match": false,
+      "official_top5_ids": [
+        79635,
+        9427,
+        962,
+        21865,
+        25
+      ],
+      "native_top5_ids": [
+        962,
+        79635,
+        9427,
+        21865,
+        25
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 0.375,
+      "native_top2_margin": 0.015778500000001472,
+      "top2_margin_shift": -0.35922149999999853,
+      "official_best_logit": 14.875,
+      "native_best_logit": 14.6050634
+    },
+    {
+      "step": 1,
+      "teacher_id": 113210,
+      "official_bf16_best_id": 113210,
+      "native_best_id": 113210,
+      "top1_match": true,
+      "official_top5_ids": [
+        113210,
+        80895,
+        3697,
+        78403,
+        295
+      ],
+      "native_top5_ids": [
+        113210,
+        78403,
+        3697,
+        80895,
+        1893
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 0.375,
+      "native_top2_margin": 0.1276931999999995,
+      "top2_margin_shift": -0.2473068000000005,
+      "official_best_logit": 12.875,
+      "native_best_logit": 12.7974787
+    },
+    {
+      "step": 2,
+      "teacher_id": 48374,
+      "official_bf16_best_id": 48374,
+      "native_best_id": 48374,
+      "top1_match": true,
+      "official_top5_ids": [
+        48374,
+        7575,
+        283,
+        31324,
+        5381
+      ],
+      "native_top5_ids": [
+        48374,
+        7575,
+        283,
+        31324,
+        5381
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 0.75,
+      "native_top2_margin": 0.4405164999999993,
+      "top2_margin_shift": -0.3094835000000007,
+      "official_best_logit": 16.5,
+      "native_best_logit": 16.3234425
+    },
+    {
+      "step": 3,
+      "teacher_id": 1230,
+      "official_bf16_best_id": 1230,
+      "native_best_id": 1230,
+      "top1_match": true,
+      "official_top5_ids": [
+        1230,
+        369,
+        1233,
+        1277,
+        682
+      ],
+      "native_top5_ids": [
+        1230,
+        369,
+        1277,
+        1233,
+        1289
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 8.8125,
+      "native_top2_margin": 8.696962399999999,
+      "top2_margin_shift": -0.11553760000000146,
+      "official_best_logit": 22.875,
+      "native_best_logit": 22.7942543
+    },
+    {
+      "step": 4,
+      "teacher_id": 285,
+      "official_bf16_best_id": 285,
+      "native_best_id": 285,
+      "top1_match": true,
+      "official_top5_ids": [
+        285,
+        699,
+        32169,
+        21604,
+        831
+      ],
+      "native_top5_ids": [
+        285,
+        699,
+        32169,
+        21604,
+        2624
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 8.875,
+      "native_top2_margin": 8.555011700000001,
+      "top2_margin_shift": -0.31998829999999856,
+      "official_best_logit": 25.125,
+      "native_best_logit": 24.7855396
+    },
+    {
+      "step": 5,
+      "teacher_id": 683,
+      "official_bf16_best_id": 683,
+      "native_best_id": 683,
+      "top1_match": true,
+      "official_top5_ids": [
+        683,
+        9953,
+        78329,
+        17133,
+        2357
+      ],
+      "native_top5_ids": [
+        683,
+        78329,
+        17133,
+        9953,
+        1967
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 8.1875,
+      "native_top2_margin": 7.349191600000001,
+      "top2_margin_shift": -0.838308399999999,
+      "official_best_logit": 23.25,
+      "native_best_logit": 22.1149635
+    },
+    {
+      "step": 6,
+      "teacher_id": 80358,
+      "official_bf16_best_id": 80358,
+      "native_best_id": 80358,
+      "top1_match": true,
+      "official_top5_ids": [
+        80358,
+        342,
+        78045,
+        78484,
+        50141
+      ],
+      "native_top5_ids": [
+        80358,
+        342,
+        78045,
+        78484,
+        50141
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 3.625,
+      "native_top2_margin": 4.317914899999998,
+      "top2_margin_shift": 0.6929148999999981,
+      "official_best_logit": 16.125,
+      "native_best_logit": 16.4379787
+    },
+    {
+      "step": 7,
+      "teacher_id": 342,
+      "official_bf16_best_id": 342,
+      "native_best_id": 342,
+      "top1_match": true,
+      "official_top5_ids": [
+        78045,
+        342,
+        78413,
+        113628,
+        77912
+      ],
+      "native_top5_ids": [
+        342,
+        78045,
+        78413,
+        113628,
+        77912
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 0.0,
+      "native_top2_margin": 0.02352620000000094,
+      "top2_margin_shift": 0.02352620000000094,
+      "official_best_logit": 13.5,
+      "native_best_logit": 13.6526098
+    },
+    {
+      "step": 8,
+      "teacher_id": 1390,
+      "official_bf16_best_id": 1390,
+      "native_best_id": 1390,
+      "top1_match": true,
+      "official_top5_ids": [
+        1390,
+        14480,
+        281,
+        2954,
+        275
+      ],
+      "native_top5_ids": [
+        1390,
+        14480,
+        281,
+        275,
+        2954
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 3.0,
+      "native_top2_margin": 2.927697199999999,
+      "top2_margin_shift": -0.072302800000001,
+      "official_best_logit": 17.25,
+      "native_best_logit": 17.4599762
+    },
+    {
+      "step": 9,
+      "teacher_id": 855,
+      "official_bf16_best_id": 855,
+      "native_best_id": 855,
+      "top1_match": true,
+      "official_top5_ids": [
+        855,
+        64709,
+        89292,
+        28006,
+        81
+      ],
+      "native_top5_ids": [
+        855,
+        64709,
+        89292,
+        28006,
+        81
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 7.75,
+      "native_top2_margin": 7.9281997,
+      "top2_margin_shift": 0.1781997000000004,
+      "official_best_logit": 23.125,
+      "native_best_logit": 23.407093
+    },
+    {
+      "step": 10,
+      "teacher_id": 17,
+      "official_bf16_best_id": 17,
+      "native_best_id": 17,
+      "top1_match": true,
+      "official_top5_ids": [
+        17,
+        23,
+        608,
+        23769,
+        77974
+      ],
+      "native_top5_ids": [
+        17,
+        23,
+        23769,
+        77974,
+        608
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 3.875,
+      "native_top2_margin": 3.698493899999999,
+      "top2_margin_shift": -0.176506100000001,
+      "official_best_logit": 19.5,
+      "native_best_logit": 19.2833366
+    },
+    {
+      "step": 11,
+      "teacher_id": 78045,
+      "official_bf16_best_id": 78045,
+      "native_best_id": 78045,
+      "top1_match": true,
+      "official_top5_ids": [
+        78045,
+        78413,
+        113628,
+        77912,
+        78070
+      ],
+      "native_top5_ids": [
+        78045,
+        78413,
+        113628,
+        77912,
+        77963
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 1.4375,
+      "native_top2_margin": 1.5096846,
+      "top2_margin_shift": 0.07218459999999993,
+      "official_best_logit": 14.4375,
+      "native_best_logit": 14.5484591
+    },
+    {
+      "step": 12,
+      "teacher_id": 79814,
+      "official_bf16_best_id": 79814,
+      "native_best_id": 79814,
+      "top1_match": true,
+      "official_top5_ids": [
+        79814,
+        3005,
+        7575,
+        2991,
+        49023
+      ],
+      "native_top5_ids": [
+        79814,
+        3005,
+        7575,
+        2991,
+        49023
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 4.6875,
+      "native_top2_margin": 4.745708400000002,
+      "top2_margin_shift": 0.0582084000000016,
+      "official_best_logit": 17.75,
+      "native_best_logit": 17.6173019
+    },
+    {
+      "step": 13,
+      "teacher_id": 77899,
+      "official_bf16_best_id": 77899,
+      "native_best_id": 77899,
+      "top1_match": true,
+      "official_top5_ids": [
+        77899,
+        18824,
+        16421,
+        79895,
+        78058
+      ],
+      "native_top5_ids": [
+        77899,
+        18824,
+        79895,
+        16421,
+        77942
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 3.8125,
+      "native_top2_margin": 4.7005023999999995,
+      "top2_margin_shift": 0.8880023999999995,
+      "official_best_logit": 17.125,
+      "native_best_logit": 17.449213
+    },
+    {
+      "step": 14,
+      "teacher_id": 79895,
+      "official_bf16_best_id": 79895,
+      "native_best_id": 79895,
+      "top1_match": true,
+      "official_top5_ids": [
+        79895,
+        18824,
+        2042,
+        265,
+        78058
+      ],
+      "native_top5_ids": [
+        79895,
+        18824,
+        2042,
+        78058,
+        16421
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 0.8125,
+      "native_top2_margin": 1.0863388999999994,
+      "top2_margin_shift": 0.27383889999999944,
+      "official_best_logit": 13.9375,
+      "native_best_logit": 14.0048532
+    },
+    {
+      "step": 15,
+      "teacher_id": 18824,
+      "official_bf16_best_id": 18824,
+      "native_best_id": 18824,
+      "top1_match": true,
+      "official_top5_ids": [
+        18824,
+        16421,
+        7575,
+        2042,
+        12734
+      ],
+      "native_top5_ids": [
+        18824,
+        7575,
+        16421,
+        12734,
+        2042
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 6.4375,
+      "native_top2_margin": 6.082011200000002,
+      "top2_margin_shift": -0.35548879999999805,
+      "official_best_logit": 18.125,
+      "native_best_logit": 18.1731243
+    },
+    {
+      "step": 16,
+      "teacher_id": 454,
+      "official_bf16_best_id": 454,
+      "native_best_id": 454,
+      "top1_match": true,
+      "official_top5_ids": [
+        454,
+        2672,
+        384,
+        330,
+        406
+      ],
+      "native_top5_ids": [
+        454,
+        2672,
+        384,
+        406,
+        330
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 11.875,
+      "native_top2_margin": 12.1044102,
+      "top2_margin_shift": 0.22941020000000023,
+      "official_best_logit": 30.375,
+      "native_best_logit": 30.6309834
+    },
+    {
+      "step": 17,
+      "teacher_id": 20,
+      "official_bf16_best_id": 20,
+      "native_best_id": 20,
+      "top1_match": true,
+      "official_top5_ids": [
+        20,
+        63990,
+        77974,
+        342,
+        77963
+      ],
+      "native_top5_ids": [
+        20,
+        63990,
+        77974,
+        77963,
+        342
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 6.4375,
+      "native_top2_margin": 6.899879499999999,
+      "top2_margin_shift": 0.46237949999999906,
+      "official_best_logit": 19.125,
+      "native_best_logit": 19.189024
+    },
+    {
+      "step": 18,
+      "teacher_id": 79015,
+      "official_bf16_best_id": 79015,
+      "native_best_id": 79015,
+      "top1_match": true,
+      "official_top5_ids": [
+        79015,
+        79436,
+        77942,
+        80269,
+        4097
+      ],
+      "native_top5_ids": [
+        79015,
+        77942,
+        79436,
+        80269,
+        4097
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 0.125,
+      "native_top2_margin": 0.48798840000000077,
+      "top2_margin_shift": 0.36298840000000077,
+      "official_best_logit": 12.875,
+      "native_best_logit": 13.0946178
+    },
+    {
+      "step": 19,
+      "teacher_id": 77980,
+      "official_bf16_best_id": 77980,
+      "native_best_id": 77980,
+      "top1_match": true,
+      "official_top5_ids": [
+        77980,
+        80269,
+        78042,
+        78138,
+        6940
+      ],
+      "native_top5_ids": [
+        77980,
+        80269,
+        78042,
+        6940,
+        78138
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 1.5625,
+      "native_top2_margin": 1.5560045000000002,
+      "top2_margin_shift": -0.006495499999999765,
+      "official_best_logit": 16.0,
+      "native_best_logit": 16.1363506
+    },
+    {
+      "step": 20,
+      "teacher_id": 80269,
+      "official_bf16_best_id": 80269,
+      "native_best_id": 80269,
+      "top1_match": true,
+      "official_top5_ids": [
+        80269,
+        7575,
+        6940,
+        78138,
+        7598
+      ],
+      "native_top5_ids": [
+        80269,
+        7575,
+        6940,
+        78138,
+        7598
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 3.25,
+      "native_top2_margin": 3.041562100000002,
+      "top2_margin_shift": -0.20843789999999807,
+      "official_best_logit": 16.75,
+      "native_best_logit": 16.8088398
+    },
+    {
+      "step": 21,
+      "teacher_id": 2310,
+      "official_bf16_best_id": 2310,
+      "native_best_id": 2310,
+      "top1_match": true,
+      "official_top5_ids": [
+        2310,
+        77899,
+        50523,
+        2676,
+        80217
+      ],
+      "native_top5_ids": [
+        2310,
+        77899,
+        50523,
+        2676,
+        80217
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 5.3125,
+      "native_top2_margin": 5.211882599999999,
+      "top2_margin_shift": -0.10061740000000086,
+      "official_best_logit": 17.875,
+      "native_best_logit": 17.7347164
+    },
+    {
+      "step": 22,
+      "teacher_id": 605,
+      "official_bf16_best_id": 605,
+      "native_best_id": 605,
+      "top1_match": true,
+      "official_top5_ids": [
+        605,
+        784,
+        2672,
+        28359,
+        389
+      ],
+      "native_top5_ids": [
+        605,
+        784,
+        2672,
+        28359,
+        554
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 7.375,
+      "native_top2_margin": 7.096955299999999,
+      "top2_margin_shift": -0.2780447000000006,
+      "official_best_logit": 21.0,
+      "native_best_logit": 20.3041344
+    },
+    {
+      "step": 23,
+      "teacher_id": 78312,
+      "official_bf16_best_id": 78312,
+      "native_best_id": 78312,
+      "top1_match": true,
+      "official_top5_ids": [
+        78312,
+        2075,
+        32235,
+        83,
+        68083
+      ],
+      "native_top5_ids": [
+        78312,
+        2075,
+        32235,
+        83,
+        68083
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 9.4375,
+      "native_top2_margin": 9.4746847,
+      "top2_margin_shift": 0.03718469999999918,
+      "official_best_logit": 24.375,
+      "native_best_logit": 24.4114799
+    },
+    {
+      "step": 24,
+      "teacher_id": 80217,
+      "official_bf16_best_id": 80217,
+      "native_best_id": 80217,
+      "top1_match": true,
+      "official_top5_ids": [
+        80217,
+        77899,
+        2676,
+        1247,
+        33000
+      ],
+      "native_top5_ids": [
+        80217,
+        77899,
+        2676,
+        1247,
+        33000
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 0.8125,
+      "native_top2_margin": 0.8898705999999983,
+      "top2_margin_shift": 0.07737059999999829,
+      "official_best_logit": 16.125,
+      "native_best_logit": 16.1121788
+    },
+    {
+      "step": 25,
+      "teacher_id": 77899,
+      "official_bf16_best_id": 77899,
+      "native_best_id": 77899,
+      "top1_match": true,
+      "official_top5_ids": [
+        77899,
+        63990,
+        7850,
+        79436,
+        77942
+      ],
+      "native_top5_ids": [
+        77899,
+        63990,
+        7850,
+        79436,
+        77942
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 6.5,
+      "native_top2_margin": 6.6999683,
+      "top2_margin_shift": 0.1999683000000001,
+      "official_best_logit": 18.25,
+      "native_best_logit": 18.1324234
+    },
+    {
+      "step": 26,
+      "teacher_id": 79436,
+      "official_bf16_best_id": 79436,
+      "native_best_id": 79436,
+      "top1_match": true,
+      "official_top5_ids": [
+        79436,
+        77958,
+        78382,
+        78907,
+        77967
+      ],
+      "native_top5_ids": [
+        79436,
+        77958,
+        78382,
+        78514,
+        78907
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 1.0625,
+      "native_top2_margin": 0.9893798999999994,
+      "top2_margin_shift": -0.07312010000000058,
+      "official_best_logit": 14.9375,
+      "native_best_logit": 14.7484474
+    },
+    {
+      "step": 27,
+      "teacher_id": 77958,
+      "official_bf16_best_id": 77958,
+      "native_best_id": 81065,
+      "top1_match": false,
+      "official_top5_ids": [
+        77958,
+        81065,
+        78461,
+        77967,
+        717
+      ],
+      "native_top5_ids": [
+        81065,
+        77958,
+        114468,
+        717,
+        78461
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 0.25,
+      "native_top2_margin": 0.2802410000000002,
+      "top2_margin_shift": 0.030241000000000184,
+      "official_best_logit": 13.5,
+      "native_best_logit": 13.5715952
+    },
+    {
+      "step": 28,
+      "teacher_id": 77942,
+      "official_bf16_best_id": 77942,
+      "native_best_id": 77942,
+      "top1_match": true,
+      "official_top5_ids": [
+        77942,
+        78461,
+        81065,
+        78198,
+        78600
+      ],
+      "native_top5_ids": [
+        77942,
+        78461,
+        81065,
+        78198,
+        78600
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 2.8125,
+      "native_top2_margin": 3.0659142,
+      "top2_margin_shift": 0.2534141999999999,
+      "official_best_logit": 15.125,
+      "native_best_logit": 15.0214386
+    },
+    {
+      "step": 29,
+      "teacher_id": 79732,
+      "official_bf16_best_id": 79732,
+      "native_best_id": 30810,
+      "top1_match": false,
+      "official_top5_ids": [
+        79732,
+        30810,
+        3511,
+        554,
+        36433
+      ],
+      "native_top5_ids": [
+        30810,
+        79732,
+        554,
+        3511,
+        36433
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": false,
+      "top5_same_set": true,
+      "official_top2_margin": 0.1875,
+      "native_top2_margin": 0.12363050000000086,
+      "top2_margin_shift": -0.06386949999999914,
+      "official_best_logit": 12.4375,
+      "native_best_logit": 12.3606806
+    },
+    {
+      "step": 30,
+      "teacher_id": 63990,
+      "official_bf16_best_id": 63990,
+      "native_best_id": 63990,
+      "top1_match": true,
+      "official_top5_ids": [
+        63990,
+        20,
+        22,
+        342,
+        923
+      ],
+      "native_top5_ids": [
+        63990,
+        20,
+        22,
+        342,
+        265
+      ],
+      "top5_overlap": 4,
+      "top5_exact_order": false,
+      "top5_same_set": false,
+      "official_top2_margin": 1.125,
+      "native_top2_margin": 1.1020173999999994,
+      "top2_margin_shift": -0.02298260000000063,
+      "official_best_logit": 14.9375,
+      "native_best_logit": 14.8505936
+    },
+    {
+      "step": 31,
+      "teacher_id": 25,
+      "official_bf16_best_id": 25,
+      "native_best_id": 25,
+      "top1_match": true,
+      "official_top5_ids": [
+        25,
+        64515,
+        962,
+        14066,
+        2440
+      ],
+      "native_top5_ids": [
+        25,
+        64515,
+        962,
+        14066,
+        2440
+      ],
+      "top5_overlap": 5,
+      "top5_exact_order": true,
+      "top5_same_set": true,
+      "official_top2_margin": 1.375,
+      "native_top2_margin": 0.762739100000001,
+      "top2_margin_shift": -0.612260899999999,
+      "official_best_logit": 19.5,
+      "native_best_logit": 19.5222301
+    }
+  ],
+  "limitations": [
+    "Top-5 comparison is not full-vocabulary KL divergence.",
+    "This validates same-prefix methodology; long 32/128/256 divergence traces remain a separate E33-D gate."
+  ]
+}

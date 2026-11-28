@@ -1,0 +1,142 @@
+{
+  "status": "SCOPED_SIX_CASE_BF16_PARITY_PASS",
+  "production_gate": "NO_GO",
+  "number_of_cases": 6,
+  "matching_independent_bf16_token_ids": 43,
+  "rudy_executable": "<REPO>\\build\\r8e29_quality\\Release\\rudy_test.exe",
+  "rudy_executable_sha256": "94d7479a8424a822a8f7a9e9131a8c277c2c5c934053e7a26335416eb5f2221e",
+  "model": "<REPO>\\build\\lfm3_r8e12_official\\LFM3-1.7B-Q6_K.gguf",
+  "official_q6_gguf_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "actual_verified_official_bf16_checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "official_upstream_tokenizer_reference_sha256": "b4c4509ef07fdaa1d86a81a24e04fa622b84f8c7dc5a9b8e4ca2da41cbbd42f2",
+  "cases": [
+    {
+      "case": "hi",
+      "tokens": 10,
+      "first_id": 35808,
+      "status": "FULL_BF16_TOKEN_PARITY_PASS"
+    },
+    {
+      "case": "math_id",
+      "tokens": 8,
+      "first_id": 24359,
+      "status": "FULL_BF16_TOKEN_PARITY_PASS"
+    },
+    {
+      "case": "utf8_system",
+      "tokens": 1,
+      "first_id": 41,
+      "status": "FULL_BF16_TOKEN_PARITY_PASS"
+    },
+    {
+      "case": "system_halo",
+      "tokens": 8,
+      "first_id": 597,
+      "status": "FULL_BF16_TOKEN_PARITY_PASS"
+    },
+    {
+      "case": "multiline",
+      "tokens": 8,
+      "first_id": 2083,
+      "status": "FULL_BF16_TOKEN_PARITY_PASS"
+    },
+    {
+      "case": "empty_system",
+      "tokens": 8,
+      "first_id": 35808,
+      "status": "FULL_BF16_TOKEN_PARITY_PASS"
+    }
+  ],
+  "source_hashes": [
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-hi-same-build.json",
+      "sha256": "50fdce4b937786d23b474195e6b256115d1d860e2024e7f3c979a7c3ef4b1bdb"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-hi-same-build.native.json",
+      "sha256": "3eeb7dc8bd2a8924abe67975263eed3d1ba2666fdb8c88bf55b28a1ab2ace757"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-hi-same-build.rudy.log",
+      "sha256": "3f46c3514380395ca05b0c74dbfe1dae705245e83373065b95149e9b27a29c8e"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e25-hi-stop-eos-bf16-rerun.json",
+      "sha256": "2f6dd874e7a666aa2e585be3e5971cc05f2dc7dc85bc3cdc7e8f4eedc55b5b3d"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-math_id-same-build.json",
+      "sha256": "2d9491e295d30499f021da38a547f57d9b60acca6d28c8af3e11c3076e8228d8"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-math_id-same-build.native.json",
+      "sha256": "66ae2839d23b5fcdbf2d4e0e008e1245dfd506c359564ec81a0b7de871ba1afe"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-math_id-same-build.rudy.log",
+      "sha256": "7155b8df0a2accd0b4ed66d8b86395da2254af720ab47e79150502ceaa3666a1"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e25-math-id-bf16-official-rerun.json",
+      "sha256": "f5b4e9bffde3579b84e3f0c20d79b10933bd1f83aaeaf7eafeb8368eedaae88b"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-utf8_system-same-build.json",
+      "sha256": "35d430eefb1340ab592fdc4129bafb5a1dc2d00174418e835472aebb2c9d1100"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-utf8_system-same-build.native.json",
+      "sha256": "203e7991f8bd2da4bba65e1d2a59301aec77237e96e7c19f2bd088c35778da84"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-q6-utf8_system-same-build.rudy.log",
+      "sha256": "8e661e597812b498bf0129c7e0ebda30abefd5903928aeb797ad082fa3e017c6"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e25-utf8-bf16-official-rerun.json",
+      "sha256": "cb3fdbda36b0966d8b727acd5b6f314d3ff9090ea4fcc4fd66a6c34f45c6d0f1"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-official-bf16-system_halo8.json",
+      "sha256": "9fe36a035a5bdbc5973729100b15ab534146af55dabc5938e509798705232003"
+    },
+    {
+      "path": "build\\r8e29_quality\\quality-traces\\system_halo-rudy-q6-8.json",
+      "sha256": "903ddd8dd5dc00df82c45b26e64a79ca52b7a7a058f5ef4d3a9b33ad0810ca1b"
+    },
+    {
+      "path": "build\\r8e29_quality\\quality-traces\\system_halo-native.log",
+      "sha256": "0ccdc8ecd5613cf053e5c3a615caf111c2610bdef38514cd17b2e79b7fdfa971"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-official-bf16-multiline8.json",
+      "sha256": "a36820ec575cc44b01bc4988f9b8f3a4bb3d9f4f505e0619c877b992da23336c"
+    },
+    {
+      "path": "build\\r8e29_quality\\quality-traces\\multiline-rudy-q6-8.json",
+      "sha256": "d332a90dece25ab0b55e20123696b28de48023ecd3a6067ff48010f5d8f75134"
+    },
+    {
+      "path": "build\\r8e29_quality\\quality-traces\\multiline-native.log",
+      "sha256": "6925d1e62ffce302e90e3233a7679232af30c7c52d97cc27a0fe34af36127308"
+    },
+    {
+      "path": "docs\\audits\\2026-11-02-rudy-r8e29-official-bf16-empty_system8.json",
+      "sha256": "20dcf8d7074dde4ebefcb79a9238e102abdefc941c083515a611236659586a74"
+    },
+    {
+      "path": "build\\r8e29_quality\\quality-traces\\empty_system-rudy-q6-8.json",
+      "sha256": "6f12984afb5a2d9890210200ce3801ff04ed2d6019ee9b6860a8bd05ac98abac"
+    },
+    {
+      "path": "build\\r8e29_quality\\quality-traces\\empty_system-native.log",
+      "sha256": "4b93532816a1e7a7551a39f06aff1308a3bf086d53dc2dbc9dd3fed485992f11"
+    }
+  ],
+  "limitations": [
+    "Six short synthetic prompts only, not 30+ natural multilingual cases.",
+    "No 256k full context, independent long-context forced-token logits or general model IQ certification.",
+    "Same executable binary; newly modified native test fixture means 232-suite gate must be retested for this binary.",
+    "No production Instabox 4 vCPU/8GiB CPU/RAM/HTTP latency certification."
+  ]
+}

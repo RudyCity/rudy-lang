@@ -1,0 +1,36 @@
+{
+  "status": "SCOPED_BF16_PARITY_PASS",
+  "model_preset": "maximum",
+  "model_variant": "Q8_0",
+  "model_path": "<REPO>\\build\\lfm3_r8e12_official\\LFM3-1.7B-Q8_0.gguf",
+  "official_model_sha256_reverified": "8f6b24182258205e9e01e21f1f24a1f208c1e8115578825d202ce39976af20b6",
+  "first_party_rudy_executable": "<REPO>\\build\\r8e27_quality\\Release\\rudy_test.exe",
+  "first_party_executable_sha256": "003b9b88ae1b68ff0228e75da96c6e460857bf7a1f02970b1af7edfee1a09a2b",
+  "official_bf16_reference": "<REPO>\\docs\\audits\\2026-11-02-rudy-r8e25-math-id-bf16-official-rerun.json",
+  "official_bf16_reference_sha256": "f5b4e9bffde3579b84e3f0c20d79b10933bd1f83aaeaf7eafeb8368eedaae88b",
+  "case": "math_id",
+  "tokens_requested": 8,
+  "rudy_exit_code": 0,
+  "rudy_suite_passed": true,
+  "elapsed_seconds": 13.625,
+  "comparison": {
+    "prompt_ids_identical": true,
+    "native_first_token": 24359,
+    "bf16_first_token": 24359,
+    "native_token_count": 8,
+    "reference_token_count": 8,
+    "matching_prefix_tokens": 8,
+    "scoped_reference_prefix_pass": true,
+    "full_reference_pass": true,
+    "first_divergence_index": null,
+    "note": "BF16 is OFFLINE reference only; after divergent autoregressive token contexts, logits cannot be compared."
+  },
+  "error": null,
+  "limitations": [
+    "This explicitly selects original verified Q6_K for quality mode; compact Q4 and maximum Q8 stay available.",
+    "No hardcoded logits, adjusted sampling probability or altered model weights.",
+    "A BF16 prefix match on these prompts does not certify broad model quality or future contexts.",
+    "Model checksum is verified; current source tree may contain unrelated uncommitted changes.",
+    "No Instabox live performance certification or multi-tenant serving guarantee."
+  ]
+}

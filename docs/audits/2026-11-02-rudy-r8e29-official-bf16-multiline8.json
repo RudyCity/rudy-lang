@@ -1,0 +1,265 @@
+{
+  "reference": "ACTUAL pretrained LiquidAI/LFM3-1.7B BF16 safetensors via official source code",
+  "checkpoint_sha256": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "checkpoint_bytes": 3457635448,
+  "transformers": "5.22.1",
+  "torch": "2.6.0+cu124",
+  "gpu": "NVIDIA GeForce RTX 3070 Ti Laptop GPU",
+  "case": "multiline",
+  "prompt": "Line one.\nLine two.",
+  "thinking": true,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    23630,
+    207,
+    31328,
+    12540,
+    55911,
+    22,
+    124900,
+    207,
+    124899,
+    5922,
+    207,
+    10799,
+    734,
+    318,
+    10799,
+    1046,
+    22,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ],
+  "stop_on_eos": false,
+  "generations": [
+    {
+      "step": 0,
+      "token_id": 2083,
+      "best_logit": 24.25,
+      "logit_0": 0.41015625,
+      "logit_1": -0.34375,
+      "logit_EOS": 1.84375,
+      "top5_ids": [
+        2083,
+        597,
+        8914,
+        9077,
+        51961
+      ],
+      "top5_logits": [
+        24.25,
+        24.125,
+        19.875,
+        16.625,
+        13.125
+      ],
+      "candidate_logits": {
+        "873": 5.1875,
+        "24359": 5.8125,
+        "124900": 1.84375
+      }
+    },
+    {
+      "step": 1,
+      "token_id": 1094,
+      "best_logit": 29.5,
+      "logit_0": -1.9765625,
+      "logit_1": -3.578125,
+      "logit_EOS": 3.5,
+      "top5_ids": [
+        1094,
+        1976,
+        1629,
+        551,
+        21346
+      ],
+      "top5_logits": [
+        29.5,
+        16.375,
+        15.5,
+        15.4375,
+        14.4375
+      ],
+      "candidate_logits": {
+        "873": -0.62109375,
+        "24359": -7.625,
+        "124900": 3.5
+      }
+    },
+    {
+      "step": 2,
+      "token_id": 310,
+      "best_logit": 24.625,
+      "logit_0": -0.59375,
+      "logit_1": -1.5546875,
+      "logit_EOS": 1.9140625,
+      "top5_ids": [
+        310,
+        496,
+        708,
+        2488,
+        267
+      ],
+      "top5_logits": [
+        24.625,
+        16.125,
+        14.5,
+        13.5625,
+        13.3125
+      ],
+      "candidate_logits": {
+        "873": -2.171875,
+        "24359": -2.546875,
+        "124900": 1.9140625
+      }
+    },
+    {
+      "step": 3,
+      "token_id": 22415,
+      "best_logit": 26.75,
+      "logit_0": -1.9375,
+      "logit_1": -2.171875,
+      "logit_EOS": 6.4375,
+      "top5_ids": [
+        22415,
+        2345,
+        5551,
+        6119,
+        6840
+      ],
+      "top5_logits": [
+        26.75,
+        25.5,
+        25.375,
+        24.25,
+        22.125
+      ],
+      "candidate_logits": {
+        "873": 2.390625,
+        "24359": -8.75,
+        "124900": 6.4375
+      }
+    },
+    {
+      "step": 4,
+      "token_id": 278,
+      "best_logit": 29.25,
+      "logit_0": -1.8515625,
+      "logit_1": -3.671875,
+      "logit_EOS": 8.125,
+      "top5_ids": [
+        278,
+        496,
+        532,
+        1119,
+        4695
+      ],
+      "top5_logits": [
+        29.25,
+        21.5,
+        21.25,
+        21.125,
+        20.625
+      ],
+      "candidate_logits": {
+        "873": 3.765625,
+        "24359": -3.59375,
+        "124900": 8.125
+      }
+    },
+    {
+      "step": 5,
+      "token_id": 4695,
+      "best_logit": 31.375,
+      "logit_0": -1.6640625,
+      "logit_1": -2.5,
+      "logit_EOS": 5.8125,
+      "top5_ids": [
+        4695,
+        5635,
+        13174,
+        5781,
+        3451
+      ],
+      "top5_logits": [
+        31.375,
+        22.25,
+        21.25,
+        20.625,
+        19.125
+      ],
+      "candidate_logits": {
+        "873": 2.609375,
+        "24359": -3.265625,
+        "124900": 5.8125
+      }
+    },
+    {
+      "step": 6,
+      "token_id": 589,
+      "best_logit": 27.75,
+      "logit_0": -2.296875,
+      "logit_1": -4.21875,
+      "logit_EOS": 2.84375,
+      "top5_ids": [
+        589,
+        5635,
+        13174,
+        5781,
+        671
+      ],
+      "top5_logits": [
+        27.75,
+        22.375,
+        19.375,
+        17.75,
+        16.625
+      ],
+      "candidate_logits": {
+        "873": 2.078125,
+        "24359": -3.625,
+        "124900": 2.84375
+      }
+    },
+    {
+      "step": 7,
+      "token_id": 5781,
+      "best_logit": 25.125,
+      "logit_0": -1.46875,
+      "logit_1": -4.21875,
+      "logit_EOS": 4.125,
+      "top5_ids": [
+        5781,
+        5635,
+        13174,
+        5439,
+        12593
+      ],
+      "top5_logits": [
+        25.125,
+        25.0,
+        24.125,
+        19.75,
+        18.25
+      ],
+      "candidate_logits": {
+        "873": 0.283203125,
+        "24359": -3.875,
+        "124900": 4.125
+      }
+    }
+  ],
+  "elapsed_seconds": 9.625,
+  "gpu_peak_allocated_mib": 3308.19,
+  "official_last_prompt_layer_l2": null,
+  "limitations": [
+    "BF16 vs GGUF Q4_K_M quantization may alter token ranking",
+    "Models compared only on same prefix until the first token mismatch",
+    "Single prompt is not complete production/generation certification"
+  ]
+}

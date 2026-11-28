@@ -1,0 +1,11 @@
+{
+  "engine":"Rudy native GGUF Q4_K_M",
+  "quant_variant":"Q4_K_M",
+  "case":"math_id",
+  "thinking":false,
+  "stop_on_eos":false,
+  "prompt_token_ids":[124894,124899,5922,207,21865,15308,78729,229,873,78115,4677,229,31,39,124900,207,124899,63514,207,124901,124902],
+  "generated_token_ids":[873],
+  "greedy_best_logits":[16.6290359],
+  "num_generated":1
+}

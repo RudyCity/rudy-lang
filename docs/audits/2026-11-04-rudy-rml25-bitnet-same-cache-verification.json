@@ -1,0 +1,81 @@
+{
+  "schema": "rudy.rml25.same-cache-reset-verification.v1",
+  "date": "2026-11-04",
+  "source_revision_parent": "51858369add30878950a65791c675681779c0bf8",
+  "source_patch_file": "tests/test_suite_native_inference.c",
+  "source_patch_sha256": "cb826b0dccbfdee50e5e76808d4a5dd3099bb2b8ad709be17a8997698b956525",
+  "test_scope": "BitNet same-cache synchronization and scheduler-independent post-handoff recovery",
+  "linux_full223": {
+    "process_exit_code": 0,
+    "full_suite": true,
+    "binary_sha256": "0ddab7d87025c6bb80c183b13c821189874a84ecd85602d27d56247384e9bd3a",
+    "model_sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+    "native_pass_markers": 41,
+    "native_skip_markers": 0,
+    "full_r0_r5_assertion": true,
+    "runner_footer_pass": true,
+    "wall_seconds": 163,
+    "receipt": "build/rml25-bitnet-tests/linux-final-full223.receipt.json",
+    "stdout_sha256": "a20bfce5bbaf532da853cffa10b6986e710d88c440cb36cf7a25b45f985e11f1"
+  },
+  "linux_core_stress_intermediate_patch": {
+    "passed": 30,
+    "total": 30,
+    "log": "build/rml25-bitnet-tests/linux-core-stress30.json",
+    "note": "intermediate test change; conflict assertion subsequently reintroduced"
+  },
+  "linux_core_final_postassert": [
+    {
+      "log": "build/rml25-bitnet-tests/linux-core-postassert-1.log",
+      "sha256": "04d1730464ff08aa493708992ced6b307ff15567e370f387013e544f97ed43c8",
+      "result": "PASS"
+    },
+    {
+      "log": "build/rml25-bitnet-tests/linux-core-postassert-2.log",
+      "sha256": "ae38959d37498b00d4664baabc4f91d950785e9f15f1f192a8ad70c9d06e7c59",
+      "result": "PASS"
+    },
+    {
+      "log": "build/rml25-bitnet-tests/linux-core-postassert-3.log",
+      "sha256": "334315927e736803129a79cbea0b24c6c9b44321ee839c382bcf3df3fa0cceca",
+      "result": "PASS"
+    },
+    {
+      "log": "build/rml25-bitnet-tests/linux-core-postassert-4.log",
+      "sha256": "601403c144a7d57693a0bc28e41b5f34729d2f6d6f1966d9b19e7caa0ad56f3e",
+      "result": "PASS"
+    }
+  ],
+  "windows_core_final_postassert": {
+    "result": "PASS",
+    "log": "build/rml25-bitnet-tests/windows-core-postassert-final.log",
+    "sha256": "825794fa2c0fcd9f298c9479521ca61a5c8532115018f0f87fd005211dba6e87",
+    "binary_sha256": "3adb5fea2ec04719853809af7a623e42f94faac223789f13a0c4a334a3217b15"
+  },
+  "clean_git_export": {
+    "source_git_head": "51858369add30878950a65791c675681779c0bf8",
+    "quickjs_submodule_commit": "47bf4c164faf43bf8c6c5168181e000f1e2a2e82",
+    "llama_cpp_submodule_commit": "b96806d96061049a5b574269b049bf6241d63d46",
+    "linux_build_status": "PASS",
+    "registered_suites": 232,
+    "lfm3_real_q4_24layer_8token_trace": "PASS",
+    "lfm3_genuine_q4_gguf_sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+    "trace_sha256": "bf675e884f07bb58d9afa78722ce5f01c15be088a1f2e6d4d1026893656f52c2",
+    "trace_log_sha256": "7faf886282f73b8573719329ba0bc19ec7df9e72a15169d40f86433c0c73122d",
+    "note": "git archive of parent before RML25 test patch, not an entirely clean CI checkout; source exported from Git tree and vendor submodules exported from their pinned commits"
+  },
+  "negative_evidence_retained": {
+    "original_linux_core_assertion_failure": true,
+    "old_assertion": "main_resets_succeeded > 0",
+    "runtime_scheduler_fairness_certified": false,
+    "main_race_wins_zero_in_stress_runs": 30
+  },
+  "release": {
+    "regression": "PASS_SCOPED",
+    "clean_git_source_build": "PASS_WITH_PINNED_SUBMODULES",
+    "instabox_4vcpu_8gib": "NOT_CERTIFIED",
+    "LFM3_Q6_K_top1": "9/12 FAIL",
+    "LFM3_Q8_0_top1": "9/12 FAIL",
+    "production": "NO_GO"
+  }
+}

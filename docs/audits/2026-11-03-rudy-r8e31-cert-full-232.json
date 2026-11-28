@@ -1,0 +1,1885 @@
+{
+  "status": "PASS",
+  "binary": "<REPO>\\build\\r8e31_cert\\Release\\rudy_test.exe",
+  "binary_sha256": "64de0c96b3a9e5b9c7a2faf65dc9cfce9e5daa36321c04848ec0a9d4e203d522",
+  "registered_count": 232,
+  "verified_pass_count": 232,
+  "missing_count": 0,
+  "missing_suites": [],
+  "sources": [
+    {
+      "path": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222.json",
+      "sha256": "d2d68aa4b3cf45fc4aeb878aa5864b0c07d17c962d1911866d5a4a73fd203c21",
+      "suite_count": 222
+    },
+    {
+      "path": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suite223.json",
+      "sha256": "fb9a4f4e5617f9bd8b4b7802b19142d20fc9009a95b2af2f1616d79795dcffe4",
+      "suite_count": 1
+    },
+    {
+      "path": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232.json",
+      "sha256": "c509686d3fda9ca8a11c3179e3871cc7143dd43ae5fd19c476be27987698ff66",
+      "suite_count": 9
+    }
+  ],
+  "verified_suites": [
+    {
+      "index": 1,
+      "name": "testEvalExecSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\001-testEvalExecSuite.log",
+      "log_bytes": 755,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 2,
+      "name": "testBytesByteArraySuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\002-testBytesByteArraySuite.log",
+      "log_bytes": 745,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 3,
+      "name": "testComplexSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\003-testComplexSuite.log",
+      "log_bytes": 725,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 4,
+      "name": "testBasic",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\004-testBasic.log",
+      "log_bytes": 724,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 5,
+      "name": "testIsNotAndNotIn",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\005-testIsNotAndNotIn.log",
+      "log_bytes": 765,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 6,
+      "name": "testPythonPortingBugFixes",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\006-testPythonPortingBugFixes.log",
+      "log_bytes": 826,
+      "duration_seconds": 0.109
+    },
+    {
+      "index": 7,
+      "name": "testChainedComparisons",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\007-testChainedComparisons.log",
+      "log_bytes": 818,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 8,
+      "name": "testFunctionsAndRecursion",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\008-testFunctionsAndRecursion.log",
+      "log_bytes": 735,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 9,
+      "name": "testListsAndDicts",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\009-testListsAndDicts.log",
+      "log_bytes": 884,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 10,
+      "name": "testForLoop",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\010-testForLoop.log",
+      "log_bytes": 693,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 11,
+      "name": "testOOP",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\011-testOOP.log",
+      "log_bytes": 691,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 12,
+      "name": "testFStringsAndComprehensions",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\012-testFStringsAndComprehensions.log",
+      "log_bytes": 801,
+      "duration_seconds": 0.078
+    },
+    {
+      "index": 13,
+      "name": "testExceptions",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\013-testExceptions.log",
+      "log_bytes": 732,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 14,
+      "name": "testStandardModules",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\014-testStandardModules.log",
+      "log_bytes": 741,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 15,
+      "name": "testTensorEngine",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\015-testTensorEngine.log",
+      "log_bytes": 728,
+      "duration_seconds": 0.156
+    },
+    {
+      "index": 16,
+      "name": "testGenerators",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\016-testGenerators.log",
+      "log_bytes": 740,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 17,
+      "name": "testPatternMatching",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\017-testPatternMatching.log",
+      "log_bytes": 759,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 18,
+      "name": "testFromImport",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\018-testFromImport.log",
+      "log_bytes": 785,
+      "duration_seconds": 0.094
+    },
+    {
+      "index": 19,
+      "name": "testBytecodeSerialization",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\019-testBytecodeSerialization.log",
+      "log_bytes": 768,
+      "duration_seconds": 0.125
+    },
+    {
+      "index": 20,
+      "name": "testContextManagersWith",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\020-testContextManagersWith.log",
+      "log_bytes": 754,
+      "duration_seconds": 0.109
+    },
+    {
+      "index": 21,
+      "name": "testLambdasAndDecorators",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\021-testLambdasAndDecorators.log",
+      "log_bytes": 759,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 22,
+      "name": "testRandomAndHashlib",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\022-testRandomAndHashlib.log",
+      "log_bytes": 853,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 23,
+      "name": "testMultiAssignment",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\023-testMultiAssignment.log",
+      "log_bytes": 714,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 24,
+      "name": "testSqliteDatabase",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\024-testSqliteDatabase.log",
+      "log_bytes": 757,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 25,
+      "name": "testRegexEngine",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\025-testRegexEngine.log",
+      "log_bytes": 852,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 26,
+      "name": "testBase64AndCsv",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\026-testBase64AndCsv.log",
+      "log_bytes": 802,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 27,
+      "name": "testMultithreading",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\027-testMultithreading.log",
+      "log_bytes": 744,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 28,
+      "name": "testJitAndSuperInstructions",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\028-testJitAndSuperInstructions.log",
+      "log_bytes": 848,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 29,
+      "name": "testJitPageLeak",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\029-testJitPageLeak.log",
+      "log_bytes": 753,
+      "duration_seconds": 0.125
+    },
+    {
+      "index": 30,
+      "name": "testJitAcrossVmLifetimes",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\030-testJitAcrossVmLifetimes.log",
+      "log_bytes": 873,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 31,
+      "name": "testGpuAcceleration",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\031-testGpuAcceleration.log",
+      "log_bytes": 1012,
+      "duration_seconds": 0.516
+    },
+    {
+      "index": 32,
+      "name": "testGenerationalGc",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\032-testGenerationalGc.log",
+      "log_bytes": 773,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 33,
+      "name": "testGcWriteBarrier",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\033-testGcWriteBarrier.log",
+      "log_bytes": 717,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 34,
+      "name": "testPropertyWriteBarrier",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\034-testPropertyWriteBarrier.log",
+      "log_bytes": 733,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 35,
+      "name": "testDictWriteBarrier",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\035-testDictWriteBarrier.log",
+      "log_bytes": 712,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 36,
+      "name": "testListIndexWriteBarrier",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\036-testListIndexWriteBarrier.log",
+      "log_bytes": 728,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 37,
+      "name": "testClosedUpvalueWriteBarrier",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\037-testClosedUpvalueWriteBarrier.log",
+      "log_bytes": 740,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 38,
+      "name": "testRememberedSetReset",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\038-testRememberedSetReset.log",
+      "log_bytes": 721,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 39,
+      "name": "testFreadShortRead",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\039-testFreadShortRead.log",
+      "log_bytes": 791,
+      "duration_seconds": 0.406
+    },
+    {
+      "index": 40,
+      "name": "testGcGenerationalOldKeepsYoung",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\040-testGcGenerationalOldKeepsYoung.log",
+      "log_bytes": 758,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 41,
+      "name": "testAsyncIoAndActorModel",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\041-testAsyncIoAndActorModel.log",
+      "log_bytes": 783,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 42,
+      "name": "testV724Hardening",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\042-testV724Hardening.log",
+      "log_bytes": 763,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 43,
+      "name": "testStandaloneBundler",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\043-testStandaloneBundler.log",
+      "log_bytes": 797,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 44,
+      "name": "testFormat",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\044-testFormat.log",
+      "log_bytes": 682,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 45,
+      "name": "testActorPoolAndChannel",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\045-testActorPoolAndChannel.log",
+      "log_bytes": 779,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 46,
+      "name": "testCompactRecords",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\046-testCompactRecords.log",
+      "log_bytes": 836,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 47,
+      "name": "testTypeAnnotations",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\047-testTypeAnnotations.log",
+      "log_bytes": 774,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 48,
+      "name": "testSafeNavigationAndCoalescing",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\048-testSafeNavigationAndCoalescing.log",
+      "log_bytes": 787,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 49,
+      "name": "testPipelineOperator",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\049-testPipelineOperator.log",
+      "log_bytes": 742,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 50,
+      "name": "testNativeEnums",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\050-testNativeEnums.log",
+      "log_bytes": 736,
+      "duration_seconds": 0.031
+    },
+    {
+      "index": 51,
+      "name": "testSupervisorAndRingBuffer",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\051-testSupervisorAndRingBuffer.log",
+      "log_bytes": 766,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 52,
+      "name": "testDataFrameModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\052-testDataFrameModule.log",
+      "log_bytes": 796,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 53,
+      "name": "testJsEngineAndJsx",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\053-testJsEngineAndJsx.log",
+      "log_bytes": 764,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 54,
+      "name": "testFlutterBridge",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\054-testFlutterBridge.log",
+      "log_bytes": 931,
+      "duration_seconds": 0.141
+    },
+    {
+      "index": 55,
+      "name": "testReactNativeBridge",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\055-testReactNativeBridge.log",
+      "log_bytes": 902,
+      "duration_seconds": 0.218
+    },
+    {
+      "index": 56,
+      "name": "testHttpServerSubsystem",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\056-testHttpServerSubsystem.log",
+      "log_bytes": 1011,
+      "duration_seconds": 0.109
+    },
+    {
+      "index": 57,
+      "name": "testProtobufAndGrpcSubsystem",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\057-testProtobufAndGrpcSubsystem.log",
+      "log_bytes": 781,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 58,
+      "name": "testVectorDbSubsystem",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\058-testVectorDbSubsystem.log",
+      "log_bytes": 761,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 59,
+      "name": "testOnnxEngineSubsystem",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\059-testOnnxEngineSubsystem.log",
+      "log_bytes": 771,
+      "duration_seconds": 0.203
+    },
+    {
+      "index": 60,
+      "name": "testHermesAndHotReloadSubsystem",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\060-testHermesAndHotReloadSubsystem.log",
+      "log_bytes": 784,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 61,
+      "name": "testPolyglotExecution",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\061-testPolyglotExecution.log",
+      "log_bytes": 740,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 62,
+      "name": "testJsSsrAndRenderToString",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\062-testJsSsrAndRenderToString.log",
+      "log_bytes": 801,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 63,
+      "name": "testWebSocketServer",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\063-testWebSocketServer.log",
+      "log_bytes": 763,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 64,
+      "name": "testNativeGuiWindow",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\064-testNativeGuiWindow.log",
+      "log_bytes": 740,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 65,
+      "name": "testPkgScaffolding",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\065-testPkgScaffolding.log",
+      "log_bytes": 746,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 66,
+      "name": "testFullstackIntegration",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\066-testFullstackIntegration.log",
+      "log_bytes": 805,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 67,
+      "name": "testNativeAsyncDefAndAwait",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\067-testNativeAsyncDefAndAwait.log",
+      "log_bytes": 743,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 68,
+      "name": "testAsyncCoroutineChaining",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\068-testAsyncCoroutineChaining.log",
+      "log_bytes": 754,
+      "duration_seconds": 0.094
+    },
+    {
+      "index": 69,
+      "name": "testMonomorphicInlineCaching",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\069-testMonomorphicInlineCaching.log",
+      "log_bytes": 763,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 70,
+      "name": "testNurseryArenaBumpAllocator",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\070-testNurseryArenaBumpAllocator.log",
+      "log_bytes": 778,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 71,
+      "name": "testDeepPerformanceIntegration",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\071-testDeepPerformanceIntegration.log",
+      "log_bytes": 784,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 72,
+      "name": "testSimdVectorEngine",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\072-testSimdVectorEngine.log",
+      "log_bytes": 761,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 73,
+      "name": "testCryptoModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\073-testCryptoModule.log",
+      "log_bytes": 738,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 74,
+      "name": "testJwtEncodeDecode",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\074-testJwtEncodeDecode.log",
+      "log_bytes": 756,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 75,
+      "name": "testInteractiveGuiMethods",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\075-testInteractiveGuiMethods.log",
+      "log_bytes": 753,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 76,
+      "name": "testPolymorphicInlineCache",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\076-testPolymorphicInlineCache.log",
+      "log_bytes": 767,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 77,
+      "name": "testServerMicroframework",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\077-testServerMicroframework.log",
+      "log_bytes": 750,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 78,
+      "name": "testKvStore",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\078-testKvStore.log",
+      "log_bytes": 741,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 79,
+      "name": "testExtendedCryptoSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\079-testExtendedCryptoSuite.log",
+      "log_bytes": 767,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 80,
+      "name": "testBenchmarkingHarness",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\080-testBenchmarkingHarness.log",
+      "log_bytes": 747,
+      "duration_seconds": 0.234
+    },
+    {
+      "index": 81,
+      "name": "testEnterpriseIntegration",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\081-testEnterpriseIntegration.log",
+      "log_bytes": 793,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 82,
+      "name": "testNativeSetDataStructure",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\082-testNativeSetDataStructure.log",
+      "log_bytes": 760,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 83,
+      "name": "testSubprocessModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\083-testSubprocessModule.log",
+      "log_bytes": 757,
+      "duration_seconds": 0.11
+    },
+    {
+      "index": 84,
+      "name": "testZlibCompression",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\084-testZlibCompression.log",
+      "log_bytes": 741,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 85,
+      "name": "testPathlibModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\085-testPathlibModule.log",
+      "log_bytes": 766,
+      "duration_seconds": 0.078
+    },
+    {
+      "index": 86,
+      "name": "testTypeScriptAndNodeShims",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\086-testTypeScriptAndNodeShims.log",
+      "log_bytes": 792,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 87,
+      "name": "testUrlParsingModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\087-testUrlParsingModule.log",
+      "log_bytes": 706,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 88,
+      "name": "testUrlQueryEncodingDecoding",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\088-testUrlQueryEncodingDecoding.log",
+      "log_bytes": 735,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 89,
+      "name": "testDecimalFinancialMath",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\089-testDecimalFinancialMath.log",
+      "log_bytes": 742,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 90,
+      "name": "testFifoQueueDataStructure",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\090-testFifoQueueDataStructure.log",
+      "log_bytes": 750,
+      "duration_seconds": 0.25
+    },
+    {
+      "index": 91,
+      "name": "testLifoQueueDataStructure",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\091-testLifoQueueDataStructure.log",
+      "log_bytes": 764,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 92,
+      "name": "testLoggingModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\092-testLoggingModule.log",
+      "log_bytes": 737,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 93,
+      "name": "testPlatformModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\093-testPlatformModule.log",
+      "log_bytes": 767,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 94,
+      "name": "testBisectModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\094-testBisectModule.log",
+      "log_bytes": 769,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 95,
+      "name": "testTempfileModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\095-testTempfileModule.log",
+      "log_bytes": 727,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 96,
+      "name": "testIntrospectionBuiltins",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\096-testIntrospectionBuiltins.log",
+      "log_bytes": 758,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 97,
+      "name": "testGlobModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\097-testGlobModule.log",
+      "log_bytes": 688,
+      "duration_seconds": 0.156
+    },
+    {
+      "index": 98,
+      "name": "testHttpMethodsAndClient",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\098-testHttpMethodsAndClient.log",
+      "log_bytes": 771,
+      "duration_seconds": 0.297
+    },
+    {
+      "index": 99,
+      "name": "testSecretsModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\099-testSecretsModule.log",
+      "log_bytes": 747,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 100,
+      "name": "testZipfileModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\100-testZipfileModule.log",
+      "log_bytes": 723,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 101,
+      "name": "testDifflibModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\101-testDifflibModule.log",
+      "log_bytes": 746,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 102,
+      "name": "testSocketServerModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\102-testSocketServerModule.log",
+      "log_bytes": 754,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 103,
+      "name": "testCalendarModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\103-testCalendarModule.log",
+      "log_bytes": 758,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 104,
+      "name": "testInPlaceSliceMutation",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\104-testInPlaceSliceMutation.log",
+      "log_bytes": 755,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 105,
+      "name": "testLspServerProtocol",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\105-testLspServerProtocol.log",
+      "log_bytes": 753,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 106,
+      "name": "testStaticTypeChecker",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\106-testStaticTypeChecker.log",
+      "log_bytes": 738,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 107,
+      "name": "testNanBoxingAndLosAllocation",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\107-testNanBoxingAndLosAllocation.log",
+      "log_bytes": 768,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 108,
+      "name": "testFnmatchModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\108-testFnmatchModule.log",
+      "log_bytes": 752,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 109,
+      "name": "testStatisticsModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\109-testStatisticsModule.log",
+      "log_bytes": 760,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 110,
+      "name": "testColorsysModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\110-testColorsysModule.log",
+      "log_bytes": 732,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 111,
+      "name": "testTarfileModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\111-testTarfileModule.log",
+      "log_bytes": 721,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 112,
+      "name": "testGraphlibModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\112-testGraphlibModule.log",
+      "log_bytes": 739,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 113,
+      "name": "testHeapqModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\113-testHeapqModule.log",
+      "log_bytes": 712,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 114,
+      "name": "testIpAddressModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\114-testIpAddressModule.log",
+      "log_bytes": 753,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 115,
+      "name": "testBz2AndLzmaModules",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\115-testBz2AndLzmaModules.log",
+      "log_bytes": 753,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 116,
+      "name": "testDataclassesModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\116-testDataclassesModule.log",
+      "log_bytes": 725,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 117,
+      "name": "testTypingModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\117-testTypingModule.log",
+      "log_bytes": 734,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 118,
+      "name": "testItertoolsPermutationsAndCombinations",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\118-testItertoolsPermutationsAndCombinations.log",
+      "log_bytes": 796,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 119,
+      "name": "testItertoolsAccumulateAndChain",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\119-testItertoolsAccumulateAndChain.log",
+      "log_bytes": 778,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 120,
+      "name": "testCollectionsCounter",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\120-testCollectionsCounter.log",
+      "log_bytes": 731,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 121,
+      "name": "testMathGcdAndLcm",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\121-testMathGcdAndLcm.log",
+      "log_bytes": 712,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 122,
+      "name": "testMathFactorialAndCombinatorics",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\122-testMathFactorialAndCombinatorics.log",
+      "log_bytes": 787,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 123,
+      "name": "testTomlCodec",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\123-testTomlCodec.log",
+      "log_bytes": 714,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 124,
+      "name": "testYamlCodec",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\124-testYamlCodec.log",
+      "log_bytes": 708,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 125,
+      "name": "testMsgpackCodec",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\125-testMsgpackCodec.log",
+      "log_bytes": 723,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 126,
+      "name": "testShlexModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\126-testShlexModule.log",
+      "log_bytes": 709,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 127,
+      "name": "testMimetypesAndCookies",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\127-testMimetypesAndCookies.log",
+      "log_bytes": 756,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 128,
+      "name": "testAuditRemediation",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\128-testAuditRemediation.log",
+      "log_bytes": 781,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 129,
+      "name": "testV8EngineInitAndEval",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\129-testV8EngineInitAndEval.log",
+      "log_bytes": 805,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 130,
+      "name": "testV8ValueBridge",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\130-testV8ValueBridge.log",
+      "log_bytes": 755,
+      "duration_seconds": 0.109
+    },
+    {
+      "index": 131,
+      "name": "testV8FunctionCalling",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\131-testV8FunctionCalling.log",
+      "log_bytes": 755,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 132,
+      "name": "testNodeProcessConsoleBuffer",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\132-testNodeProcessConsoleBuffer.log",
+      "log_bytes": 798,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 133,
+      "name": "testNodeFsAndPath",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\133-testNodeFsAndPath.log",
+      "log_bytes": 752,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 134,
+      "name": "testNodeEventsAndStream",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\134-testNodeEventsAndStream.log",
+      "log_bytes": 810,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 135,
+      "name": "testNodeHttpNetAndDns",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\135-testNodeHttpNetAndDns.log",
+      "log_bytes": 786,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 136,
+      "name": "testNodeCrypto",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\136-testNodeCrypto.log",
+      "log_bytes": 785,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 137,
+      "name": "testCommonJsModuleLoader",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\137-testCommonJsModuleLoader.log",
+      "log_bytes": 789,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 138,
+      "name": "testPkgManagerExtended",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\138-testPkgManagerExtended.log",
+      "log_bytes": 749,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 139,
+      "name": "testQuickJSEvalAndIntrinsics",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\139-testQuickJSEvalAndIntrinsics.log",
+      "log_bytes": 836,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 140,
+      "name": "testQuickJSFunctionAndInterop",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\140-testQuickJSFunctionAndInterop.log",
+      "log_bytes": 808,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 141,
+      "name": "testQuickJSNodeGlobalsAndRequire",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\141-testQuickJSNodeGlobalsAndRequire.log",
+      "log_bytes": 837,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 142,
+      "name": "testQuickJSPolyglotCallbacksAndJson",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\142-testQuickJSPolyglotCallbacksAndJson.log",
+      "log_bytes": 838,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 143,
+      "name": "testQuickJSIsolatedRuntimeAndNodeModules",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\143-testQuickJSIsolatedRuntimeAndNodeModules.log",
+      "log_bytes": 880,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 144,
+      "name": "testAsyncJsPromiseBridge",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\144-testAsyncJsPromiseBridge.log",
+      "log_bytes": 754,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 145,
+      "name": "testBunBridgeIntegration",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\145-testBunBridgeIntegration.log",
+      "log_bytes": 766,
+      "duration_seconds": 0.125
+    },
+    {
+      "index": 146,
+      "name": "testWasmEngineAndModule",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\146-testWasmEngineAndModule.log",
+      "log_bytes": 793,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 147,
+      "name": "testOrmAndQueryBuilder",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\147-testOrmAndQueryBuilder.log",
+      "log_bytes": 904,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 148,
+      "name": "testAutogradAndNeuralNetwork",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\148-testAutogradAndNeuralNetwork.log",
+      "log_bytes": 815,
+      "duration_seconds": 0.094
+    },
+    {
+      "index": 149,
+      "name": "testGGUFInferenceEngine",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\149-testGGUFInferenceEngine.log",
+      "log_bytes": 798,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 150,
+      "name": "testMobileCBridgeAndEmbedding",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\150-testMobileCBridgeAndEmbedding.log",
+      "log_bytes": 871,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 151,
+      "name": "testWebGPUComputeEngine",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\151-testWebGPUComputeEngine.log",
+      "log_bytes": 818,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 152,
+      "name": "testPyTorchEcosystem",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\152-testPyTorchEcosystem.log",
+      "log_bytes": 910,
+      "duration_seconds": 0.125
+    },
+    {
+      "index": 153,
+      "name": "testQwenLoRAIntegration",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\153-testQwenLoRAIntegration.log",
+      "log_bytes": 3107,
+      "duration_seconds": 0.172
+    },
+    {
+      "index": 154,
+      "name": "testLargeScale100kDataset",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\154-testLargeScale100kDataset.log",
+      "log_bytes": 3184,
+      "duration_seconds": 4.25
+    },
+    {
+      "index": 155,
+      "name": "testQwenMultiTaskInferenceBenchmark",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\155-testQwenMultiTaskInferenceBenchmark.log",
+      "log_bytes": 9398,
+      "duration_seconds": 5.89
+    },
+    {
+      "index": 156,
+      "name": "testPolyglotLanguageSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\156-testPolyglotLanguageSuite.log",
+      "log_bytes": 1963,
+      "duration_seconds": 0.484
+    },
+    {
+      "index": 157,
+      "name": "testExpandedPolyglotSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\157-testExpandedPolyglotSuite.log",
+      "log_bytes": 1748,
+      "duration_seconds": 0.797
+    },
+    {
+      "index": 158,
+      "name": "testPolyglotMultiLanguageBenchmark",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\158-testPolyglotMultiLanguageBenchmark.log",
+      "log_bytes": 7125,
+      "duration_seconds": 0.547
+    },
+    {
+      "index": 159,
+      "name": "testPythonCliFlags",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\159-testPythonCliFlags.log",
+      "log_bytes": 733,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 160,
+      "name": "testDatabaseSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\160-testDatabaseSuite.log",
+      "log_bytes": 1007,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 161,
+      "name": "testLlmAndRagSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\161-testLlmAndRagSuite.log",
+      "log_bytes": 844,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 162,
+      "name": "testMustHaveEcosystemSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\162-testMustHaveEcosystemSuite.log",
+      "log_bytes": 1422,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 163,
+      "name": "testWasmCompilerAndPlayground",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\163-testWasmCompilerAndPlayground.log",
+      "log_bytes": 815,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 164,
+      "name": "testJitOptimizerAndSIMD",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\164-testJitOptimizerAndSIMD.log",
+      "log_bytes": 833,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 165,
+      "name": "testPackageManagerAndPubGrub",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\165-testPackageManagerAndPubGrub.log",
+      "log_bytes": 1477,
+      "duration_seconds": 0.093
+    },
+    {
+      "index": 166,
+      "name": "testAsyncWebFrameworkAndORM",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\166-testAsyncWebFrameworkAndORM.log",
+      "log_bytes": 929,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 167,
+      "name": "testMobileToolchainSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\167-testMobileToolchainSuite.log",
+      "log_bytes": 2219,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 168,
+      "name": "testEnterpriseTelemetryAndPrometheus",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\168-testEnterpriseTelemetryAndPrometheus.log",
+      "log_bytes": 1141,
+      "duration_seconds": 0.078
+    },
+    {
+      "index": 169,
+      "name": "testEnterpriseSecurityAndJWT",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\169-testEnterpriseSecurityAndJWT.log",
+      "log_bytes": 1028,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 170,
+      "name": "testEnterpriseMessageQueueAndDLQ",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\170-testEnterpriseMessageQueueAndDLQ.log",
+      "log_bytes": 1018,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 171,
+      "name": "testEnterpriseResilienceAndCircuitBreaker",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\171-testEnterpriseResilienceAndCircuitBreaker.log",
+      "log_bytes": 1015,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 172,
+      "name": "testEnterpriseCacheAndRedlock",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\172-testEnterpriseCacheAndRedlock.log",
+      "log_bytes": 970,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 173,
+      "name": "testAdvancedWebFrameworkSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\173-testAdvancedWebFrameworkSuite.log",
+      "log_bytes": 1316,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 174,
+      "name": "testHonoExpressParitySuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\174-testHonoExpressParitySuite.log",
+      "log_bytes": 1335,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 175,
+      "name": "testLlamaCppIntegration",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\175-testLlamaCppIntegration.log",
+      "log_bytes": 1616,
+      "duration_seconds": 0.313
+    },
+    {
+      "index": 176,
+      "name": "testPythonSyntaxParity",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\176-testPythonSyntaxParity.log",
+      "log_bytes": 1392,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 177,
+      "name": "testPythonAdvancedFeatures",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\177-testPythonAdvancedFeatures.log",
+      "log_bytes": 1081,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 178,
+      "name": "testAiSkillsCliSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\178-testAiSkillsCliSuite.log",
+      "log_bytes": 11770,
+      "duration_seconds": 3.25
+    },
+    {
+      "index": 179,
+      "name": "testDoctorDiagnostics",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\179-testDoctorDiagnostics.log",
+      "log_bytes": 8710,
+      "duration_seconds": 8.593
+    },
+    {
+      "index": 180,
+      "name": "testIsinstanceNestedLists",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\180-testIsinstanceNestedLists.log",
+      "log_bytes": 784,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 181,
+      "name": "testPythonBlockersSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\181-testPythonBlockersSuite.log",
+      "log_bytes": 828,
+      "duration_seconds": 0.125
+    },
+    {
+      "index": 182,
+      "name": "testEnterpriseWebGuardsSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\182-testEnterpriseWebGuardsSuite.log",
+      "log_bytes": 819,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 183,
+      "name": "testSuperagentBlockersRemediationSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\183-testSuperagentBlockersRemediationSuite.log",
+      "log_bytes": 864,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 184,
+      "name": "testSyntaxFundamentalsAndStdlibExtSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\184-testSyntaxFundamentalsAndStdlibExtSuite.log",
+      "log_bytes": 832,
+      "duration_seconds": 0.313
+    },
+    {
+      "index": 185,
+      "name": "testTraceJitSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\185-testTraceJitSuite.log",
+      "log_bytes": 706,
+      "duration_seconds": 0.36
+    },
+    {
+      "index": 186,
+      "name": "testOopProtocolsAndDxSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\186-testOopProtocolsAndDxSuite.log",
+      "log_bytes": 744,
+      "duration_seconds": 0.079
+    },
+    {
+      "index": 187,
+      "name": "testKwargsAndLargeParamClassSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\187-testKwargsAndLargeParamClassSuite.log",
+      "log_bytes": 829,
+      "duration_seconds": 0.078
+    },
+    {
+      "index": 188,
+      "name": "testAiErrorDiagnosticsSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\188-testAiErrorDiagnosticsSuite.log",
+      "log_bytes": 9477,
+      "duration_seconds": 0.078
+    },
+    {
+      "index": 189,
+      "name": "testUnittestAndCliRunnerSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\189-testUnittestAndCliRunnerSuite.log",
+      "log_bytes": 1337,
+      "duration_seconds": 0.125
+    },
+    {
+      "index": 190,
+      "name": "testModernErrorHandlingSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\190-testModernErrorHandlingSuite.log",
+      "log_bytes": 766,
+      "duration_seconds": 0.031
+    },
+    {
+      "index": 191,
+      "name": "testAiTrainingAndHardwareSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\191-testAiTrainingAndHardwareSuite.log",
+      "log_bytes": 1255,
+      "duration_seconds": 0.312
+    },
+    {
+      "index": 192,
+      "name": "testModelExportAndInferenceSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\192-testModelExportAndInferenceSuite.log",
+      "log_bytes": 21057,
+      "duration_seconds": 4.047
+    },
+    {
+      "index": 193,
+      "name": "testAdvancedAiArchitecturesSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\193-testAdvancedAiArchitecturesSuite.log",
+      "log_bytes": 823,
+      "duration_seconds": 0.157
+    },
+    {
+      "index": 194,
+      "name": "testFrontierAiArchitecturesSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\194-testFrontierAiArchitecturesSuite.log",
+      "log_bytes": 820,
+      "duration_seconds": 0.078
+    },
+    {
+      "index": 195,
+      "name": "testAiProductionSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\195-testAiProductionSuite.log",
+      "log_bytes": 1606,
+      "duration_seconds": 0.453
+    },
+    {
+      "index": 196,
+      "name": "testReactEngineAndAiExportSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\196-testReactEngineAndAiExportSuite.log",
+      "log_bytes": 826,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 197,
+      "name": "testFullstackReactCompleteSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\197-testFullstackReactCompleteSuite.log",
+      "log_bytes": 851,
+      "duration_seconds": 0.125
+    },
+    {
+      "index": 198,
+      "name": "testFullstackReactAdvancedSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\198-testFullstackReactAdvancedSuite.log",
+      "log_bytes": 829,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 199,
+      "name": "testFullstackReactExtremeSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\199-testFullstackReactExtremeSuite.log",
+      "log_bytes": 814,
+      "duration_seconds": 0.063
+    },
+    {
+      "index": 200,
+      "name": "testFullstackReactUltimateSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\200-testFullstackReactUltimateSuite.log",
+      "log_bytes": 818,
+      "duration_seconds": 0.046
+    },
+    {
+      "index": 201,
+      "name": "testAiAutohealFrameworkSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\201-testAiAutohealFrameworkSuite.log",
+      "log_bytes": 807,
+      "duration_seconds": 0.172
+    },
+    {
+      "index": 202,
+      "name": "testAiE2eSemanticSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\202-testAiE2eSemanticSuite.log",
+      "log_bytes": 815,
+      "duration_seconds": 0.343
+    },
+    {
+      "index": 203,
+      "name": "testNeuralAssemblySuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\203-testNeuralAssemblySuite.log",
+      "log_bytes": 922,
+      "duration_seconds": 0.312
+    },
+    {
+      "index": 204,
+      "name": "testLoraResidualAndQ3BlockSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\204-testLoraResidualAndQ3BlockSuite.log",
+      "log_bytes": 1292,
+      "duration_seconds": 0.125
+    },
+    {
+      "index": 205,
+      "name": "testDistillRetrainSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\205-testDistillRetrainSuite.log",
+      "log_bytes": 3294,
+      "duration_seconds": 0.328
+    },
+    {
+      "index": 206,
+      "name": "testAiBpeMergesSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\206-testAiBpeMergesSuite.log",
+      "log_bytes": 780,
+      "duration_seconds": 0.094
+    },
+    {
+      "index": 207,
+      "name": "testCudaNeuralAutogradSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\207-testCudaNeuralAutogradSuite.log",
+      "log_bytes": 774,
+      "duration_seconds": 0.765
+    },
+    {
+      "index": 208,
+      "name": "testDeepSeekNativeArchSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\208-testDeepSeekNativeArchSuite.log",
+      "log_bytes": 848,
+      "duration_seconds": 0.109
+    },
+    {
+      "index": 209,
+      "name": "testLanguageCoreFeaturesSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\209-testLanguageCoreFeaturesSuite.log",
+      "log_bytes": 806,
+      "duration_seconds": 0.234
+    },
+    {
+      "index": 210,
+      "name": "testLanguageProtocolsAndItertoolsSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\210-testLanguageProtocolsAndItertoolsSuite.log",
+      "log_bytes": 809,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 211,
+      "name": "testCliInitRuntimeSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\211-testCliInitRuntimeSuite.log",
+      "log_bytes": 779,
+      "duration_seconds": 0.093
+    },
+    {
+      "index": 212,
+      "name": "testRealPythonLibrarySyntaxSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\212-testRealPythonLibrarySyntaxSuite.log",
+      "log_bytes": 1233,
+      "duration_seconds": 30.328
+    },
+    {
+      "index": 213,
+      "name": "testAiTopicIndexSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\213-testAiTopicIndexSuite.log",
+      "log_bytes": 1554,
+      "duration_seconds": 0.047
+    },
+    {
+      "index": 214,
+      "name": "testAiRmdlMmapSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\214-testAiRmdlMmapSuite.log",
+      "log_bytes": 1126,
+      "duration_seconds": 0.25
+    },
+    {
+      "index": 215,
+      "name": "testRmdlNoExecSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\215-testRmdlNoExecSuite.log",
+      "log_bytes": 4558,
+      "duration_seconds": 0.469
+    },
+    {
+      "index": 216,
+      "name": "testAiRsiFrameworkSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\216-testAiRsiFrameworkSuite.log",
+      "log_bytes": 44345,
+      "duration_seconds": 0.937
+    },
+    {
+      "index": 217,
+      "name": "testDendriticArchSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\217-testDendriticArchSuite.log",
+      "log_bytes": 854,
+      "duration_seconds": 0.094
+    },
+    {
+      "index": 218,
+      "name": "testDendriticEcosystemSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\218-testDendriticEcosystemSuite.log",
+      "log_bytes": 872,
+      "duration_seconds": 0.141
+    },
+    {
+      "index": 219,
+      "name": "testGgufDendriticSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\219-testGgufDendriticSuite.log",
+      "log_bytes": 1313,
+      "duration_seconds": 0.062
+    },
+    {
+      "index": 220,
+      "name": "testModelCompressionSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\220-testModelCompressionSuite.log",
+      "log_bytes": 2110,
+      "duration_seconds": 0.109
+    },
+    {
+      "index": 221,
+      "name": "testPkgRegistrySuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\221-testPkgRegistrySuite.log",
+      "log_bytes": 3748,
+      "duration_seconds": 0.64
+    },
+    {
+      "index": 222,
+      "name": "testVmRegistryLifecycleSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-1-222-logs\\222-testVmRegistryLifecycleSuite.log",
+      "log_bytes": 782,
+      "duration_seconds": 0.078
+    },
+    {
+      "index": 223,
+      "name": "testNativeInferenceSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suite223-logs\\001-testNativeInferenceSuite.log",
+      "log_bytes": 7015,
+      "duration_seconds": 754.859
+    },
+    {
+      "index": 224,
+      "name": "testNativeLFM3Suite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\001-testNativeLFM3Suite.log",
+      "log_bytes": 3950,
+      "duration_seconds": 22.454
+    },
+    {
+      "index": 225,
+      "name": "testNativeLFM3TokenizerSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\002-testNativeLFM3TokenizerSuite.log",
+      "log_bytes": 1977,
+      "duration_seconds": 3.125
+    },
+    {
+      "index": 226,
+      "name": "testNativeLFM3ShortConvSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\003-testNativeLFM3ShortConvSuite.log",
+      "log_bytes": 1623,
+      "duration_seconds": 1.516
+    },
+    {
+      "index": 227,
+      "name": "testNativeLFM3ForwardSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\004-testNativeLFM3ForwardSuite.log",
+      "log_bytes": 4557,
+      "duration_seconds": 97.954
+    },
+    {
+      "index": 228,
+      "name": "testNativeLFM3SamplingSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\005-testNativeLFM3SamplingSuite.log",
+      "log_bytes": 1306,
+      "duration_seconds": 3.125
+    },
+    {
+      "index": 229,
+      "name": "testNativeLFM3GenerateSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\006-testNativeLFM3GenerateSuite.log",
+      "log_bytes": 1357,
+      "duration_seconds": 17.859
+    },
+    {
+      "index": 230,
+      "name": "testNativeLFM3ChatSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\007-testNativeLFM3ChatSuite.log",
+      "log_bytes": 1781,
+      "duration_seconds": 0.36
+    },
+    {
+      "index": 231,
+      "name": "testNativeLFM3OfficialTraceSuite",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\008-testNativeLFM3OfficialTraceSuite.log",
+      "log_bytes": 777,
+      "duration_seconds": 16.625
+    },
+    {
+      "index": 232,
+      "name": "testVersionSync",
+      "exit_code": 0,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-suites-224-232-logs\\009-testVersionSync.log",
+      "log_bytes": 792,
+      "duration_seconds": 0.047
+    }
+  ],
+  "qualification": "Local first-party Rudy binary suite evidence only. Not target Instabox, independent model-quality or full production certification."
+}

@@ -1,0 +1,20 @@
+{
+  "status": "INCOMPLETE_OR_FAILED",
+  "exit_code": -6,
+  "timed_out": false,
+  "elapsed_seconds": 1.472,
+  "requested_range": [
+    "224",
+    "232"
+  ],
+  "executed_suite_count": 8,
+  "passed_suite_count": 7,
+  "failed_suite_names": [],
+  "final_summary": null,
+  "log_path": "docs/audits/2026-11-02-rudy-e29-linux-suites-224-232.log",
+  "limits": [
+    "A frozen executable, not a clean source tree build",
+    "A timeout is inconclusive, not a PASS",
+    "Tests on a shared development host, not production deployment"
+  ]
+}

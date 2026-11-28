@@ -1,0 +1,170 @@
+{
+  "experiment": "R8-E24 first-party Rudy native Linux resource probe",
+  "platform": "linux",
+  "executable": "<REPO>/build/lfm3_persistent_queue/rudy_lfm3_queue",
+  "executable_sha256": "53cafeff7fe0ecb88ea9d43d02d3c82b257151c51db10d2cff5de14d8ca339c8",
+  "command": [
+    "<REPO>/build/lfm3_persistent_queue/rudy_lfm3_queue",
+    "--dry-run"
+  ],
+  "model": null,
+  "verified_model_sha256": null,
+  "concurrency": 2,
+  "repetitions": 2,
+  "min_available_mib": 256,
+  "initial_available_mib": 13406.8203125,
+  "initial_cgroup": {
+    "version": "unavailable",
+    "root": "/sys/fs/cgroup",
+    "reason": "No readable cgroup v2 limit files at selected root; cannot certify quota."
+  },
+  "strict_4vcpu_8gib_target_gate": false,
+  "health_url": null,
+  "runs": [
+    {
+      "health_before": null,
+      "health_after": null,
+      "wave": 0,
+      "wall_s": 0.117,
+      "cgroup_before": {
+        "version": "unavailable",
+        "root": "/sys/fs/cgroup",
+        "reason": "No readable cgroup v2 limit files at selected root; cannot certify quota."
+      },
+      "cgroup_after": {
+        "version": "unavailable",
+        "root": "/sys/fs/cgroup",
+        "reason": "No readable cgroup v2 limit files at selected root; cannot certify quota."
+      },
+      "cgroup_cpu_stat_delta": {
+        "nr_periods": null,
+        "nr_throttled": null,
+        "throttled_usec": null
+      },
+      "cgroup_memory_events_delta": {
+        "low": null,
+        "high": null,
+        "max": null,
+        "oom": null,
+        "oom_kill": null
+      },
+      "runs": [
+        {
+          "client": 0,
+          "status": "PASS",
+          "return_code": 0,
+          "duration_s_upper_bound": 0.108,
+          "sampled_peak_rss_mib": 0.01,
+          "process_peak_hwm_mib": 0.01,
+          "log_path": "docs/audits/2026-11-02-rudy-r8e24-wsl-native-dryrun-cgroup-probe-v2-logs/wave00_client00.log",
+          "expected_marker_found": true,
+          "tail": [
+            "DRY_READY",
+            "DRY_RESULT ordinal=0 tenant=tenant_a",
+            "DRY_RESULT ordinal=1 tenant=tenant_b",
+            "BATCH_OK jobs=2 model_reloads=0",
+            "EXIT_OK served=2 model_loads=0"
+          ]
+        },
+        {
+          "client": 1,
+          "status": "PASS",
+          "return_code": 0,
+          "duration_s_upper_bound": 0.108,
+          "sampled_peak_rss_mib": 0.35,
+          "process_peak_hwm_mib": 0.35,
+          "log_path": "docs/audits/2026-11-02-rudy-r8e24-wsl-native-dryrun-cgroup-probe-v2-logs/wave00_client01.log",
+          "expected_marker_found": true,
+          "tail": [
+            "DRY_READY",
+            "DRY_RESULT ordinal=0 tenant=tenant_a",
+            "DRY_RESULT ordinal=1 tenant=tenant_b",
+            "BATCH_OK jobs=2 model_reloads=0",
+            "EXIT_OK served=2 model_loads=0"
+          ]
+        }
+      ],
+      "all_pass": true
+    },
+    {
+      "health_before": null,
+      "health_after": null,
+      "wave": 1,
+      "wall_s": 0.124,
+      "cgroup_before": {
+        "version": "unavailable",
+        "root": "/sys/fs/cgroup",
+        "reason": "No readable cgroup v2 limit files at selected root; cannot certify quota."
+      },
+      "cgroup_after": {
+        "version": "unavailable",
+        "root": "/sys/fs/cgroup",
+        "reason": "No readable cgroup v2 limit files at selected root; cannot certify quota."
+      },
+      "cgroup_cpu_stat_delta": {
+        "nr_periods": null,
+        "nr_throttled": null,
+        "throttled_usec": null
+      },
+      "cgroup_memory_events_delta": {
+        "low": null,
+        "high": null,
+        "max": null,
+        "oom": null,
+        "oom_kill": null
+      },
+      "runs": [
+        {
+          "client": 0,
+          "status": "PASS",
+          "return_code": 0,
+          "duration_s_upper_bound": 0.108,
+          "sampled_peak_rss_mib": 0.01,
+          "process_peak_hwm_mib": 0.01,
+          "log_path": "docs/audits/2026-11-02-rudy-r8e24-wsl-native-dryrun-cgroup-probe-v2-logs/wave01_client00.log",
+          "expected_marker_found": true,
+          "tail": [
+            "DRY_READY",
+            "DRY_RESULT ordinal=0 tenant=tenant_a",
+            "DRY_RESULT ordinal=1 tenant=tenant_b",
+            "BATCH_OK jobs=2 model_reloads=0",
+            "EXIT_OK served=2 model_loads=0"
+          ]
+        },
+        {
+          "client": 1,
+          "status": "PASS",
+          "return_code": 0,
+          "duration_s_upper_bound": 0.109,
+          "sampled_peak_rss_mib": 0.01,
+          "process_peak_hwm_mib": 0.01,
+          "log_path": "docs/audits/2026-11-02-rudy-r8e24-wsl-native-dryrun-cgroup-probe-v2-logs/wave01_client01.log",
+          "expected_marker_found": true,
+          "tail": [
+            "DRY_READY",
+            "DRY_RESULT ordinal=0 tenant=tenant_a",
+            "DRY_RESULT ordinal=1 tenant=tenant_b",
+            "BATCH_OK jobs=2 model_reloads=0",
+            "EXIT_OK served=2 model_loads=0"
+          ]
+        }
+      ],
+      "all_pass": true
+    }
+  ],
+  "status": "PASS_SCOPED",
+  "qualification": [
+    "Independent Rudy process isolation; not a customer HTTP API latency measurement.",
+    "Sampled process RSS may miss instant spikes; cgroup memory.peak is cumulative.",
+    "Do not claim 4 vCPU/8 GiB unless actual cpu and memory cgroup limits are read.",
+    "No model correctness beyond the user-supplied expected marker."
+  ],
+  "summary": {
+    "completed_processes": 4,
+    "passed_processes": 4,
+    "sample_p50_wave_s": 0.12,
+    "sample_p95_wave_s": 0.124,
+    "p95_release_eligible": false,
+    "cgroup_v2_metrics_available": false
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "tool": "Rudy Lang R8-E23 suite isolation runner",
+  "binary": "<REPO>\\build\\r8e29_quality\\Release\\rudy_test.exe",
+  "binary_sha256": "94d7479a8424a822a8f7a9e9131a8c277c2c5c934053e7a26335416eb5f2221e",
+  "registered_suite_count": 232,
+  "selected_suite_count": 1,
+  "suite_names": [
+    "testNativeInferenceSuite"
+  ],
+  "timeout_per_suite_seconds": 1200,
+  "timeout_overrides_seconds": {},
+  "trace_native_enabled": true,
+  "results": [
+    {
+      "suite": "testNativeInferenceSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 777.969,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e29-suite223-logs\\001-testNativeInferenceSuite.log",
+      "log_bytes": 7015,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 777.48 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": [
+        {
+          "component": "NativeInference",
+          "stage": "30-layer-forward-start",
+          "process_cpu_seconds": 40.771
+        },
+        {
+          "component": "NativeInference",
+          "stage": "R5-generation-start",
+          "process_cpu_seconds": 168.547
+        },
+        {
+          "component": "BitNet R5",
+          "stage": "start",
+          "process_cpu_seconds": 168.548
+        },
+        {
+          "component": "BitNet R5",
+          "stage": "high-level-text-start",
+          "process_cpu_seconds": 312.295
+        },
+        {
+          "component": "BitNet R5",
+          "stage": "tiny-buffer-tests-start",
+          "process_cpu_seconds": 359.362
+        },
+        {
+          "component": "BitNet R5",
+          "stage": "detokenizer-failure-start",
+          "process_cpu_seconds": 537.233
+        },
+        {
+          "component": "BitNet R5",
+          "stage": "callback-abort-start",
+          "process_cpu_seconds": 618.396
+        },
+        {
+          "component": "BitNet R5",
+          "stage": "overflow-failure-start",
+          "process_cpu_seconds": 735.932
+        },
+        {
+          "component": "BitNet R5",
+          "stage": "complete",
+          "process_cpu_seconds": 777.485
+        },
+        {
+          "component": "NativeInference",
+          "stage": "suite-complete",
+          "process_cpu_seconds": 777.485
+        }
+      ]
+    }
+  ],
+  "status": "PASS",
+  "limits": [
+    "Unselected suites are not certified.",
+    "A timed-out test is NOT a pass.",
+    "Source tree may be dirty; binary hash identifies only executable bytes.",
+    "This does not certify target Instabox hardware or overall 232-suite CI."
+  ]
+}

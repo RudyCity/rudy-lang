@@ -1,0 +1,10 @@
+id-tools-04	Saya butuh bantuan praktis. Saya ingin cek status pesanan. Jelaskan data minimum yang perlu diminta sebelum memakai alat pelacakan. Jawab maksimal 3 poin singkat.
+id-ambiguity-02	Mohon jawab singkat dan praktis: Pesanan saya bermasalah. Bantu saya, tapi tanyakan hanya informasi yang benar-benar diperlukan. Jawab maksimal 3 poin singkat.
+id-unicode-05	Tolong beri urutan tindakan yang aman dan relevan. Nama penerima José 😊 dan alamat mengandung “Jl. Merdeka No. 5”. Pastikan teks tidak rusak saat diringkas. Jawab maksimal 3 poin singkat.
+en-shipping-03	My parcel has not arrived yet. What should I check first? I want the most important next step first. Answer in no more than 3 short points.
+en-stock-01	Is the black jacket in size M available today? Answer in no more than 3 short points.
+en-payment-04	I need practical help. My card was charged but the order is not confirmed. What is the safest next step? Answer in no more than 3 short points.
+en-tools-02	Please answer briefly and practically: I want to check an order status. Explain the minimum data needed before using a tracking tool. Answer in no more than 3 short points.
+en-follow_up-05	Give me a safe and relevant sequence of actions. You suggested checking the tracking number. If it is valid but has not moved for two days, what next? Answer in no more than 3 short points.
+en-unicode-03	The recipient is José 😊 and the address contains “5 Café Street”. Keep the text intact when summarizing it. I want the most important next step first. Answer in no more than 3 short points.
+QUIT

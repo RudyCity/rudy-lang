@@ -1,0 +1,16 @@
+{
+  "schema": "rudy.e33.teacher-forced-top1-long.v1",
+  "status": "PASS_COMPARISON_COMPLETE",
+  "case": "en_shipping",
+  "steps": 32,
+  "native_quant": "Q6_K",
+  "top1_matches": 31,
+  "top1_match_rate": 0.96875,
+  "mismatches": 1,
+  "first_mismatch_step": 0,
+  "mismatch_steps": [
+    0
+  ],
+  "teacher_sequence_exact": true,
+  "top5_evaluated": false
+}

@@ -1,0 +1,12 @@
+{
+  "engine":"Rudy native GGUF Q6_K",
+  "quant_variant":"Q6_K",
+  "case":"hi",
+  "thinking":false,
+  "stop_on_eos":false,
+  "prompt_token_ids":[124894,124899,5922,207,41619,124900,207,124899,63514,207,124901,124902],
+  "generated_token_ids":[35808,9,1712,510,358,1300,509,3507],
+  "greedy_best_logits":[20.8913212,24.9391479,25.1591492,25.0008202,30.0503139,26.1552277,30.3910198,29.3507843],
+  "num_generated":8,
+  "repeat_count":1
+}

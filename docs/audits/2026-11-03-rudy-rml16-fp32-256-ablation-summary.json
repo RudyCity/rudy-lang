@@ -1,0 +1,103 @@
+{
+  "schema": "rudy.rml16.mmbert-256-fp32-independent-numerical-ablation.v1",
+  "pinned_model_sha256": "cff7069f6308a4de749347e20d29f6f570d90387753bd69853269662b4295fb6",
+  "threshold": 0.001,
+  "candidate_count": 8,
+  "all_candidates_failed_frozen_threshold": true,
+  "baseline_maxabs": 0.0032694339752197266,
+  "best_candidate": "fma8norm64",
+  "best_maxabs": 0.0019102096557617188,
+  "reduction_pct": 41.573689200029165,
+  "main_source_unchanged_for_numerical_experiments": true,
+  "production_release_approved": false,
+  "results": [
+    {
+      "candidate": "baseline",
+      "final_hidden_maxabs_256": 0.0032694339752197266,
+      "oracle_256_pass": false,
+      "max_head_abs_256": 1.0609626770019531e-05,
+      "layer11_output_maxabs": 2.96e-05,
+      "layer12_output_maxabs": 0.0076294,
+      "trace_receipt_sha256": "5437dfa79783dd8e5e86ac8cd2bbef597202ad2a6465dad573a7abafa2a32156",
+      "variant_source_sha256": null,
+      "source_is_isolated_scratch": false
+    },
+    {
+      "candidate": "fma4",
+      "final_hidden_maxabs_256": 0.003319978713989258,
+      "oracle_256_pass": false,
+      "max_head_abs_256": 1.5735626220703125e-05,
+      "layer11_output_maxabs": 3.91e-05,
+      "layer12_output_maxabs": 0.0090942,
+      "trace_receipt_sha256": "720d285cfb9a32b9f3e48bd3df1b647cc086c4b2cd1d939f36e4736c3ccd3973",
+      "variant_source_sha256": "33c19081ce9375dfd008023e92507a9f90ee5a6bc633d6643e0f0c1929a5cbd4",
+      "source_is_isolated_scratch": true
+    },
+    {
+      "candidate": "f64linear",
+      "final_hidden_maxabs_256": 0.003319978713989258,
+      "oracle_256_pass": false,
+      "max_head_abs_256": 1.5735626220703125e-05,
+      "layer11_output_maxabs": 3.91e-05,
+      "layer12_output_maxabs": 0.0090942,
+      "trace_receipt_sha256": "8d92c0baa2f66560d6d224ebc87cad73a7139492f37d8c0f7e3f541a07162325",
+      "variant_source_sha256": "3e40c5c4e315a92ae95508941a5c8cf769a819642210d6175f7810824add9f6c",
+      "source_is_isolated_scratch": true
+    },
+    {
+      "candidate": "fma8",
+      "final_hidden_maxabs_256": 0.0026998519897460938,
+      "oracle_256_pass": false,
+      "max_head_abs_256": 1.3709068298339844e-05,
+      "layer11_output_maxabs": 2.96e-05,
+      "layer12_output_maxabs": 0.0065918,
+      "trace_receipt_sha256": "4c20ad458d4f1ff3a991a6a42b05f9f2ef0a4d48e4bebe50f0fe248c3fd7f6da",
+      "variant_source_sha256": "4ef3586fe2abe1752a78e37bccb73cf250d0ead73d7fef81bf0f6ac6a4b336df",
+      "source_is_isolated_scratch": true
+    },
+    {
+      "candidate": "fma8norm64",
+      "final_hidden_maxabs_256": 0.0019102096557617188,
+      "oracle_256_pass": false,
+      "max_head_abs_256": 1.0013580322265625e-05,
+      "layer11_output_maxabs": 2.67e-05,
+      "layer12_output_maxabs": 0.0060425,
+      "trace_receipt_sha256": "fc5bc86fa21080f85d53390f3e1f214ad4e9e7f024b2a4d6d675a1b67653330b",
+      "variant_source_sha256": "6749e9b096ec9cbaf83bdd2fca773a1065c42c41dd1e21333167f3a521b0c4de",
+      "source_is_isolated_scratch": true
+    },
+    {
+      "candidate": "fma16norm64",
+      "final_hidden_maxabs_256": 0.002650022506713867,
+      "oracle_256_pass": false,
+      "max_head_abs_256": 9.894371032714844e-06,
+      "layer11_output_maxabs": 3.43e-05,
+      "layer12_output_maxabs": 0.0071411,
+      "trace_receipt_sha256": "ac80bbf0fcbcadef581712f63dcfc5b186a669dcdc572d07549b6d4a2f1d463c",
+      "variant_source_sha256": "db33685d6bbeba31a0ac2a8ce9520df2248975ade38f4c4ba9992a1b1e9b60f6",
+      "source_is_isolated_scratch": true
+    },
+    {
+      "candidate": "fma8norm64attndot64",
+      "final_hidden_maxabs_256": 0.0019237995147705078,
+      "oracle_256_pass": false,
+      "max_head_abs_256": 9.953975677490234e-06,
+      "layer11_output_maxabs": 2.38e-05,
+      "layer12_output_maxabs": 0.0040894,
+      "trace_receipt_sha256": "71d2903cca7b5ecc693865dd41195239d0c72f89762740ceaaeca6f888f16030",
+      "variant_source_sha256": "d241cb49db94335a5acbbe90ffa83d94676d320399fda6b081830a2f940f3e8c",
+      "source_is_isolated_scratch": true
+    },
+    {
+      "candidate": "fma8norm64rope64",
+      "final_hidden_maxabs_256": 0.00215911865234375,
+      "oracle_256_pass": false,
+      "max_head_abs_256": 1.1086463928222656e-05,
+      "layer11_output_maxabs": 2.29e-05,
+      "layer12_output_maxabs": 0.0036011,
+      "trace_receipt_sha256": "df47f249f75b622d8f9142eb3b5dcbf78fbdac16bc9d0fe69978fb04fb585a75",
+      "variant_source_sha256": "de2a1542b7da0ecfbcb73ab9862acd19f07b33fcf62f98e8a90c250d9c28b347",
+      "source_is_isolated_scratch": true
+    }
+  ]
+}

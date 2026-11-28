@@ -1,0 +1,44 @@
+{
+  "schema": "rudy.e33.bf16-layer-drift.v1",
+  "status": "PASS_DIAGNOSTIC_COMPLETE",
+  "cases": [
+    {
+      "case": "id_refund",
+      "layers": 24,
+      "q6": {
+        "max_relative_delta": 0.019049644494595133,
+        "max_relative_delta_layer": 13,
+        "mean_relative_delta": 0.006898759295365137,
+        "max_abs_l2_delta": 0.11971887069708131,
+        "final_layer_relative_delta": 0.01015708906003729
+      },
+      "q8": {
+        "max_relative_delta": 0.00473452506883041,
+        "max_relative_delta_layer": 23,
+        "mean_relative_delta": 0.0023103543368978067,
+        "max_abs_l2_delta": 0.05580457069708089,
+        "final_layer_relative_delta": 0.00473452506883041
+      },
+      "q8_better_layers": 22
+    },
+    {
+      "case": "en_shipping",
+      "layers": 24,
+      "q6": {
+        "max_relative_delta": 0.028122976197254703,
+        "max_relative_delta_layer": 14,
+        "mean_relative_delta": 0.009147009230426233,
+        "max_abs_l2_delta": 0.246526600105323,
+        "final_layer_relative_delta": 0.021633468106533618
+      },
+      "q8": {
+        "max_relative_delta": 0.006449118244965002,
+        "max_relative_delta_layer": 10,
+        "mean_relative_delta": 0.0023591563976572564,
+        "max_abs_l2_delta": 0.04738990024786638,
+        "final_layer_relative_delta": 0.002371869194372455
+      },
+      "q8_better_layers": 20
+    }
+  ]
+}

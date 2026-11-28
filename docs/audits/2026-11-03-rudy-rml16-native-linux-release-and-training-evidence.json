@@ -1,0 +1,36 @@
+{
+  "schema": "rudy.rml16.native-linux-rust-build-parity-evidence.v1",
+  "platform": "WSL2 Ubuntu x86_64",
+  "toolchain": "rustc 1.99.1 cargo 1.99.1",
+  "offline_release_build_crates": [
+    "rudy-mmbert-tokenizer",
+    "rudy-mmbert-safetensors",
+    "rudy-mmbert-native-lora-train"
+  ],
+  "offline_unit_tests_counts": [
+    1,
+    2,
+    8
+  ],
+  "offline_unit_tests_all_pass": true,
+  "native_linux_training_1_real_train_step_pass": true,
+  "one_step_train_checkpoint_sha256": "28bfeb524cd20dd1057e6e3797c8121fbcaacdd98fb3e7b6b2ddbc1fa07635f6",
+  "cross_os_comparison_sha256": "8a445159e6146fb150d3154b5a0bcf4c383cde066f8ef71ef8a45477f8937c92",
+  "cross_os_max_adapter_B_abs_error": 2.9437069315463305e-07,
+  "cross_os_abs_loss_error": 1.1324882507324219e-06,
+  "all_training_data_train_only": true,
+  "frozen_model_unchanged": true,
+  "linux_c_binary_and_full232_certificate_sha256": "b04282f6be53522cb17918f03fb8ec20143f8b93f02d646a143229e6725e7bb9",
+  "clean_source_tree_reproducibility": false,
+  "linux_cuda_training_certified": false,
+  "release_approved": false,
+  "source_command_logs": [
+    "cmd_1793693249978_w4lbh",
+    "cmd_1793693258859_wug7l",
+    "cmd_1793693263569_ftjh9",
+    "cmd_1793695280168_l2dhd",
+    "cmd_1793695291221_a8blt",
+    "cmd_1793695300585_gaq5x",
+    "cmd_1793695326819_g3r45"
+  ]
+}

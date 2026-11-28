@@ -1,0 +1,26 @@
+{
+  "schema": "rudy.e33f.run100.v1",
+  "status": "FAILED",
+  "started_unix": 1793680608.7265334,
+  "records": 100,
+  "shards": 4,
+  "workers_per_shard": 1,
+  "max_new_tokens": 64,
+  "model_quant": "Q6_K",
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "exe_sha256": "dec160f4133ab35bf31868162a0e4f13042a195cea96ea569d481f547906ef65",
+  "pids": [
+    94320,
+    118780,
+    48496,
+    94248
+  ],
+  "return_codes": [
+    4294967295,
+    4294967295,
+    4294967295,
+    4294967295
+  ],
+  "elapsed_seconds": 458.76832938194275,
+  "finished_unix": 1793681067.4948628
+}

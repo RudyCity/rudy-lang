@@ -1,0 +1,59 @@
+{
+  "tool": "Rudy Lang R8-E23 suite isolation runner",
+  "binary": "<REPO>\\build\\lfm3_f0_profile\\Release\\rudy_test.exe",
+  "binary_sha256": "44919a7b3fe5b3bc4b6842559a1262ca573e238745c784d15ebd79d33d45c80c",
+  "registered_suite_count": 232,
+  "selected_suite_count": 2,
+  "suite_names": [
+    "testNativeLFM3ChatSuite",
+    "testNativeLFM3GenerateSuite"
+  ],
+  "timeout_per_suite_seconds": 110,
+  "results": [
+    {
+      "suite": "testNativeLFM3ChatSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 0.469,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-native-fast-suite-logs\\001-testNativeLFM3ChatSuite.log",
+      "log_bytes": 1781,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 0.42 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ]
+    },
+    {
+      "suite": "testNativeLFM3GenerateSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 23.047,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-native-fast-suite-logs\\002-testNativeLFM3GenerateSuite.log",
+      "log_bytes": 1357,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 23.00 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ]
+    }
+  ],
+  "status": "PASS",
+  "limits": [
+    "Unselected suites are not certified.",
+    "A timed-out test is NOT a pass.",
+    "Source tree may be dirty; binary hash identifies only executable bytes.",
+    "This does not certify target Instabox hardware or overall 232-suite CI."
+  ]
+}

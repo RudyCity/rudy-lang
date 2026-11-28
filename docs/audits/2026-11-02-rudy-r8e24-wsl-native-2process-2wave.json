@@ -1,0 +1,259 @@
+{
+  "experiment": "R8-E24 first-party Rudy native Linux resource probe",
+  "platform": "linux",
+  "executable": "<REPO>/build/lfm3_persistent_queue/rudy_lfm3_queue",
+  "executable_sha256": "53cafeff7fe0ecb88ea9d43d02d3c82b257151c51db10d2cff5de14d8ca339c8",
+  "command": [
+    "<REPO>/build/lfm3_persistent_queue/rudy_lfm3_queue",
+    "--dry-run"
+  ],
+  "model": null,
+  "verified_model_sha256": null,
+  "concurrency": 2,
+  "repetitions": 2,
+  "min_available_mib": 256,
+  "initial_available_mib": 13398.9375,
+  "initial_cgroup": {
+    "version": 1,
+    "root": "/sys/fs/cgroup",
+    "cpu_quota_us": null,
+    "cpu_period_us": 100000,
+    "effective_cpu_quota": null,
+    "cpu_stat": {
+      "nr_periods": 0,
+      "nr_throttled": 0,
+      "throttled_time": 0
+    },
+    "memory_max_bytes": null,
+    "memory_current_bytes": 6921011200,
+    "memory_peak_bytes": 5379551232,
+    "memory_events": {
+      "oom_kill": 0,
+      "max": 0
+    },
+    "cpuset_effective": "0-15",
+    "note": "v1 throttled_time uses nanoseconds, not v2 throttled_usec."
+  },
+  "strict_4vcpu_8gib_target_gate": false,
+  "health_url": null,
+  "expected_first_id": null,
+  "expected_result_count": null,
+  "runs": [
+    {
+      "health_before": null,
+      "health_after": null,
+      "wave": 0,
+      "wall_s": 0.115,
+      "cgroup_before": {
+        "version": 1,
+        "root": "/sys/fs/cgroup",
+        "cpu_quota_us": null,
+        "cpu_period_us": 100000,
+        "effective_cpu_quota": null,
+        "cpu_stat": {
+          "nr_periods": 0,
+          "nr_throttled": 0,
+          "throttled_time": 0
+        },
+        "memory_max_bytes": null,
+        "memory_current_bytes": 6921015296,
+        "memory_peak_bytes": 5379551232,
+        "memory_events": {
+          "oom_kill": 0,
+          "max": 0
+        },
+        "cpuset_effective": "0-15",
+        "note": "v1 throttled_time uses nanoseconds, not v2 throttled_usec."
+      },
+      "cgroup_after": {
+        "version": 1,
+        "root": "/sys/fs/cgroup",
+        "cpu_quota_us": null,
+        "cpu_period_us": 100000,
+        "effective_cpu_quota": null,
+        "cpu_stat": {
+          "nr_periods": 0,
+          "nr_throttled": 0,
+          "throttled_time": 0
+        },
+        "memory_max_bytes": null,
+        "memory_current_bytes": 6921031680,
+        "memory_peak_bytes": 5379551232,
+        "memory_events": {
+          "oom_kill": 0,
+          "max": 0
+        },
+        "cpuset_effective": "0-15",
+        "note": "v1 throttled_time uses nanoseconds, not v2 throttled_usec."
+      },
+      "cgroup_cpu_stat_delta": {
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "throttled_usec": null,
+        "throttled_time": 0
+      },
+      "cgroup_memory_events_delta": {
+        "low": null,
+        "high": null,
+        "max": 0,
+        "oom": null,
+        "oom_kill": 0
+      },
+      "runs": [
+        {
+          "client": 0,
+          "status": "PASS",
+          "return_code": 0,
+          "duration_s_upper_bound": 0.107,
+          "sampled_peak_rss_mib": 0.01,
+          "process_peak_hwm_mib": 0.01,
+          "log_path": "docs/audits/2026-11-02-rudy-r8e24-wsl-native-2process-2wave-logs/wave00_client00.log",
+          "expected_marker_found": true,
+          "expected_greedy_ids_verified": true,
+          "tail": [
+            "DRY_READY",
+            "DRY_RESULT ordinal=0 tenant=tenant_a",
+            "DRY_RESULT ordinal=1 tenant=tenant_b",
+            "BATCH_OK jobs=2 model_reloads=0",
+            "EXIT_OK served=2 model_loads=0"
+          ]
+        },
+        {
+          "client": 1,
+          "status": "PASS",
+          "return_code": 0,
+          "duration_s_upper_bound": 0.106,
+          "sampled_peak_rss_mib": 1.32,
+          "process_peak_hwm_mib": 1.32,
+          "log_path": "docs/audits/2026-11-02-rudy-r8e24-wsl-native-2process-2wave-logs/wave00_client01.log",
+          "expected_marker_found": true,
+          "expected_greedy_ids_verified": true,
+          "tail": [
+            "DRY_READY",
+            "DRY_RESULT ordinal=0 tenant=tenant_a",
+            "DRY_RESULT ordinal=1 tenant=tenant_b",
+            "BATCH_OK jobs=2 model_reloads=0",
+            "EXIT_OK served=2 model_loads=0"
+          ]
+        }
+      ],
+      "all_pass": true
+    },
+    {
+      "health_before": null,
+      "health_after": null,
+      "wave": 1,
+      "wall_s": 0.115,
+      "cgroup_before": {
+        "version": 1,
+        "root": "/sys/fs/cgroup",
+        "cpu_quota_us": null,
+        "cpu_period_us": 100000,
+        "effective_cpu_quota": null,
+        "cpu_stat": {
+          "nr_periods": 0,
+          "nr_throttled": 0,
+          "throttled_time": 0
+        },
+        "memory_max_bytes": null,
+        "memory_current_bytes": 6921052160,
+        "memory_peak_bytes": 5379551232,
+        "memory_events": {
+          "oom_kill": 0,
+          "max": 0
+        },
+        "cpuset_effective": "0-15",
+        "note": "v1 throttled_time uses nanoseconds, not v2 throttled_usec."
+      },
+      "cgroup_after": {
+        "version": 1,
+        "root": "/sys/fs/cgroup",
+        "cpu_quota_us": null,
+        "cpu_period_us": 100000,
+        "effective_cpu_quota": null,
+        "cpu_stat": {
+          "nr_periods": 0,
+          "nr_throttled": 0,
+          "throttled_time": 0
+        },
+        "memory_max_bytes": null,
+        "memory_current_bytes": 6921060352,
+        "memory_peak_bytes": 5379551232,
+        "memory_events": {
+          "oom_kill": 0,
+          "max": 0
+        },
+        "cpuset_effective": "0-15",
+        "note": "v1 throttled_time uses nanoseconds, not v2 throttled_usec."
+      },
+      "cgroup_cpu_stat_delta": {
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "throttled_usec": null,
+        "throttled_time": 0
+      },
+      "cgroup_memory_events_delta": {
+        "low": null,
+        "high": null,
+        "max": 0,
+        "oom": null,
+        "oom_kill": 0
+      },
+      "runs": [
+        {
+          "client": 0,
+          "status": "PASS",
+          "return_code": 0,
+          "duration_s_upper_bound": 0.107,
+          "sampled_peak_rss_mib": 0.01,
+          "process_peak_hwm_mib": 0.01,
+          "log_path": "docs/audits/2026-11-02-rudy-r8e24-wsl-native-2process-2wave-logs/wave01_client00.log",
+          "expected_marker_found": true,
+          "expected_greedy_ids_verified": true,
+          "tail": [
+            "DRY_READY",
+            "DRY_RESULT ordinal=0 tenant=tenant_a",
+            "DRY_RESULT ordinal=1 tenant=tenant_b",
+            "BATCH_OK jobs=2 model_reloads=0",
+            "EXIT_OK served=2 model_loads=0"
+          ]
+        },
+        {
+          "client": 1,
+          "status": "PASS",
+          "return_code": 0,
+          "duration_s_upper_bound": 0.106,
+          "sampled_peak_rss_mib": 0.01,
+          "process_peak_hwm_mib": 0.01,
+          "log_path": "docs/audits/2026-11-02-rudy-r8e24-wsl-native-2process-2wave-logs/wave01_client01.log",
+          "expected_marker_found": true,
+          "expected_greedy_ids_verified": true,
+          "tail": [
+            "DRY_READY",
+            "DRY_RESULT ordinal=0 tenant=tenant_a",
+            "DRY_RESULT ordinal=1 tenant=tenant_b",
+            "BATCH_OK jobs=2 model_reloads=0",
+            "EXIT_OK served=2 model_loads=0"
+          ]
+        }
+      ],
+      "all_pass": true
+    }
+  ],
+  "status": "PASS_SCOPED",
+  "qualification": [
+    "Independent Rudy process isolation; not a customer HTTP API latency measurement.",
+    "Sampled process RSS may miss instant spikes; cgroup memory.peak is cumulative.",
+    "Do not claim 4 vCPU/8 GiB unless actual cpu and memory cgroup limits are read.",
+    "No model correctness beyond the user-supplied expected marker."
+  ],
+  "summary": {
+    "completed_processes": 4,
+    "passed_processes": 4,
+    "sample_p50_wave_s": 0.115,
+    "sample_p95_wave_s": 0.115,
+    "p95_release_eligible": false,
+    "cgroup_v2_metrics_available": false,
+    "cgroup_quotas_observed": true
+  }
+}

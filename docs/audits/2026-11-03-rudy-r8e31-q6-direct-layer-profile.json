@@ -1,0 +1,275 @@
+{
+  "schema": "rudy.r8e31.layer-profile.v1",
+  "status": "SCOPED_PROFILE_PASS",
+  "production_release": "NO_GO",
+  "quant_variant": "Q6_K",
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "native_executable_sha256": "c6d137889cab7ddcfa54b7f88f94c19de21aa42e0efce4bf3e23d3f5c082f63f",
+  "case": "en_stock",
+  "workers": 4,
+  "experimental_q6_direct_avx2": true,
+  "wall_seconds_including_model_load": 10.453,
+  "profile": {
+    "prompt_tokens": 19,
+    "generated_tokens": 1,
+    "generation_prefill_ms": 8361.358,
+    "generation_sample_ms": 92.247,
+    "generation_decode_ms": 358.361,
+    "prefill_layer_rows": 456,
+    "prefill_token_rows": 19,
+    "prefill_token_total_ms_sum": 8352.904,
+    "snapshot_ms_sum": 2.688,
+    "embedding_ms_sum": 0.275,
+    "layers_ms_sum": 8133.487,
+    "final_norm_ms_sum": 0.02,
+    "commit_or_rollback_ms_sum": 0.004,
+    "per_layer": [
+      {
+        "layer": 0,
+        "kind": "conv",
+        "operator_ms_sum": 101.161,
+        "operator_ms_median": 4.54,
+        "ffn_ms_sum": 241.338,
+        "ffn_ms_median": 11.783,
+        "total_ms_sum": 342.564
+      },
+      {
+        "layer": 1,
+        "kind": "conv",
+        "operator_ms_sum": 103.236,
+        "operator_ms_median": 4.344,
+        "ffn_ms_sum": 270.845,
+        "ffn_ms_median": 11.249,
+        "total_ms_sum": 374.158
+      },
+      {
+        "layer": 2,
+        "kind": "attn_global",
+        "operator_ms_sum": 96.804,
+        "operator_ms_median": 3.687,
+        "ffn_ms_sum": 239.206,
+        "ffn_ms_median": 10.94,
+        "total_ms_sum": 336.079
+      },
+      {
+        "layer": 3,
+        "kind": "conv",
+        "operator_ms_sum": 88.115,
+        "operator_ms_median": 4.298,
+        "ffn_ms_sum": 242.51,
+        "ffn_ms_median": 11.677,
+        "total_ms_sum": 330.694
+      },
+      {
+        "layer": 4,
+        "kind": "attn_swa",
+        "operator_ms_sum": 96.18,
+        "operator_ms_median": 3.759,
+        "ffn_ms_sum": 231.11,
+        "ffn_ms_median": 11.324,
+        "total_ms_sum": 327.363
+      },
+      {
+        "layer": 5,
+        "kind": "conv",
+        "operator_ms_sum": 91.228,
+        "operator_ms_median": 4.577,
+        "ffn_ms_sum": 229.057,
+        "ffn_ms_median": 10.846,
+        "total_ms_sum": 320.355
+      },
+      {
+        "layer": 6,
+        "kind": "attn_global",
+        "operator_ms_sum": 84.612,
+        "operator_ms_median": 3.683,
+        "ffn_ms_sum": 238.692,
+        "ffn_ms_median": 11.036,
+        "total_ms_sum": 323.373
+      },
+      {
+        "layer": 7,
+        "kind": "conv",
+        "operator_ms_sum": 91.223,
+        "operator_ms_median": 4.252,
+        "ffn_ms_sum": 229.478,
+        "ffn_ms_median": 11.374,
+        "total_ms_sum": 320.765
+      },
+      {
+        "layer": 8,
+        "kind": "attn_swa",
+        "operator_ms_sum": 94.626,
+        "operator_ms_median": 4.062,
+        "ffn_ms_sum": 225.671,
+        "ffn_ms_median": 11.064,
+        "total_ms_sum": 320.366
+      },
+      {
+        "layer": 9,
+        "kind": "conv",
+        "operator_ms_sum": 94.552,
+        "operator_ms_median": 4.286,
+        "ffn_ms_sum": 227.385,
+        "ffn_ms_median": 11.283,
+        "total_ms_sum": 321.997
+      },
+      {
+        "layer": 10,
+        "kind": "attn_global",
+        "operator_ms_sum": 82.686,
+        "operator_ms_median": 3.69,
+        "ffn_ms_sum": 228.351,
+        "ffn_ms_median": 11.416,
+        "total_ms_sum": 311.102
+      },
+      {
+        "layer": 11,
+        "kind": "conv",
+        "operator_ms_sum": 93.366,
+        "operator_ms_median": 4.392,
+        "ffn_ms_sum": 228.909,
+        "ffn_ms_median": 11.112,
+        "total_ms_sum": 322.343
+      },
+      {
+        "layer": 12,
+        "kind": "attn_swa",
+        "operator_ms_sum": 83.091,
+        "operator_ms_median": 3.79,
+        "ffn_ms_sum": 308.032,
+        "ffn_ms_median": 11.729,
+        "total_ms_sum": 391.189
+      },
+      {
+        "layer": 13,
+        "kind": "conv",
+        "operator_ms_sum": 145.781,
+        "operator_ms_median": 4.457,
+        "ffn_ms_sum": 383.135,
+        "ffn_ms_median": 11.989,
+        "total_ms_sum": 528.983
+      },
+      {
+        "layer": 14,
+        "kind": "attn_global",
+        "operator_ms_sum": 124.311,
+        "operator_ms_median": 3.893,
+        "ffn_ms_sum": 242.401,
+        "ffn_ms_median": 11.348,
+        "total_ms_sum": 366.8
+      },
+      {
+        "layer": 15,
+        "kind": "conv",
+        "operator_ms_sum": 96.271,
+        "operator_ms_median": 4.775,
+        "ffn_ms_sum": 254.778,
+        "ffn_ms_median": 12.17,
+        "total_ms_sum": 351.15
+      },
+      {
+        "layer": 16,
+        "kind": "attn_swa",
+        "operator_ms_sum": 82.278,
+        "operator_ms_median": 3.773,
+        "ffn_ms_sum": 218.165,
+        "ffn_ms_median": 11.18,
+        "total_ms_sum": 300.508
+      },
+      {
+        "layer": 17,
+        "kind": "conv",
+        "operator_ms_sum": 88.543,
+        "operator_ms_median": 4.478,
+        "ffn_ms_sum": 230.401,
+        "ffn_ms_median": 10.885,
+        "total_ms_sum": 319.006
+      },
+      {
+        "layer": 18,
+        "kind": "attn_global",
+        "operator_ms_sum": 77.633,
+        "operator_ms_median": 3.574,
+        "ffn_ms_sum": 256.405,
+        "ffn_ms_median": 11.082,
+        "total_ms_sum": 334.11
+      },
+      {
+        "layer": 19,
+        "kind": "conv",
+        "operator_ms_sum": 101.703,
+        "operator_ms_median": 4.377,
+        "ffn_ms_sum": 225.51,
+        "ffn_ms_median": 11.476,
+        "total_ms_sum": 327.278
+      },
+      {
+        "layer": 20,
+        "kind": "attn_swa",
+        "operator_ms_sum": 81.732,
+        "operator_ms_median": 3.697,
+        "ffn_ms_sum": 230.445,
+        "ffn_ms_median": 10.749,
+        "total_ms_sum": 312.262
+      },
+      {
+        "layer": 21,
+        "kind": "conv",
+        "operator_ms_sum": 90.027,
+        "operator_ms_median": 4.405,
+        "ffn_ms_sum": 219.621,
+        "ffn_ms_median": 11.103,
+        "total_ms_sum": 309.713
+      },
+      {
+        "layer": 22,
+        "kind": "attn_global",
+        "operator_ms_sum": 77.251,
+        "operator_ms_median": 3.89,
+        "ffn_ms_sum": 227.147,
+        "ffn_ms_median": 11.265,
+        "total_ms_sum": 304.462
+      },
+      {
+        "layer": 23,
+        "kind": "conv",
+        "operator_ms_sum": 93.798,
+        "operator_ms_median": 4.513,
+        "ffn_ms_sum": 243.006,
+        "ffn_ms_median": 12.371,
+        "total_ms_sum": 336.868
+      }
+    ],
+    "by_kind": [
+      {
+        "kind": "attn_global",
+        "samples": 114,
+        "operator_ms_sum": 543.297,
+        "ffn_ms_sum": 1432.202,
+        "total_ms_sum": 1975.926
+      },
+      {
+        "kind": "attn_swa",
+        "samples": 95,
+        "operator_ms_sum": 437.907,
+        "ffn_ms_sum": 1213.423,
+        "total_ms_sum": 1651.688
+      },
+      {
+        "kind": "conv",
+        "samples": 247,
+        "operator_ms_sum": 1279.004,
+        "ffn_ms_sum": 3225.973,
+        "total_ms_sum": 4505.874
+      }
+    ]
+  },
+  "raw_log": "docs\\audits\\2026-11-03-rudy-r8e31-q6-direct-layer-profile.log",
+  "raw_trace": "docs\\audits\\2026-11-03-rudy-r8e31-q6-direct-layer-profile.trace.json",
+  "limits": [
+    "RUDY_LFM3_PROFILE_LAYERS=1 emits per-layer stdout and therefore perturbs timings; use this report for hotspot attribution, not release latency.",
+    "Operator timing groups ShortConv/attention block work; FFN timing groups SwiGLU projections. Q/K/V sub-projection timing is not yet split.",
+    "Single diagnostic run; controlled 30-repetition latency evidence belongs to the separate E31 baseline harness."
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "tool": "Rudy Lang R8-E23 suite isolation runner",
+  "binary": "<REPO>\\build\\r8e23_diagnostics\\Release\\rudy_test.exe",
+  "binary_sha256": "5a963a746274e75bf5ba080d0d580611b30a7ea7ad5aa81a09f0efc11c5aa3e8",
+  "registered_suite_count": 232,
+  "selected_suite_count": 1,
+  "suite_names": [
+    "testNativeInferenceSuite"
+  ],
+  "timeout_per_suite_seconds": 165,
+  "trace_native_enabled": true,
+  "results": [
+    {
+      "suite": "testNativeInferenceSuite",
+      "status": "TIMEOUT",
+      "exit_code": null,
+      "timed_out": true,
+      "duration_seconds": 165.516,
+      "log_file": "docs\\audits\\2026-11-02-rudy-r8e23-traced-probe-logs\\001-testNativeInferenceSuite.log",
+      "log_bytes": 5181,
+      "last_lines": [
+        "  [6] token_id=34, logit=9.193704",
+        "  [7] token_id=1, logit=8.810764",
+        "  [8] token_id=93315, logit=8.245641",
+        "  [9] token_id=7189, logit=8.186586",
+        "Indonesian prompt F32 vs I8_S whole-model logit cosine similarity: 0.999762",
+        "  [PASS] BitNet 30-Layer Forward & Prompt Prefill Parity (Acceptance Tests R4.2 & R4.3, Top-1 Logit=20.1948, Top-10 Exact Match)",
+        "[R8-E23] NativeInference stage=R5-generation-start cpu_seconds=154.478",
+        "[R8-E23] BitNet R5 stage=start cpu_seconds=154.478"
+      ]
+    }
+  ],
+  "status": "INCOMPLETE_OR_FAILED",
+  "limits": [
+    "Unselected suites are not certified.",
+    "A timed-out test is NOT a pass.",
+    "Source tree may be dirty; binary hash identifies only executable bytes.",
+    "This does not certify target Instabox hardware or overall 232-suite CI."
+  ]
+}

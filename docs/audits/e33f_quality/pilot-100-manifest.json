@@ -1,0 +1,34 @@
+{
+  "schema": "rudy.e33f.quality-pilot-manifest.v1",
+  "records": 100,
+  "languages": {
+    "id": 50,
+    "en": 50
+  },
+  "categories": {
+    "shipping": 10,
+    "refund": 10,
+    "stock": 10,
+    "payment": 10,
+    "calculation": 10,
+    "tools": 10,
+    "follow_up": 10,
+    "ambiguity": 10,
+    "unicode": 10,
+    "untrusted_input": 10
+  },
+  "source_type": "synthetic",
+  "human_gold_records": 0,
+  "dev_records": 80,
+  "holdout_records": 20,
+  "exact_prompt_duplicates": 0,
+  "dataset_sha256": "ad0f436d42d5f58cf2cabd80297c09013c3873c73a22a7c8a7a48e35a662b8d1",
+  "thresholds_file": "docs/audits/e33f_quality/thresholds-v1.json",
+  "template_family_count": 40,
+  "cross_split_template_family_overlap": 0,
+  "split_policy": "template families are disjoint between pilot_dev and pilot_holdout",
+  "prompt_marker_leakage": 0,
+  "natural_rephrased_records": 100,
+  "response_constraint": "max 3 short points embedded naturally in each user prompt",
+  "dataset_sha256_basis": "exact file bytes after platform newline serialization"
+}

@@ -1,0 +1,47 @@
+{
+  "status": "PASS_232_LINUX_E30_IN_THREE_PROCESSES",
+  "passed": 232,
+  "failed": 0,
+  "processes": 3,
+  "full_unpartitioned_suite_223_pass": true,
+  "is_monolithic_232_suite_execution": false,
+  "is_clean_tree_ci_certification": false,
+  "is_instabox_4vcpu_8gib_certification": false,
+  "native_model_oracle": true,
+  "source_revision": "dirty working tree; exact compiled source snapshot not independently certified",
+  "full_223_exit_code_captured_independently": false,
+  "full_223_status_evidence": "raw successful suite footer, explicit PASS assertion and finished process",
+  "run_configuration": "BitNet fullblock=1 parallel workers=4 CPU budget=4, LFM3 official GGUF present",
+  "shards": [
+    {
+      "range": [
+        1,
+        222
+      ],
+      "passed": 222,
+      "log": "<REPO>/docs/audits/2026-11-02-rudy-e30-linux-suites-1-222.log",
+      "log_sha256": "ac361112bed909595fcb466368b62b21a49195a35685b5fca8d1d0f73e9f7d79",
+      "raw_runner_footer_verified": true
+    },
+    {
+      "range": [
+        223,
+        223
+      ],
+      "passed": 1,
+      "log": "<REPO>/docs/audits/2026-11-02-rudy-e30-linux-suite-223-full.log",
+      "log_sha256": "b00972067417f53b48a52a86b2b821d2f53299757528694425e7f96cadf48299",
+      "raw_runner_footer_verified": true
+    },
+    {
+      "range": [
+        224,
+        232
+      ],
+      "passed": 9,
+      "log": "<REPO>/docs/audits/2026-11-02-rudy-e30-linux-suites-224-232-with-fixture.log",
+      "log_sha256": "ffb7bcad0438e412650f19277128f5b11fd35f189fe149b3dd45d5476bac80c9",
+      "raw_runner_footer_verified": true
+    }
+  ]
+}

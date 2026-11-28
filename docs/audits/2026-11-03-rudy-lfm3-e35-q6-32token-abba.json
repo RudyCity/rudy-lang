@@ -1,0 +1,111 @@
+{
+  "status": "PASS_NATIVE_Q6_EXACT_TRACE_ABBA",
+  "tokens": 32,
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "executable_sha256": "97b6ea0f6c68ecd76cb8e23e29b83c1be27cd70bcc0a8e5dabdc5d76acfc55d8",
+  "runs": [
+    {
+      "mode": "baseline",
+      "exit_code": 0,
+      "prefill_ms": 5116.651,
+      "sampling_ms": 2233.907,
+      "decode_ms": 14833.077,
+      "wall_ms": 22557.075,
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e35-q6-32token-abba-0-baseline.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e35-q6-32token-abba-0-baseline-trace.json",
+      "trace_sha256": "1a1915ecf670f9e60c3cb42adc61527de1bb6dac2d90f17ce020b21fd59e415f"
+    },
+    {
+      "mode": "time_major",
+      "exit_code": 0,
+      "prefill_ms": 5734.436,
+      "sampling_ms": 2318.309,
+      "decode_ms": 15367.644,
+      "wall_ms": 23774.615,
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e35-q6-32token-abba-1-time_major.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e35-q6-32token-abba-1-time_major-trace.json",
+      "trace_sha256": "1a1915ecf670f9e60c3cb42adc61527de1bb6dac2d90f17ce020b21fd59e415f"
+    },
+    {
+      "mode": "time_major",
+      "exit_code": 0,
+      "prefill_ms": 5440.636,
+      "sampling_ms": 1954.298,
+      "decode_ms": 13064.101,
+      "wall_ms": 20907.937,
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e35-q6-32token-abba-2-time_major.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e35-q6-32token-abba-2-time_major-trace.json",
+      "trace_sha256": "1a1915ecf670f9e60c3cb42adc61527de1bb6dac2d90f17ce020b21fd59e415f"
+    },
+    {
+      "mode": "baseline",
+      "exit_code": 0,
+      "prefill_ms": 4955.983,
+      "sampling_ms": 1852.853,
+      "decode_ms": 12065.442,
+      "wall_ms": 19250.078,
+      "log_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e35-q6-32token-abba-3-baseline.log",
+      "trace_path": "<REPO>/docs/audits/2026-11-03-rudy-lfm3-e35-q6-32token-abba-3-baseline-trace.json",
+      "trace_sha256": "1a1915ecf670f9e60c3cb42adc61527de1bb6dac2d90f17ce020b21fd59e415f"
+    }
+  ],
+  "metrics": {
+    "prefill_ms": {
+      "baseline_median": 5036.317,
+      "time_major_median": 5587.536,
+      "ratio": 0.901
+    },
+    "sampling_ms": {
+      "baseline_median": 2043.38,
+      "time_major_median": 2136.3035,
+      "ratio": 0.957
+    },
+    "decode_ms": {
+      "baseline_median": 13449.2595,
+      "time_major_median": 14215.872500000001,
+      "ratio": 0.946
+    },
+    "wall_ms": {
+      "baseline_median": 20903.576500000003,
+      "time_major_median": 22341.276,
+      "ratio": 0.936
+    }
+  },
+  "generated_ids": [
+    35808,
+    9,
+    1712,
+    510,
+    358,
+    1300,
+    509,
+    3507,
+    39,
+    124900,
+    207,
+    124895,
+    23,
+    8914,
+    34,
+    30189,
+    8,
+    2083,
+    510,
+    22036,
+    836,
+    5862,
+    509,
+    5850,
+    1171,
+    22,
+    3246,
+    589,
+    383,
+    679,
+    3305,
+    39
+  ],
+  "all_traces_identical": true,
+  "production_certified": false,
+  "limitations": "n=2 per variant, shared WSL, 12-token prompt, not long-context model test"
+}

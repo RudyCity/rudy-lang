@@ -1,0 +1,210 @@
+{
+  "tool": "Rudy Lang R8-E23 suite isolation runner",
+  "binary": "<REPO>\\build\\r8e31_cert\\Release\\rudy_test.exe",
+  "binary_sha256": "64de0c96b3a9e5b9c7a2faf65dc9cfce9e5daa36321c04848ec0a9d4e203d522",
+  "registered_suite_count": 232,
+  "selected_suite_count": 9,
+  "suite_names": [
+    "testNativeLFM3Suite",
+    "testNativeLFM3TokenizerSuite",
+    "testNativeLFM3ShortConvSuite",
+    "testNativeLFM3ForwardSuite",
+    "testNativeLFM3SamplingSuite",
+    "testNativeLFM3GenerateSuite",
+    "testNativeLFM3ChatSuite",
+    "testNativeLFM3OfficialTraceSuite",
+    "testVersionSync"
+  ],
+  "timeout_per_suite_seconds": 300,
+  "timeout_overrides_seconds": {},
+  "trace_native_enabled": false,
+  "results": [
+    {
+      "suite": "testNativeLFM3Suite",
+      "status": "FAILED",
+      "exit_code": 3221226505,
+      "timed_out": false,
+      "duration_seconds": 11.188,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\001-testNativeLFM3Suite.log",
+      "log_bytes": 1263,
+      "last_lines": [
+        "[PASS] test_lfm3_corrupted_gguf_rejection (bad magic, truncated headers fail closed)",
+        "[RUN ] test_lfm3_metadata_security_validation",
+        "[PASS] test_lfm3_metadata_security_validation (P0-B1 NaN/Inf, P1-B2 array types, P1-B4 fields & cast guards)",
+        "[RUN ] test_lfm3_lifecycle_and_reload",
+        "[PASS] test_lfm3_lifecycle_and_reload (P0-C1 0xA5-stack init, checked reload, explicit free, no leaks)",
+        "[RUN ] test_lfm3_real_model_admission",
+        "  Loading & validating real LFM3-1.7B-Q4_K_M descriptor from disk (<REPO>\\build\\lfm3_r8e12_official\\LFM3-1.7B-Q6_K.gguf)...",
+        "Assertion failed: desc.q4_k_tensor_count == 136, file <REPO>\\tests\\test_suite_native_lfm3.c, line 569"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3TokenizerSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 2.593,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\002-testNativeLFM3TokenizerSuite.log",
+      "log_bytes": 1977,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 2.56 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3ShortConvSuite",
+      "status": "FAILED",
+      "exit_code": 3221226505,
+      "timed_out": false,
+      "duration_seconds": 0.875,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\003-testNativeLFM3ShortConvSuite.log",
+      "log_bytes": 974,
+      "last_lines": [
+        "[RUN ] test_lfm3_shortconv_f32_synthetic_oracle",
+        "       Synthetic F32 step 0 norm0 = 1.497870825e-07",
+        "[PASS] test_lfm3_shortconv_f32_synthetic_oracle",
+        "[RUN ] test_lfm3_shortconv_negative_and_fail_closed",
+        "[PASS] test_lfm3_shortconv_negative_and_fail_closed",
+        "[RUN ] test_lfm3_shortconv_real_gguf_layer0_microparity (Real 1.1GB GGUF)",
+        "       Step 0 out_proj L2 norm: 0.1814437 (expected 0.1779650, rel error: 1.95e-02)",
+        "Assertion failed: rel_err_norm0 < 2e-3, file <REPO>\\tests\\test_suite_native_lfm3_shortconv.c, line 404"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3ForwardSuite",
+      "status": "FAILED",
+      "exit_code": 3221226505,
+      "timed_out": false,
+      "duration_seconds": 1.297,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\004-testNativeLFM3ForwardSuite.log",
+      "log_bytes": 1508,
+      "last_lines": [
+        "  L17 conv        output_l2=3.3484502",
+        "  L18 attn_global output_l2=4.0337124",
+        "  L19 conv        output_l2=5.0147462",
+        "  L20 attn_swa    output_l2=6.2941513",
+        "  L21 conv        output_l2=7.6166945",
+        "  L22 attn_global output_l2=10.848724",
+        "  L23 conv        output_l2=13.202122",
+        "Assertion failed: fabs((double)layer_l2[i] - expected) <= 2e-4 * (1.0 + fabs(expected)), file <REPO>\\tests\\test_suite_native_lfm3_forward.c, line 99"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3SamplingSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 1.5,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\005-testNativeLFM3SamplingSuite.log",
+      "log_bytes": 1304,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 1.46 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3GenerateSuite",
+      "status": "FAILED",
+      "exit_code": 3221226505,
+      "timed_out": false,
+      "duration_seconds": 2.562,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\006-testNativeLFM3GenerateSuite.log",
+      "log_bytes": 529,
+      "last_lines": [
+        "",
+        ">>> [1/1] RUNNING testNativeLFM3GenerateSuite...",
+        "",
+        "=== LFM3 R8-E2 Native Token-ID Generation Suite ===",
+        "[PASS] LFM3 text adapter: emoji UTF-8, abort, invalid ID",
+        "[RUN ] native LFM3 greedy token ID generation (real 24-layer model)",
+        "[PASS] cancellation prefill/decode/commit and reusable KV cache",
+        "Assertion failed: stream.ids[0]==0 && stream.indices[0]==0, file <REPO>\\tests\\test_suite_native_lfm3_generate.c, line 207"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3ChatSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 0.25,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\007-testNativeLFM3ChatSuite.log",
+      "log_bytes": 1781,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 0.23 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testNativeLFM3OfficialTraceSuite",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 7.937,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\008-testNativeLFM3OfficialTraceSuite.log",
+      "log_bytes": 775,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 7.90 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    },
+    {
+      "suite": "testVersionSync",
+      "status": "PASS",
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_seconds": 0.032,
+      "log_file": "docs\\audits\\2026-11-03-rudy-r8e31-cert-q6direct-suites-224-232-logs\\009-testVersionSync.log",
+      "log_bytes": 792,
+      "last_lines": [
+        "======================================================================",
+        "  Registered Suites : 232",
+        "  Executed Suites   : 1",
+        "  Passed Suites     : 1",
+        "  Failed Suites     : 0",
+        "  Total Duration    : 0.00 seconds",
+        "  Overall Result    : ALL 1 TEST SUITES PASSED SUCCESSFULLY (100% OK)",
+        "======================================================================"
+      ],
+      "native_phase_markers": []
+    }
+  ],
+  "status": "INCOMPLETE_OR_FAILED",
+  "limits": [
+    "Unselected suites are not certified.",
+    "A timed-out test is NOT a pass.",
+    "Source tree may be dirty; binary hash identifies only executable bytes.",
+    "This does not certify target Instabox hardware or overall 232-suite CI."
+  ]
+}

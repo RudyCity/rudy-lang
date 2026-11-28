@@ -1,0 +1,73 @@
+{
+  "status": "SCOPED_QUALITY_PASS",
+  "production_approval": "NO_GO",
+  "engine": "first-party native Rudy LFM3; PyTorch only offline for already recorded BF16",
+  "model": "<REPO>\\build\\lfm3_r8e12_official\\LFM3-1.7B-Q6_K.gguf",
+  "model_sha256": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "bf16_checkpoint_sha256_reverified": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "rudy_executable": "<REPO>\\build\\r8e27_quality\\Release\\rudy_test.exe",
+  "rudy_executable_sha256": "003b9b88ae1b68ff0228e75da96c6e460857bf7a1f02970b1af7edfee1a09a2b",
+  "case_count": 3,
+  "matched_greedy_tokens_across_three_cases": 19,
+  "cases": [
+    {
+      "case": "math_id",
+      "status": "FULL_CHECKED_PREFIX_PASS",
+      "tokens": 8,
+      "prompt_token_count": 21,
+      "first_token_id": 24359,
+      "last_token_id": 229,
+      "stop_on_eos": false
+    },
+    {
+      "case": "hi",
+      "status": "FULL_CHECKED_PREFIX_PASS",
+      "tokens": 10,
+      "prompt_token_count": 12,
+      "first_token_id": 35808,
+      "last_token_id": 124900,
+      "stop_on_eos": true
+    },
+    {
+      "case": "utf8_system",
+      "status": "FULL_CHECKED_PREFIX_PASS",
+      "tokens": 1,
+      "prompt_token_count": 33,
+      "first_token_id": 41,
+      "last_token_id": 41,
+      "stop_on_eos": false
+    }
+  ],
+  "provenance": [
+    {
+      "case": "math_id",
+      "native_rudy_evidence": "<REPO>\\docs\\audits\\2026-11-02-rudy-r8e27-quality-q6-current-bf16-parity.json",
+      "evidence_sha256": "aababfce7a35b591101723d9cc0abcc4b621213da84271d13de7718b4f3fe555",
+      "native_trace_sha256": "66ae2839d23b5fcdbf2d4e0e008e1245dfd506c359564ec81a0b7de871ba1afe",
+      "native_suite_log_sha256": "b03469cd7637e730a7cb6e803978c373f088e8fe84836372ae1e4f283f6c7ae9",
+      "official_bf16_reference_sha256": "f5b4e9bffde3579b84e3f0c20d79b10933bd1f83aaeaf7eafeb8368eedaae88b"
+    },
+    {
+      "case": "hi",
+      "native_rudy_evidence": "<REPO>\\docs\\audits\\2026-11-02-rudy-r8e28-q6-hi-eos-current-bf16-parity.json",
+      "evidence_sha256": "eff92790a92c77c8d26d6449254dc350fe5ac55a3ea4ce187d56bcd7ffe0bb3f",
+      "native_trace_sha256": "3eeb7dc8bd2a8924abe67975263eed3d1ba2666fdb8c88bf55b28a1ab2ace757",
+      "native_suite_log_sha256": "bb38065036f98cf994abd0af144dceeafb360c98488c5e5de10e787f7e5a4d1e",
+      "official_bf16_reference_sha256": "2f6dd874e7a666aa2e585be3e5971cc05f2dc7dc85bc3cdc7e8f4eedc55b5b3d"
+    },
+    {
+      "case": "utf8_system",
+      "native_rudy_evidence": "<REPO>\\docs\\audits\\2026-11-02-rudy-r8e28-q6-utf8-current-bf16-parity.json",
+      "evidence_sha256": "bf0b5e8a841ec59b9c06ac6400ececd41295bb27247442c6b78f957281d74fb0",
+      "native_trace_sha256": "203e7991f8bd2da4bba65e1d2a59301aec77237e96e7c19f2bd088c35778da84",
+      "native_suite_log_sha256": "d43ba29d316b7097232e5f447506e9ccfb8187af0588618d40cb2241965b7ff0",
+      "official_bf16_reference_sha256": "cb3fdbda36b0966d8b727acd5b6f314d3ff9090ea4fcc4fd66a6c34f45c6d0f1"
+    }
+  ],
+  "limitations": [
+    "Three prompt cases and 19 generated IDs are insufficient to certify broad ID/EN quality.",
+    "The GGUF native traces are real prior executions of one pinned executable, not rerun inside this command.",
+    "The official BF16 traces were executed earlier and are now checked by full file SHA256.",
+    "Evidence from the local Windows binary does not qualify Instabox 4-vCPU/8-GiB production workloads."
+  ]
+}

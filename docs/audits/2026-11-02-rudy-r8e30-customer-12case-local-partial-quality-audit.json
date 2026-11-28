@@ -1,0 +1,175 @@
+{
+  "status": "INCOMPLETE_WITH_EXPLORATORY_DIFFERENCES",
+  "production_release": "NO_GO",
+  "cases_total": 12,
+  "completed_cases": 8,
+  "verified_first_token_equal": 6,
+  "verified_first_token_different": 2,
+  "unverified_or_timed_out": 4,
+  "batches": [
+    {
+      "batch": 0,
+      "status": "BATCH_PASS",
+      "native_results": 4,
+      "batch_first_token_matches": 3,
+      "rows": [
+        {
+          "id": "id_shipping",
+          "language": "id",
+          "status": "FIRST_TOKEN_MATCH",
+          "prompt_ids_verified": true,
+          "bf16_first": 113743,
+          "rudy_q6_first": 113743,
+          "rudy_token_rank_in_bf16_top5": 1,
+          "official_top2_margin": 0.5,
+          "latency_seconds": 72.204
+        },
+        {
+          "id": "id_refund",
+          "language": "id",
+          "status": "FIRST_TOKEN_DIFFERENCE",
+          "prompt_ids_verified": true,
+          "bf16_first": 79635,
+          "rudy_q6_first": 962,
+          "rudy_token_rank_in_bf16_top5": 3,
+          "official_top2_margin": 0.375,
+          "latency_seconds": 39.954
+        },
+        {
+          "id": "id_stock",
+          "language": "id",
+          "status": "FIRST_TOKEN_MATCH",
+          "prompt_ids_verified": true,
+          "bf16_first": 113743,
+          "rudy_q6_first": 113743,
+          "rudy_token_rank_in_bf16_top5": 1,
+          "official_top2_margin": 0.4375,
+          "latency_seconds": 35.536
+        },
+        {
+          "id": "id_checkout",
+          "language": "id",
+          "status": "FIRST_TOKEN_MATCH",
+          "prompt_ids_verified": true,
+          "bf16_first": 79635,
+          "rudy_q6_first": 79635,
+          "rudy_token_rank_in_bf16_top5": 1,
+          "official_top2_margin": 0.5625,
+          "latency_seconds": 42.372
+        }
+      ]
+    },
+    {
+      "batch": 1,
+      "status": "BATCH_PASS",
+      "native_results": 4,
+      "batch_first_token_matches": 3,
+      "rows": [
+        {
+          "id": "id_cancel",
+          "language": "id",
+          "status": "FIRST_TOKEN_MATCH",
+          "prompt_ids_verified": true,
+          "bf16_first": 56,
+          "rudy_q6_first": 56,
+          "rudy_token_rank_in_bf16_top5": 1,
+          "official_top2_margin": 0.0625,
+          "latency_seconds": 68.823
+        },
+        {
+          "id": "id_payment",
+          "language": "id",
+          "status": "FIRST_TOKEN_MATCH",
+          "prompt_ids_verified": true,
+          "bf16_first": 29151,
+          "rudy_q6_first": 29151,
+          "rudy_token_rank_in_bf16_top5": 1,
+          "official_top2_margin": 2.4375,
+          "latency_seconds": 43.695
+        },
+        {
+          "id": "en_shipping",
+          "language": "en",
+          "status": "FIRST_TOKEN_DIFFERENCE",
+          "prompt_ids_verified": true,
+          "bf16_first": 20315,
+          "rudy_q6_first": 92022,
+          "rudy_token_rank_in_bf16_top5": 3,
+          "official_top2_margin": 0.0625,
+          "latency_seconds": 39.98
+        },
+        {
+          "id": "en_refund",
+          "language": "en",
+          "status": "FIRST_TOKEN_MATCH",
+          "prompt_ids_verified": true,
+          "bf16_first": 49,
+          "rudy_q6_first": 49,
+          "rudy_token_rank_in_bf16_top5": 1,
+          "official_top2_margin": 2.75,
+          "latency_seconds": 40.848
+        }
+      ]
+    },
+    {
+      "batch": 2,
+      "status": "INCOMPLETE_NO_EXIT",
+      "native_results": 0,
+      "batch_first_token_matches": 0,
+      "rows": [
+        {
+          "id": "en_stock",
+          "language": "en",
+          "status": "MISSING_NATIVE_RESULT",
+          "bf16_first": 49
+        },
+        {
+          "id": "en_checkout",
+          "language": "en",
+          "status": "MISSING_NATIVE_RESULT",
+          "bf16_first": 2882
+        },
+        {
+          "id": "en_cancel",
+          "language": "en",
+          "status": "MISSING_NATIVE_RESULT",
+          "bf16_first": 12447
+        },
+        {
+          "id": "en_payment",
+          "language": "en",
+          "status": "MISSING_NATIVE_RESULT",
+          "bf16_first": 1798
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "12 manually written realistic synthetic prompts; NOT natural/human labeled gold.",
+    "First-token parity is not factual-task quality, full generation, or safety certification.",
+    "Each four-case batch uses a separate native queue process/model load.",
+    "Third batch has no successful full native result/exit and is NOT treated as PASS.",
+    "Linux/WSL local hardware: NOT an Instabox 4-vCPU/8-GiB release benchmark."
+  ],
+  "model_sha256_verified": "54e1bd947c77167823d45bf495f1c3e2d226ca7fb242f83cfa141ee3a6ab55c6",
+  "bf16_model_sha256_verified_in_oracle": "135922caef64e81e52af88ede8b7c3ddaa9d6da220a9737fb3065275dbfb4330",
+  "official_bf16_oracle_json_sha256": "bb6070a9dcf6fc0c25ab48c79969332f2941889f36b0809bb583b2ac2f0b9adf",
+  "native_queue_binary_sha256": "c5c24cef216837f44f1770eb483282b78e7b6859e4d7ad5d699545b61b2581d0",
+  "source_files": [
+    {
+      "index": 0,
+      "native_log_sha256": "f64ea28cb3e061c3d1eea5f024cdcf821225bd89c6063cc93ca12c622d6a7892",
+      "native_stdin_sha256": "9812a865604dc7300b2f138a317b6d85ef91cb0b8cec0ef6f0be655b6f35027e"
+    },
+    {
+      "index": 1,
+      "native_log_sha256": "bffd54e51fb0e66d6cdb4c39ef21419fa443f862764d64e897b60d057c0e3b89",
+      "native_stdin_sha256": "ffcad69e7d8a8797dfa16cda46a169cd72b880d8e3c590bd5eafb12502faecc3"
+    },
+    {
+      "index": 2,
+      "native_log_sha256": "4f38b48719dae5c202506b3b3671cdeb4b9de330d45a3cebb1b3312f4367a157",
+      "native_stdin_sha256": "211e7586038dac87c5a651c062478251a02ca9ede316987c0840057153f1e90b"
+    }
+  ]
+}
