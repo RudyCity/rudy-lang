@@ -86,6 +86,31 @@ configuration. A zero-byte Windows-reserved filename `NUL` was removed
 separately using an extended-length Win32 path. Never run a generic recursive
 cleanup over the whole repository.
 
+## Native mmBERT tool projects
+
+The native mmBERT work lives in `src/ai/native/`, `src/cuda/` and one project per
+piece under `tools/ai/`. Two of those sources are part of the normal build; the
+rest are opt-in because they need a Rust toolchain, a CUDA toolset or pinned
+model assets:
+
+| Piece | Location | Built by default? |
+|---|---|---|
+| F64 SDPA reference kernels (CPU oracle + batched/CUDA-shared reference) | `src/ai/native/mmbert_sdpa_reference.c`, `src/ai/native/mmbert_sdpa_batch.c` | **Yes** — compiled into `rudy` and `rudy_test` |
+| CPU reference tests | `tools/ai/rml10_sdpa_reference/`, `tools/ai/rml11_sdpa_batch/` | `-DRUDY_BUILD_MMBERT_TOOLS=ON` (registers CTest cases) |
+| CUDA SDPA reference | `src/cuda/rudy_mmbert_sdpa.cu`, `tools/ai/rml11_cuda_sdpa/` | `-DRUDY_BUILD_MMBERT_TOOLS=ON -DRUDY_BUILD_MMBERT_CUDA=ON`; the kernel is also compiled into `rudy_cuda.dll` by `build_cuda.bat` |
+| Rust-backed text pipeline (tokenizer + encoder + heads) | `src/ai/native/mmbert_pipeline.c`, `tools/ai/rml12_native_pipeline/` | `-DRUDY_BUILD_MMBERT_PIPELINE=ON` with `-DTOKEN_BIN=`, `-DMODEL_BIN=`, `-DTOKENIZER_JSON=`, `-DMODEL_SAFETENSORS=` |
+
+```bash
+# CPU reference oracles (no CUDA, no Rust, no model files needed):
+cmake -S . -B build -DRUDY_BUILD_MMBERT_TOOLS=ON
+cmake --build build --config Release --target rml10_sdpa_reference_test rml11_sdpa_batch_test
+ctest --test-dir build -C Release
+```
+
+These targets are pinned to `/fp:precise` on MSVC: the project-wide Release
+profile uses `/fp:fast`, and the reference kernels depend on IEEE semantics for
+their `-INFINITY` causal-mask handling.
+
 **Build and test from the repository root:**
 
 ```bash

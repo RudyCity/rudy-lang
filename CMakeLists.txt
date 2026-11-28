@@ -290,6 +290,9 @@ set(RUDY_CORE_SOURCES
     src/ai/native/lfm3_sampling.c
     src/ai/native/lfm3_generate.c
     src/ai/native/lfm3_chat.c
+    # Portable mmBERT reference kernels (pure C11, no Rust/CUDA dependency).
+    src/ai/native/mmbert_sdpa_reference.c
+    src/ai/native/mmbert_sdpa_batch.c
     src/ai/rudy_llama_prefetch_planner.c
     src/ai/rudy_llama_layer_cache.c
     src/ai/rudy_llama_layer_scheduler.c
@@ -567,6 +570,58 @@ if(RUDY_BUILD_BENCH)
     if(TARGET rudy_unicode)
         target_link_libraries(rudy_bench_runner rudy_unicode)
     endif()
+endif()
+
+# Native mmBERT tool projects (reference SDPA kernels, CUDA reference and the
+# Rust-backed text pipeline). Their sources live under src/ai/native/ and
+# src/cuda/; each project under tools/ai/ wires the pieces it needs. The default
+# build never requires nvcc, cargo or model files:
+#
+#   cmake -B build -DRUDY_BUILD_MMBERT_TOOLS=ON     # CPU reference tests (+ CUDA with the option below)
+#   cmake -B build -DRUDY_BUILD_MMBERT_TOOLS=ON -DRUDY_BUILD_MMBERT_CUDA=ON
+#   cmake -B build -DRUDY_BUILD_MMBERT_PIPELINE=ON \
+#         -DTOKEN_BIN=<cargo release dir with rudy_mmbert_tokenizer.dll.lib> \
+#         -DMODEL_BIN=<cargo release dir with rudy_mmbert_safetensors.dll.lib> \
+#         -DTOKENIZER_JSON=<tokenizer.json> -DMODEL_SAFETENSORS=<model.safetensors>
+#
+# The portable C11 kernels (mmbert_sdpa_reference.c, mmbert_sdpa_batch.c) are
+# always compiled into rudy/rudy_test and do not need this option.
+option(RUDY_BUILD_MMBERT_TOOLS "Build the native mmBERT CPU reference tool projects" OFF)
+option(RUDY_BUILD_MMBERT_CUDA "Also build the mmBERT CUDA reference project (needs a generator with a CUDA toolset)" OFF)
+option(RUDY_BUILD_MMBERT_PIPELINE "Build the Rust-backed mmBERT text pipeline tool (needs pinned cdylibs + model assets)" OFF)
+if(RUDY_BUILD_MMBERT_TOOLS)
+    # The tool projects register their reference tests with add_test(); CTest only
+    # sees them when the top-level directory enables testing too.
+    enable_testing()
+    foreach(mmbert_tool rml10_sdpa_reference rml11_sdpa_batch)
+        add_subdirectory("tools/ai/${mmbert_tool}" "${CMAKE_BINARY_DIR}/mmbert/${mmbert_tool}")
+    endforeach()
+    # The parent's MSVC Release flags include /fp:fast (+ /GL). The reference
+    # kernels rely on IEEE semantics for their -INFINITY causal-mask handling and
+    # isfinite() checks, and /fp:fast makes the optimizer assume those cases
+    # cannot happen (the forward pass then rejects a valid masked input). Pin the
+    # imported tool targets back to precise FP; the runtime targets keep the
+    # project-wide Release profile.
+    if(MSVC)
+        foreach(mmbert_target rudy_mmbert_sdpa_reference rml10_sdpa_reference_test
+                              rudy_mmbert_sdpa_batch rml11_sdpa_batch_test)
+            if(TARGET ${mmbert_target})
+                target_compile_options(${mmbert_target} PRIVATE /fp:precise)
+            endif()
+        endforeach()
+    endif()
+    if(RUDY_BUILD_MMBERT_CUDA)
+        add_subdirectory("tools/ai/rml11_cuda_sdpa" "${CMAKE_BINARY_DIR}/mmbert/rml11_cuda_sdpa")
+    else()
+        message(STATUS "mmBERT CUDA reference project not requested (set -DRUDY_BUILD_MMBERT_CUDA=ON); "
+                       "the kernels are still shipped in src/cuda/rudy_mmbert_sdpa.cu and build_cuda.bat compiles them into rudy_cuda.dll")
+    endif()
+endif()
+if(RUDY_BUILD_MMBERT_PIPELINE)
+    if(NOT RUDY_BUILD_MMBERT_TOOLS)
+        message(WARNING "RUDY_BUILD_MMBERT_PIPELINE=ON also needs RUDY_BUILD_MMBERT_TOOLS=ON; enabling the CPU tools")
+    endif()
+    add_subdirectory("tools/ai/rml12_native_pipeline" "${CMAKE_BINARY_DIR}/mmbert/rml12_native_pipeline")
 endif()
 
 # Single Source of Truth: keep README.md and CHANGELOG.md in sync

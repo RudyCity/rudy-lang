@@ -2,7 +2,7 @@
 call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
 if not exist "build\Release" mkdir "build\Release"
 echo Compiling rudy_cuda.dll with NVCC CUDA 12.6...
-nvcc -shared -O3 --use_fast_math -Xptxas -O3,-v -arch=sm_86 src\cuda\rudy_cuda.cu src\cuda\rudy_cuda_ext.cu src\cuda\rudy_cuda_rmdl.cu -o build\Release\rudy_cuda.dll
+nvcc -shared -O3 --use_fast_math -Xptxas -O3,-v -arch=sm_86 -std=c++17 src\cuda\rudy_cuda.cu src\cuda\rudy_cuda_ext.cu src\cuda\rudy_cuda_rmdl.cu src\cuda\rudy_mmbert_sdpa.cu -o build\Release\rudy_cuda.dll
 if %ERRORLEVEL% equ 0 (
     echo [SUCCESS] rudy_cuda.dll successfully compiled!
     if defined LOCALAPPDATA (
