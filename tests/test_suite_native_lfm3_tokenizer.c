@@ -54,93 +54,76 @@ typedef struct TestCaseOracle {
 
 // 1. Hello world
 static const int32_t EXP_HELLO_WORLD[] = {35808, 1530};
-static const size_t EXP_HELLO_WORLD_LEN = 2;
 
 // 2. Fox
 static const int32_t EXP_FOX[] = {597, 4104, 10299, 35886, 56085, 890, 278, 45698, 4448, 22};
-static const size_t EXP_FOX_LEN = 10;
 
 // 3. Contractions
 static const int32_t EXP_CONTRACTIONS[] = {
     3354, 46088, 34, 435, 589, 1507, 1400, 685, 4143, 522, 5901,
     358, 5716, 509, 5515, 449, 5850, 12321, 23905, 65980, 32139
 };
-static const size_t EXP_CONTRACTIONS_LEN = 21;
 
 // 4. Indonesian Photosynthesis
 static const int32_t EXP_INDONESIAN_PHOTOSYNTHESIS[] = {
     50, 307, 82408, 68746, 77955, 45449, 661, 9277, 77938, 78057, 36957, 21063, 82698, 22
 };
-static const size_t EXP_INDONESIAN_PHOTOSYNTHESIS_LEN = 14;
 
 // 5. Indonesian Math
 static const int32_t EXP_INDONESIAN_MATH[] = {
     21865, 15308, 78729, 229, 873, 78115, 4677, 229, 31, 39, 57473, 396, 80176, 78137, 22
 };
-static const size_t EXP_INDONESIAN_MATH_LEN = 15;
 
 // 6. Indonesian Order
 static const int32_t EXP_INDONESIAN_ORDER[] = {
     30999, 605, 1071, 293, 5564, 773, 34, 951, 113743, 81950, 78603,
     17663, 347, 81655, 356, 22, 3232, 15308, 79066, 19058, 77915, 28127
 };
-static const size_t EXP_INDONESIAN_ORDER_LEN = 22;
 
 // 7. Indonesian Greeting
 static const int32_t EXP_INDONESIAN_GREETING[] = {
     48, 8499, 9, 7775, 15308, 9171, 330, 93, 39, 10875, 81026, 16556, 81, 78625, 22
 };
-static const size_t EXP_INDONESIAN_GREETING_LEN = 15;
 
 // 8. Numbers
 static const int32_t EXP_NUMBERS[] = {
     25, 229, 873, 229, 9792, 229, 9792, 28, 229, 9792, 2136, 229,
     9792, 25677, 229, 27, 22, 13387, 33468, 2257, 229, 25878, 25332, 23587, 24
 };
-static const size_t EXP_NUMBERS_LEN = 25;
 
 // 9. Whitespace
 static const int32_t EXP_WHITESPACE[] = {266, 12413, 360, 462, 1654, 309, 1263, 360};
-static const size_t EXP_WHITESPACE_LEN = 8;
 
 // 10. Newlines & Tabs
 static const int32_t EXP_NEWLINES_TABS[] = {
     1421, 25, 207, 1421, 26, 52099, 1421, 27, 8, 1421, 28, 206, 14652, 396
 };
-static const size_t EXP_NEWLINES_TABS_LEN = 14;
 
 // 11. Unicode Diacritics
 static const int32_t EXP_UNICODE_DIACRITICS[] = {
     43, 1804, 359, 20, 1615, 6337, 623, 20, 6989, 51020, 20, 531, 118, 87, 7520,
     20, 12915, 20, 51101, 20, 41557, 20, 229, 19873, 20, 229, 9792, 13575
 };
-static const size_t EXP_UNICODE_DIACRITICS_LEN = 28;
 
 // 12. Emoji
 static const int32_t EXP_EMOJI[] = {
     71778, 231, 89611, 231, 88456, 262, 23304, 238, 115, 115684, 111, 90160, 107
 };
-static const size_t EXP_EMOJI_LEN = 13;
 
 // 13. Special Single BOS
 static const int32_t EXP_SPECIAL_SINGLE_BOS[] = {124894};
-static const size_t EXP_SPECIAL_SINGLE_BOS_LEN = 1;
 
 // 14. Special Single EOS
 static const int32_t EXP_SPECIAL_SINGLE_EOS[] = {124900};
-static const size_t EXP_SPECIAL_SINGLE_EOS_LEN = 1;
 
 // 15. Special Single PAD
 static const int32_t EXP_SPECIAL_SINGLE_PAD[] = {124893};
-static const size_t EXP_SPECIAL_SINGLE_PAD_LEN = 1;
 
 // 16. Special Single Think
 static const int32_t EXP_SPECIAL_SINGLE_THINK[] = {124901};
-static const size_t EXP_SPECIAL_SINGLE_THINK_LEN = 1;
 
 // 17. Special Single EndThink
 static const int32_t EXP_SPECIAL_SINGLE_ENDTHINK[] = {124902};
-static const size_t EXP_SPECIAL_SINGLE_ENDTHINK_LEN = 1;
 
 // 18. ChatML Full
 static const int32_t EXP_CHATML_FULL[] = {
@@ -148,7 +131,6 @@ static const int32_t EXP_CHATML_FULL[] = {
     207, 124899, 5922, 207, 21865, 15308, 78729, 229, 873, 78115, 4677, 229,
     31, 39, 124900, 207, 124899, 63514, 207, 124901, 207, 124902, 8957, 124900
 };
-static const size_t EXP_CHATML_FULL_LEN = 35;
 
 static const TestCaseOracle ORACLE_CASES[] = {
     {"hello_world", "Hello world", EXP_HELLO_WORLD, sizeof(EXP_HELLO_WORLD) / sizeof(EXP_HELLO_WORLD[0]), false},

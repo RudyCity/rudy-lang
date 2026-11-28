@@ -868,9 +868,9 @@ int pkgVerifyLockfileEx(const char* lockPath, const char* projectRoot, int* veri
         while (slen > 0 && (s[0] == ' ' || s[0] == '\t')) { s++; slen--; }
 
         if (strncmp(s, "[[dependencies]]", 16) == 0) {
-            snprintf(curName, sizeof(curName), "");
-            snprintf(curVer, sizeof(curVer), "");
-            snprintf(curCk, sizeof(curCk), "");
+            curName[0] = '\0';
+            curVer[0] = '\0';
+            curCk[0] = '\0';
             inDeps = true;
         } else if (inDeps && strncmp(s, "name = \"", 8) == 0) {
             char* v = s + 8;
@@ -914,9 +914,9 @@ int pkgVerifyLockfileEx(const char* lockPath, const char* projectRoot, int* veri
                     free(ad);
                 }
             }
-            snprintf(curName, sizeof(curName), "");
-            snprintf(curVer, sizeof(curVer), "");
-            snprintf(curCk, sizeof(curCk), "");
+            curName[0] = '\0';
+            curVer[0] = '\0';
+            curCk[0] = '\0';
         }
         if (!nl) break;
         line = nl + 1;

@@ -304,7 +304,7 @@ void safeDot(bool canAssign) {
 void nullCoalesce(bool canAssign) {
     (void)canAssign;
     if (current && current->strictPython) {
-        error("Rudy operator '??' is disabled in strict Python mode.");
+        error("Rudy operator '?\?' is disabled in strict Python mode.");
         return;
     }
     emitByte(OP_DUP);
@@ -1125,7 +1125,7 @@ void namedVariable(Token name, bool canAssign) {
      * Preserve non-None values including 0, false and empty containers. */
     if (canAssign && match(TOKEN_QUESTION_QUESTION_EQUAL)) {
         if (current && current->strictPython) {
-            error("Rudy operator '??=' is disabled in strict Python mode.");
+            error("Rudy operator '?\?=' is disabled in strict Python mode.");
             return;
         }
         if (getOp16) emitConstOp(getOp, getOp16, arg);

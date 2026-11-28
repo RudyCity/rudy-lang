@@ -164,14 +164,14 @@ void testAiErrorDiagnosticsSuite(void) {
     compilerSetStrictPython(true);
     TEST_ASSERT(interpret("print(None ?? 7)\n") == INTERPRET_COMPILE_ERROR, "?? rejected in strict Python mode");
     TEST_ASSERT(interpret("print(3 |> int)\n") == INTERPRET_COMPILE_ERROR, "|> rejected in strict Python mode");
-    TEST_ASSERT(interpret("x = None\nx ??= 5\n") == INTERPRET_COMPILE_ERROR, "??= rejected in strict Python mode");
+    TEST_ASSERT(interpret("x = None\nx ?\?= 5\n") == INTERPRET_COMPILE_ERROR, "?\?= rejected in strict Python mode");
     TEST_ASSERT(interpret("x = None\nprint(x?.y)\n") == INTERPRET_COMPILE_ERROR, "?. rejected in strict Python mode");
     TEST_ASSERT(interpret("f = x => x * 2\n") == INTERPRET_COMPILE_ERROR, "=> rejected in strict Python mode");
 
     compilerSetStrictPython(false);
     TEST_ASSERT(interpret("print(None ?? 7)\n") == INTERPRET_OK, "?? allowed in Rudy mode");
     TEST_ASSERT(interpret("print(3 |> int)\n") == INTERPRET_OK, "|> allowed in Rudy mode");
-    TEST_ASSERT(interpret("x = None\nx ??= 5\n") == INTERPRET_OK, "??= allowed in Rudy mode");
+    TEST_ASSERT(interpret("x = None\nx ?\?= 5\n") == INTERPRET_OK, "?\?= allowed in Rudy mode");
     TEST_ASSERT(interpret("x = None\nprint(x?.y)\n") == INTERPRET_OK, "?. allowed in Rudy mode");
     TEST_ASSERT(interpret("f = x => x * 2\n") == INTERPRET_OK, "=> allowed in Rudy mode");
 

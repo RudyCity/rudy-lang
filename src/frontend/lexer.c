@@ -104,7 +104,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_FAT_ARROW: return "=>";
         case TOKEN_QUESTION_DOT: return "?.";
         case TOKEN_QUESTION_QUESTION: return "??";
-        case TOKEN_QUESTION_QUESTION_EQUAL: return "??=";
+        case TOKEN_QUESTION_QUESTION_EQUAL: return "?\?=";
         case TOKEN_PIPE_GREATER: return "|>";
         case TOKEN_ELLIPSIS: return "...";
         case TOKEN_ERROR: return "error";

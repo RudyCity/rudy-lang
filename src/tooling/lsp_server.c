@@ -38,6 +38,8 @@
 #ifdef _WIN32
 #include <io.h>
 #include <fcntl.h>
+#else
+#include <unistd.h>   /* write(): the framed writer bypasses FILE* on POSIX */
 #endif
 
 #define LSP_MAX_DOCS 32
@@ -422,6 +424,21 @@ static int g_protocolFd = -1; /* >= 0: frames go to this handle (DAP mode) */
 
 void lspSetProtocolHandle(int fd) { g_protocolFd = fd; }
 
+/* Write the whole buffer to the protocol fd. write()/_write() are marked
+ * warn_unused_result on GCC/Clang, and a partial write must be retried anyway. */
+static void lspWriteAll(int fd, const char* data, size_t len) {
+    while (len > 0) {
+#ifdef _WIN32
+        int n = _write(fd, data, (unsigned)(len > 0x7fffffffu ? 0x7fffffffu : len));
+#else
+        ssize_t n = write(fd, data, len);
+#endif
+        if (n <= 0) return;   /* peer closed: nothing useful left to do */
+        data += (size_t)n;
+        len -= (size_t)n;
+    }
+}
+
 void lspSendFrame(const char* json) {
     size_t len = strlen(json);
 #ifdef _WIN32
@@ -432,13 +449,8 @@ void lspSendFrame(const char* json) {
          * debuggee's own printf output cannot corrupt the framing. */
         char hdr[64];
         int hn = snprintf(hdr, sizeof(hdr), "Content-Length: %zu\r\n\r\n", len);
-#ifdef _WIN32
-        _write(g_protocolFd, hdr, hn);
-        _write(g_protocolFd, json, (unsigned)len);
-#else
-        write(g_protocolFd, hdr, hn);
-        write(g_protocolFd, json, len);
-#endif
+        lspWriteAll(g_protocolFd, hdr, (size_t)hn);
+        lspWriteAll(g_protocolFd, json, len);
         return;
     }
     printf("Content-Length: %zu\r\n\r\n%s", len, json);

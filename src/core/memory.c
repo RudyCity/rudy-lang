@@ -15,6 +15,10 @@
 
 #define GC_HEAP_GROW_FACTOR 2
 
+/* Defined in src/web/react_server_actions.c. Declared at file scope: a
+ * block-scope function declaration trips MSVC C4210 under /W4. */
+extern Table* reactGetServerActionRegistry(void);
+
 /* ---- KI-25: DEBUG_STRESS_GC boot-window guard ---------------------------
  * The builtin-registration pass (registerBuiltins -> each registerBuiltin*,
  * plus initExceptions) builds its table keys and values as plain C locals:
@@ -685,7 +689,6 @@ static void markRoots(void) {
     /* KI-27 (T33): C-static registries hold GC objects (keys/values); keep them
      * rooted like the http router above. */
     {
-        extern Table* reactGetServerActionRegistry(void); /* react_server_actions.c */
         markTable(reactGetServerActionRegistry());
     }
     pyMarkRoots();

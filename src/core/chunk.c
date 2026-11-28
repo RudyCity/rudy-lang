@@ -40,6 +40,7 @@ static bool valuesExactEqual(Value a, Value b) {
     if (a.type != b.type) return false;
     switch (a.type) {
         case VAL_NONE: return true;
+        case VAL_UNBOUND: return true;   /* same type: no payload to compare */
         case VAL_BOOL: return AS_BOOL(a) == AS_BOOL(b);
         case VAL_INT: return AS_INT(a) == AS_INT(b);
         case VAL_FLOAT: return AS_FLOAT(a) == AS_FLOAT(b);
@@ -66,6 +67,7 @@ static void serializeValue(FILE* f, Value val) {
 
     switch (val.type) {
         case VAL_NONE: break;
+        case VAL_UNBOUND: break;   /* type byte only, no payload */
         case VAL_BOOL: {
             uint8_t b = AS_BOOL(val) ? 1 : 0;
             fwrite(&b, sizeof(uint8_t), 1, f);
@@ -140,6 +142,7 @@ static Value deserializeValue(FILE* f) {
 
     switch (type) {
         case VAL_NONE: return NONE_VAL;
+        case VAL_UNBOUND: return UNBOUND_VAL;
         case VAL_BOOL: {
             uint8_t b;
             if (fread(&b, sizeof(uint8_t), 1, f) != 1) return NONE_VAL;

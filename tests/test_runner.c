@@ -310,9 +310,9 @@ static void ensureRepoRoot(void) {
         if (f != NULL) {
             fclose(f);
 #ifdef _WIN32
-            _chdir(candidates[i]);
+            if (_chdir(candidates[i]) != 0) continue;   /* keep looking for the root */
 #else
-            chdir(candidates[i]);
+            if (chdir(candidates[i]) != 0) continue;
 #endif
             /* Tests write artifacts into build/ (torch.save, model exports, dashboards).
              * Sanitizer CI jobs build into build-asan/ or build-coverage/, so plain build/

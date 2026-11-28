@@ -365,7 +365,11 @@ static void testCompressWriterDedupPillar(void) {
         if (strcmp(nm, "a_w") == 0) TEST_ASSERT(te == 1000);
         else if (strcmp(nm, "shared_b") == 0) TEST_ASSERT(te == 16);
         else if (strcmp(nm, "c_w") == 0) TEST_ASSERT(te == 500);
-        else TEST_ASSERT(0 && "unexpected tensor name in table");
+        else {
+            /* C4127-safe: no constant && operand, message still printed. */
+            const char* unexpected = "unexpected tensor name in table";
+            TEST_ASSERT(unexpected == NULL);
+        }
     }
     fclose(f);
 

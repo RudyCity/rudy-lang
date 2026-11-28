@@ -1574,6 +1574,14 @@ static void write_synthetic_gguf_metadata(const char* path,
     fclose(f);
 }
 
+/* Not wired into the suite yet: the synthetic fixture it builds has
+ * tensor_count == 0, and rudy_native_tensor_registry_load() deliberately
+ * rejects a tensor-less GGUF (src/ai/native/tensor.c: tensor_count must be
+ * 1..100000), so the load assertion fails before the namespace checks run.
+ * Enable this once the fixture writes at least one tensor record+payload. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
 static void testGGUFMetadataStrictnessAndMalformedFixtures(void) {
     const char* synth_path = "models/tmp_synthetic_test.gguf";
 

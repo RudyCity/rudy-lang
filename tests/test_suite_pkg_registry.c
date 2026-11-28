@@ -130,10 +130,11 @@ void testPkgRegistrySuite(void) {
 
     /* --- cleanup --- */
 #ifdef _WIN32
-    system("rmdir /s /q build\\test_pkg_tmp >nul 2>&1");
+    int cleanupRc = system("rmdir /s /q build\\test_pkg_tmp >nul 2>&1");
 #else
-    system("rm -rf build/test_pkg_tmp >/dev/null 2>&1");
+    int cleanupRc = system("rm -rf build/test_pkg_tmp >/dev/null 2>&1");
 #endif
+    (void)cleanupRc;   /* best-effort cleanup: system() is warn_unused_result */
 
     printf("Passed!\n\n");
 }

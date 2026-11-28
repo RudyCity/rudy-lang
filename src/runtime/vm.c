@@ -198,7 +198,9 @@ InterpretResult run(void) {
                 if (a.type == b.type) {
                     switch (a.type) {
                         case VAL_NONE: same = true; break;
+                        case VAL_UNBOUND: same = true; break;
                         case VAL_BOOL: same = AS_BOOL(a) == AS_BOOL(b); break;
+                        case VAL_FLOAT: same = AS_FLOAT(a) == AS_FLOAT(b); break;
                         case VAL_OBJ: same = AS_OBJ(a) == AS_OBJ(b); break;
                         /* Rudy's unboxed ints do not retain CPython PyObject
                            allocation identity. This is an approximation for
@@ -360,7 +362,9 @@ InterpretResult run(void) {
                     int64_t bv = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
                     if (bv == 0) {
                         runtimeError("ZeroDivisionError: integer modulo by zero");
-                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start;
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
                     }
                     /* KI-9: Python %% takes the divisor's sign; C %% truncates
                      * toward zero. INT64_MIN %% -1 is mathematically 0 (C UB),
@@ -389,7 +393,9 @@ InterpretResult run(void) {
                     int64_t bv = (b.type == VAL_INT) ? b.as.integer : (int64_t)(b.as.boolean ? 1 : 0);
                     if (bv == 0) {
                         runtimeError("ZeroDivisionError: integer division by zero");
-                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start;
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
                     }
                     if (av == INT64_MIN && bv == -1) {
                         /* 2^63 overflows int64; delegate to BigInt */

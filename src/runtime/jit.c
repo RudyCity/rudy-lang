@@ -1378,6 +1378,7 @@ static void emitLoadXmm1(Emit* e, int d, uint8_t t) {
 
 /* Returns 1 on success, 0 on overflow/exhausted exit sites. */
 static int jitEmitBody(Emit* e, ObjFunction* fn, uint32_t headerOff) {
+    (void)headerOff;   /* only read by the RUDY_JIT_DEBUG dump below */
     int hasFallExit = 0;
     size_t fallJmpAt = 0;
     /* INCR_LOOP-terminated loops commit a counter increment at the back
@@ -1408,7 +1409,6 @@ static int jitEmitBody(Emit* e, ObjFunction* fn, uint32_t headerOff) {
     for (int i = 0; i < g_recCount - (rotated ? 1 : 0); i++) {
         const OpMeta* m = &g_meta[i];
         uint32_t off = g_recOps[i].off;
-        uint8_t len = g_recOps[i].len;
         int d = m->d0;
         uint8_t op = m->op;
 

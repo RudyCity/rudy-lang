@@ -89,14 +89,6 @@ static void dapCaptureEnd(void);
  * Small helpers
  * ==================================================================== */
 
-static void dapLog(const char* fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    fprintf(stderr, "[RUDY DAP] ");
-    vfprintf(stderr, fmt, ap);
-    fprintf(stderr, "\n");
-    va_end(ap);
-}
 
 static bool dapBpContains(int line) {
     for (int i = 0; i < g_dap.bpCount; i++) {
@@ -580,7 +572,9 @@ static void dapCapturePump(void) {
 #ifdef _WIN32
     _chsize(_fileno(cap), 0);
 #else
-    ftruncate(fileno(cap), 0);
+    /* best effort: capture file may be unseekable */
+    int truncRc = ftruncate(fileno(cap), 0);
+    (void)truncRc;
 #endif
     rewind(cap);
     if (got == 0) { free(buf); return; }

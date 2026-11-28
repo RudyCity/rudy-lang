@@ -49,7 +49,7 @@ typedef enum {
     TOKEN_FAT_ARROW,          // => (Task 42: arrow sugar, lowered to lambda)
     TOKEN_QUESTION_DOT,       // ?.
     TOKEN_QUESTION_QUESTION,  // ??
-    TOKEN_QUESTION_QUESTION_EQUAL, // ??= (nullish assignment)
+    TOKEN_QUESTION_QUESTION_EQUAL, // ?\?= (nullish assignment)
     TOKEN_PIPE_GREATER,       // |>
     TOKEN_ELLIPSIS,           // ...
     TOKEN_ERROR,

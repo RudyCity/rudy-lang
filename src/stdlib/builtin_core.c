@@ -169,6 +169,7 @@ static Value builtinType(int argCount, Value* args) {
 
     switch (val.type) {
         case VAL_NONE:  typeName = "NoneType"; break;
+        case VAL_UNBOUND: typeName = "unbound"; break;
         case VAL_BOOL:  typeName = "bool"; break;
         case VAL_INT:   typeName = "int"; break;
         case VAL_FLOAT: typeName = "float"; break;

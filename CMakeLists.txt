@@ -80,7 +80,9 @@ endif()
 # QuickJS-NG — modern ECMAScript engine (vendored in third_party/quickjs/).
 option(RUDY_QUICKJS "Build with QuickJS-NG (modern JavaScript engine)" ON)
 if(RUDY_QUICKJS AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/quickjs/quickjs.c")
-    include_directories(third_party/quickjs)
+    # SYSTEM: vendored headers must not contribute warnings to Rudy's /W4 /WX
+    # build (e.g. libunicode.h C4244 under -Werror on MSVC).
+    include_directories(SYSTEM third_party/quickjs)
     set(QUICKJS_SOURCES
         third_party/quickjs/quickjs.c
         third_party/quickjs/quickjs-libc.c
@@ -553,6 +555,14 @@ if(WIN32)
     target_compile_definitions(rudy_test_threads PRIVATE _WIN32_WINNT=0x0601)
 else()
     target_link_libraries(rudy_test_threads pthread)
+endif()
+
+# Test fixtures intentionally leave the optional tail of a few structs implicit
+# (for example RUDyLFM3ChatTurn's extended tool-call fields, which were added
+# after those arrays were written). C zero-initializes omitted members, so this
+# is a style warning, not a defect; keep it out of the -Werror test build only.
+if(NOT MSVC)
+    target_compile_options(rudy_test PRIVATE -Wno-missing-field-initializers)
 endif()
 
 # H-3: Optional benchmark binaries.

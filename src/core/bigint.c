@@ -920,7 +920,7 @@ char* bigIntToString(ObjBigInt* bi, int base) {
         int rCount = 0;
         while (temp->size > 0) {
             mp_digit d = temp->digits[0] & mask;
-            revDigits[rCount++] = (d < 10) ? ('0' + d) : ('a' + d - 10);
+            revDigits[rCount++] = (char)((d < 10) ? ('0' + (char)d) : ('a' + (char)d - 10));
             temp = bigIntShiftRight(temp, bitsPerDigit);
             vm.stackTop[-1] = OBJ_VAL(temp);
         }

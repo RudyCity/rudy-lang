@@ -81,6 +81,7 @@ static bool rudyIsPathLike(const char* p) {
 }
 
 void* rudyLoadLibrarySafe(const char* path, int posixFlags) {
+    (void)posixFlags;   /* POSIX dlopen flags; unused on the Windows branch */
     if (!path || !*path) return NULL;
 
 #ifdef _WIN32
