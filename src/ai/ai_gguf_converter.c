@@ -133,6 +133,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
     if (fread(&magic, sizeof(uint32_t), 1, fIn) != 1 || magic != GGUF_MAGIC) {
         fprintf(stderr, "[GGUF Converter] Error: '%s' is not a valid GGUF file (bad magic 0x%08X)\n", ggufPath, magic);
+        if (inStreamBuf) free(inStreamBuf);
         fclose(fIn);
         return false;
     }

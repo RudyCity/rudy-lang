@@ -23,6 +23,16 @@
 #include "rudy/ai/ai_rmdl_to_gguf.h"
 #include "rudy/ai/ai_rmdl_to_safetensors.h"
 #include "rudy/ai/ai_rmdl_to_mlx.h"
+
+/* 64-bit stream positioning for the header-plausibility check (same pattern
+ * the native AI loaders use). */
+#ifdef _WIN32
+#define RUDY_FTELL64 _ftelli64
+#define RUDY_FSEEK64 _fseeki64
+#else
+#define RUDY_FTELL64 ftello
+#define RUDY_FSEEK64 fseeko
+#endif
 #include "rudy/ai/llama_engine.h"
 
 extern Value safetensorsLoadNative(int argCount, Value* args);
@@ -158,6 +168,29 @@ typedef struct {
     int32_t meanTensorIdx;
     int32_t varTensorIdx;
 } SerializedLayer;
+
+/* A serialized header claim sizes the first allocations, so bound the counts
+ * before calloc()/malloc(). A layer record costs sizeof(SerializedLayer) and a
+ * tensor record at least 88 bytes (4-byte name length + name + 4-byte ndim +
+ * 8x8 shape + totalElements + offset), so neither can exceed what the file can
+ * physically hold. The hard caps keep a forged header from turning into a
+ * multi-gigabyte allocation (fuzz reproducer asked calloc() for 338 GB). */
+#define RMDL_FORMAT_MAX_LAYERS 65536u
+#define RMDL_FORMAT_MAX_TENSORS 1000000u
+#define RMDL_FORMAT_MAX_METADATA_BYTES (64u * 1024u * 1024u)
+static bool rmdlHeaderCountsPlausible(const RmdlHeader* header, int64_t fileSize) {
+    if (header->layerCount > RMDL_FORMAT_MAX_LAYERS) return false;
+    if (header->tensorCount > RMDL_FORMAT_MAX_TENSORS) return false;
+    if (header->metadataLen > RMDL_FORMAT_MAX_METADATA_BYTES) return false;
+    if (fileSize < 0) return true;   /* not seekable: the caps above are the bound */
+    int64_t remaining = fileSize - (int64_t)sizeof(RmdlHeader);
+    if (remaining < 0) return false;
+    if ((int64_t)header->metadataLen > remaining) return false;
+    remaining -= (int64_t)header->metadataLen;
+    if ((int64_t)header->layerCount * (int64_t)sizeof(SerializedLayer) > remaining) return false;
+    if ((int64_t)header->tensorCount * 88 > remaining) return false;
+    return true;
+}
 
 static uint32_t parsePrecisionFlag(const char* ps) {
     if (ps == NULL) return RMDL_FLAG_FP64;
@@ -883,6 +916,27 @@ Value rmdlLoadModel(const char* filepath) {
         return NONE_VAL;
     }
 
+    /* The header's own counts size the first allocations below. Estimate the
+     * file size from the stream (seekable files only) and refuse implausible
+     * claims before any calloc(), instead of trusting them. */
+    int64_t streamFileSize = -1;
+    {
+        int64_t savedPos = RUDY_FTELL64(f);
+        if (savedPos >= 0 && RUDY_FSEEK64(f, 0, SEEK_END) == 0) {
+            streamFileSize = RUDY_FTELL64(f);
+            if (RUDY_FSEEK64(f, savedPos, SEEK_SET) != 0) streamFileSize = -1;
+        }
+    }
+    if (!rmdlHeaderCountsPlausible(&header, streamFileSize)) {
+        if (streamBuf) free(streamBuf);
+        fclose(f);
+        runtimeError("Corrupted header in model file '%s' (layers=%u, tensors=%u, metadata=%u): "
+                     "counts exceed what a %lld-byte file can hold - refusing the file.",
+                     filepath, header.layerCount, header.tensorCount, header.metadataLen,
+                     (long long)streamFileSize);
+        return NONE_VAL;
+    }
+
     // Read metadata
     char* metaBuf = (char*)malloc((size_t)header.metadataLen + 1);
     if (metaBuf) {
@@ -1091,6 +1145,16 @@ Value rmdlLoadModelMmap(const char* filepath) {
     }
     RmdlHeader header = *pHeader;
     size_t curOff = sizeof(RmdlHeader);
+
+    /* Bound the header's own counts before calloc()/malloc() below: a forged
+     * RMDL header used to turn tensorCount into a 338 GB calloc() request. */
+    if (!rmdlHeaderCountsPlausible(&header, (int64_t)mf->size)) {
+        rmdlMmapClose(mf);
+        runtimeError("Corrupted header in mmap model '%s' (layers=%u, tensors=%u, metadata=%u): "
+                     "counts exceed what the file can hold - refusing the file.",
+                     filepath, header.layerCount, header.tensorCount, header.metadataLen);
+        return NONE_VAL;
+    }
 
     char* metaBuf = NULL;
     if (header.metadataLen > 0 && curOff + header.metadataLen <= mf->size) {

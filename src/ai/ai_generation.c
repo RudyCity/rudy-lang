@@ -20,11 +20,6 @@
 #include <string.h>
 #include <time.h>
 
-// Helper to safely intern and create strings
-static inline ObjString* gKeyStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
-
 // BPE Tokenizer routines (torchTokenizerBpeNative, torchTokenizerDefaultNative,
 // bpeEncodeText, bpeDecodeTokens, tokenizerDispatchMethod) are now modularized in src/ai/ai_bpe.c.
 
