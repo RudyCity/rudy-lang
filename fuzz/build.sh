@@ -122,10 +122,15 @@ fi
 # Build every .c file except:
 #   - main.c / repl.c: the standalone binary entry points collide with
 #     libFuzzer's main(), and the fuzz targets never run the CLI;
+#   - mmbert_pipeline.c: its tokenizer/encoder come from pinned Rust cdylibs
+#     (rudy_mmbert_tokenizer / rudy_mmbert_safetensors) that this link does
+#     not carry; the tool project under tools/ai/rml12_native_pipeline builds
+#     it against them;
 #   - the QuickJS variant that is not part of this configuration.
 # fuzz/stubs.c closes the link for the CLI helpers the remaining
 # translation units still reference.
-FIND_ARGS=("$ROOT_DIR/src" -name '*.c' ! -name 'main.c' ! -name 'repl.c')
+FIND_ARGS=("$ROOT_DIR/src" -name '*.c' ! -name 'main.c' ! -name 'repl.c'
+           ! -name 'mmbert_pipeline.c')
 if [ "$HAVE_QJS" -eq 1 ]; then
     FIND_ARGS+=(! -name 'quickjs_disabled.c')
 else

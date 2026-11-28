@@ -165,6 +165,12 @@ static Value qjsEvalAsyncNative(int argCount, Value* args) {
     return qjsEvalAsync(qjsGetDefaultRuntime(), objStringChars(AS_STRING(args[0])), "<async>");
 }
 
+/* trackVmResource() stores a void(*)(void*) closer. Casting qjsRuntimeFree
+ * (which takes QuickJSRuntime*) to that type and calling it through it is
+ * undefined behaviour and UBSan flags it; use a matching thunk. */
+static void closeQuickJsRuntimeResource(void* resource) {
+    qjsRuntimeFree((QuickJSRuntime*)resource);
+}
 static Value quickjsRuntimeNative(int argCount, Value* args) {
     if (!qjsIsAvailable()) {
         runtimeError("QuickJS runtime support is disabled in this Rudy build; rebuild with RUDY_QUICKJS=ON.");
@@ -180,7 +186,7 @@ static Value quickjsRuntimeNative(int argCount, Value* args) {
      * only the raw pointer as an int), so a dropped runtime dict used to
      * leak the whole JS heap. Track it with the VM external-resource
      * registry - freeVM() drains it with qjsRuntimeFree(). */
-    trackVmResource(rt, (VmResourceCloser)qjsRuntimeFree);
+    trackVmResource(rt, closeQuickJsRuntimeResource);
     if (memoryLimitMB > 0) {
         qjsSetMemoryLimit(rt, (size_t)memoryLimitMB * 1024 * 1024);
     }

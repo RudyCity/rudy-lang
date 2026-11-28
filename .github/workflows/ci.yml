@@ -477,7 +477,7 @@ jobs:
                --directory build-cov \
                --output-file coverage.info \
                --rc lcov_branch_coverage=1 \
-               --ignore-errors gcov,source,unused || \
+               --ignore-errors gcov,source,unused,empty,inconsistent,mismatch,negative || \
           lcov --capture \
                --directory build-cov \
                --output-file coverage.info \
@@ -491,7 +491,7 @@ jobs:
                '*/CMakeFiles/*' \
                --output-file coverage.info \
                --rc lcov_branch_coverage=1 \
-               --ignore-errors unused,empty || \
+               --ignore-errors unused,empty,inconsistent,mismatch,negative,source || \
           lcov --remove coverage.info \
                '/usr/*' \
                '*/_deps/*' \
@@ -514,7 +514,7 @@ jobs:
       - name: Print coverage summary
         run: |
           echo "=== Coverage summary ==="
-          lcov --summary coverage.info --ignore-errors unused 2>&1 | tee coverage-summary.txt || lcov --summary coverage.info 2>&1 | tee coverage-summary.txt
+          lcov --summary coverage.info --ignore-errors unused,inconsistent,mismatch,negative 2>&1 | tee coverage-summary.txt || lcov --summary coverage.info 2>&1 | tee coverage-summary.txt
           cat coverage-summary.txt
 
       - name: Upload HTML report as artifact
@@ -553,7 +553,7 @@ jobs:
                'src/tooling/*' 'src/ai/*' 'src/cuda/*' 'include/*' \
                --output-file coverage-t12.info \
                --rc lcov_branch_coverage=1 \
-               --ignore-errors unused,empty || \
+               --ignore-errors unused,empty,inconsistent,mismatch,negative,source || \
           lcov --extract coverage.info \
                'src/frontend/*' 'src/core/*' 'src/runtime/*' 'src/stdlib/*' \
                'src/tooling/*' 'src/ai/*' 'src/cuda/*' 'include/*' \
@@ -567,7 +567,7 @@ jobs:
           # blocking. Policy: docs/versioning.md section 6.
           COVERAGE_FLOOR: ""
         run: |
-          SUMMARY=$(lcov --summary coverage-t12.info --ignore-errors unused 2>&1 || lcov --summary coverage-t12.info 2>&1)
+          SUMMARY=$(lcov --summary coverage-t12.info --ignore-errors unused,inconsistent,mismatch,negative 2>&1 || lcov --summary coverage-t12.info 2>&1)
           echo "$SUMMARY"
           LINE=$(echo "$SUMMARY" | grep -oP 'lines\.+: *[0-9.]+ % \( *[0-9]+ of [0-9]+ lines\)' | grep -oP '[0-9.]+ %(?= \()' | head -1)
           if [ -z "$LINE" ]; then

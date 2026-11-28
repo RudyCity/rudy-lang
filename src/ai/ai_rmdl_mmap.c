@@ -20,6 +20,11 @@
  * 1. Cross-Platform Zero-Copy Memory Mapping
  * ============================================================================ */
 
+/* Closer thunk: VmResourceCloser is void(*)(void*), rmdlMmapClose takes
+ * RmdlMmapFile* (calling through the cast type is UB, UBSan-flagged). */
+static void closeMmapResource(void* resource) {
+    rmdlMmapClose((RmdlMmapFile*)resource);
+}
 RmdlMmapFile* rmdlMmapOpen(const char* filepath) {
     if (!filepath || strlen(filepath) == 0) return NULL;
 
@@ -94,7 +99,7 @@ RmdlMmapFile* rmdlMmapOpen(const char* filepath) {
      * the VM so a loader that dies without an explicit rmdlMmapClose
      * (model dict dropped at VM teardown) still gets unmapped by
      * freeVM() through the teardown registry. */
-    trackVmResource(mf, (VmResourceCloser)rmdlMmapClose);
+    trackVmResource(mf, closeMmapResource);
     return mf;
 }
 

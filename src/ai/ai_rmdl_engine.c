@@ -101,6 +101,11 @@ static void ensureCpuKvCache(RmdlTransformerContext* ctx) {
     }
 }
 
+/* Closer thunk: VmResourceCloser is void(*)(void*), rmdlTransformerFree takes
+ * RmdlTransformerContext* (calling through the cast type is UB, UBSan-flagged). */
+static void closeTransformerResource(void* resource) {
+    rmdlTransformerFree((RmdlTransformerContext*)resource);
+}
 RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen) {
     if (modelDict == NULL) return NULL;
 
@@ -748,7 +753,7 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
      * GC; register it with the VM so a dropped model dict cannot leak
      * them past freeVM(). Explicit torch.close_model() unregisters on
      * its own; freeVM() drains anything still tracked at teardown. */
-    trackVmResource(ctx, (VmResourceCloser)rmdlTransformerFree);
+    trackVmResource(ctx, closeTransformerResource);
     return ctx;
 }
 
