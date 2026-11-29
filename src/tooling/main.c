@@ -478,14 +478,18 @@ static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath
     free(src);
     if (func == NULL) return 1;
 
-    /* B-4: reserve the payload name exclusively. The old fixed
-     * "_bundle_temp.rdyc" could be a pre-planted link in the working directory. */
+    /* B-4: reserve the payload name exclusively and keep the handle. The old
+     * fixed "_bundle_temp.rdyc" could be a pre-planted link in the working
+     * directory, and reopening the reserved name by path would re-introduce the
+     * window; the payload is written and read through this handle. */
     char tempRdyc[512];
-    if (!rudyReserveTempPath(".", "_bundle_temp", ".rdyc", tempRdyc, sizeof(tempRdyc))) {
+    FILE* rdycFile = rudyReserveTempFile(".", "_bundle_temp", ".rdyc", tempRdyc, sizeof(tempRdyc));
+    if (rdycFile == NULL) {
         fprintf(stderr, "Failed to create a temp file for the bundle payload.\n");
         return 1;
     }
-    if (!serializeChunk(&func->chunk, tempRdyc)) {
+    if (!serializeChunkToFile(&func->chunk, rdycFile) || fflush(rdycFile) != 0) {
+        fclose(rdycFile);
         remove(tempRdyc);
         fprintf(stderr, "Failed to serialize bytecode.\n");
         return 1;
@@ -495,6 +499,7 @@ static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath
     FILE* srcExe = fopen(exeSelf, "rb");
     if (srcExe == NULL) {
         fprintf(stderr, "Could not open runtime base binary: %s\n", exeSelf);
+        fclose(rdycFile);
         remove(tempRdyc);
         return 1;
     }
@@ -505,6 +510,7 @@ static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath
     if (exeSizeSigned < 0) {
         fprintf(stderr, "Could not determine size of runtime base binary: %s\n", exeSelf);
         fclose(srcExe);
+        fclose(rdycFile);
         remove(tempRdyc);
         return 1;
     }
@@ -513,6 +519,7 @@ static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath
     if (exeBuffer == NULL) {
         fprintf(stderr, "Out of memory allocating %zu bytes for runtime base.\n", exeSize);
         fclose(srcExe);
+        fclose(rdycFile);
         remove(tempRdyc);
         return 1;
     }
@@ -520,18 +527,13 @@ static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath
         fprintf(stderr, "Short read on runtime base binary.\n");
         free(exeBuffer);
         fclose(srcExe);
+        fclose(rdycFile);
         remove(tempRdyc);
         return 1;
     }
     fclose(srcExe);
 
-    // 3. Read compiled bytecode payload
-    FILE* rdycFile = fopen(tempRdyc, "rb");
-    if (rdycFile == NULL) {
-        free(exeBuffer);
-        remove(tempRdyc);
-        return 1;
-    }
+    // 3. Read compiled bytecode payload back through the reserved handle
     fseek(rdycFile, 0L, SEEK_END);
     long rdycSizeSigned = ftell(rdycFile);
     rewind(rdycFile);
@@ -570,16 +572,24 @@ static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath
         free(rdycBuffer);
         return 1;
     }
-    fwrite(exeBuffer, 1, exeSize, outExe);
-    fwrite(rdycBuffer, 1, rdycSize, outExe);
-
     uint64_t payloadSize = (uint64_t)rdycSize;
-    fwrite(&payloadSize, sizeof(uint64_t), 1, outExe);
-    fwrite("RDYCTAIL", 1, 8, outExe);
-    fclose(outExe);
+    /* A short write or a failed flush would leave a truncated exe whose embedded
+     * payload does not match its trailer; fail closed and remove the output. */
+    bool wroteOk = fwrite(exeBuffer, 1, exeSize, outExe) == exeSize &&
+                   fwrite(rdycBuffer, 1, rdycSize, outExe) == rdycSize &&
+                   fwrite(&payloadSize, sizeof(uint64_t), 1, outExe) == 1 &&
+                   fwrite("RDYCTAIL", 1, 8, outExe) == 8;
+    if (fflush(outExe) != 0) wroteOk = false;
+    if (fclose(outExe) != 0) wroteOk = false;
 
     free(exeBuffer);
     free(rdycBuffer);
+
+    if (!wroteOk) {
+        fprintf(stderr, "Failed to write standalone executable: %s\n", outPath);
+        remove(outPath);
+        return 1;
+    }
 
     printf("Successfully built standalone executable '%s' from '%s'!\n", outPath, scriptPath);
     return 0;

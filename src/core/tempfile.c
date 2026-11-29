@@ -12,6 +12,7 @@
 
 #include "rudy/core/tempfile.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -54,10 +55,14 @@ static long rudyTempPid(void) {
 #endif
 }
 
-bool rudyReserveTempPath(const char* dir, const char* prefix, const char* suffix,
-                         char* outPath, size_t outCap) {
+/* Creates the next candidate name exclusively. With outFile == NULL the fd is
+ * closed and only the name is returned (path-only contract); otherwise the file
+ * is handed back open. O_RDWR rather than O_WRONLY so a "w+b" stream is valid. */
+static bool rudyCreateTemp(const char* dir, const char* prefix, const char* suffix,
+                           char* outPath, size_t outCap, FILE** outFile) {
     if (!outPath || outCap == 0) return false;
     outPath[0] = '\0';
+    if (outFile) *outFile = NULL;
     const char* base = (dir && dir[0]) ? dir : ".";
     if (!prefix) prefix = "rudy_tmp";
     if (!suffix) suffix = "";
@@ -78,17 +83,39 @@ bool rudyReserveTempPath(const char* dir, const char* prefix, const char* suffix
         if (written <= 0 || (size_t)written >= outCap) return false;
 
 #ifdef _WIN32
-        int fd = _open(outPath, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
+        int fd = _open(outPath, _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY,
                        _S_IREAD | _S_IWRITE);
-        if (fd >= 0) {
+        if (outFile == NULL) {
+            if (fd >= 0) {
+                _close(fd);
+                return true;
+            }
+        } else if (fd >= 0) {
+            FILE* f = _fdopen(fd, "w+b");
+            if (f != NULL) {
+                *outFile = f;
+                return true;
+            }
             _close(fd);
-            return true;
+            remove(outPath);
+            continue;
         }
 #else
-        int fd = open(outPath, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0600);
-        if (fd >= 0) {
+        int fd = open(outPath, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW, 0600);
+        if (outFile == NULL) {
+            if (fd >= 0) {
+                close(fd);
+                return true;
+            }
+        } else if (fd >= 0) {
+            FILE* f = fdopen(fd, "w+b");
+            if (f != NULL) {
+                *outFile = f;
+                return true;
+            }
             close(fd);
-            return true;
+            remove(outPath);
+            continue;
         }
 #endif
         /* Name taken (or a symlink sits there): try the next one. */
@@ -97,11 +124,24 @@ bool rudyReserveTempPath(const char* dir, const char* prefix, const char* suffix
     return false;
 }
 
-bool rudyReserveTempPathBeside(const char* targetPath, const char* tag, const char* suffix,
-                               char* outPath, size_t outCap) {
-    if (!targetPath || !*targetPath) return false;
+bool rudyReserveTempPath(const char* dir, const char* prefix, const char* suffix,
+                         char* outPath, size_t outCap) {
+    return rudyCreateTemp(dir, prefix, suffix, outPath, outCap, NULL);
+}
 
-    char dir[3072];
+FILE* rudyReserveTempFile(const char* dir, const char* prefix, const char* suffix,
+                          char* outPath, size_t outCap) {
+    FILE* f = NULL;
+    if (!rudyCreateTemp(dir, prefix, suffix, outPath, outCap, &f)) return NULL;
+    return f;
+}
+
+/* Splits targetPath into the directory and the "<stem>.<tag>" prefix used for a
+ * temp file placed next to it. */
+static bool rudyBesideParts(const char* targetPath, const char* tag,
+                            char* dir, size_t dirCap, char* prefix, size_t prefixCap) {
+    if (!targetPath || !*targetPath || dirCap == 0 || prefixCap == 0) return false;
+
     char stem[512];
     size_t len = strlen(targetPath);
     bool endsWithSep = (targetPath[len - 1] == '/' || targetPath[len - 1] == '\\');
@@ -115,7 +155,7 @@ bool rudyReserveTempPathBeside(const char* targetPath, const char* tag, const ch
         /* Target is a directory: place the temp file inside it. */
         size_t dlen = len;
         while (dlen > 1 && (targetPath[dlen - 1] == '/' || targetPath[dlen - 1] == '\\')) dlen--;
-        if (dlen >= sizeof(dir)) return false;
+        if (dlen >= dirCap) return false;
         memcpy(dir, targetPath, dlen);
         dir[dlen] = '\0';
         stem[0] = '\0';
@@ -124,7 +164,7 @@ bool rudyReserveTempPathBeside(const char* targetPath, const char* tag, const ch
         if (dlen == 0) {
             dir[0] = '.';
             dir[1] = '\0';
-        } else if (dlen >= sizeof(dir)) {
+        } else if (dlen >= dirCap) {
             return false;
         } else {
             memcpy(dir, targetPath, dlen);
@@ -139,11 +179,108 @@ bool rudyReserveTempPathBeside(const char* targetPath, const char* tag, const ch
         memcpy(stem, targetPath, strlen(targetPath) + 1);
     }
 
-    char prefix[600];
     int written = (stem[0] != '\0')
-        ? snprintf(prefix, sizeof(prefix), "%s.%s", stem, tag ? tag : "tmp")
-        : snprintf(prefix, sizeof(prefix), "%s", tag ? tag : "tmp");
-    if (written <= 0 || (size_t)written >= sizeof(prefix)) return false;
+        ? snprintf(prefix, prefixCap, "%s.%s", stem, tag ? tag : "tmp")
+        : snprintf(prefix, prefixCap, "%s", tag ? tag : "tmp");
+    return written > 0 && (size_t)written < prefixCap;
+}
 
+bool rudyReserveTempPathBeside(const char* targetPath, const char* tag, const char* suffix,
+                               char* outPath, size_t outCap) {
+    char dir[3072];
+    char prefix[600];
+    if (!rudyBesideParts(targetPath, tag, dir, sizeof(dir), prefix, sizeof(prefix))) return false;
     return rudyReserveTempPath(dir, prefix, suffix, outPath, outCap);
+}
+
+FILE* rudyReserveTempFileBeside(const char* targetPath, const char* tag, const char* suffix,
+                                char* outPath, size_t outCap) {
+    char dir[3072];
+    char prefix[600];
+    if (!rudyBesideParts(targetPath, tag, dir, sizeof(dir), prefix, sizeof(prefix))) return NULL;
+    return rudyReserveTempFile(dir, prefix, suffix, outPath, outCap);
+}
+
+/* Reopens a reserved path for writing. The security value is that the descriptor
+ * is validated (no symlink, regular file, single link) before any byte is
+ * written, so a link planted after reservation cannot redirect the output.
+ * A missing file is created exclusively, which preserves fopen("wb") behaviour
+ * for an ordinary user-chosen output path. Truncation happens only after the
+ * checks pass, so a rejected target is left untouched. */
+FILE* rudyOpenReservedForWrite(const char* path) {
+    if (!path || !path[0]) {
+        errno = EINVAL;
+        return NULL;
+    }
+
+#ifdef _WIN32
+    int fd = _open(path, _O_WRONLY | _O_BINARY | _O_NOINHERIT);
+    if (fd < 0 && errno == ENOENT) {
+        fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT,
+                   _S_IREAD | _S_IWRITE);
+    }
+    if (fd < 0) return NULL;
+
+    struct _stat st;
+    if (_fstat(fd, &st) != 0) {
+        int saved = errno;
+        _close(fd);
+        errno = saved;
+        return NULL;
+    }
+    if ((st.st_mode & _S_IFMT) != _S_IFREG) {
+        _close(fd);
+        errno = EINVAL;
+        return NULL;
+    }
+    if (_chsize_s(fd, 0) != 0) {
+        int saved = errno;
+        _close(fd);
+        errno = saved;
+        return NULL;
+    }
+
+    FILE* f = _fdopen(fd, "wb");
+    if (!f) {
+        int saved = errno;
+        _close(fd);
+        errno = saved;
+    }
+    return f;
+#else
+    int fd = open(path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0 && errno == ENOENT) {
+        fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
+    }
+    if (fd < 0) return NULL;
+
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        int saved = errno;
+        close(fd);
+        errno = saved;
+        return NULL;
+    }
+    /* A hard link here means someone else also owns this inode; refuse rather
+     * than truncate their file. */
+    if (!S_ISREG(st.st_mode) || st.st_nlink != 1) {
+        close(fd);
+        errno = EINVAL;
+        return NULL;
+    }
+    if (ftruncate(fd, 0) != 0) {
+        int saved = errno;
+        close(fd);
+        errno = saved;
+        return NULL;
+    }
+
+    FILE* f = fdopen(fd, "wb");
+    if (!f) {
+        int saved = errno;
+        close(fd);
+        errno = saved;
+    }
+    return f;
+#endif
 }

@@ -61,79 +61,92 @@ int addConstant(Chunk* chunk, Value value) {
     return chunk->constants.count - 1;
 }
 
-static void serializeValue(FILE* f, Value val) {
+/* fwrite wrapper that treats a short write as failure. Zero-length writes are
+ * not failures: an empty chunk has count 0 and code/lines may be NULL. */
+static bool writeExact(FILE* f, const void* data, size_t size, size_t count) {
+    if (size == 0 || count == 0) return true;
+    return fwrite(data, size, count, f) == count;
+}
+
+static bool serializeValue(FILE* f, Value val) {
     uint8_t type = (uint8_t)val.type;
-    fwrite(&type, sizeof(uint8_t), 1, f);
+    if (!writeExact(f, &type, sizeof(uint8_t), 1)) return false;
 
     switch (val.type) {
-        case VAL_NONE: break;
-        case VAL_UNBOUND: break;   /* type byte only, no payload */
+        case VAL_NONE: return true;
+        case VAL_UNBOUND: return true;   /* type byte only, no payload */
         case VAL_BOOL: {
             uint8_t b = AS_BOOL(val) ? 1 : 0;
-            fwrite(&b, sizeof(uint8_t), 1, f);
-            break;
+            return writeExact(f, &b, sizeof(uint8_t), 1);
         }
         case VAL_INT: {
             int64_t v = AS_INT(val);
-            fwrite(&v, sizeof(int64_t), 1, f);
-            break;
+            return writeExact(f, &v, sizeof(int64_t), 1);
         }
         case VAL_FLOAT: {
             double v = AS_FLOAT(val);
-            fwrite(&v, sizeof(double), 1, f);
-            break;
+            return writeExact(f, &v, sizeof(double), 1);
         }
         case VAL_OBJ: {
             Obj* obj = AS_OBJ(val);
             uint8_t objType = (uint8_t)obj->type;
-            fwrite(&objType, sizeof(uint8_t), 1, f);
+            if (!writeExact(f, &objType, sizeof(uint8_t), 1)) return false;
 
             if (objType == OBJ_STRING) {
                 ObjString* s = (ObjString*)obj;
                 uint32_t len = (uint32_t)s->length;
-                fwrite(&len, sizeof(uint32_t), 1, f);
-                fwrite(objStringChars(s), sizeof(char), len, f);
+                return writeExact(f, &len, sizeof(uint32_t), 1) &&
+                       writeExact(f, objStringChars(s), sizeof(char), len);
             } else if (objType == OBJ_BIGINT) {
                 ObjBigInt* bi = (ObjBigInt*)obj;
                 int32_t size = bi->size;
-                fwrite(&size, sizeof(int32_t), 1, f);
+                if (!writeExact(f, &size, sizeof(int32_t), 1)) return false;
                 int32_t n = size < 0 ? -size : size;
                 if (n > 0) {
-                    fwrite(bi->digits, sizeof(mp_digit), n, f);
+                    if (!writeExact(f, bi->digits, sizeof(mp_digit), n)) return false;
                 }
+                return true;
             } else if (objType == OBJ_FUNCTION) {
                 ObjFunction* fn = (ObjFunction*)obj;
                 uint32_t arity = (uint32_t)fn->arity;
                 uint32_t upvalues = (uint32_t)fn->upvalueCount;
                 uint8_t isGen = fn->isGenerator ? 1 : 0;
-                fwrite(&arity, sizeof(uint32_t), 1, f);
-                fwrite(&upvalues, sizeof(uint32_t), 1, f);
-                fwrite(&isGen, sizeof(uint8_t), 1, f);
+                if (!writeExact(f, &arity, sizeof(uint32_t), 1) ||
+                    !writeExact(f, &upvalues, sizeof(uint32_t), 1) ||
+                    !writeExact(f, &isGen, sizeof(uint8_t), 1)) {
+                    return false;
+                }
 
                 if (fn->name != NULL) {
                     uint32_t nlen = (uint32_t)fn->name->length;
-                    fwrite(&nlen, sizeof(uint32_t), 1, f);
-                    fwrite(objStringChars(fn->name), sizeof(char), nlen, f);
+                    if (!writeExact(f, &nlen, sizeof(uint32_t), 1) ||
+                        !writeExact(f, objStringChars(fn->name), sizeof(char), nlen)) {
+                        return false;
+                    }
                 } else {
                     uint32_t nlen = 0;
-                    fwrite(&nlen, sizeof(uint32_t), 1, f);
+                    if (!writeExact(f, &nlen, sizeof(uint32_t), 1)) return false;
                 }
 
                 // Recursively write function chunk
                 uint32_t codeCount = (uint32_t)fn->chunk.count;
-                fwrite(&codeCount, sizeof(uint32_t), 1, f);
-                fwrite(fn->chunk.code, sizeof(uint8_t), codeCount, f);
-                fwrite(fn->chunk.lines, sizeof(int), codeCount, f);
+                if (!writeExact(f, &codeCount, sizeof(uint32_t), 1) ||
+                    !writeExact(f, fn->chunk.code, sizeof(uint8_t), codeCount) ||
+                    !writeExact(f, fn->chunk.lines, sizeof(int), codeCount)) {
+                    return false;
+                }
 
                 uint32_t constCount = (uint32_t)fn->chunk.constants.count;
-                fwrite(&constCount, sizeof(uint32_t), 1, f);
+                if (!writeExact(f, &constCount, sizeof(uint32_t), 1)) return false;
                 for (int i = 0; i < fn->chunk.constants.count; i++) {
-                    serializeValue(f, fn->chunk.constants.values[i]);
+                    if (!serializeValue(f, fn->chunk.constants.values[i])) return false;
                 }
+                return true;
             }
             break;
         }
     }
+    return true;
 }
 
 static Value deserializeValue(FILE* f) {
@@ -233,47 +246,56 @@ static Value deserializeValue(FILE* f) {
     return NONE_VAL;
 }
 
+bool serializeChunkToFile(Chunk* chunk, FILE* f) {
+    if (chunk == NULL || f == NULL) return false;
+
+    uint32_t magic = RDYC_MAGIC;
+    uint32_t version = RDYC_VERSION;
+    if (!writeExact(f, &magic, sizeof(uint32_t), 1) ||
+        !writeExact(f, &version, sizeof(uint32_t), 1)) {
+        return false;
+    }
+
+    uint32_t count = (uint32_t)chunk->count;
+    if (!writeExact(f, &count, sizeof(uint32_t), 1) ||
+        !writeExact(f, chunk->code, sizeof(uint8_t), count) ||
+        !writeExact(f, chunk->lines, sizeof(int), count)) {
+        return false;
+    }
+
+    uint32_t constCount = (uint32_t)chunk->constants.count;
+    if (!writeExact(f, &constCount, sizeof(uint32_t), 1)) return false;
+    for (int i = 0; i < chunk->constants.count; i++) {
+        if (!serializeValue(f, chunk->constants.values[i])) return false;
+    }
+    return true;
+}
+
 bool serializeChunk(Chunk* chunk, const char* filepath) {
     FILE* f = fopen(filepath, "wb");
     if (f == NULL) return false;
 
-    uint32_t magic = RDYC_MAGIC;
-    uint32_t version = RDYC_VERSION;
-    fwrite(&magic, sizeof(uint32_t), 1, f);
-    fwrite(&version, sizeof(uint32_t), 1, f);
-
-    uint32_t count = (uint32_t)chunk->count;
-    fwrite(&count, sizeof(uint32_t), 1, f);
-    fwrite(chunk->code, sizeof(uint8_t), count, f);
-    fwrite(chunk->lines, sizeof(int), count, f);
-
-    uint32_t constCount = (uint32_t)chunk->constants.count;
-    fwrite(&constCount, sizeof(uint32_t), 1, f);
-    for (int i = 0; i < chunk->constants.count; i++) {
-        serializeValue(f, chunk->constants.values[i]);
-    }
-
-    fclose(f);
-    return true;
+    /* A short write must not leave a truncated .rdyc behind for the next
+     * loader, so flush/close errors are failures too. */
+    bool ok = serializeChunkToFile(chunk, f) && fflush(f) == 0;
+    if (fclose(f) != 0) ok = false;
+    if (!ok) remove(filepath);
+    return ok;
 }
 
-bool deserializeChunk(Chunk* chunk, const char* filepath) {
-    FILE* f = fopen(filepath, "rb");
-    if (f == NULL) return false;
+bool deserializeChunkFromFile(Chunk* chunk, FILE* f) {
+    if (chunk == NULL || f == NULL) return false;
 
     uint32_t magic, version;
     if (fread(&magic, sizeof(uint32_t), 1, f) != 1 || magic != RDYC_MAGIC) {
-        fclose(f);
         return false;
     }
     if (fread(&version, sizeof(uint32_t), 1, f) != 1 || version != RDYC_VERSION) {
-        fclose(f);
         return false;
     }
 
     uint32_t count;
     if (fread(&count, sizeof(uint32_t), 1, f) != 1) {
-        fclose(f);
         return false;
     }
 
@@ -282,26 +304,30 @@ bool deserializeChunk(Chunk* chunk, const char* filepath) {
     chunk->code = ALLOCATE(uint8_t, count);
     chunk->lines = ALLOCATE(int, count);
     if (fread(chunk->code, sizeof(uint8_t), count, f) != count) {
-        fclose(f);
         return false;
     }
     if (fread(chunk->lines, sizeof(int), count, f) != count) {
-        fclose(f);
         return false;
     }
 
     uint32_t constCount;
     if (fread(&constCount, sizeof(uint32_t), 1, f) != 1) {
-        fclose(f);
         return false;
     }
     for (uint32_t i = 0; i < constCount; i++) {
         Value cval = deserializeValue(f);
         writeValueArray(&chunk->constants, cval);
     }
-
-    fclose(f);
     return true;
+}
+
+bool deserializeChunk(Chunk* chunk, const char* filepath) {
+    FILE* f = fopen(filepath, "rb");
+    if (f == NULL) return false;
+
+    bool ok = deserializeChunkFromFile(chunk, f);
+    fclose(f);
+    return ok;
 }
 
 static int simpleInstruction(const char* name, int offset) {

@@ -215,23 +215,29 @@ bool checkAndRunEmbeddedPayload(const char* exePath) {
     char tempPath[512];
     /* B-4: reserve a fresh name with O_EXCL instead of the predictable
      * "_app_payload.tmp", which a writable working directory could pre-plant as
-     * a symlink for us to write through. */
-    if (!rudyReserveTempPath(".", "_app_payload", ".tmp", tempPath, sizeof(tempPath))) {
+     * a symlink for us to write through. The payload is written and read
+     * through this one handle, so the name is never reopened by path. */
+    FILE* tempFile = rudyReserveTempFile(".", "_app_payload", ".tmp", tempPath, sizeof(tempPath));
+    if (tempFile == NULL) {
         free(buffer);
         return false;
     }
-    FILE* tempFile = fopen(tempPath, "wb");
-    if (tempFile == NULL) {
+    /* B-4: a short write (disk full/quota) or a failed flush leaves a truncated
+     * .rdyc behind; never hand that to the deserializer. */
+    size_t wrote = fwrite(buffer, 1, (size_t)payloadSize, tempFile);
+    int flushRc = fflush(tempFile);
+    if (wrote != (size_t)payloadSize || flushRc != 0) {
+        fclose(tempFile);
         remove(tempPath);
         free(buffer);
         return false;
     }
-    fwrite(buffer, 1, (size_t)payloadSize, tempFile);
-    fclose(tempFile);
     free(buffer);
+    rewind(tempFile);
 
     ObjFunction* func = newFunction();
-    if (deserializeChunk(&func->chunk, tempPath)) {
+    if (deserializeChunkFromFile(&func->chunk, tempFile)) {
+        fclose(tempFile);
         remove(tempPath);
         push(OBJ_VAL(func));
         ObjClosure* closure = newClosure(func);
@@ -242,6 +248,7 @@ bool checkAndRunEmbeddedPayload(const char* exePath) {
         if (result == INTERPRET_RUNTIME_ERROR) exit(70);
         return true;
     }
+    fclose(tempFile);
     remove(tempPath);
     return false;
 }

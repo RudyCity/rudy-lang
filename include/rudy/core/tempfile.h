@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,7 +20,11 @@ extern "C" {
  *
  * `dir` may be "" or "." for the current directory. `prefix` and `suffix` are
  * used verbatim. Returns false when no name could be reserved. The file is left
- * empty (0 bytes) for the caller to write and to remove. */
+ * empty (0 bytes) for the caller to remove.
+ *
+ * A caller that reopens outPath by name afterwards has re-introduced the same
+ * reserve->reopen window; use rudyReserveTempFile() instead when the caller
+ * has to write the file. */
 bool rudyReserveTempPath(const char* dir, const char* prefix, const char* suffix,
                          char* outPath, size_t outCap);
 
@@ -29,6 +34,38 @@ bool rudyReserveTempPath(const char* dir, const char* prefix, const char* suffix
  * means "inside this directory". */
 bool rudyReserveTempPathBeside(const char* targetPath, const char* tag, const char* suffix,
                                char* outPath, size_t outCap);
+
+/* Handle form of rudyReserveTempPath(): creates the file exclusively with the
+ * same O_EXCL/O_NOFOLLOW/0600 contract and returns it already open ("w+b") for
+ * writing, or NULL. The caller owns the stream and must fclose() it exactly
+ * once. Writing through this handle is what closes the reserve->reopen window;
+ * closing it and reopening outPath by name would not. */
+FILE* rudyReserveTempFile(const char* dir, const char* prefix, const char* suffix,
+                          char* outPath, size_t outCap);
+
+/* Handle form of rudyReserveTempPathBeside(); same relationship as between the
+ * two path-only functions above. */
+FILE* rudyReserveTempFileBeside(const char* targetPath, const char* tag, const char* suffix,
+                                char* outPath, size_t outCap);
+
+/* Opens an already-reserved path for writing without letting a symlink redirect
+ * the write.
+ *
+ * rudyReserveTempPath(Beside)() creates the file exclusively, but a caller that
+ * later reopens it by name re-arms the reserve->reopen window. This opens the
+ * file with O_NOFOLLOW, requires an existing one to be a regular file with
+ * st_nlink == 1, truncates it and returns a "wb" stream. When the path does not
+ * exist yet it is created with O_CREAT|O_EXCL (which also refuses a symlink), so
+ * an ordinary new output path keeps working; an existing output file is still
+ * truncated and overwritten as fopen("wb") did.
+ *
+ * Returns NULL on any failure (errno is set). A caller must treat NULL as a
+ * failed write, never as "skip the output".
+ *
+ * Limitation: this defeats swapping in a symlink or a multiply-linked file, but
+ * it cannot detect a same-user process that replaces the path with a different
+ * single-link regular file between reservation and reopen. */
+FILE* rudyOpenReservedForWrite(const char* path);
 
 #ifdef __cplusplus
 }
