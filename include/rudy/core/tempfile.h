@@ -67,6 +67,13 @@ FILE* rudyReserveTempFileBeside(const char* targetPath, const char* tag, const c
  * single-link regular file between reservation and reopen. */
 FILE* rudyOpenReservedForWrite(const char* path);
 
+/* Text-mode sibling of rudyOpenReservedForWrite(), for generated JSON and other
+ * text side files. The checks are identical (O_NOFOLLOW, O_NONBLOCK on POSIX,
+ * regular file, st_nlink == 1, ENOENT -> O_CREAT|O_EXCL) and so is the
+ * truncation; only the stream mode differs: "w" instead of "wb", so line-ending
+ * translation is exactly what fopen(path, "w") did. */
+FILE* rudyOpenReservedForText(const char* path);
+
 #ifdef __cplusplus
 }
 #endif

@@ -569,6 +569,17 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
         }
     }
 
+    /* Metadata is one flat ";key=value" stream, so a CR/LF inside a string
+     * value (source_path, custom extraMeta, any persisted model string) would
+     * end the record and inject extra metadata lines. Replace CR/LF with a
+     * single space before the checksum is taken; values that contain no CR/LF
+     * are left byte-identical. */
+    if (metaLen > 0 && (size_t)metaLen <= sizeof(metaBuf)) {
+        for (int i = 0; i < metaLen; i++) {
+            if (metaBuf[i] == '\r' || metaBuf[i] == '\n') metaBuf[i] = ' ';
+        }
+    }
+
     uint32_t graphLen = (uint32_t)(layerCount * sizeof(SerializedLayer) +
                                    tensorCount * (sizeof(uint32_t) * 2 + 128 + 8 * 8 + 8 * 2));
     uint64_t weightsLen = 0;

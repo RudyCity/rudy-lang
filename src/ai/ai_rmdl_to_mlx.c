@@ -327,7 +327,7 @@ bool convertRmdlToMlxEx(const char* rmdlPath, const char* outDir, const char* pr
     // 1. Write config.json
     char cfgPath[512];
     snprintf(cfgPath, sizeof(cfgPath), "%s/config.json", outDir);
-    FILE* fCfg = fopen(cfgPath, "w");
+    FILE* fCfg = rudyOpenReservedForText(cfgPath);
     if (fCfg) {
         if (is4Bit || is8Bit) {
             fprintf(fCfg, "{\n"
@@ -365,7 +365,7 @@ bool convertRmdlToMlxEx(const char* rmdlPath, const char* outDir, const char* pr
     // 1b. Write companion tokenizer_config.json for Apple MLX / Hugging Face tools
     char tokPath[512];
     snprintf(tokPath, sizeof(tokPath), "%s/tokenizer_config.json", outDir);
-    FILE* fTok = fopen(tokPath, "w");
+    FILE* fTok = rudyOpenReservedForText(tokPath);
     if (fTok) {
         fprintf(fTok, "{\n"
                       "  \"add_bos_token\": true,\n"
@@ -383,7 +383,7 @@ bool convertRmdlToMlxEx(const char* rmdlPath, const char* outDir, const char* pr
     // 1c. Write companion special_tokens_map.json
     char specPath[512];
     snprintf(specPath, sizeof(specPath), "%s/special_tokens_map.json", outDir);
-    FILE* fSpec = fopen(specPath, "w");
+    FILE* fSpec = rudyOpenReservedForText(specPath);
     if (fSpec) {
         fprintf(fSpec, "{\n"
                        "  \"bos_token\": \"<s>\",\n"
@@ -398,7 +398,7 @@ bool convertRmdlToMlxEx(const char* rmdlPath, const char* outDir, const char* pr
     if (vocab && vocab->count > 0) {
         char vocabPath[512];
         snprintf(vocabPath, sizeof(vocabPath), "%s/vocab.json", outDir);
-        FILE* fVoc = fopen(vocabPath, "w");
+        FILE* fVoc = rudyOpenReservedForText(vocabPath);
         if (fVoc) {
             fprintf(fVoc, "{\n");
             char escTok[512];
@@ -413,7 +413,7 @@ bool convertRmdlToMlxEx(const char* rmdlPath, const char* outDir, const char* pr
 
         char tokJsonPath[512];
         snprintf(tokJsonPath, sizeof(tokJsonPath), "%s/tokenizer.json", outDir);
-        FILE* fTJson = fopen(tokJsonPath, "w");
+        FILE* fTJson = rudyOpenReservedForText(tokJsonPath);
         if (fTJson) {
             fprintf(fTJson, "{\n"
                             "  \"version\": \"1.0\",\n"

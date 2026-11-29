@@ -351,7 +351,7 @@ bool convertRmdlToSafetensorsEx(const char* rmdlPath, const char* safetensorsPat
 
         char idxPath[512];
         snprintf(idxPath, sizeof(idxPath), "%s/%s.safetensors.index.json", dirBuf, prefixBuf);
-        FILE* fIdx = fopen(idxPath, "w");
+        FILE* fIdx = rudyOpenReservedForText(idxPath);
         if (fIdx) {
             fprintf(fIdx, "{\n  \"metadata\": {\n    \"total_size\": %llu\n  },\n  \"weight_map\": {\n",
                     (unsigned long long)totalDataBytes);

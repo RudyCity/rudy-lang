@@ -206,18 +206,20 @@ FILE* rudyReserveTempFileBeside(const char* targetPath, const char* tag, const c
  * written, so a link planted after reservation cannot redirect the output.
  * A missing file is created exclusively, which preserves fopen("wb") behaviour
  * for an ordinary user-chosen output path. Truncation happens only after the
- * checks pass, so a rejected target is left untouched. */
-FILE* rudyOpenReservedForWrite(const char* path) {
+ * checks pass, so a rejected target is left untouched.
+ * `text` selects "w"/_O_TEXT instead of "wb"/_O_BINARY for generated text side
+ * files; every check and the truncation are shared by both modes. */
+static FILE* rudyOpenReservedMode(const char* path, bool text) {
     if (!path || !path[0]) {
         errno = EINVAL;
         return NULL;
     }
 
 #ifdef _WIN32
-    int fd = _open(path, _O_WRONLY | _O_BINARY | _O_NOINHERIT);
+    int modeFlags = _O_WRONLY | _O_NOINHERIT | (text ? _O_TEXT : _O_BINARY);
+    int fd = _open(path, modeFlags);
     if (fd < 0 && errno == ENOENT) {
-        fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT,
-                   _S_IREAD | _S_IWRITE);
+        fd = _open(path, modeFlags | _O_CREAT | _O_EXCL, _S_IREAD | _S_IWRITE);
     }
     if (fd < 0) return NULL;
 
@@ -240,7 +242,7 @@ FILE* rudyOpenReservedForWrite(const char* path) {
         return NULL;
     }
 
-    FILE* f = _fdopen(fd, "wb");
+    FILE* f = _fdopen(fd, text ? "w" : "wb");
     if (!f) {
         int saved = errno;
         _close(fd);
@@ -277,7 +279,7 @@ FILE* rudyOpenReservedForWrite(const char* path) {
         return NULL;
     }
 
-    FILE* f = fdopen(fd, "wb");
+    FILE* f = fdopen(fd, text ? "w" : "wb");
     if (!f) {
         int saved = errno;
         close(fd);
@@ -285,4 +287,12 @@ FILE* rudyOpenReservedForWrite(const char* path) {
     }
     return f;
 #endif
+}
+
+FILE* rudyOpenReservedForWrite(const char* path) {
+    return rudyOpenReservedMode(path, false);
+}
+
+FILE* rudyOpenReservedForText(const char* path) {
+    return rudyOpenReservedMode(path, true);
 }
