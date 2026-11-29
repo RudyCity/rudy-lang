@@ -18,12 +18,42 @@ static OrmConnectionPool g_pool = {"localhost", 5432, 10, 0};
     "applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
 
 bool ormRegisterMigration(const char* id, const char* name, const char* upSql, const char* downSql) {
-    if (g_migrationCount >= MAX_MIGRATIONS) return false;
+    if (g_migrationCount >= MAX_MIGRATIONS) {
+        runtimeError("orm.migration(): the migration registry is full (%d entries)", MAX_MIGRATIONS);
+        return false;
+    }
+    const char* mId = id ? id : "001";
+    const char* mName = name ? name : "migration";
+    const char* mUp = upSql ? upSql : "";
+    const char* mDown = downSql ? downSql : "";
+
+    /* Never truncate silently: a cut-down up/down statement would execute
+     * something the caller never wrote. */
+    if (strlen(mId) >= sizeof(g_migrations[0].id)) {
+        runtimeError("orm.migration(): id is too long (max %d characters)", (int)sizeof(g_migrations[0].id) - 1);
+        return false;
+    }
+    if (strlen(mName) >= sizeof(g_migrations[0].name)) {
+        runtimeError("orm.migration(): name is too long (max %d characters)", (int)sizeof(g_migrations[0].name) - 1);
+        return false;
+    }
+    if (strlen(mUp) >= sizeof(g_migrations[0].upSql)) {
+        runtimeError("orm.migration(): up SQL is too long (max %d characters); split it into more migrations",
+                     (int)sizeof(g_migrations[0].upSql) - 1);
+        return false;
+    }
+    if (strlen(mDown) >= sizeof(g_migrations[0].downSql)) {
+        runtimeError("orm.migration(): down SQL is too long (max %d characters); split it into more migrations",
+                     (int)sizeof(g_migrations[0].downSql) - 1);
+        return false;
+    }
+
     OrmMigration* m = &g_migrations[g_migrationCount++];
-    strncpy(m->id, id ? id : "001", sizeof(m->id) - 1);
-    strncpy(m->name, name ? name : "migration", sizeof(m->name) - 1);
-    strncpy(m->upSql, upSql ? upSql : "", sizeof(m->upSql) - 1);
-    strncpy(m->downSql, downSql ? downSql : "", sizeof(m->downSql) - 1);
+    memset(m, 0, sizeof(*m));
+    snprintf(m->id, sizeof(m->id), "%s", mId);
+    snprintf(m->name, sizeof(m->name), "%s", mName);
+    snprintf(m->upSql, sizeof(m->upSql), "%s", mUp);
+    snprintf(m->downSql, sizeof(m->downSql), "%s", mDown);
     m->isApplied = false;
     return true;
 }
@@ -174,6 +204,13 @@ int ormRollbackMigration(const char* dbPath) {
         return 0;
     }
 
+    if (target->downSql[0] == '\0') {
+        sqliteNativeClose(db);
+        runtimeError("orm rollback: migration '%s' (%s) has no down SQL; refusing to report a rollback "
+                     "that would undo nothing", target->id, target->name);
+        return 0;
+    }
+
     if (!sqliteNativeExecute(db, "BEGIN", 0, NULL, NULL, err, sizeof(err))) {
         sqliteNativeClose(db);
         runtimeError("orm rollback: BEGIN failed: %s", err);
@@ -206,14 +243,39 @@ int ormRollbackMigration(const char* dbPath) {
     return 1;
 }
 
+static bool migrationRowAppliedAt(Value rows, const char* id, Value* outAt) {
+    if (!IS_LIST(rows) || !id) return false;
+    ObjList* list = AS_LIST(rows);
+    for (int i = 0; i < list->items.count; i++) {
+        Value row = list->items.values[i];
+        if (!IS_DICT(row)) continue;
+        ObjDict* rd = AS_DICT(row);
+        Value idVal;
+        if (!dictGetByCString(rd, "id", &idVal) || !IS_STRING(idVal)) continue;
+        if (strcmp(objStringChars(AS_STRING(idVal)), id) != 0) continue;
+        Value atVal;
+        if (dictGetByCString(rd, "applied_at", &atVal)) {
+            *outAt = atVal;
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
 Value ormGetMigrationStatus(const char* dbPath) {
-    /* With a database path, report what that database actually recorded. */
+    /* With a database path, report what that database actually recorded
+     * (including the recorded timestamp), never an in-process guess. */
+    Value recorded = NONE_VAL;
+    bool haveRecorded = false;
     if (dbPath && *dbPath && sqliteNativeAvailable()) {
         char err[512] = {0};
         void* db = sqliteNativeOpen(dbPath, err, sizeof(err));
         if (db) {
-            Value rows = sqliteNativeQuery(db, "SELECT id FROM schema_migrations", 0, NULL, err, sizeof(err));
+            Value rows = sqliteNativeQuery(db, "SELECT id, applied_at FROM schema_migrations", 0, NULL, err, sizeof(err));
             if (!IS_NONE(rows)) {
+                recorded = rows;
+                haveRecorded = true;
                 for (int i = 0; i < g_migrationCount; i++) {
                     g_migrations[i].isApplied = migrationRowHasId(rows, g_migrations[i].id);
                 }
@@ -221,6 +283,7 @@ Value ormGetMigrationStatus(const char* dbPath) {
             sqliteNativeClose(db);
         }
     }
+    if (haveRecorded) push(recorded); /* rooted across the list build */
 
     ObjList* list = newList();
     push(OBJ_VAL(list));
@@ -232,10 +295,18 @@ Value ormGetMigrationStatus(const char* dbPath) {
         dictSetByCString(d, "id", OBJ_VAL(copyString(m->id, (int)strlen(m->id))));
         dictSetByCString(d, "name", OBJ_VAL(copyString(m->name, (int)strlen(m->name))));
         dictSet(d, OBJ_VAL(copyString("applied", 7)), BOOL_VAL(m->isApplied));
+        if (haveRecorded) {
+            Value atVal = NONE_VAL;
+            if (migrationRowAppliedAt(recorded, m->id, &atVal)) {
+                dictSetByCString(d, "applied_at", atVal);
+            }
+        }
         listAppend(list, OBJ_VAL(d));
         pop();
     }
-    return pop();
+    Value result = pop();
+    if (haveRecorded) pop();
+    return result;
 }
 
 Value ormDeclareRelation(const char* relationType, const char* targetModel, const char* foreignKey) {
@@ -249,15 +320,24 @@ Value ormDeclareRelation(const char* relationType, const char* targetModel, cons
 
 Value ormInitConnectionPool(const char* host, int port, int maxConn) {
     strncpy(g_pool.host, host ? host : "localhost", sizeof(g_pool.host) - 1);
+    g_pool.host[sizeof(g_pool.host) - 1] = '\0';
     g_pool.port = port > 0 ? port : 5432;
     g_pool.maxConnections = maxConn > 0 ? maxConn : 10;
-    g_pool.activeConnections = 1;
+    g_pool.activeConnections = 0;
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSetByCString(d, "host", OBJ_VAL(copyString(g_pool.host, (int)strlen(g_pool.host))));
     dictSet(d, OBJ_VAL(copyString("port", 4)), INT_VAL(g_pool.port));
     dictSet(d, OBJ_VAL(copyString("max_connections", 15)), INT_VAL(g_pool.maxConnections));
-    dictSetByCString(d, "status", OBJ_VAL(copyString("connected", 9)));
+    /* This helper only describes connection intent. It never opened a socket,
+     * so it must not claim to be connected: use db.pool(...) for a real pool. */
+    dictSetByCString(d, "status", OBJ_VAL(copyString("descriptor", 10)));
+    dictSetByCString(d, "simulated", BOOL_VAL(true));
+    dictSetByCString(d, "real_pool", BOOL_VAL(false));
+    {
+        const char* note = "metadata only; call db.pool({...}) for a real pooled connection";
+        dictSetByCString(d, "note", OBJ_VAL(copyString(note, (int)strlen(note))));
+    }
     return pop();
 }

@@ -1,10 +1,12 @@
 #include "rudy/stdlib/database.h"
 #include "rudy/stdlib/db_wire.h"
+#include "rudy/stdlib/sqlite_native.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/stdlib/builtin.h"
+#include "rudy/stdlib/builtin_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -711,10 +713,857 @@ static Value neo4jConnectNative(int argc, Value* args) {
 }
 
 // =============================================================================
+// Unified `db` module: real transactions + a real, bounded connection pool
+//
+// The raw driver handles already exist (sqlite native, postgres/mysql wire).
+// What was missing is a uniform transaction and pooling surface on top of
+// them. Nothing in this section fabricates success: a simulated connection is
+// rejected for transactions/pooling instead of pretending to commit.
+// =============================================================================
+
+#define DB_POOL_MAX_CONNECTIONS 64
+#define DB_POOL_STACK_TRACKED   128
+
+/* sqlite handles are plain objects (no dict to hang bookkeeping on), so the
+ * transaction depth of handles we opened through db.begin() is tracked here.
+ * A transaction started with raw SQL is invisible to in_transaction(); the
+ * native engine still enforces BEGIN/COMMIT correctness in that case. */
+typedef struct {
+    ObjSqliteDb* handle;
+    int depth;
+} DbTxTrack;
+static DbTxTrack dbTxTracks[DB_POOL_STACK_TRACKED];
+
+static bool dbSqliteEngineReady(void) {
+    const char* mode = getenv("RUDY_SQLITE");
+    if (mode && strcmp(mode, "simulation") == 0) return false;
+    return sqliteNativeAvailable();
+}
+
+static int dbTxFind(ObjSqliteDb* handle) {
+    if (!handle) return -1;
+    for (int i = 0; i < DB_POOL_STACK_TRACKED; i++) {
+        if (dbTxTracks[i].handle == handle) return i;
+    }
+    return -1;
+}
+
+static void dbTxSetDepth(ObjSqliteDb* handle, int depth) {
+    if (!handle) return;
+    int idx = dbTxFind(handle);
+    if (depth <= 0) {
+        if (idx >= 0) {
+            dbTxTracks[idx].handle = NULL;
+            dbTxTracks[idx].depth = 0;
+        }
+        return;
+    }
+    if (idx >= 0) {
+        dbTxTracks[idx].depth = depth;
+        return;
+    }
+    for (int i = 0; i < DB_POOL_STACK_TRACKED; i++) {
+        if (dbTxTracks[i].handle == NULL) {
+            dbTxTracks[i].handle = handle;
+            dbTxTracks[i].depth = depth;
+            return;
+        }
+    }
+}
+
+static int dbTxGetDepth(ObjSqliteDb* handle) {
+    int idx = dbTxFind(handle);
+    return idx >= 0 ? dbTxTracks[idx].depth : 0;
+}
+
+static bool dbKeywordIs(const char* sql, const char* keyword) {
+    if (!sql || !keyword) return false;
+    while (*sql == ' ' || *sql == '\t' || *sql == '\n' || *sql == '\r') sql++;
+    size_t n = strlen(keyword);
+    for (size_t i = 0; i < n; i++) {
+        char c = sql[i];
+        if (c == '\0') return false;
+        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+        char k = keyword[i];
+        if (k >= 'a' && k <= 'z') k = (char)(k - 'a' + 'A');
+        if (c != k) return false;
+    }
+    return true;
+}
+
+static bool dbSqlReturnsRows(const char* sql) {
+    return dbKeywordIs(sql, "SELECT") || dbKeywordIs(sql, "WITH") ||
+           dbKeywordIs(sql, "PRAGMA") || dbKeywordIs(sql, "EXPLAIN");
+}
+
+/* Names handed to SAVEPOINT/ROLLBACK TO/RELEASE must be plain identifiers so a
+ * caller-supplied string cannot smuggle in additional statements. */
+static bool dbValidSavepointName(const char* name) {
+    if (!name || !name[0]) return false;
+    size_t len = strlen(name);
+    if (len > 32) return false;
+    for (size_t i = 0; i < len; i++) {
+        char c = name[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+/* Returns true when the value looks like a live (non-simulated) connection
+ * that the transaction helpers accept. Fills `err` otherwise. */
+static bool dbConnDriver(Value conn, bool* outIsPg, bool* outIsMy, char* err, size_t errLen) {
+    *outIsPg = false;
+    *outIsMy = false;
+    if (IS_DICT(conn)) {
+        Value typeVal;
+        if (!dictGetByCString(AS_DICT(conn), "_type", &typeVal) || !IS_STRING(typeVal)) {
+            snprintf(err, errLen, "connection dict has no driver tag");
+            return false;
+        }
+        const char* t = AS_CSTRING(typeVal);
+        *outIsPg = strcmp(t, "PgConn") == 0;
+        *outIsMy = strcmp(t, "MySqlConn") == 0;
+        if (!*outIsPg && !*outIsMy) {
+            snprintf(err, errLen, "'%s' is not a postgres/mysql connection", t);
+            return false;
+        }
+        return true;
+    }
+    snprintf(err, errLen, "expected an sqlite3 handle or a postgres/mysql connection");
+    return false;
+}
+
+/* Run one statement on a live connection. `wantRows` routes sqlite SELECTs to
+ * the query path; the wire drivers decide from the server reply. Simulated
+ * handles are rejected: no fake BEGIN/COMMIT and no canned rows. */
+static bool dbRunStatement(Value conn, const char* sql, bool wantRows, Value* outResult) {
+    if (IS_SQLITE_DB(conn)) {
+        ObjSqliteDb* sq = AS_SQLITE_DB(conn);
+        if (!sq->isOpen) {
+            runtimeError("db: the sqlite handle is closed");
+            return false;
+        }
+        if (!sq->nativeDb) {
+            runtimeError("db: the in-memory SQLite simulation has no transactions; "
+                         "a native SQLite engine is required (commit/rollback are never faked)");
+            return false;
+        }
+        if (wantRows) {
+            Value rows = sqliteDbQuery(sq, sql, 0, NULL);
+            if (IS_NONE(rows)) return false;
+            *outResult = rows;
+            return true;
+        }
+        int affected = 0;
+        if (!sqliteDbExecute(sq, sql, 0, NULL, &affected)) return false;
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("ok", 2)));
+        dictSetByCString(res, "engine", OBJ_VAL(copyString("sqlite3 (native)", 16)));
+        dictSetByCString(res, "simulated", BOOL_VAL(false));
+        dictSetByCString(res, "affected_rows", INT_VAL(affected));
+        *outResult = pop();
+        return true;
+    }
+
+    bool isPg = false, isMy = false;
+    char driverErr[128] = {0};
+    if (!dbConnDriver(conn, &isPg, &isMy, driverErr, sizeof(driverErr))) {
+        runtimeError("db: %s", driverErr);
+        return false;
+    }
+    ObjDict* d = AS_DICT(conn);
+    DbWire* wire = dbWireFromDict(d);
+    if (!wire) {
+        Value ce;
+        const char* why = "";
+        if (dictGetByCString(d, "connect_error", &ce) && IS_STRING(ce)) why = AS_CSTRING(ce);
+        runtimeError("db: %s connection is simulated, not live (%s); transactions are never faked — "
+                     "start a real server and reconnect first",
+                     isPg ? "postgres" : "mysql", why[0] ? why : "no socket");
+        return false;
+    }
+    char err[512] = {0};
+    Value res = NONE_VAL;
+    bool ok = isPg ? pgWireQuery(wire, sql, &res, err, sizeof(err))
+                   : mysqlWireQuery(wire, sql, &res, err, sizeof(err));
+    if (!ok) {
+        runtimeError("db: %s", err[0] ? err : "statement failed");
+        return false;
+    }
+    *outResult = res;
+    return true;
+}
+
+static int dbDictTxDepth(ObjDict* d) {
+    Value v;
+    if (d && dictGetByCString(d, "_tx_depth", &v) && IS_INT(v)) return (int)AS_INT(v);
+    return 0;
+}
+
+static bool dbTxBegin(Value conn, Value* outResult) {
+    bool isDict = IS_DICT(conn);
+    if (isDict) {
+        ObjDict* d = AS_DICT(conn);
+        int depth = dbDictTxDepth(d);
+        if (depth > 0) {
+            runtimeError("db.begin(): the connection is already in a transaction (depth %d); "
+                         "nested BEGIN is rejected — use db.savepoint(conn, name) instead", depth);
+            return false;
+        }
+    }
+    Value res = NONE_VAL;
+    if (!dbRunStatement(conn, "BEGIN", false, &res)) return false;
+    if (isDict) {
+        dictSetByCString(AS_DICT(conn), "_tx_depth", INT_VAL(1));
+    } else if (IS_SQLITE_DB(conn)) {
+        /* sqlite cannot nest BEGIN, so a successful BEGIN is always depth 1. */
+        dbTxSetDepth(AS_SQLITE_DB(conn), 1);
+    }
+    *outResult = BOOL_VAL(true);
+    return true;
+}
+
+static bool dbTxCommit(Value conn, Value* outResult) {
+    bool isDict = IS_DICT(conn);
+    if (isDict && dbDictTxDepth(AS_DICT(conn)) == 0) {
+        runtimeError("db.commit(): the connection is not in a transaction (call db.begin() first)");
+        return false;
+    }
+    Value res = NONE_VAL;
+    if (!dbRunStatement(conn, "COMMIT", false, &res)) return false;
+    if (isDict) {
+        dictSetByCString(AS_DICT(conn), "_tx_depth", INT_VAL(0));
+    } else if (IS_SQLITE_DB(conn)) {
+        dbTxSetDepth(AS_SQLITE_DB(conn), 0);
+    }
+    *outResult = BOOL_VAL(true);
+    return true;
+}
+
+static bool dbTxRollback(Value conn, Value* outResult) {
+    bool isDict = IS_DICT(conn);
+    if (isDict && dbDictTxDepth(AS_DICT(conn)) == 0) {
+        runtimeError("db.rollback(): the connection is not in a transaction (call db.begin() first)");
+        return false;
+    }
+    Value res = NONE_VAL;
+    if (!dbRunStatement(conn, "ROLLBACK", false, &res)) return false;
+    if (isDict) {
+        dictSetByCString(AS_DICT(conn), "_tx_depth", INT_VAL(0));
+    } else if (IS_SQLITE_DB(conn)) {
+        dbTxSetDepth(AS_SQLITE_DB(conn), 0);
+    }
+    *outResult = BOOL_VAL(true);
+    return true;
+}
+
+static bool dbTxInTransaction(Value conn, Value* outResult) {
+    if (IS_DICT(conn)) {
+        *outResult = BOOL_VAL(dbDictTxDepth(AS_DICT(conn)) > 0);
+        return true;
+    }
+    if (IS_SQLITE_DB(conn)) {
+        ObjSqliteDb* sq = AS_SQLITE_DB(conn);
+        *outResult = BOOL_VAL(sq->isOpen && dbTxGetDepth(sq) > 0);
+        return true;
+    }
+    *outResult = BOOL_VAL(false);
+    return true;
+}
+
+static bool dbTxSavepoint(Value conn, const char* name, const char* verb,
+                          const char* human, Value* outResult) {
+    if (!dbValidSavepointName(name)) {
+        runtimeError("db.%s(): savepoint names must be 1-32 characters of [A-Za-z0-9_]", human);
+        return false;
+    }
+    if (IS_DICT(conn) && dbDictTxDepth(AS_DICT(conn)) == 0) {
+        runtimeError("db.%s(): the connection is not in a transaction (call db.begin() first)", human);
+        return false;
+    }
+    char sql[96];
+    snprintf(sql, sizeof(sql), "%s %s", verb, name);
+    Value res = NONE_VAL;
+    if (!dbRunStatement(conn, sql, false, &res)) return false;
+    *outResult = BOOL_VAL(true);
+    return true;
+}
+
+static Value dbBeginNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("db.begin(conn) requires a connection");
+        return NONE_VAL;
+    }
+    Value out = NONE_VAL;
+    if (!dbTxBegin(args[0], &out)) return NONE_VAL;
+    return out;
+}
+
+static Value dbCommitNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("db.commit(conn) requires a connection");
+        return NONE_VAL;
+    }
+    Value out = NONE_VAL;
+    if (!dbTxCommit(args[0], &out)) return NONE_VAL;
+    return out;
+}
+
+static Value dbRollbackNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("db.rollback(conn) requires a connection");
+        return NONE_VAL;
+    }
+    Value out = NONE_VAL;
+    if (!dbTxRollback(args[0], &out)) return NONE_VAL;
+    return out;
+}
+
+static Value dbInTransactionNative(int argc, Value* args) {
+    if (argc < 1) return BOOL_VAL(false);
+    Value out = BOOL_VAL(false);
+    (void)dbTxInTransaction(args[0], &out);
+    return out;
+}
+
+static Value dbSavepointNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[1])) {
+        runtimeError("db.savepoint(conn, name) requires a connection and a name");
+        return NONE_VAL;
+    }
+    Value out = BOOL_VAL(false);
+    if (!dbTxSavepoint(args[0], AS_CSTRING(args[1]), "SAVEPOINT", "savepoint", &out)) return NONE_VAL;
+    return out;
+}
+
+static Value dbRollbackToNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[1])) {
+        runtimeError("db.rollback_to(conn, name) requires a connection and a name");
+        return NONE_VAL;
+    }
+    Value out = BOOL_VAL(false);
+    if (!dbTxSavepoint(args[0], AS_CSTRING(args[1]), "ROLLBACK TO SAVEPOINT", "rollback_to", &out)) {
+        return NONE_VAL;
+    }
+    return out;
+}
+
+static Value dbReleaseSavepointNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[1])) {
+        runtimeError("db.release_savepoint(conn, name) requires a connection and a name");
+        return NONE_VAL;
+    }
+    Value out = BOOL_VAL(false);
+    if (!dbTxSavepoint(args[0], AS_CSTRING(args[1]), "RELEASE SAVEPOINT", "release_savepoint", &out)) {
+        return NONE_VAL;
+    }
+    return out;
+}
+
+static Value dbExecuteNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[1])) {
+        runtimeError("db.execute(conn, sql) requires a connection and a SQL string");
+        return NONE_VAL;
+    }
+    const char* sql = AS_CSTRING(args[1]);
+    Value out = NONE_VAL;
+    if (!dbRunStatement(args[0], sql, dbSqlReturnsRows(sql), &out)) return NONE_VAL;
+    /* Keep handle bookkeeping honest when transaction control arrives as SQL. */
+    if (IS_SQLITE_DB(args[0])) {
+        ObjSqliteDb* sq = AS_SQLITE_DB(args[0]);
+        if (dbKeywordIs(sql, "BEGIN")) {
+            dbTxSetDepth(sq, 1);
+        } else if (dbKeywordIs(sql, "COMMIT") || dbKeywordIs(sql, "END")) {
+            dbTxSetDepth(sq, 0);
+        } else if (dbKeywordIs(sql, "ROLLBACK")) {
+            if (strstr(sql, " TO ") == NULL && strstr(sql, " to ") == NULL) dbTxSetDepth(sq, 0);
+        }
+    }
+    return out;
+}
+
+static Value dbQueryNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[1])) {
+        runtimeError("db.query(conn, sql) requires a connection and a SQL string");
+        return NONE_VAL;
+    }
+    Value out = NONE_VAL;
+    if (!dbRunStatement(args[0], AS_CSTRING(args[1]), true, &out)) return NONE_VAL;
+    return out;
+}
+
+// -----------------------------------------------------------------------------
+// Connection pool
+// -----------------------------------------------------------------------------
+
+static bool dbIsPool(Value v) {
+    if (!IS_DICT(v)) return false;
+    Value t;
+    if (!dictGetByCString(AS_DICT(v), "_type", &t) || !IS_STRING(t)) return false;
+    return strcmp(AS_CSTRING(t), "DbPool") == 0;
+}
+
+static int dbPoolInt(ObjDict* pool, const char* key, int fallback) {
+    Value v;
+    if (dictGetByCString(pool, key, &v) && IS_INT(v)) return (int)AS_INT(v);
+    return fallback;
+}
+
+static const char* dbPoolStr(ObjDict* pool, const char* key, const char* fallback) {
+    Value v;
+    if (dictGetByCString(pool, key, &v) && IS_STRING(v)) return AS_CSTRING(v);
+    return fallback;
+}
+
+static bool dbPoolBool(ObjDict* pool, const char* key) {
+    Value v;
+    if (dictGetByCString(pool, key, &v) && IS_BOOL(v)) return AS_BOOL(v);
+    return false;
+}
+
+static bool dbPoolList(ObjDict* pool, const char* key, ObjList** out) {
+    Value v;
+    if (dictGetByCString(pool, key, &v) && IS_LIST(v)) {
+        *out = AS_LIST(v);
+        return true;
+    }
+    return false;
+}
+
+static void dbStoreInt(ObjDict* d, const char* key, int value) {
+    dictSetByCString(d, key, INT_VAL(value));
+}
+
+static bool dbHandleAlive(Value handle) {
+    if (IS_SQLITE_DB(handle)) return AS_SQLITE_DB(handle)->isOpen;
+    if (IS_DICT(handle)) return dbWireFromDict(AS_DICT(handle)) != NULL;
+    return false;
+}
+
+static void dbCloseHandle(Value handle) {
+    if (IS_SQLITE_DB(handle)) {
+        ObjSqliteDb* sq = AS_SQLITE_DB(handle);
+        dbTxSetDepth(sq, 0);
+        sqliteDbClose(sq);
+        return;
+    }
+    if (IS_DICT(handle)) {
+        ObjDict* d = AS_DICT(handle);
+        dictSetByCString(d, "_tx_depth", INT_VAL(0));
+        bool isPg = false, isMy = false;
+        char err[128] = {0};
+        if (dbConnDriver(handle, &isPg, &isMy, err, sizeof(err))) {
+            if (isPg) {
+                Value ignored = NONE_VAL;
+                (void)pgConnDispatch(handle, "close", 0, NULL, &ignored);
+            } else {
+                Value ignored = NONE_VAL;
+                (void)mysqlConnDispatch(handle, "close", 0, NULL, &ignored);
+            }
+        }
+    }
+}
+
+/* Open a pooled sqlite connection. The handle is a normal sqlite3 handle: the
+ * caller can run conn.execute()/conn.query() directly on it. */
+static Value dbOpenPooledSqlite(const char* path, char* err, size_t errLen) {
+    if (!dbSqliteEngineReady()) {
+        snprintf(err, errLen, "native SQLite engine unavailable; refusing to hand out simulated pooled connections");
+        return NONE_VAL;
+    }
+    ObjSqliteDb* db = newSqliteDb(path);
+    Value handle = OBJ_VAL(db);
+    push(handle);
+    char openErr[256] = {0};
+    void* native = sqliteNativeOpen(path, openErr, sizeof(openErr));
+    if (!native) {
+        pop();
+        snprintf(err, errLen, "cannot open '%s': %s", path, openErr[0] ? openErr : "unknown error");
+        return NONE_VAL;
+    }
+    db->nativeDb = native;
+    pop();
+    return handle;
+}
+
+static Value dbOpenPooledWire(ObjDict* pool, char* err, size_t errLen) {
+    const char* driver = dbPoolStr(pool, "driver", "postgres");
+    bool isPg = strcmp(driver, "postgres") == 0;
+    const char* host = dbPoolStr(pool, "host", "127.0.0.1");
+    int port = dbPoolInt(pool, "port", isPg ? 5432 : 3306);
+    const char* user = dbPoolStr(pool, "user", "");
+    const char* password = dbPoolStr(pool, "password", "");
+    const char* database = dbPoolStr(pool, "database", "");
+    int timeoutMs = dbPoolInt(pool, "timeout_ms", 800);
+
+    char wireErr[256] = {0};
+    DbWire* wire = dbWireOpen(host, port, timeoutMs, wireErr, sizeof(wireErr));
+    if (!wire) {
+        snprintf(err, errLen, "cannot reach %s://%s:%d: %s", driver, host, port,
+                 wireErr[0] ? wireErr : "connect failed");
+        return NONE_VAL;
+    }
+    bool started = isPg ? pgWireStartup(wire, user, password, database, wireErr, sizeof(wireErr))
+                        : mysqlWireConnect(wire, user, password, database, wireErr, sizeof(wireErr));
+    if (!started) {
+        dbWireFree(wire);
+        snprintf(err, errLen, "%s authentication/startup failed: %s", driver,
+                 wireErr[0] ? wireErr : "unknown error");
+        return NONE_VAL;
+    }
+
+    ObjDict* conn = newDict();
+    push(OBJ_VAL(conn));
+    dictSetByCString(conn, "_type", OBJ_VAL(copyString(isPg ? "PgConn" : "MySqlConn", isPg ? 6 : 9)));
+    dictSetByCString(conn, "is_connected", BOOL_VAL(true));
+    dictSetByCString(conn, "simulated", BOOL_VAL(false));
+    dictSetByCString(conn, "dialect", OBJ_VAL(copyString(isPg ? "postgresql" : "mysql", isPg ? 10 : 5)));
+    dictSetByCString(conn, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSet(conn, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    dictSetByCString(conn, "user", OBJ_VAL(copyString(user, (int)strlen(user))));
+    dictSetByCString(conn, "database", OBJ_VAL(copyString(database, (int)strlen(database))));
+    char connStr[384];
+    snprintf(connStr, sizeof(connStr), "%s://%s@%s:%d/%s", isPg ? "postgresql" : "mysql", user, host, port, database);
+    dictSetByCString(conn, "connection_string", OBJ_VAL(copyString(connStr, (int)strlen(connStr))));
+    {
+        const char* eng = isPg ? "PostgreSQL (wire, pooled)" : "MySQL (wire, pooled)";
+        dictSetByCString(conn, "engine", OBJ_VAL(copyString(eng, (int)strlen(eng))));
+    }
+    trackVmResource(wire, closeDbWireResource);
+    dictSetByCString(conn, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+    return pop();
+}
+
+static Value dbPoolNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("db.pool() requires an options dict, e.g. db.pool({'path': 'app.db', 'max_connections': 4})");
+        return NONE_VAL;
+    }
+    ObjDict* opts = IS_DICT(args[0]) ? AS_DICT(args[0]) : NULL;
+    const char* shorthandPath = (IS_STRING(args[0])) ? AS_CSTRING(args[0]) : NULL;
+    if (!opts && !shorthandPath) {
+        runtimeError("db.pool(): expected an options dict (or a sqlite file path string)");
+        return NONE_VAL;
+    }
+    const char* driver = NULL;
+    if (opts) {
+        Value dv;
+        if (dictGetByCString(opts, "driver", &dv) && IS_STRING(dv)) driver = AS_CSTRING(dv);
+    }
+    if (!driver) {
+        Value pv;
+        if (shorthandPath) {
+            driver = "sqlite";
+        } else {
+            driver = dictGetByCString(opts, "path", &pv) ? "sqlite" : "postgres";
+        }
+    }
+    bool isSqlite = strcmp(driver, "sqlite") == 0 || strcmp(driver, "sqlite3") == 0;
+    bool isPg = strcmp(driver, "postgres") == 0 || strcmp(driver, "postgresql") == 0 || strcmp(driver, "pg") == 0;
+    bool isMy = strcmp(driver, "mysql") == 0 || strcmp(driver, "mariadb") == 0;
+    if (!isSqlite && !isPg && !isMy) {
+        runtimeError("db.pool(): unsupported driver '%s' (use sqlite, postgres or mysql)", driver);
+        return NONE_VAL;
+    }
+
+    int maxConn = opts ? dbPoolInt(opts, "max_connections", dbPoolInt(opts, "max", 4)) : 4;
+    if (maxConn < 1) maxConn = 1;
+    if (maxConn > DB_POOL_MAX_CONNECTIONS) maxConn = DB_POOL_MAX_CONNECTIONS;
+    int idleTimeout = opts ? dbPoolInt(opts, "idle_timeout", 60) : 60;
+    if (idleTimeout < 0) idleTimeout = 0;
+
+    const char* path = NULL;
+    if (isSqlite) {
+        path = shorthandPath ? shorthandPath : (opts ? dbPoolStr(opts, "path", NULL) : NULL);
+        if (!path || !path[0]) {
+            runtimeError("db.pool(): a sqlite pool needs {'path': '<database file>'}");
+            return NONE_VAL;
+        }
+        if (strcmp(path, ":memory:") == 0) {
+            runtimeError("db.pool(): ':memory:' cannot be pooled — every connection would see a different "
+                         "database; point the pool at a real file instead");
+            return NONE_VAL;
+        }
+        if (!dbSqliteEngineReady()) {
+            runtimeError("db.pool(): the native SQLite engine is unavailable; refusing to build a pool of "
+                         "simulated connections");
+            return NONE_VAL;
+        }
+    }
+
+    ObjDict* pool = newDict();
+    push(OBJ_VAL(pool));
+    dictSetByCString(pool, "_type", OBJ_VAL(copyString("DbPool", 6)));
+    dictSetByCString(pool, "driver", OBJ_VAL(copyString(isSqlite ? "sqlite" : (isPg ? "postgres" : "mysql"),
+                                                       isSqlite ? 6 : (isPg ? 8 : 5))));
+    dictSetByCString(pool, "status", OBJ_VAL(copyString("ready", 5)));
+    dictSetByCString(pool, "simulated", BOOL_VAL(false));
+    dbStoreInt(pool, "max_connections", maxConn);
+    dbStoreInt(pool, "created", 0);
+    dbStoreInt(pool, "evicted", 0);
+    dbStoreInt(pool, "idle_timeout", idleTimeout);
+    dictSetByCString(pool, "closed", BOOL_VAL(false));
+
+    ObjList* idle = newList();
+    push(OBJ_VAL(idle));
+    dictSetByCString(pool, "idle", OBJ_VAL(idle));
+    pop();
+    ObjList* inUse = newList();
+    push(OBJ_VAL(inUse));
+    dictSetByCString(pool, "in_use", OBJ_VAL(inUse));
+    pop();
+
+    if (isSqlite) {
+        dictSetByCString(pool, "path", OBJ_VAL(copyString(path, (int)strlen(path))));
+    } else {
+        const char* host = opts ? dbPoolStr(opts, "host", "127.0.0.1") : "127.0.0.1";
+        const char* user = opts ? dbPoolStr(opts, "user", "") : "";
+        const char* password = opts ? dbPoolStr(opts, "password", "") : "";
+        const char* database = opts ? dbPoolStr(opts, "database", "") : "";
+        dictSetByCString(pool, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
+        dbStoreInt(pool, "port", opts ? dbPoolInt(opts, "port", isPg ? 5432 : 3306) : (isPg ? 5432 : 3306));
+        dictSetByCString(pool, "user", OBJ_VAL(copyString(user, (int)strlen(user))));
+        dictSetByCString(pool, "password", OBJ_VAL(copyString(password, (int)strlen(password))));
+        dictSetByCString(pool, "database", OBJ_VAL(copyString(database, (int)strlen(database))));
+        dbStoreInt(pool, "timeout_ms", opts ? dbPoolInt(opts, "timeout_ms", 800) : 800);
+    }
+    return pop();
+}
+
+/* Drop idle connections that outlived idle_timeout (0 disables eviction). */
+static int dbPoolEvict(ObjDict* pool, ObjList* idle, int created, long long now) {
+    int timeout = dbPoolInt(pool, "idle_timeout", 60);
+    if (timeout <= 0) return created;
+    int evicted = dbPoolInt(pool, "evicted", 0);
+    while (idle->items.count > 0) {
+        Value entry = idle->items.values[idle->items.count - 1];
+        if (!IS_DICT(entry)) {
+            listRemove(idle, idle->items.count - 1, NULL);
+            continue;
+        }
+        Value handleVal, sinceVal;
+        long long since = 0;
+        if (!dictGetByCString(AS_DICT(entry), "handle", &handleVal)) {
+            listRemove(idle, idle->items.count - 1, NULL);
+            continue;
+        }
+        if (dictGetByCString(AS_DICT(entry), "since", &sinceVal) && IS_INT(sinceVal)) {
+            since = AS_INT(sinceVal);
+        }
+        if (since + timeout > now) break; /* newest entries are at the tail */
+        Value handle = NONE_VAL;
+        listRemove(idle, idle->items.count - 1, &handle);
+        if (!IS_NONE(handle) && dbHandleAlive(handle)) dbCloseHandle(handle);
+        if (created > 0) created--;
+        evicted++;
+    }
+    dbStoreInt(pool, "evicted", evicted);
+    return created;
+}
+
+static Value dbAcquireNative(int argc, Value* args) {
+    if (argc < 1 || !dbIsPool(args[0])) {
+        runtimeError("db.acquire(pool) requires a db.pool(...) value");
+        return NONE_VAL;
+    }
+    ObjDict* pool = AS_DICT(args[0]);
+    if (dbPoolBool(pool, "closed")) {
+        runtimeError("db.acquire(): the pool is closed");
+        return NONE_VAL;
+    }
+    ObjList* idle = NULL;
+    ObjList* inUse = NULL;
+    if (!dbPoolList(pool, "idle", &idle) || !dbPoolList(pool, "in_use", &inUse)) {
+        runtimeError("db.acquire(): malformed pool (missing idle/in_use lists)");
+        return NONE_VAL;
+    }
+    int maxConn = dbPoolInt(pool, "max_connections", 4);
+    int created = dbPoolInt(pool, "created", 0);
+    long long now = (long long)time(NULL);
+
+    created = dbPoolEvict(pool, idle, created, now);
+    dbStoreInt(pool, "created", created);
+
+    if (idle->items.count > 0) {
+        Value entry = idle->items.values[idle->items.count - 1];
+        Value handle = NONE_VAL;
+        if (IS_DICT(entry)) dictGetByCString(AS_DICT(entry), "handle", &handle);
+        if (IS_NONE(handle) || !dbHandleAlive(handle)) {
+            listRemove(idle, idle->items.count - 1, NULL);
+            if (created > 0) created--;
+            dbStoreInt(pool, "created", created);
+            if (IS_NONE(handle)) {
+                /* malformed idle entry: drop it and continue acquiring */
+                return dbAcquireNative(argc, args);
+            }
+            runtimeError("db.acquire(): a pooled connection died while idle; it was dropped, retry the acquire");
+            return NONE_VAL;
+        }
+        push(handle); /* root it across the list bookkeeping */
+        listAppend(inUse, handle);
+        pop();
+        listRemove(idle, idle->items.count - 1, NULL);
+        return handle;
+    }
+
+    if (created >= maxConn) {
+        runtimeError("db.acquire(): pool exhausted — %d of %d connections are checked out; "
+                     "release one before acquiring (no unpooled connection is created)",
+                     inUse->items.count, maxConn);
+        return NONE_VAL;
+    }
+
+    const char* driver = dbPoolStr(pool, "driver", "sqlite");
+    char err[512] = {0};
+    Value handle = NONE_VAL;
+    if (strcmp(driver, "sqlite") == 0) {
+        handle = dbOpenPooledSqlite(dbPoolStr(pool, "path", ""), err, sizeof(err));
+    } else {
+        handle = dbOpenPooledWire(pool, err, sizeof(err));
+    }
+    if (IS_NONE(handle)) {
+        runtimeError("db.acquire(): %s", err[0] ? err : "connection creation failed");
+        return NONE_VAL;
+    }
+    push(handle);
+    listAppend(inUse, handle);
+    pop();
+    dbStoreInt(pool, "created", created + 1);
+    return handle;
+}
+
+static Value dbReleaseNative(int argc, Value* args) {
+    if (argc < 2 || !dbIsPool(args[0])) {
+        runtimeError("db.release(pool, conn) requires a pool and a connection");
+        return BOOL_VAL(false);
+    }
+    ObjDict* pool = AS_DICT(args[0]);
+    ObjList* idle = NULL;
+    ObjList* inUse = NULL;
+    if (!dbPoolList(pool, "idle", &idle) || !dbPoolList(pool, "in_use", &inUse)) {
+        runtimeError("db.release(): malformed pool");
+        return BOOL_VAL(false);
+    }
+    int found = -1;
+    for (int i = 0; i < inUse->items.count; i++) {
+        Value v = inUse->items.values[i];
+        if (v.type == args[1].type && v.as.obj == args[1].as.obj) {
+            found = i;
+            break;
+        }
+    }
+    if (found < 0) {
+        runtimeError("db.release(): that connection does not belong to this pool (or was already released)");
+        return BOOL_VAL(false);
+    }
+
+    Value handle = NONE_VAL;
+    listRemove(inUse, found, &handle);
+    if (IS_NONE(handle)) return BOOL_VAL(false);
+    push(handle);
+    int created = dbPoolInt(pool, "created", 0);
+
+    if (dbPoolBool(pool, "closed") || !dbHandleAlive(handle)) {
+        if (dbHandleAlive(handle)) dbCloseHandle(handle);
+        dbStoreInt(pool, "created", created > 0 ? created - 1 : 0);
+        pop();
+        return BOOL_VAL(true);
+    }
+
+    ObjDict* entry = newDict();
+    push(OBJ_VAL(entry));
+    dictSetByCString(entry, "handle", handle);
+    dictSetByCString(entry, "since", INT_VAL((int64_t)time(NULL)));
+    listAppend(idle, OBJ_VAL(entry));
+    pop(); /* entry (now rooted by idle) */
+    pop(); /* handle */
+    return BOOL_VAL(true);
+}
+
+static Value dbStatsNative(int argc, Value* args) {
+    if (argc < 1 || !dbIsPool(args[0])) {
+        runtimeError("db.stats(pool) requires a db.pool(...) value");
+        return NONE_VAL;
+    }
+    ObjDict* pool = AS_DICT(args[0]);
+    ObjList* idle = NULL;
+    ObjList* inUse = NULL;
+    int idleCount = 0, inUseCount = 0;
+    if (dbPoolList(pool, "idle", &idle)) idleCount = idle->items.count;
+    if (dbPoolList(pool, "in_use", &inUse)) inUseCount = inUse->items.count;
+    int created = dbPoolInt(pool, "created", 0);
+
+    ObjDict* st = newDict();
+    push(OBJ_VAL(st));
+    dictSetByCString(st, "driver", OBJ_VAL(copyString(dbPoolStr(pool, "driver", "sqlite"),
+                                                      (int)strlen(dbPoolStr(pool, "driver", "sqlite")))));
+    dbStoreInt(st, "max_connections", dbPoolInt(pool, "max_connections", 4));
+    dbStoreInt(st, "created", created);
+    dbStoreInt(st, "open", created);
+    dbStoreInt(st, "in_use", inUseCount);
+    dbStoreInt(st, "idle", idleCount);
+    dbStoreInt(st, "evicted", dbPoolInt(pool, "evicted", 0));
+    dbStoreInt(st, "idle_timeout", dbPoolInt(pool, "idle_timeout", 60));
+    dictSetByCString(st, "closed", BOOL_VAL(dbPoolBool(pool, "closed")));
+    dictSetByCString(st, "simulated", BOOL_VAL(false));
+    return pop();
+}
+
+static Value dbClosePoolNative(int argc, Value* args) {
+    if (argc < 1 || !dbIsPool(args[0])) {
+        runtimeError("db.close_pool(pool) requires a db.pool(...) value");
+        return BOOL_VAL(false);
+    }
+    ObjDict* pool = AS_DICT(args[0]);
+    ObjList* idle = NULL;
+    if (!dbPoolList(pool, "idle", &idle)) return BOOL_VAL(false);
+    int created = dbPoolInt(pool, "created", 0);
+    while (idle->items.count > 0) {
+        Value entry = idle->items.values[idle->items.count - 1];
+        Value handle = NONE_VAL;
+        if (IS_DICT(entry)) dictGetByCString(AS_DICT(entry), "handle", &handle);
+        if (!IS_NONE(handle) && dbHandleAlive(handle)) dbCloseHandle(handle);
+        listRemove(idle, idle->items.count - 1, NULL);
+        if (created > 0) created--;
+    }
+    dbStoreInt(pool, "created", created);
+    dictSetByCString(pool, "closed", BOOL_VAL(true));
+    dictSetByCString(pool, "status", OBJ_VAL(copyString("closed", 6)));
+    return BOOL_VAL(true);
+}
+
+static void registerDbModule(void) {
+    const char* names[] = { "db", "database" };
+    for (int i = 0; i < 2; i++) {
+        ObjModule* m = getOrCreateModule(names[i]);
+        defineNativeInTable(&m->globals, "begin", dbBeginNative, 1);
+        defineNativeInTable(&m->globals, "commit", dbCommitNative, 1);
+        defineNativeInTable(&m->globals, "rollback", dbRollbackNative, 1);
+        defineNativeInTable(&m->globals, "in_transaction", dbInTransactionNative, 1);
+        defineNativeInTable(&m->globals, "savepoint", dbSavepointNative, 2);
+        defineNativeInTable(&m->globals, "rollback_to", dbRollbackToNative, 2);
+        defineNativeInTable(&m->globals, "release_savepoint", dbReleaseSavepointNative, 2);
+        defineNativeInTable(&m->globals, "execute", dbExecuteNative, -1);
+        defineNativeInTable(&m->globals, "query", dbQueryNative, -1);
+        defineNativeInTable(&m->globals, "pool", dbPoolNative, -1);
+        defineNativeInTable(&m->globals, "acquire", dbAcquireNative, -1);
+        defineNativeInTable(&m->globals, "release", dbReleaseNative, -1);
+        defineNativeInTable(&m->globals, "stats", dbStatsNative, -1);
+        defineNativeInTable(&m->globals, "close_pool", dbClosePoolNative, -1);
+    }
+}
+
+// =============================================================================
 // Subsystem Initializer & Module Registration
 // =============================================================================
 
 void initDatabaseModules(void) {
+    // 0. Unified `db` module: transactions, real bounded pool, unified execute
+    registerDbModule();
+
     // 1. PostgreSQL Module
     const char* pgNames[] = { "postgres", "pg", "psycopg" };
     for (int i = 0; i < 3; i++) {
@@ -970,6 +1819,33 @@ bool pgConnDispatch(Value receiver, const char* methodName, int argCount, Value*
     ObjDict* d = AS_DICT(receiver);
     DbWire* w = dbWireFromDict(d);
 
+    /* Transaction control is uniform with the `db` module. A simulated
+     * connection is rejected rather than pretending to commit. */
+    if (strcmp(methodName, "begin") == 0) {
+        Value out = NONE_VAL;
+        if (!dbTxBegin(receiver, &out)) return true;
+        *outResult = out;
+        return true;
+    }
+    if (strcmp(methodName, "commit") == 0) {
+        Value out = NONE_VAL;
+        if (!dbTxCommit(receiver, &out)) return true;
+        *outResult = out;
+        return true;
+    }
+    if (strcmp(methodName, "rollback") == 0) {
+        Value out = NONE_VAL;
+        if (!dbTxRollback(receiver, &out)) return true;
+        *outResult = out;
+        return true;
+    }
+    if (strcmp(methodName, "in_transaction") == 0) {
+        Value out = BOOL_VAL(false);
+        (void)dbTxInTransaction(receiver, &out);
+        *outResult = out;
+        return true;
+    }
+
     if (!w) {
         if (strcmp(methodName, "execute") == 0) { *outResult = pgExecuteNative(argCount, args); return true; }
         if (strcmp(methodName, "fetch_all") == 0) { *outResult = pgFetchAllNative(argCount, args); return true; }
@@ -1038,6 +1914,31 @@ bool pgConnDispatch(Value receiver, const char* methodName, int argCount, Value*
 bool mysqlConnDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     ObjDict* d = AS_DICT(receiver);
     DbWire* w = dbWireFromDict(d);
+
+    if (strcmp(methodName, "begin") == 0) {
+        Value out = NONE_VAL;
+        if (!dbTxBegin(receiver, &out)) return true;
+        *outResult = out;
+        return true;
+    }
+    if (strcmp(methodName, "commit") == 0) {
+        Value out = NONE_VAL;
+        if (!dbTxCommit(receiver, &out)) return true;
+        *outResult = out;
+        return true;
+    }
+    if (strcmp(methodName, "rollback") == 0) {
+        Value out = NONE_VAL;
+        if (!dbTxRollback(receiver, &out)) return true;
+        *outResult = out;
+        return true;
+    }
+    if (strcmp(methodName, "in_transaction") == 0) {
+        Value out = BOOL_VAL(false);
+        (void)dbTxInTransaction(receiver, &out);
+        *outResult = out;
+        return true;
+    }
 
     if (!w) {
         if (strcmp(methodName, "query") == 0 || strcmp(methodName, "execute") == 0) {

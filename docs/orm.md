@@ -32,9 +32,9 @@ builds DDL, executes CRUD with bound parameters, assembles parameterized
 | `orm.migration(id, name, up_sql, down_sql)` | bool | Register a migration |
 | `orm.migrate(db_path)` | int | Apply pending migrations (real transactions) |
 | `orm.rollback(db_path)` | bool | Roll back the last applied migration |
-| `orm.status([db_path])` | list | Migration records (`id`, `name`, `applied`) |
+| `orm.status([db_path])` | list | Migration records (`id`, `name`, `applied`, and `applied_at` when read from a database) |
 | `orm.has_many(model, foreign_key)` / `orm.belongs_to(...)` | dict | Relation descriptors |
-| `orm.pool(host, port, max_connections)` | dict | Pool descriptor (metadata only) |
+| `orm.pool(host, port, max_connections)` | dict | Pool **descriptor** only (`status: descriptor`, `simulated: True`, `real_pool: False`); see §7 for the real pool |
 
 The primary key is the first field declared with `primary_key=True`
 (default: `id`).
@@ -134,6 +134,17 @@ State lives in a `schema_migrations` table inside the database, so a second
 process applies zero migrations. Each migration runs in its own transaction; a
 failing `up` statement rolls back and leaves the record untouched.
 
+`orm.migration()` refuses to truncate: an id over 31 chars, a name over 63
+chars, or up/down SQL over 2047 chars raises instead of silently executing a
+cut-down statement. `orm.rollback()` raises when the target migration has no
+down SQL — it will not report a rollback that undid nothing. `orm.status(path)`
+reads `id` and `applied_at` from the database, so the reported state is the
+state on disk rather than an in-process guess.
+
+A migration applied by another process still has to be registered in this
+process before `orm.rollback()` can run its down SQL: the registry is
+memory-only by design, because the down SQL is code, not data.
+
 ---
 
 ## 📦 5. Relations & pool descriptors
@@ -144,11 +155,118 @@ rel_user  = orm.belongs_to("User", foreign_key="user_id")
 print(rel_posts["type"], rel_posts["model"])   # has_many Post
 
 pool = orm.pool(host="127.0.0.1", port=5432, max_connections=20)
-print(pool["status"])                          # connected (descriptor only)
+print(pool["status"], pool["simulated"])       # descriptor True
 ```
 
-Relations and the pool value are **metadata descriptors**: there is no lazy
-loading and `orm.pool` does not open a socket.
+Relations and the `orm.pool` value are **metadata descriptors**: there is no
+lazy loading and `orm.pool` does not open a socket (it reports
+`status: "descriptor"`, `simulated: True`, `real_pool: False`). For a pool that
+really opens and reuses connections see section 7.
+
+---
+
+## 6. Real transactions (`import db`)
+
+`db.begin(conn)` / `db.commit(conn)` / `db.rollback(conn)` run on the live
+driver: the native SQLite engine (so `db.execute` and the connection's own
+`execute` share the same transaction) or the PostgreSQL/MySQL wire protocol.
+Both connection kinds are accepted, and the same methods also exist on
+PostgreSQL/MySQL connection handles (`conn.begin()`).
+
+```python
+import sqlite3
+import pg
+import db
+
+sq = sqlite3.connect("app.db")
+db.begin(sq)
+db.execute(sq, "INSERT INTO users (name) VALUES ('alice')")
+db.rollback(sq)                       # nothing persisted
+db.begin(sq)
+db.execute(sq, "INSERT INTO users (name) VALUES ('bob')")
+db.commit(sq)
+print(db.in_transaction(sq))          # False
+
+p = pg.connect("postgresql://user:pass@127.0.0.1:5432/appdb")
+p.begin()
+p.execute("INSERT INTO users (name) VALUES ('carol')")
+p.commit()
+```
+
+| Call | Returns | Notes |
+|---|---|---|
+| `db.begin(conn)` | `True` | Raises when the connection is already in a transaction (nested `BEGIN` is rejected, never silently merged) or when the connection is simulated |
+| `db.commit(conn)` / `db.rollback(conn)` | `True` | Raise when there is no open transaction |
+| `db.in_transaction(conn)` | `bool` | For sqlite handles it reflects transactions opened through `db.begin()` / `db.execute("BEGIN")` in this process |
+| `db.savepoint(conn, name)` / `db.rollback_to(conn, name)` / `db.release_savepoint(conn, name)` | `True` | Names must match `[A-Za-z0-9_]{1,32}` |
+| `db.execute(conn, sql)` | result dict / rows | `SELECT`-family statements return rows; other statements return `{status: "ok", engine, affected_rows}` |
+| `db.query(conn, sql)` | rows | Always the query path |
+
+Transactions are **never faked**. On a host without the native SQLite library,
+`sqlite3.connect()` falls back to the in-memory subset (`sqlite3.engine() ==
+"simulation"`); `db.begin()` there raises instead of pretending to commit. The
+same applies to a simulated PostgreSQL/MySQL connection: the error includes the
+driver's `connect_error`.
+
+There is no `with db.transaction() as tx:` form yet: the `with` statement
+dispatches `__enter__`/`__exit__` per object type and no transaction wrapper
+type is registered. Use the explicit calls above (a `try/except` with
+`db.rollback` in the handler mirrors the same shape).
+
+---
+
+## 7. Real connection pool (`import db`)
+
+`db.pool(...)` is a bounded pool that really opens and reuses connections. It
+fails closed: when every connection is checked out it raises, and it never
+quietly creates an unpooled connection.
+
+```python
+import db
+
+pool = db.pool({"path": "app.db", "max_connections": 4, "idle_timeout": 60})
+conn = db.acquire(pool)               # a real sqlite3 handle
+conn.execute("CREATE TABLE IF NOT EXISTS items (id INTEGER)")
+db.release(pool, conn)
+
+print(db.stats(pool))
+# {'driver': 'sqlite', 'max_connections': 4, 'created': 1, 'open': 1,
+#  'in_use': 0, 'idle': 1, 'evicted': 0, 'idle_timeout': 60,
+#  'closed': False, 'simulated': False}
+
+conn2 = db.acquire(pool)              # reused, same underlying connection
+db.close_pool(pool)                   # closes idle connections
+```
+
+`db.pool("app.db")` is shorthand for `db.pool({"path": "app.db"})` (4 connections,
+60 s idle timeout).
+
+For PostgreSQL/MySQL the pool holds live wire connections:
+
+```python
+pool = db.pool({
+    "driver": "postgres",
+    "host": "127.0.0.1", "port": 5432,
+    "user": "app", "password": "secret", "database": "appdb",
+    "max_connections": 8, "timeout_ms": 800,
+})
+conn = db.acquire(pool)     # raises with the connect_error when no server is reachable
+```
+
+Pool rules:
+
+* `:memory:` is rejected — each pooled connection would see a *different*
+  database, which is not a pool.
+* A sqlite pool requires the native engine; a pool of simulated connections is
+  refused.
+* Idle connections older than `idle_timeout` (seconds, `0` disables) are closed
+  on the next acquire.
+* `db.release(pool, conn)` rejects a connection that belongs to a different
+  pool (or was already released).
+* `db.stats(pool)` reports `created` / `open` / `in_use` / `idle`; `created` is
+  the number of slots occupied by open connections.
+* `db.close_pool(pool)` closes idle connections and marks the pool closed;
+  checked-out connections are closed when they are released.
 
 ---
 
