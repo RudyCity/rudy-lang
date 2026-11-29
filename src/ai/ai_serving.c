@@ -36,9 +36,13 @@
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #endif
 #include <ws2tcpip.h>
+#include <windows.h>  /* B-4: GetFileAttributesA for reserved-path validation */
+#include <sys/stat.h> /* B-4: _stat */
 #define CLOSE_SOCKET closesocket
 #else
 #include <unistd.h>
+#include <fcntl.h>    /* B-4: O_NOFOLLOW for reserved-path validation */
+#include <sys/stat.h> /* B-4: fstat */
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -46,6 +50,14 @@
 #define CLOSE_SOCKET close
 #define INVALID_SOCKET -1
 #define SOCKET_ERROR -1
+#endif
+
+/* SIGPIPE is ignored when the server starts; MSG_NOSIGNAL additionally keeps a
+ * single send() from raising it if a caller restores the default disposition. */
+#ifdef MSG_NOSIGNAL
+#define RUDY_SOCKET_SEND_FLAGS MSG_NOSIGNAL
+#else
+#define RUDY_SOCKET_SEND_FLAGS 0
 #endif
 
 // =============================================================================
@@ -239,6 +251,14 @@ static void sendAiHttpError(SocketHandle clientSock, int status, const char* sta
 /* P2-4: hard request size limit - bodies above this get a structured 413
    instead of the old silent 512 KB receive-cap truncation. */
 #define SERVE_MAX_BODY_BYTES (16 * 1024 * 1024)
+
+/* Triage 7.2: the accept loop is serial, and every header-phase recv() used to
+   get the full 60 s SO_RCVTIMEO, so a client trickling header bytes could hold
+   the only handler indefinitely (each recv resets the timer). Concurrency
+   (worker pool or event loop) is the real fix; this is a bounded-damage
+   mitigation: the whole header phase shares ONE absolute budget measured from
+   accept(). The body read keeps its normal 60 s timeout. */
+#define SERVE_HEADER_BUDGET_MS 10000
 
 /* P2-4: llamaContextEmbeddings decodes the whole input in ONE batch, so
    inputs beyond the batch capacity abort the process (GGML_ASSERT
@@ -1036,7 +1056,7 @@ static void aiServerSigintHandler(int sig) {
 static int sendAll(SocketHandle sock, const char* buf, int len) {
     int totalSent = 0;
     while (totalSent < len) {
-        int sent = send(sock, buf + totalSent, len - totalSent, 0);
+        int sent = send(sock, buf + totalSent, len - totalSent, RUDY_SOCKET_SEND_FLAGS);
         if (sent <= 0) return sent;
         totalSent += sent;
     }
@@ -2064,6 +2084,32 @@ static const char* serveFindInHeader(const char* buf, size_t headerLen, const ch
     return NULL;
 }
 
+/* B-4 follow-up: the ephemeral bridge paths are reserved exclusively here and
+ * then re-opened BY NAME by the converters and by the llama loader. Verify
+ * before each such re-open that the name still resolves to a regular file and
+ * refuse to follow a symlink at the final component (O_NOFOLLOW), so a swapped
+ * entry is rejected instead of being read as a model. */
+static bool serveEphemeralPathIsRegular(const char* path) {
+    if (!path || path[0] == '\0') return false;
+#ifdef _WIN32
+    /* No O_NOFOLLOW on Windows; a symlink/junction is a reparse point there,
+       so reject reparse points, directories, and anything not a regular file. */
+    DWORD attr = GetFileAttributesA(path);
+    if (attr == INVALID_FILE_ATTRIBUTES) return false;
+    if ((attr & FILE_ATTRIBUTE_REPARSE_POINT) || (attr & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    struct _stat st;
+    if (_stat(path, &st) != 0) return false;
+    return (st.st_mode & _S_IFREG) != 0;
+#else
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) return false;
+    struct stat st;
+    bool ok = (fstat(fd, &st) == 0) && S_ISREG(st.st_mode);
+    close(fd);
+    return ok;
+#endif
+}
+
 int runAiHttpServer(const char* modelPath, int port, const char* host, const char* modelName,
                     int nGpuLayers, int nCtx, int nThreads) {
     // A .json positional path (or an explicit --models file) selects the
@@ -2176,6 +2222,15 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             s_ephemeralGguf[0] = '\0';
             return 1;
         }
+        /* B-4 follow-up: convertRmdlToGguf() below re-opens this reserved path
+         * by name; refuse a swapped entry (symlink/non-regular) instead of
+         * reading it as a model. */
+        if (!serveEphemeralPathIsRegular(s_ephemeralRmdl)) {
+            fprintf(stderr, "[ERROR] Ephemeral RMDL bridge '%s' is not a regular file; refusing to read it.\n", s_ephemeralRmdl);
+            if (s_ephemeralRmdl[0] != '\0') { remove(s_ephemeralRmdl); s_ephemeralRmdl[0] = '\0'; }
+            if (s_ephemeralGguf[0] != '\0') { remove(s_ephemeralGguf); s_ephemeralGguf[0] = '\0'; }
+            return 1;
+        }
         printf("[*] Synthesizing ephemeral GGUF bridge: %s\n", s_ephemeralGguf);
         RmdlToGgufStats st;
         memset(&st, 0, sizeof(st));
@@ -2216,6 +2271,15 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             s_ephemeralGguf[0] = '\0';
             return 1;
         }
+        /* B-4 follow-up: convertRmdlToGguf() below re-opens this reserved path
+         * by name; refuse a swapped entry (symlink/non-regular) instead of
+         * reading it as a model. */
+        if (!serveEphemeralPathIsRegular(s_ephemeralRmdl)) {
+            fprintf(stderr, "[ERROR] Ephemeral RMDL bridge '%s' is not a regular file; refusing to read it.\n", s_ephemeralRmdl);
+            if (s_ephemeralRmdl[0] != '\0') { remove(s_ephemeralRmdl); s_ephemeralRmdl[0] = '\0'; }
+            if (s_ephemeralGguf[0] != '\0') { remove(s_ephemeralGguf); s_ephemeralGguf[0] = '\0'; }
+            return 1;
+        }
         printf("[*] Synthesizing ephemeral GGUF bridge: %s\n", s_ephemeralGguf);
         RmdlToGgufStats st;
         memset(&st, 0, sizeof(st));
@@ -2244,6 +2308,17 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         modelToLoad = s_ephemeralGguf;
     }
 
+        /* B-4 follow-up: newLlamaModel() re-opens modelToLoad by name. Only the
+         * ephemeral bridge is validated here: a user-supplied model path may
+         * legitimately be a symlink, the reserved name may not. */
+        if (s_ephemeralGguf[0] != '\0' && strcmp(modelToLoad, s_ephemeralGguf) == 0 &&
+            !serveEphemeralPathIsRegular(modelToLoad)) {
+            fprintf(stderr, "[ERROR] Ephemeral GGUF bridge '%s' is not a regular file; refusing to load it.\n", modelToLoad);
+            remove(s_ephemeralGguf);
+            s_ephemeralGguf[0] = '\0';
+            if (s_ephemeralRmdl[0] != '\0') { remove(s_ephemeralRmdl); s_ephemeralRmdl[0] = '\0'; }
+            return 1;
+        }
         model = newLlamaModel(modelToLoad, nGpuLayers);
     }
     if (!model) {
@@ -2324,6 +2399,11 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
     s_aiServerRunning = true;
     s_activeAiListenSock = listenSock;
     signal(SIGINT, aiServerSigintHandler);
+#ifndef _WIN32
+    /* A client that resets mid-response must not terminate the server: send()
+     * raises SIGPIPE, whose default disposition kills the whole process. */
+    signal(SIGPIPE, SIG_IGN);
+#endif
 
     printf("======================================================================\n");
     printf("  Model ID       : %s%s\n", resolvedAlias,
@@ -2397,9 +2477,32 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         int hdrEndOff = -1;
         int headerLen = 0;
 
+        /* Triage 7.2: bound the header phase with an absolute deadline. */
+        int64_t headerDeadlineMs = getNowMs() + SERVE_HEADER_BUDGET_MS;
+        bool headerBudgetExpired = false;
+
         while (bytesRead < rxCap - 1) {
+            int64_t headerRemainingMs = headerDeadlineMs - getNowMs();
+            if (headerRemainingMs <= 0) {
+                headerBudgetExpired = true;
+                break;
+            }
+            /* Shrink the per-recv timeout to what is left of the header budget;
+               the normal 60 s timeout is restored once the header is in. */
+            #ifdef _WIN32
+            DWORD headerRcvTimeout = (DWORD)headerRemainingMs;
+            setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&headerRcvTimeout, sizeof(headerRcvTimeout));
+            #else
+            struct timeval tvHeaderRcv;
+            tvHeaderRcv.tv_sec = (long)(headerRemainingMs / 1000);
+            tvHeaderRcv.tv_usec = (long)((headerRemainingMs % 1000) * 1000);
+            setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvHeaderRcv, sizeof(tvHeaderRcv));
+            #endif
             int n = recv(clientSock, rxBuf + bytesRead, rxCap - 1 - bytesRead, 0);
-            if (n <= 0) break;
+            if (n <= 0) {
+                if (getNowMs() >= headerDeadlineMs) headerBudgetExpired = true;
+                break;
+            }
             bytesRead += n;
             rxBuf[bytesRead] = '\0';
 
@@ -2417,11 +2520,39 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             }
         }
 
+        /* No complete header block within the budget: the partial request is
+           unusable, so answer 408 and drop the connection. Holding the handler
+           longer only stalls every other client. */
+        if (headerBudgetExpired) {
+            char timeBuf[32];
+            getLogTimestamp(timeBuf, sizeof(timeBuf));
+            printf("\033[90m[%s]\033[0m \033[1;33m--> header phase budget exceeded (%d ms, %d bytes) from %s\033[0m\n",
+                   timeBuf, SERVE_HEADER_BUDGET_MS, bytesRead, clientIp);
+            fflush(stdout);
+            /* Triage 7.2: answer with a minimal 408 before closing, through the
+               shared response helper so the framing and the CORS headers match
+               the other error paths. send errors are irrelevant here (the peer
+               may already be gone) and are ignored by sendAll(). */
+            sendAiHttpResponse(clientSock, 408, "Request Timeout", "text/plain", NULL);
+            free(rxBuf);
+            CLOSE_SOCKET(clientSock);
+            continue;
+        }
+
         if (bytesRead <= 0) {
             free(rxBuf);
             CLOSE_SOCKET(clientSock);
             continue;
         }
+
+        /* Header is in: body reads go back to the normal 60 s timeout. */
+        #ifdef _WIN32
+        DWORD bodyTimeoutMs = 60000;
+        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&bodyTimeoutMs, sizeof(bodyTimeoutMs));
+        #else
+        struct timeval tvBodyTimeout = { 60, 0 };
+        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvBodyTimeout, sizeof(tvBodyTimeout));
+        #endif
 
         char method[16] = {0};
         char path[256] = {0};
@@ -2474,7 +2605,7 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     "Connection: close\r\n\r\n"
                     "{\"error\":{\"message\":\"Rate limit exceeded. Maximum allowed: %d req/min.\",\"type\":\"requests\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}\n",
                     s_serveRateLimitRpm);
-                send(clientSock, errResp, (int)strlen(errResp), 0);
+                send(clientSock, errResp, (int)strlen(errResp), RUDY_SOCKET_SEND_FLAGS);
                 free(rxBuf);
                 #ifdef _WIN32
                 shutdown(clientSock, SD_SEND);
@@ -2567,7 +2698,7 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     "Access-Control-Allow-Origin: *\r\n"
                     "Connection: close\r\n\r\n"
                     "{\"error\":{\"message\":\"Incorrect API key provided or missing Bearer token.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}\n";
-                send(clientSock, errResp, (int)strlen(errResp), 0);
+                send(clientSock, errResp, (int)strlen(errResp), RUDY_SOCKET_SEND_FLAGS);
                 free(rxBuf);
                 #ifdef _WIN32
                 shutdown(clientSock, SD_SEND);
@@ -2962,7 +3093,20 @@ Value openaiServeNative(int argCount, Value* args) {
     int nCtx = (argCount >= 6 && IS_INT(args[5])) ? (int)AS_INT(args[5]) : 4096;
     int nThreads = (argCount >= 7 && IS_INT(args[6])) ? (int)AS_INT(args[6]) : 8;
     if (argCount >= 8 && IS_STRING(args[7])) {
-        strncpy(s_serveApiKey, AS_CSTRING(args[7]), sizeof(s_serveApiKey) - 1);
+        const char* apiKey = AS_CSTRING(args[7]);
+        /* B-3: same contract as `rudy serve --api-key`. An empty/blank value
+         * used to leave s_serveApiKey empty, which silently served the API with
+         * no authentication at all; refuse to start instead. */
+        bool blank = true;
+        for (const char* p = apiKey; p && *p; p++) {
+            if (*p != ' ' && *p != '\t') { blank = false; break; }
+        }
+        if (blank) {
+            runtimeError("openai.serve(model_path, ..., api_key): api_key must be a non-empty "
+                         "secret (an empty key would disable authentication).");
+            return NONE_VAL;
+        }
+        strncpy(s_serveApiKey, apiKey, sizeof(s_serveApiKey) - 1);
         s_serveApiKey[sizeof(s_serveApiKey) - 1] = '\0';
     }
     if (argCount >= 9 && IS_INT(args[8])) {
