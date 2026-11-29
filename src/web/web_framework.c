@@ -9,6 +9,7 @@
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/web/web_async.h"
+#include "rudy/web/web_backend.h"
 #include "rudy/enterprise/edge_worker.h"
 #include "rudy/enterprise/edge_services.h"
 
@@ -903,6 +904,8 @@ Value createWebModule(void) {
     defineNativeInTable(&m->globals, "csrf", webCsrfNative, 0);
     defineNativeInTable(&m->globals, "csrf_token", webCsrfTokenNative, 0);
     defineNativeInTable(&m->globals, "basic_auth", webBasicAuthNative, -1);
+    defineNativeInTable(&m->globals, "session", webSessionNative, -1);
+    defineNativeInTable(&m->globals, "rate_limit", webRateLimitNative, -1);
     defineNativeInTable(&m->globals, "body_limit", webBodyLimitNative, -1);
     defineNativeInTable(&m->globals, "timeout", webTimeoutNative, -1);
     defineNativeInTable(&m->globals, "compress", webCompressNative, -1);

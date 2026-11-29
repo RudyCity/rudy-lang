@@ -348,6 +348,7 @@ set(RUDY_CORE_SOURCES
     src/web/web_framework.c
     src/web/web_features.c
     src/web/web_handlers.c
+    src/web/web_backend.c
     src/web/web_async.c
     src/web/http_server.c
     src/web/http_thread_pool.c

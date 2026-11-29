@@ -10,6 +10,7 @@
 #include "rudy/ai/autograd.h"
 #include "rudy/ai/nn.h"
 #include "rudy/ai/nn_extra.h"
+#include "rudy/web/http_server.h"
 #include "test_suites.h"
 #include "db_mock_server.h"
 
@@ -18,6 +19,7 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <assert.h>
 #ifdef _WIN32
 #include <io.h>
 #endif
@@ -711,6 +713,166 @@ void testEnterpriseWebGuardsSuite(void) {
     free(c);
     if (res != INTERPRET_OK) {
         printf("Enterprise Web Guards Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testWebBackendSuite(void) {
+    printf("Running Web Backend Suite (Sessions, Rate Limiting, Multipart Uploads)...\n");
+
+    /* Transport-level gzip codec: round-trip the exported helper and check the
+     * RFC 1952 magic. This is the codec the socket writer negotiates per
+     * request, so a broken encoder would corrupt every compressed response. */
+    {
+        const char* payload =
+            "Rudy backend compression round-trip payload. "
+            "Rudy backend compression round-trip payload. "
+            "Rudy backend compression round-trip payload.";
+        size_t inLen = strlen(payload);
+        char gz[2048];
+        size_t gzLen = 0;
+        assert(httpGzipCompress(payload, inLen, gz, sizeof(gz), &gzLen));
+        assert(gzLen > 18 && gzLen < sizeof(gz));
+        assert((unsigned char)gz[0] == 0x1f && (unsigned char)gz[1] == 0x8b);
+        char out[2048];
+        size_t outLen = 0;
+        assert(httpGzipDecompress(gz, gzLen, out, sizeof(out), &outLen));
+        assert(outLen == inLen);
+        assert(memcmp(out, payload, inLen) == 0);
+        printf("  gzip codec round-trip: %zu bytes -> %zu bytes OK\n", inLen, gzLen);
+    }
+
+    const char* code =
+        "import web\n"
+        "import os\n"
+        "\n"
+        "# 1. Server-side sessions with a signed cookie\n"
+        "app = web.App()\n"
+        "app.use(web.session({'secret': 'unit_test_secret', 'ttl': 120, 'cookie': 'sid'}))\n"
+        "def login(c):\n"
+        "    c.session('user', 'alice')\n"
+        "    return c.json({'ok': True})\n"
+        "def whoami(c):\n"
+        "    return c.json({'user': c.session('user')})\n"
+        "def logout(c):\n"
+        "    c.session_destroy()\n"
+        "    return c.json({'bye': True})\n"
+        "def rotate(c):\n"
+        "    c.session('role', 'temp')\n"
+        "    c.session_regenerate()\n"
+        "    return c.json({'role_after_rotate': c.session('role')})\n"
+        "app.get('/login', login)\n"
+        "app.get('/me', whoami)\n"
+        "app.get('/logout', logout)\n"
+        "app.get('/rotate', rotate)\n"
+        "r_login = app.fetch({'method': 'GET', 'url': '/login'})\n"
+        "if r_login['status'] != 200:\n"
+        "    exit(140)\n"
+        "set_cookie = r_login.get('Set-Cookie')\n"
+        "if set_cookie == None or not set_cookie.startswith('sid='):\n"
+        "    exit(141)\n"
+        "if 'HttpOnly' not in set_cookie or 'SameSite=' not in set_cookie:\n"
+        "    exit(142)\n"
+        "pair = set_cookie.split(';')[0]\n"
+        "r_me = app.fetch({'method': 'GET', 'url': '/me', 'headers': {'Cookie': pair}})\n"
+        "if r_me['data']['user'] != 'alice':\n"
+        "    exit(143)\n"
+        "r_forged = app.fetch({'method': 'GET', 'url': '/me', 'headers': {'Cookie': 'sid=00000000000000000000000000000000.aaaaaaaaaaaaaaaa'}})\n"
+        "if r_forged['data']['user'] != None:\n"
+        "    exit(144)\n"
+        "r_logout = app.fetch({'method': 'GET', 'url': '/logout', 'headers': {'Cookie': pair}})\n"
+        "bye_cookie = r_logout.get('Set-Cookie')\n"
+        "if bye_cookie == None or 'Max-Age=0' not in bye_cookie:\n"
+        "    exit(145)\n"
+        "r_after = app.fetch({'method': 'GET', 'url': '/me', 'headers': {'Cookie': pair}})\n"
+        "if r_after['data']['user'] != None:\n"
+        "    exit(146)\n"
+        "r_rotate = app.fetch({'method': 'GET', 'url': '/rotate'})\n"
+        "if r_rotate['data']['role_after_rotate'] != None:\n"
+        "    exit(156)\n"
+        "if r_rotate.get('Set-Cookie') == None:\n"
+        "    exit(157)\n"
+        "\n"
+        "# 2. Per-client rate limiting\n"
+        "rl = web.App()\n"
+        "rl.use(web.rate_limit({'limit': 2, 'window': 60}))\n"
+        "rl.get('/r', lambda c: c.text('ok'))\n"
+        "r_a = rl.fetch({'method': 'GET', 'url': '/r', 'client_ip': '203.0.113.7'})\n"
+        "r_b = rl.fetch({'method': 'GET', 'url': '/r', 'client_ip': '203.0.113.7'})\n"
+        "r_c = rl.fetch({'method': 'GET', 'url': '/r', 'client_ip': '203.0.113.7'})\n"
+        "if r_a['status'] != 200 or r_b['status'] != 200 or r_c['status'] != 429:\n"
+        "    exit(147)\n"
+        "if r_c.get('Retry-After') == None:\n"
+        "    exit(148)\n"
+        "if r_c.get('X-RateLimit-Remaining') != '0':\n"
+        "    exit(149)\n"
+        "r_other = rl.fetch({'method': 'GET', 'url': '/r', 'client_ip': '203.0.113.8'})\n"
+        "if r_other['status'] != 200:\n"
+        "    exit(150)\n"
+        "\n"
+        "# 3. Multipart uploads: text field + file payload + disk persistence\n"
+        "up = web.App()\n"
+        "def upload(c):\n"
+        "    f = c.file('avatar')\n"
+        "    saved = c.save_file('avatar', 'rudy_upload_probe.bin') if f else False\n"
+        "    return c.json({'title': c.form('title'), 'name': f['filename'] if f else None,\n"
+        "                   'content': f['content'] if f else None, 'saved': saved})\n"
+        "up.post('/upload', upload)\n"
+        "body = ('--XYZ\\r\\n'\n"
+        "        'Content-Disposition: form-data; name=\"title\"\\r\\n'\n"
+        "        '\\r\\n'\n"
+        "        'Hello Rudy\\r\\n'\n"
+        "        '--XYZ\\r\\n'\n"
+        "        'Content-Disposition: form-data; name=\"avatar\"; filename=\"a.txt\"\\r\\n'\n"
+        "        'Content-Type: text/plain\\r\\n'\n"
+        "        '\\r\\n'\n"
+        "        'BINARY123\\r\\n'\n"
+        "        '--XYZ--\\r\\n')\n"
+        "r_up = up.fetch({'method': 'POST', 'url': '/upload',\n"
+        "                 'headers': {'Content-Type': 'multipart/form-data; boundary=XYZ'},\n"
+        "                 'body': body})\n"
+        "if r_up['status'] != 200:\n"
+        "    exit(151)\n"
+        "if r_up['data']['title'] != 'Hello Rudy' or r_up['data']['name'] != 'a.txt':\n"
+        "    exit(152)\n"
+        "if r_up['data']['content'] != 'BINARY123' or not r_up['data']['saved']:\n"
+        "    exit(153)\n"
+        "if not os.path.exists('rudy_upload_probe.bin') or os.path.getsize('rudy_upload_probe.bin') != 9:\n"
+        "    exit(154)\n"
+        "os.remove('rudy_upload_probe.bin')\n"
+        "\n"
+        "# 4. JSON request bodies decode once and feed c.validate\n"
+        "js = web.App()\n"
+        "def create_item(c):\n"
+        "    body = c.json_body()\n"
+        "    v = c.validate({'name': 'string', 'age': 'int'})\n"
+        "    return c.json({'name': body['name'], 'age': body['age'], 'valid': v['valid']})\n"
+        "js.post('/items', create_item)\n"
+        "r_js = js.fetch({'method': 'POST', 'url': '/items',\n"
+        "                 'headers': {'Content-Type': 'application/json'},\n"
+        "                 'body': '{\"name\": \"rudy\", \"age\": 3}'})\n"
+        "if r_js['status'] != 200 or r_js['data']['name'] != 'rudy' or r_js['data']['age'] != 3:\n"
+        "    exit(158)\n"
+        "if not r_js['data']['valid']:\n"
+        "    exit(159)\n"
+        "\n"
+        "# 5. URL-encoded forms still work through the same lazy parser\n"
+        "ue = web.App()\n"
+        "ue.post('/f', lambda c: c.json({'v': c.form('a')}))\n"
+        "r_form = ue.fetch({'method': 'POST', 'url': '/f',\n"
+        "                   'headers': {'Content-Type': 'application/x-www-form-urlencoded'},\n"
+        "                   'body': 'a=hello%20world'})\n"
+        "if r_form['data']['v'] != 'hello world':\n"
+        "    exit(155)\n"
+        "print('Web Backend Suite: ALL PASSED')\n";
+    initVM();
+    char* c = _strdup(code);
+    InterpretResult res = interpret(c);
+    free(c);
+    if (res != INTERPRET_OK) {
+        printf("Web Backend Test failed with error code %d\n", res);
         exit(1);
     }
     freeVM();

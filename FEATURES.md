@@ -63,7 +63,7 @@ compiler + stack VM, all pure ANSI C11.
 ## 5. Standard Library & Data — **T1 core / T3 drivers**
 
 - **SQLite3** loaded at runtime (`winsqlite3.dll` / `libsqlite3`): bound `?` parameters, persistence, full SQL; in-memory subset fallback ([docs/orm.md](docs/orm.md))
-- **ORM**: model CRUD (`save`/`find`/`all`/`count`/`update`/`delete`), parameterized QueryBuilder, persistent migrations
+- **ORM**: model CRUD (`save`/`find`/`all`/`count`/`update`/`delete`), parameterized QueryBuilder, persistent migrations with `status`/`rollback`; **real transactions** (`db.begin/commit/rollback`, savepoints) and a bounded **connection pool** (`db.pool/acquire/release/stats`) that fails closed instead of faking a commit ([docs/orm.md](docs/orm.md))
 - **PostgreSQL** (v3: trust/cleartext/md5/SCRAM-SHA-256), **MySQL** (protocol 41: native + caching_sha2 fast auth), **MongoDB** (OP_MSG/BSON CRUD + SCRAM-SHA-256), **Cassandra** (CQL native v4 + SASL PLAIN) and **Redis** (RESP2 + AUTH) clients open real sockets and fall back to an in-memory simulation (flagged `simulated: True` + `connect_error`) when no server is reachable
 - **Neo4j** (Bolt v4.4: HELLO/RUN/PULL, PackStream) also opens a real socket; every driver falls back to a labelled simulation when unreachable
 - Ergonomic **pathlib**, in-memory `StringIO`, **HTTP requests**, **SSL/TLS** ([docs/ssl-tls.md](docs/ssl-tls.md))
@@ -76,7 +76,7 @@ compiler + stack VM, all pure ANSI C11.
 - Embedded **QuickJS**: `import js` / `import quickjs` (isolated runtimes), JSX transpiler for `.jsx` files and React JSX SSR ([docs/polyglot.md](docs/polyglot.md))
 - Universal polyglot delegation: Node.js/Bun, Dart/Flutter toolchains
 - **WebAssembly MVP runtime**: parse + instantiate + `wasm.call()` (recursion, i32/i64/f32/f64) and a bounds-checked linear-memory bridge ([docs/wasm.md](docs/wasm.md))
-- Async HTTP micro-framework with SSE + OpenAPI, real socket listener via `app.listen()` ([docs/web-framework.md](docs/web-framework.md))
+- Async HTTP micro-framework with SSE + OpenAPI, real socket listener via `app.listen()`, server-side sessions (HMAC-signed cookie), per-client rate limiting, multipart uploads and URL-encoded forms ([docs/web-framework.md](docs/web-framework.md))
 - **Cloudflare Workers** runtime: KV, D1, R2, Queues, Durable Objects ([docs/cloudflare-workers.md](docs/cloudflare-workers.md))
 - Mobile device bridge: real host battery/screen metrics, no-op haptics, no camera backend; Flutter message channel ([docs/mobile.md](docs/mobile.md))
 - **WebGPU compute** via vendored wgpu-native: WGSL shaders, storage buffers and read-back; simulated fallback when no adapter/library ([docs/webgpu.md](docs/webgpu.md))

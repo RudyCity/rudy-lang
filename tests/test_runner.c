@@ -218,6 +218,7 @@ static const TestCase testCases[] = {
     {"testIsinstanceNestedLists", testIsinstanceNestedLists},
     {"testPythonBlockersSuite", testPythonBlockersSuite},
     {"testEnterpriseWebGuardsSuite", testEnterpriseWebGuardsSuite},
+    {"testWebBackendSuite", testWebBackendSuite},
     {"testSuperagentBlockersRemediationSuite", testSuperagentBlockersRemediationSuite},
     {"testSyntaxFundamentalsAndStdlibExtSuite", testSyntaxFundamentalsAndStdlibExtSuite},
     {"testTraceJitSuite", testTraceJitSuite},

@@ -185,6 +185,7 @@ void testDoctorDiagnostics(void);
 void testIsinstanceNestedLists(void);
 void testPythonBlockersSuite(void);
 void testEnterpriseWebGuardsSuite(void);
+void testWebBackendSuite(void);
 void testSuperagentBlockersRemediationSuite(void);
 void testSyntaxFundamentalsAndStdlibExtSuite(void);
 void testTraceJitSuite(void);

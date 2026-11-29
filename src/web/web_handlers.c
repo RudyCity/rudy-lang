@@ -2,6 +2,7 @@
 #include "rudy/web/web_features.h"
 #include "rudy/web/web_framework.h"
 #include "rudy/web/web_async.h"
+#include "rudy/web/web_backend.h"
 #include "rudy/web/http_server.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
@@ -211,6 +212,7 @@ bool webContextFormDispatch(ObjDict* c, const char* methodName, int argCount, Va
             return true;
         }
         ObjDict* req = AS_DICT(reqVal);
+        webBackendParseBody(c);
 
         Value formVal;
         ObjDict* formDict = NULL;
@@ -251,7 +253,7 @@ bool webContextFormDispatch(ObjDict* c, const char* methodName, int argCount, Va
             *outResult = NONE_VAL;
             return true;
         }
-        const char* fieldName = AS_CSTRING(args[0]);
+        webBackendParseBody(c);
         Value reqVal;
         if (dictGetByCString(c, "req", &reqVal) && IS_DICT(reqVal)) {
             Value filesVal;
@@ -263,16 +265,7 @@ bool webContextFormDispatch(ObjDict* c, const char* methodName, int argCount, Va
                 }
             }
         }
-
-        // Return a mock/standard file object structure if present in body
-        ObjDict* fObj = newDict();
-        push(OBJ_VAL(fObj));
-        char mockName[64];
-        snprintf(mockName, sizeof(mockName), "%s_upload.dat", fieldName);
-        dictSetByCString(fObj, "filename", OBJ_VAL(copyString(mockName, (int)strlen(mockName))));
-        dictSetByCString(fObj, "type", OBJ_VAL(copyString("application/octet-stream", 24)));
-        dictSet(fObj, OBJ_VAL(copyString("size", 4)), INT_VAL(0));
-        *outResult = pop();
+        *outResult = NONE_VAL;
         return true;
     }
 
@@ -632,6 +625,13 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
         return false;
     }
     const char* nameStr = AS_CSTRING(nameVal);
+
+    /* Backend middleware (sessions, rate limiting) lives in web_backend.c. */
+    if (strcmp(nameStr, "session") == 0 || strcmp(nameStr, "rate_limit") == 0) {
+        if (webBackendMiddleware(mw, reqHeaders, resHeaders, cDict, corsEnabled, outEarlyResponse)) {
+            return true;
+        }
+    }
 
     if (strcmp(nameStr, "cors") == 0) {
         /* B-5: with an explicit origin allowlist, echo only an allowed Origin and

@@ -14,6 +14,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -54,13 +55,23 @@ static uint64_t totalRequestsCount = 0;
 /* Forward declarations (defined later in this file) */
 static bool parseHttpRequest(const char* raw, HttpRequest* req);
 static void processClientRequest(SocketHandle clientSock, const HttpRequest* req);
+static bool tryHandleWebSocket(SocketHandle clientSock, const char* rawRequest);
+static bool findRequestHeaderValue(const char* raw, const char* name, char* out, size_t cap);
+static void sendHttpResponseBinary(SocketHandle clientSock, int status, const char* statusText,
+                                   const char* contentType, const char* body, size_t bodyLen,
+                                   const char* extraHeaders, bool emitDefaultCors);
 
 
 
 #ifdef _WIN32
 static __declspec(thread) bool s_threadKeepAlive = false;
+/* Whether the request currently being answered advertised Accept-Encoding: gzip.
+ * Response writers run on the connection's worker thread, so thread-local state
+ * keeps concurrent connections from seeing each other's negotiation. */
+static __declspec(thread) bool s_threadAcceptGzip = false;
 #else
 static __thread bool s_threadKeepAlive = false;
+static __thread bool s_threadAcceptGzip = false;
 #endif
 
 #ifdef _WIN32
@@ -91,6 +102,7 @@ typedef struct {
     char* data;
     size_t size;
     char contentType[64];
+    long long mtimeSeconds;
 } StaticCacheItem;
 
 #define STATIC_CACHE_CAP 16
@@ -221,6 +233,12 @@ static void handleClientPooled(SocketHandle clientSock, HttpWorkerContext* ctx) 
         } else {
             const char* http10 = strstr(buf, "HTTP/1.0");
             if (http10 && bodyStart && http10 < bodyStart) keepAlive = false;
+        }
+
+        /* WebSocket upgrade: the handshake and frame loop own the socket from
+         * here on, so stop speaking HTTP on this connection. */
+        if (headerLen > 0 && tryHandleWebSocket(clientSock, buf)) {
+            break;
         }
 
         if (parseHttpRequest(buf, req)) {
@@ -451,9 +469,669 @@ static int sendAll(SocketHandle sock, const char* buf, int len) {
 
 
 
-/* B-5: response headers the web framework puts directly on the response dict and
- * that the raw socket writer may therefore publish. Values are CRLF-checked in
- * buildForwardedResponseHeaders() so application data cannot split a response. */
+/* ===========================================================================
+ * gzip transport compression (RFC 1952 wrapper, RFC 1951 fixed-Huffman block)
+ *
+ * The encoder is intentionally small: LZ77 with a 32 KiB window and a bounded
+ * hash chain, emitted as a single fixed-Huffman DEFLATE block. The decoder
+ * accepts stored and fixed-Huffman blocks (i.e. everything the encoder can
+ * produce). Dynamic-Huffman streams are rejected rather than mis-decoded.
+ * =========================================================================== */
+
+#define DEF_WSIZE      32768
+#define DEF_MAX_MATCH  258
+#define DEF_MAX_CHAIN  32
+#define DEF_HASH_BITS  15
+#define DEF_HASH_SIZE  (1u << DEF_HASH_BITS)
+
+static const int kDefLenBase[29] = {
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+    35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258
+};
+static const int kDefLenExtra[29] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
+    3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0
+};
+static const int kDefDistBase[30] = {
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
+    257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577
+};
+static const int kDefDistExtra[30] = {
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
+    7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13
+};
+
+typedef struct {
+    unsigned char* out;
+    size_t cap;
+    size_t len;
+    uint32_t bitBuf;
+    int bitCount;
+    bool ok;
+} DefBitWriter;
+
+static void defPutBit(DefBitWriter* w, unsigned bit) {
+    if (!w->ok) return;
+    if (bit) w->bitBuf |= 1u << (unsigned)w->bitCount;
+    if (++w->bitCount == 8) {
+        if (w->len >= w->cap) { w->ok = false; return; }
+        w->out[w->len++] = (unsigned char)(w->bitBuf & 0xffu);
+        w->bitBuf = 0;
+        w->bitCount = 0;
+    }
+}
+
+/* LSB-first value bits: DEFLATE extra bits. */
+static void defPutBits(DefBitWriter* w, uint32_t value, int count) {
+    for (int i = 0; i < count && w->ok; i++) defPutBit(w, (value >> (unsigned)i) & 1u);
+}
+
+/* Huffman codes travel MSB-first. */
+static void defPutCode(DefBitWriter* w, uint32_t code, int count) {
+    for (int i = count - 1; i >= 0 && w->ok; i--) defPutBit(w, (code >> (unsigned)i) & 1u);
+}
+
+static void defFlush(DefBitWriter* w) {
+    if (!w->ok || w->bitCount == 0) return;
+    if (w->len >= w->cap) { w->ok = false; return; }
+    w->out[w->len++] = (unsigned char)(w->bitBuf & 0xffu);
+    w->bitBuf = 0;
+    w->bitCount = 0;
+}
+
+static uint32_t defCrc32(const unsigned char* data, size_t len) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= (uint32_t)data[i];
+        for (int k = 0; k < 8; k++) {
+            crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+        }
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+static void defFixedLit(int sym, uint32_t* code, int* bits) {
+    if (sym <= 143) { *code = 0x30u + (uint32_t)sym; *bits = 8; }
+    else if (sym <= 255) { *code = 0x190u + (uint32_t)(sym - 144); *bits = 9; }
+    else if (sym <= 279) { *code = (uint32_t)(sym - 256); *bits = 7; }
+    else { *code = 0xC0u + (uint32_t)(sym - 280); *bits = 8; }
+}
+
+static void defEmitLiteral(DefBitWriter* w, int byte) {
+    uint32_t code;
+    int bits;
+    defFixedLit(byte, &code, &bits);
+    defPutCode(w, code, bits);
+}
+
+static void defEmitLength(DefBitWriter* w, int length) {
+    int idx = 0;
+    uint32_t code;
+    int bits;
+    while (idx < 28 && length >= kDefLenBase[idx + 1]) idx++;
+    defFixedLit(257 + idx, &code, &bits);
+    defPutCode(w, code, bits);
+    if (kDefLenExtra[idx] > 0) {
+        defPutBits(w, (uint32_t)(length - kDefLenBase[idx]), kDefLenExtra[idx]);
+    }
+}
+
+static void defEmitDistance(DefBitWriter* w, int distance) {
+    int idx = 0;
+    while (idx < 29 && distance >= kDefDistBase[idx + 1]) idx++;
+    defPutCode(w, (uint32_t)idx, 5);
+    if (kDefDistExtra[idx] > 0) {
+        defPutBits(w, (uint32_t)(distance - kDefDistBase[idx]), kDefDistExtra[idx]);
+    }
+}
+
+static uint32_t defHash3(const unsigned char* p) {
+    return ((((uint32_t)p[0]) << 10) ^ (((uint32_t)p[1]) << 5) ^ ((uint32_t)p[2])) &
+           (DEF_HASH_SIZE - 1u);
+}
+
+bool httpGzipCompress(const char* in, size_t inLen, char* out, size_t outCap, size_t* outLen) {
+    if (!in || !out || !outLen) return false;
+    if (inLen > 0xFFFFFFFFu || outCap < 32) return false;
+
+    const unsigned char* src = (const unsigned char*)in;
+    unsigned char* o = (unsigned char*)out;
+
+    int32_t* head = (int32_t*)malloc((size_t)DEF_HASH_SIZE * sizeof(int32_t));
+    int32_t* prev = (int32_t*)malloc((size_t)DEF_WSIZE * sizeof(int32_t));
+    if (!head || !prev) {
+        free(head);
+        free(prev);
+        return false;
+    }
+    for (size_t i = 0; i < DEF_HASH_SIZE; i++) head[i] = -1;
+    for (size_t i = 0; i < (size_t)DEF_WSIZE; i++) prev[i] = -1;
+
+    static const unsigned char gzipHeader[10] = {
+        0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff
+    };
+    memcpy(o, gzipHeader, sizeof(gzipHeader));
+
+    DefBitWriter w;
+    w.out = o + 10;
+    w.cap = outCap - 18; /* leave room for the 8-byte trailer */
+    w.len = 0;
+    w.bitBuf = 0;
+    w.bitCount = 0;
+    w.ok = true;
+
+    defPutBit(&w, 1);     /* BFINAL */
+    defPutBits(&w, 1, 2); /* BTYPE = 01 (fixed Huffman) */
+
+    size_t pos = 0;
+    while (pos < inLen && w.ok) {
+        int bestLen = 0;
+        int bestDist = 0;
+        if (pos + 2 < inLen) {
+            uint32_t h = defHash3(src + pos);
+            int32_t cand = head[h];
+            int chain = 0;
+            while (cand >= 0 && chain++ < DEF_MAX_CHAIN) {
+                size_t cpos = (size_t)cand;
+                size_t dist = pos - cpos;
+                if (dist == 0 || dist > (size_t)DEF_WSIZE) break;
+                if (src[cpos] == src[pos] && src[cpos + 1] == src[pos + 1] &&
+                    src[cpos + 2] == src[pos + 2]) {
+                    size_t maxLen = inLen - pos;
+                    if (maxLen > (size_t)DEF_MAX_MATCH) maxLen = (size_t)DEF_MAX_MATCH;
+                    size_t l = 3;
+                    while (l < maxLen && src[cpos + l] == src[pos + l]) l++;
+                    if ((int)l > bestLen) {
+                        bestLen = (int)l;
+                        bestDist = (int)dist;
+                        if (l == maxLen) break;
+                    }
+                }
+                cand = prev[cpos % (size_t)DEF_WSIZE];
+            }
+        }
+
+        if (bestLen >= 3) {
+            defEmitLength(&w, bestLen);
+            defEmitDistance(&w, bestDist);
+            for (int k = 0; k < bestLen && w.ok; k++) {
+                size_t at = pos + (size_t)k;
+                if (at + 2 < inLen) {
+                    uint32_t h = defHash3(src + at);
+                    prev[at % (size_t)DEF_WSIZE] = head[h];
+                    head[h] = (int32_t)at;
+                }
+            }
+            pos += (size_t)bestLen;
+        } else {
+            defEmitLiteral(&w, src[pos]);
+            if (pos + 2 < inLen) {
+                uint32_t h = defHash3(src + pos);
+                prev[pos % (size_t)DEF_WSIZE] = head[h];
+                head[h] = (int32_t)pos;
+            }
+            pos++;
+        }
+    }
+
+    free(head);
+    free(prev);
+    if (!w.ok) return false;
+
+    {
+        uint32_t code;
+        int bits;
+        defFixedLit(256, &code, &bits); /* end of block */
+        defPutCode(&w, code, bits);
+    }
+    defFlush(&w);
+    if (!w.ok) return false;
+
+    size_t total = 10 + w.len;
+    uint32_t crc = defCrc32(src, inLen);
+    uint32_t isize = (uint32_t)inLen;
+    o[total++] = (unsigned char)(crc & 0xffu);
+    o[total++] = (unsigned char)((crc >> 8) & 0xffu);
+    o[total++] = (unsigned char)((crc >> 16) & 0xffu);
+    o[total++] = (unsigned char)((crc >> 24) & 0xffu);
+    o[total++] = (unsigned char)(isize & 0xffu);
+    o[total++] = (unsigned char)((isize >> 8) & 0xffu);
+    o[total++] = (unsigned char)((isize >> 16) & 0xffu);
+    o[total++] = (unsigned char)((isize >> 24) & 0xffu);
+    *outLen = total;
+    return true;
+}
+
+/* ------------------------------- decoder -------------------------------- */
+
+typedef struct {
+    const unsigned char* in;
+    size_t len;
+    size_t pos;
+    uint32_t bitBuf;
+    int bitCount;
+    bool ok;
+} DefBitReader;
+
+typedef struct {
+    uint16_t counts[16];
+    uint16_t symbols[288];
+} DefHuffman;
+
+static int defGetBit(DefBitReader* r) {
+    if (!r->ok) return 0;
+    if (r->bitCount == 0) {
+        if (r->pos >= r->len) { r->ok = false; return 0; }
+        r->bitBuf = (uint32_t)r->in[r->pos++];
+        r->bitCount = 8;
+    }
+    int bit = (int)(r->bitBuf & 1u);
+    r->bitBuf >>= 1;
+    r->bitCount--;
+    return bit;
+}
+
+static uint32_t defGetBits(DefBitReader* r, int count) {
+    uint32_t v = 0;
+    for (int i = 0; i < count; i++) {
+        if (!r->ok) return v;
+        v |= (uint32_t)defGetBit(r) << (unsigned)i;
+    }
+    return v;
+}
+
+static void defAlignByte(DefBitReader* r) {
+    while (r->ok && (r->bitCount % 8) != 0) (void)defGetBit(r);
+}
+
+static bool defBuildHuffman(DefHuffman* h, const uint8_t* lengths, int n) {
+    memset(h->counts, 0, sizeof(h->counts));
+    for (int i = 0; i < n; i++) {
+        if (lengths[i] > 15) return false;
+        h->counts[lengths[i]]++;
+    }
+    h->counts[0] = 0;
+    int offset[16];
+    offset[0] = 0;
+    offset[1] = 0;
+    for (int len = 1; len < 15; len++) {
+        offset[len + 1] = offset[len] + (int)h->counts[len];
+    }
+    for (int i = 0; i < n; i++) {
+        if (lengths[i] != 0) h->symbols[offset[lengths[i]]++] = (uint16_t)i;
+    }
+    int left = 1;
+    for (int len = 1; len <= 15; len++) {
+        left <<= 1;
+        left -= (int)h->counts[len];
+        if (left < 0) return false;
+    }
+    return true;
+}
+
+static int defDecodeSymbol(DefBitReader* r, const DefHuffman* h) {
+    int code = 0;
+    int first = 0;
+    int index = 0;
+    for (int len = 1; len <= 15; len++) {
+        code |= defGetBit(r);
+        if (!r->ok) return -1;
+        int count = (int)h->counts[len];
+        if (code - first < count) return (int)h->symbols[index + (code - first)];
+        index += count;
+        first = (first + count) << 1;
+        code <<= 1;
+    }
+    return -1;
+}
+
+static bool defInflate(DefBitReader* r, unsigned char* out, size_t outCap, size_t* outLen) {
+    uint8_t fixedLit[288];
+    uint8_t fixedDist[32];
+    for (int i = 0; i < 288; i++) {
+        if (i <= 143) fixedLit[i] = 8;
+        else if (i <= 255) fixedLit[i] = 9;
+        else if (i <= 279) fixedLit[i] = 7;
+        else fixedLit[i] = 8;
+    }
+    for (int i = 0; i < 32; i++) fixedDist[i] = 5;
+
+    size_t o = 0;
+    bool final = false;
+    while (!final) {
+        final = defGetBit(r) != 0;
+        int type = (int)defGetBits(r, 2);
+        if (!r->ok) return false;
+
+        if (type == 0) {
+            defAlignByte(r);
+            uint32_t len = defGetBits(r, 16);
+            uint32_t nlen = defGetBits(r, 16);
+            if (!r->ok || ((len ^ 0xFFFFu) & 0xFFFFu) != nlen) return false;
+            for (uint32_t i = 0; i < len; i++) {
+                uint32_t b = defGetBits(r, 8);
+                if (!r->ok || o >= outCap) return false;
+                out[o++] = (unsigned char)(b & 0xffu);
+            }
+        } else if (type == 1) {
+            DefHuffman lit;
+            DefHuffman dist;
+            if (!defBuildHuffman(&lit, fixedLit, 288)) return false;
+            if (!defBuildHuffman(&dist, fixedDist, 32)) return false;
+            for (;;) {
+                int sym = defDecodeSymbol(r, &lit);
+                if (sym < 0) return false;
+                if (sym < 256) {
+                    if (o >= outCap) return false;
+                    out[o++] = (unsigned char)sym;
+                } else if (sym == 256) {
+                    break;
+                } else {
+                    if (sym > 285) return false;
+                    int li = sym - 257;
+                    int length = kDefLenBase[li] + (int)defGetBits(r, kDefLenExtra[li]);
+                    int dsym = defDecodeSymbol(r, &dist);
+                    if (dsym < 0 || dsym > 29) return false;
+                    int distance = kDefDistBase[dsym] + (int)defGetBits(r, kDefDistExtra[dsym]);
+                    if (!r->ok || distance <= 0 || (size_t)distance > o) return false;
+                    if (o + (size_t)length > outCap) return false;
+                    for (int k = 0; k < length; k++) {
+                        out[o] = out[o - (size_t)distance];
+                        o++;
+                    }
+                }
+            }
+        } else {
+            /* BTYPE=10 (dynamic Huffman) and BTYPE=11 (reserved) are not
+             * supported by this decoder. */
+            return false;
+        }
+    }
+    *outLen = o;
+    return r->ok;
+}
+
+bool httpGzipDecompress(const char* in, size_t inLen, char* out, size_t outCap, size_t* outLen) {
+    if (!in || !out || !outLen || inLen < 18) return false;
+    const unsigned char* src = (const unsigned char*)in;
+    if (src[0] != 0x1f || src[1] != 0x8b || src[2] != 0x08) return false;
+
+    unsigned char flg = src[3];
+    size_t pos = 10;
+    if (flg & 0x04) { /* FEXTRA */
+        if (pos + 2 > inLen) return false;
+        size_t xlen = (size_t)src[pos] | ((size_t)src[pos + 1] << 8);
+        pos += 2;
+        if (pos + xlen > inLen) return false;
+        pos += xlen;
+    }
+    if (flg & 0x08) { /* FNAME */
+        while (pos < inLen && src[pos] != 0) pos++;
+        if (pos >= inLen) return false;
+        pos++;
+    }
+    if (flg & 0x10) { /* FCOMMENT */
+        while (pos < inLen && src[pos] != 0) pos++;
+        if (pos >= inLen) return false;
+        pos++;
+    }
+    if (flg & 0x02) { /* FHCRC */
+        if (pos + 2 > inLen) return false;
+        pos += 2;
+    }
+    if (pos >= inLen) return false;
+
+    DefBitReader r;
+    r.in = src + pos;
+    r.len = inLen - pos;
+    r.pos = 0;
+    r.bitBuf = 0;
+    r.bitCount = 0;
+    r.ok = true;
+
+    size_t produced = 0;
+    if (!defInflate(&r, (unsigned char*)out, outCap, &produced)) return false;
+    if (r.pos + 8 > r.len) return false;
+
+    const unsigned char* foot = r.in + r.pos;
+    uint32_t crcStored = (uint32_t)foot[0] | ((uint32_t)foot[1] << 8) |
+                         ((uint32_t)foot[2] << 16) | ((uint32_t)foot[3] << 24);
+    uint32_t sizeStored = (uint32_t)foot[4] | ((uint32_t)foot[5] << 8) |
+                          ((uint32_t)foot[6] << 16) | ((uint32_t)foot[7] << 24);
+    if (sizeStored != (uint32_t)produced) return false;
+    if (crcStored != defCrc32((const unsigned char*)out, produced)) return false;
+
+    *outLen = produced;
+    return true;
+}
+/* ------------------------------------------------------------------------- */
+/* WebSocket handshake + text-frame echo (protocol level only)               */
+/* ------------------------------------------------------------------------- */
+
+static bool wsStrEqualsIgnoreCase(const char* a, const char* b) {
+    while (*a && *b) {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
+        if (ca != cb) return false;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static void wsSha1Block(uint32_t h[5], const unsigned char* p) {
+    uint32_t w[80];
+    for (int i = 0; i < 16; i++) {
+        w[i] = ((uint32_t)p[i * 4] << 24) | ((uint32_t)p[i * 4 + 1] << 16) |
+               ((uint32_t)p[i * 4 + 2] << 8) | (uint32_t)p[i * 4 + 3];
+    }
+    for (int i = 16; i < 80; i++) {
+        uint32_t v = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+        w[i] = (v << 1) | (v >> 31);
+    }
+    uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+    for (int i = 0; i < 80; i++) {
+        uint32_t f;
+        uint32_t k;
+        if (i < 20) { f = (b & c) | ((~b) & d); k = 0x5A827999u; }
+        else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1u; }
+        else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDCu; }
+        else { f = b ^ c ^ d; k = 0xCA62C1D6u; }
+        uint32_t tmp = ((a << 5) | (a >> 27)) + f + e + k + w[i];
+        e = d;
+        d = c;
+        c = (b << 30) | (b >> 2);
+        b = a;
+        a = tmp;
+    }
+    h[0] += a;
+    h[1] += b;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+}
+
+static void wsSha1(const unsigned char* data, size_t len, unsigned char out[20]) {
+    uint32_t h[5] = {0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u};
+    size_t off = 0;
+    for (; off + 64 <= len; off += 64) wsSha1Block(h, data + off);
+
+    unsigned char tail[128];
+    size_t rem = len - off;
+    memset(tail, 0, sizeof(tail));
+    if (rem > 0) memcpy(tail, data + off, rem);
+    tail[rem] = 0x80;
+
+    size_t blocks = (rem + 1 + 8 <= 64) ? 1 : 2;
+    uint64_t bits = (uint64_t)len * 8u;
+    for (size_t k = 0; k < 8; k++) {
+        tail[blocks * 64 - 1 - k] = (unsigned char)((bits >> (8 * k)) & 0xffu);
+    }
+    wsSha1Block(h, tail);
+    if (blocks == 2) wsSha1Block(h, tail + 64);
+
+    for (int k = 0; k < 5; k++) {
+        out[k * 4] = (unsigned char)((h[k] >> 24) & 0xffu);
+        out[k * 4 + 1] = (unsigned char)((h[k] >> 16) & 0xffu);
+        out[k * 4 + 2] = (unsigned char)((h[k] >> 8) & 0xffu);
+        out[k * 4 + 3] = (unsigned char)(h[k] & 0xffu);
+    }
+}
+
+static void wsBase64(const unsigned char* in, size_t len, char* out, size_t cap) {
+    static const char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t o = 0;
+    for (size_t i = 0; i < len; i += 3) {
+        uint32_t b = ((uint32_t)in[i]) << 16;
+        if (i + 1 < len) b |= ((uint32_t)in[i + 1]) << 8;
+        if (i + 2 < len) b |= (uint32_t)in[i + 2];
+        if (o + 4 >= cap) break;
+        out[o++] = table[(b >> 18) & 0x3fu];
+        out[o++] = table[(b >> 12) & 0x3fu];
+        out[o++] = (i + 1 < len) ? table[(b >> 6) & 0x3fu] : '=';
+        out[o++] = (i + 2 < len) ? table[b & 0x3fu] : '=';
+    }
+    out[o] = '\0';
+}
+
+/* Sec-WebSocket-Accept = base64(SHA1(key + GUID)) */
+static void wsAcceptKey(const char* key, char* out, size_t cap) {
+    static const char* guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    char joined[256];
+    int n = snprintf(joined, sizeof(joined), "%s%s", key, guid);
+    if (n <= 0 || (size_t)n >= sizeof(joined)) {
+        out[0] = '\0';
+        return;
+    }
+    unsigned char digest[20];
+    wsSha1((const unsigned char*)joined, (size_t)n, digest);
+    wsBase64(digest, sizeof(digest), out, cap);
+}
+
+static bool wsRecvExact(SocketHandle sock, unsigned char* buf, size_t len) {
+    size_t got = 0;
+    while (got < len) {
+        int n = recv(sock, (char*)buf + got, (int)(len - got), 0);
+        if (n <= 0) return false;
+        got += (size_t)n;
+    }
+    return true;
+}
+
+static bool wsSendFrame(SocketHandle sock, int opcode, const unsigned char* payload, size_t len) {
+    unsigned char header[10];
+    size_t headerLen;
+    header[0] = (unsigned char)(0x80 | (opcode & 0x0f)); /* FIN + opcode */
+    if (len < 126) {
+        header[1] = (unsigned char)len;
+        headerLen = 2;
+    } else if (len <= 0xFFFF) {
+        header[1] = 126;
+        header[2] = (unsigned char)((len >> 8) & 0xffu);
+        header[3] = (unsigned char)(len & 0xffu);
+        headerLen = 4;
+    } else {
+        header[1] = 127;
+        for (int i = 0; i < 8; i++) {
+            header[2 + i] = (unsigned char)((len >> (56 - 8 * i)) & 0xffu);
+        }
+        headerLen = 10;
+    }
+    if (sendAll(sock, (const char*)header, (int)headerLen) != (int)headerLen) return false;
+    if (len > 0 && sendAll(sock, (const char*)payload, (int)len) != (int)len) return false;
+    return true;
+}
+
+/* Reads one complete, unfragmented client frame. Returns false on EOF, protocol
+ * error, oversized payload or fragmentation (unsupported). */
+static bool wsReadFrame(SocketHandle sock, int* opcode, unsigned char* payload,
+                        size_t cap, size_t* payloadLen) {
+    unsigned char head[2];
+    if (!wsRecvExact(sock, head, 2)) return false;
+    if ((head[0] & 0x80) == 0) return false; /* fragmented frames unsupported */
+    *opcode = head[0] & 0x0f;
+
+    bool masked = (head[1] & 0x80) != 0;
+    uint64_t len = (uint64_t)(head[1] & 0x7f);
+    if (len == 126) {
+        unsigned char ext[2];
+        if (!wsRecvExact(sock, ext, 2)) return false;
+        len = ((uint64_t)ext[0] << 8) | (uint64_t)ext[1];
+    } else if (len == 127) {
+        unsigned char ext[8];
+        if (!wsRecvExact(sock, ext, 8)) return false;
+        len = 0;
+        for (int i = 0; i < 8; i++) len = (len << 8) | (uint64_t)ext[i];
+    }
+    if (!masked || len > (uint64_t)cap) return false;
+
+    unsigned char mask[4];
+    if (!wsRecvExact(sock, mask, 4)) return false;
+    if (len > 0 && !wsRecvExact(sock, payload, (size_t)len)) return false;
+    for (size_t i = 0; i < (size_t)len; i++) payload[i] ^= mask[i & 3u];
+
+    *payloadLen = (size_t)len;
+    return true;
+}
+
+static void wsEchoLoop(SocketHandle sock) {
+    unsigned char payload[8192];
+    for (;;) {
+        int opcode = 0;
+        size_t len = 0;
+        if (!wsReadFrame(sock, &opcode, payload, sizeof(payload), &len)) break;
+        if (opcode == 0x8) { /* close: echo and stop */
+            (void)wsSendFrame(sock, 0x8, payload, len);
+            break;
+        }
+        if (opcode == 0x9) { /* ping -> pong */
+            (void)wsSendFrame(sock, 0xA, payload, len);
+            continue;
+        }
+        if (opcode == 0xA) continue; /* pong */
+        if (opcode == 0x1 || opcode == 0x2) {
+            if (!wsSendFrame(sock, opcode, payload, len)) break;
+            continue;
+        }
+        break; /* reserved opcodes are a protocol error */
+    }
+}
+
+/* Returns true when the socket was consumed by a WebSocket session (the caller
+ * must stop speaking HTTP on it). */
+static bool tryHandleWebSocket(SocketHandle clientSock, const char* rawRequest) {
+    /* Cheap pre-filter: almost every request is plain HTTP and should not pay
+     * for two header scans. The handshake key only exists on WS upgrades. */
+    if (strstr(rawRequest, "Sec-WebSocket-Key") == NULL &&
+        strstr(rawRequest, "sec-websocket-key") == NULL) {
+        return false;
+    }
+    char upgrade[64];
+    if (!findRequestHeaderValue(rawRequest, "Upgrade", upgrade, sizeof(upgrade))) return false;
+    if (!wsStrEqualsIgnoreCase(upgrade, "websocket")) return false;
+
+    char key[128];
+    if (!findRequestHeaderValue(rawRequest, "Sec-WebSocket-Key", key, sizeof(key))) return false;
+
+    char accept[64];
+    wsAcceptKey(key, accept, sizeof(accept));
+    if (accept[0] == '\0') return false;
+
+    char response[512];
+    int n = snprintf(response, sizeof(response),
+                     "HTTP/1.1 101 Switching Protocols\r\n"
+                     "Upgrade: websocket\r\n"
+                     "Connection: Upgrade\r\n"
+                     "Sec-WebSocket-Accept: %s\r\n\r\n",
+                     accept);
+    if (n <= 0 || (size_t)n >= sizeof(response)) return false;
+    if (sendAll(clientSock, response, n) != n) return true; /* socket dead, consumed */
+
+    wsEchoLoop(clientSock);
+    return true;
+}
+
+
 static const char* const kForwardedResponseHeaders[] = {
     "Access-Control-Allow-Origin",
     "Access-Control-Allow-Credentials",
@@ -467,8 +1145,16 @@ static const char* const kForwardedResponseHeaders[] = {
     "Location",
     "Cache-Control",
     "Content-Disposition",
+    "Content-Encoding",
+    "Content-Range",
+    "Accept-Ranges",
+    "ETag",
+    "Last-Modified",
     "Retry-After",
     "X-Request-Id",
+    "X-RateLimit-Limit",
+    "X-RateLimit-Remaining",
+    "X-RateLimit-Reset",
     NULL
 };
 
@@ -509,9 +1195,118 @@ static size_t buildForwardedResponseHeaders(ObjDict* resDict, char* out, size_t 
     return used;
 }
 
-static void sendHttpResponseEx(SocketHandle clientSock, int status, const char* statusText, const char* contentType,
-                               const char* body, const char* extraHeaders, bool emitDefaultCors) {
-    size_t bodyLen = body ? strlen(body) : 0;
+static bool asciiStartsWithIgnoreCase(const char* s, const char* prefix) {
+    for (size_t i = 0; prefix[i] != '\0'; i++) {
+        unsigned char a = (unsigned char)s[i];
+        unsigned char b = (unsigned char)prefix[i];
+        if (a >= 'A' && a <= 'Z') a = (unsigned char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (unsigned char)(b - 'A' + 'a');
+        if (a != b) return false;
+    }
+    return true;
+}
+
+/* Does the whitelisted header block already say "Content-Encoding: gzip"? */
+static bool headersAnnounceGzip(const char* headers) {
+    if (!headers) return false;
+    const char* line = headers;
+    while (*line != '\0') {
+        const char* eol = strchr(line, '\n');
+        size_t lineLen = eol ? (size_t)(eol - line) : strlen(line);
+        if (lineLen > 18 && asciiStartsWithIgnoreCase(line, "Content-Encoding:")) {
+            const char* value = line + 17;
+            size_t vlen = lineLen - 17;
+            for (size_t i = 0; i + 3 < vlen; i++) {
+                unsigned char a = (unsigned char)value[i];
+                unsigned char b = (unsigned char)value[i + 1];
+                unsigned char c = (unsigned char)value[i + 2];
+                unsigned char d = (unsigned char)value[i + 3];
+                if (tolower(a) == 'g' && tolower(b) == 'z' && tolower(c) == 'i' &&
+                    tolower(d) == 'p') {
+                    return true;
+                }
+            }
+        }
+        if (!eol) break;
+        line = eol + 1;
+    }
+    return false;
+}
+
+/* Copy the header block minus any Content-Encoding line, then optionally
+ * re-advertise a Content-Encoding and/or append "Vary: Accept-Encoding". */
+static size_t copyHeadersExceptEncoding(const char* headers, char* out, size_t cap,
+                                        const char* addEncoding, bool addVary) {
+    size_t used = 0;
+    if (!out || cap < 2) return 0;
+    out[0] = '\0';
+    if (!headers) headers = "";
+    const char* line = headers;
+    while (*line != '\0') {
+        const char* eol = strchr(line, '\n');
+        size_t lineLen = eol ? (size_t)(eol - line) + 1 : strlen(line);
+        if (!asciiStartsWithIgnoreCase(line, "Content-Encoding:")) {
+            if (used + lineLen + 1 < cap) {
+                memcpy(out + used, line, lineLen);
+                used += lineLen;
+                out[used] = '\0';
+            }
+        }
+        if (!eol) break;
+        line = eol + 1;
+    }
+    if (addEncoding != NULL) {
+        int n = snprintf(out + used, cap - used, "Content-Encoding: %s\r\n", addEncoding);
+        if (n > 0 && (size_t)n < cap - used) used += (size_t)n;
+        else out[used] = '\0';
+    }
+    if (addVary && used + 24 <= cap) {
+        static const char varyLine[] = "Vary: Accept-Encoding\r\n";
+        memcpy(out + used, varyLine, sizeof(varyLine) - 1);
+        used += sizeof(varyLine) - 1;
+        out[used] = '\0';
+    }
+    return used;
+}
+
+/* Length-aware response writer. The body may contain NUL bytes (gzip output,
+ * binary assets), so the length is explicit rather than strlen-derived. */
+static void sendHttpResponseBinary(SocketHandle clientSock, int status, const char* statusText,
+                                   const char* contentType, const char* body, size_t bodyLen,
+                                   const char* extraHeaders, bool emitDefaultCors) {
+    char rebuiltHeaders[4096];
+    const char* headers = extraHeaders;
+    char* compressed = NULL;
+
+    /* The app advertises "Content-Encoding: gzip" via the compress middleware.
+     * The transport layer decides whether it can honour that: the client must
+     * accept gzip and the body must be worth/able to compress. Whenever gzip is
+     * NOT applied the header is removed, so a client never receives plain bytes
+     * labelled as gzip. Bodies above the cap stay uncompressed to bound memory. */
+    if (headersAnnounceGzip(extraHeaders)) {
+        bool gzipApplied = false;
+        if (s_threadAcceptGzip && body != NULL && bodyLen > 64 &&
+            bodyLen <= 8u * 1024u * 1024u &&
+            !(bodyLen >= 2 && (unsigned char)body[0] == 0x1f &&
+              (unsigned char)body[1] == 0x8b)) {
+            size_t cap = bodyLen + bodyLen / 8 + 256;
+            size_t gzLen = 0;
+            compressed = (char*)malloc(cap);
+            if (compressed != NULL &&
+                httpGzipCompress(body, bodyLen, compressed, cap, &gzLen) && gzLen < bodyLen) {
+                body = compressed;
+                bodyLen = gzLen;
+                gzipApplied = true;
+            } else {
+                free(compressed);
+                compressed = NULL;
+            }
+        }
+        (void)copyHeadersExceptEncoding(extraHeaders, rebuiltHeaders, sizeof(rebuiltHeaders),
+                                         gzipApplied ? "gzip" : NULL, gzipApplied);
+        headers = rebuiltHeaders;
+    }
+
     char headerBuf[4096];
     /* Default CORS is for responders with no configured credential guard: a
      * wildcard origin must never be advertised next to cookie/token auth. */
@@ -534,21 +1329,29 @@ static void sendHttpResponseEx(SocketHandle clientSock, int status, const char* 
         "Server: RudyLang-Universal/%s\r\n"
         "%s",
         status, statusText, contentType, bodyLen, corsDefault,
-        extraHeaders ? extraHeaders : "", RUDY_VERSION,
+        headers ? headers : "", RUDY_VERSION,
         s_threadKeepAlive ? "Connection: keep-alive\r\nKeep-Alive: timeout=5, max=100\r\n\r\n" : "Connection: close\r\n\r\n");
 
-    if (headerLen < 0) return;
-    if ((size_t)headerLen >= sizeof(headerBuf)) headerLen = (int)sizeof(headerBuf) - 1;
-    if (bodyLen > 0 && (size_t)headerLen + bodyLen < sizeof(headerBuf)) {
-        memcpy(headerBuf + headerLen, body, bodyLen);
-        headerLen += (int)bodyLen;
-        sendAll(clientSock, headerBuf, headerLen);
-    } else {
-        sendAll(clientSock, headerBuf, headerLen);
-        if (bodyLen > 0) {
-            sendAll(clientSock, body, (int)bodyLen);
+    if (headerLen >= 0) {
+        if ((size_t)headerLen >= sizeof(headerBuf)) headerLen = (int)sizeof(headerBuf) - 1;
+        if (bodyLen > 0 && (size_t)headerLen + bodyLen < sizeof(headerBuf)) {
+            memcpy(headerBuf + headerLen, body, bodyLen);
+            headerLen += (int)bodyLen;
+            sendAll(clientSock, headerBuf, headerLen);
+        } else {
+            sendAll(clientSock, headerBuf, headerLen);
+            if (bodyLen > 0 && body != NULL) {
+                sendAll(clientSock, body, (int)bodyLen);
+            }
         }
     }
+    free(compressed);
+}
+
+static void sendHttpResponseEx(SocketHandle clientSock, int status, const char* statusText, const char* contentType,
+                               const char* body, const char* extraHeaders, bool emitDefaultCors) {
+    sendHttpResponseBinary(clientSock, status, statusText, contentType, body,
+                           body ? strlen(body) : 0, extraHeaders, emitDefaultCors);
 }
 
 void sendHttpResponse(SocketHandle clientSock, int status, const char* statusText, const char* contentType, const char* body) {
@@ -624,7 +1427,103 @@ static const char* guessContentType(const char* path) {
     return (strcmp(dot, ".woff2") == 0) ? "font/woff2" : "text/plain";
 }
 
-static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
+/* Parses a single "bytes=..." range. Returns 1 for a satisfiable range, 0 when
+ * the header is not a single byte range (serve the whole entity), and -1 when
+ * the range is syntactically valid but unsatisfiable (416). */
+static int parseSingleByteRange(const char* value, size_t size, size_t* start, size_t* end) {
+    if (!value || strncmp(value, "bytes=", 6) != 0) return 0;
+    const char* p = value + 6;
+    if (strchr(p, ',') != NULL) return 0; /* multi-range unsupported */
+    while (*p == ' ') p++;
+
+    if (*p == '-') { /* suffix range: last N bytes */
+        char* endPtr = NULL;
+        long long suffix = strtoll(p + 1, &endPtr, 10);
+        if (endPtr == p + 1) return 0; /* no digits: malformed, ignore the header */
+        if (suffix <= 0 || size == 0) return -1;
+        size_t take = (size_t)suffix;
+        if (take > size) take = size;
+        *start = size - take;
+        *end = size - 1;
+        return 1;
+    }
+
+    char* endPtr = NULL;
+    long long first = strtoll(p, &endPtr, 10);
+    if (endPtr == p) return 0; /* no digits: malformed, ignore the header */
+    if (first < 0) return -1;
+    if (*endPtr == '\0' || *endPtr == '-') {
+        if ((size_t)first >= size) return -1;
+        *start = (size_t)first;
+        if (*endPtr == '\0') {
+            *end = size - 1;
+            return 1;
+        }
+        const char* q = endPtr + 1;
+        if (*q == '\0') {
+            *end = size - 1;
+            return 1;
+        }
+        char* lastPtr = NULL;
+        long long last = strtoll(q, &lastPtr, 10);
+        if (lastPtr == q || last < first) return -1;
+        if (last >= (long long)size) last = (long long)size - 1;
+        *end = (size_t)last;
+        return 1;
+    }
+    return 0;
+}
+
+/* Emits a static asset with ETag validation and single-range support. */
+static void serveStaticBytes(SocketHandle clientSock, const HttpRequest* req, const char* data, size_t size,
+                             const char* contentType, long long mtimeSeconds) {
+    char etag[80];
+    snprintf(etag, sizeof(etag), "\"%llx-%llx\"", (unsigned long long)size,
+             (unsigned long long)mtimeSeconds);
+    char headerBlock[640];
+
+    char inm[128];
+    if (req != NULL && findRequestHeaderValue(req->headers, "If-None-Match", inm, sizeof(inm)) &&
+        strcmp(inm, etag) == 0) {
+        snprintf(headerBlock, sizeof(headerBlock),
+                 "ETag: %s\r\nCache-Control: public, max-age=3600\r\nAccept-Ranges: bytes\r\n",
+                 etag);
+        sendHttpResponseBinary(clientSock, 304, "Not Modified", contentType, "", 0, headerBlock, true);
+        return;
+    }
+
+    char rangeHeader[128];
+    if (req != NULL && size > 0 &&
+        findRequestHeaderValue(req->headers, "Range", rangeHeader, sizeof(rangeHeader))) {
+        size_t start = 0;
+        size_t end = 0;
+        int parsed = parseSingleByteRange(rangeHeader, size, &start, &end);
+        if (parsed == 1) {
+            snprintf(headerBlock, sizeof(headerBlock),
+                     "ETag: %s\r\nCache-Control: public, max-age=3600\r\n"
+                     "Accept-Ranges: bytes\r\nContent-Range: bytes %zu-%zu/%zu\r\n",
+                     etag, start, end, size);
+            sendHttpResponseBinary(clientSock, 206, "Partial Content", contentType, data + start,
+                                   end - start + 1, headerBlock, true);
+            return;
+        }
+        if (parsed == -1) {
+            snprintf(headerBlock, sizeof(headerBlock),
+                     "ETag: %s\r\nCache-Control: public, max-age=3600\r\n"
+                     "Accept-Ranges: bytes\r\nContent-Range: bytes */%zu\r\n",
+                     etag, size);
+            sendHttpResponseBinary(clientSock, 416, "Range Not Satisfiable", contentType, "", 0,
+                                   headerBlock, true);
+            return;
+        }
+    }
+
+    snprintf(headerBlock, sizeof(headerBlock),
+             "ETag: %s\r\nCache-Control: public, max-age=3600\r\nAccept-Ranges: bytes\r\n", etag);
+    sendHttpResponseBinary(clientSock, 200, "OK", contentType, data, size, headerBlock, true);
+}
+
+static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath, const HttpRequest* req) {
     if (!relPath || strstr(relPath, "..") || strchr(relPath, '\\') || strchr(relPath, ':')) return false;
     const char* searchDirs[] = {"examples/fullstack_react_vite/frontend/dist", "frontend/dist", "dist", "public", NULL};
     char filePath[1024];
@@ -634,68 +1533,81 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
     // 1. Check in-memory static cache without holding lock during network send
     char* cachedData = NULL;
     char cachedCt[64] = {0};
+    size_t cachedSize = 0;
+    long long cachedMtime = 0;
     CACHE_LOCK();
     for (int i = 0; i < s_fileCacheCount; i++) {
         if (strcmp(s_fileCache[i].path, sub) == 0) {
             cachedData = s_fileCache[i].data;
+            cachedSize = s_fileCache[i].size;
+            cachedMtime = s_fileCache[i].mtimeSeconds;
             strncpy(cachedCt, s_fileCache[i].contentType, sizeof(cachedCt) - 1);
+            cachedCt[sizeof(cachedCt) - 1] = '\0';
             break;
         }
     }
     CACHE_UNLOCK();
 
     if (cachedData) {
-        sendHttpResponse(clientSock, 200, "OK", cachedCt, cachedData);
+        serveStaticBytes(clientSock, req, cachedData, cachedSize, cachedCt, cachedMtime);
         return true;
     }
 
     for (int i = 0; searchDirs[i] != NULL; i++) {
         snprintf(filePath, sizeof(filePath), "%s/%s", searchDirs[i], sub);
         FILE* f = fopen(filePath, "rb");
-        if (f) {
-            fseek(f, 0, SEEK_END);
-            long sz = ftell(f);
-            rewind(f);
-            if (sz >= 0 && sz < 10 * 1024 * 1024) {
-                char* data = (char*)malloc(sz + 1);
-                if (data) {
-                    size_t readBytes = fread(data, 1, sz, f);
-                    data[readBytes] = '\0';
-                    fclose(f);
-                    const char* ct = guessContentType(filePath);
+        if (!f) continue;
 
-                    // Cache files <= 1MB
-                    if (sz <= 1024 * 1024) {
-                        CACHE_LOCK();
-                        bool alreadyCached = false;
-                        for (int c = 0; c < s_fileCacheCount; c++) {
-                            if (strcmp(s_fileCache[c].path, sub) == 0) {
-                                alreadyCached = true;
-                                break;
-                            }
-                        }
-                        if (!alreadyCached && s_fileCacheCount < STATIC_CACHE_CAP) {
-                            strncpy(s_fileCache[s_fileCacheCount].path, sub, sizeof(s_fileCache[0].path) - 1);
-                            s_fileCache[s_fileCacheCount].path[sizeof(s_fileCache[0].path) - 1] = '\0';
-                            strncpy(s_fileCache[s_fileCacheCount].contentType, ct, sizeof(s_fileCache[0].contentType) - 1);
-                            s_fileCache[s_fileCacheCount].contentType[sizeof(s_fileCache[0].contentType) - 1] = '\0';
-                            s_fileCache[s_fileCacheCount].data = (char*)malloc(sz + 1);
-                            if (s_fileCache[s_fileCacheCount].data) {
-                                memcpy(s_fileCache[s_fileCacheCount].data, data, sz + 1);
-                                s_fileCache[s_fileCacheCount].size = sz;
-                                s_fileCacheCount++;
-                            }
-                        }
-                        CACHE_UNLOCK();
-                    }
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        rewind(f);
+        if (sz < 0 || sz >= 10 * 1024 * 1024) {
+            fclose(f);
+            continue;
+        }
+        char* data = (char*)malloc((size_t)sz + 1);
+        if (!data) {
+            fclose(f);
+            continue;
+        }
+        size_t readBytes = fread(data, 1, (size_t)sz, f);
+        fclose(f);
+        data[readBytes] = '\0';
 
-                    sendHttpResponse(clientSock, 200, "OK", ct, data);
-                    free(data);
-                    return true;
+        const char* ct = guessContentType(filePath);
+        struct stat st;
+        long long mtime = 0;
+        if (stat(filePath, &st) == 0) mtime = (long long)st.st_mtime;
+
+        // Cache files <= 1MB
+        if (readBytes <= 1024 * 1024) {
+            CACHE_LOCK();
+            bool alreadyCached = false;
+            for (int c = 0; c < s_fileCacheCount; c++) {
+                if (strcmp(s_fileCache[c].path, sub) == 0) {
+                    alreadyCached = true;
+                    break;
                 }
             }
-            fclose(f);
+            if (!alreadyCached && s_fileCacheCount < STATIC_CACHE_CAP) {
+                strncpy(s_fileCache[s_fileCacheCount].path, sub, sizeof(s_fileCache[0].path) - 1);
+                s_fileCache[s_fileCacheCount].path[sizeof(s_fileCache[0].path) - 1] = '\0';
+                strncpy(s_fileCache[s_fileCacheCount].contentType, ct, sizeof(s_fileCache[0].contentType) - 1);
+                s_fileCache[s_fileCacheCount].contentType[sizeof(s_fileCache[0].contentType) - 1] = '\0';
+                s_fileCache[s_fileCacheCount].data = (char*)malloc(readBytes + 1);
+                if (s_fileCache[s_fileCacheCount].data) {
+                    memcpy(s_fileCache[s_fileCacheCount].data, data, readBytes + 1);
+                    s_fileCache[s_fileCacheCount].size = readBytes;
+                    s_fileCache[s_fileCacheCount].mtimeSeconds = mtime;
+                    s_fileCacheCount++;
+                }
+            }
+            CACHE_UNLOCK();
         }
+
+        serveStaticBytes(clientSock, req, data, readBytes, ct, mtime);
+        free(data);
+        return true;
     }
     return false;
 }
@@ -856,12 +1768,52 @@ static void inspectWebAppSecurity(ObjDict* app, WebAppSecurity* sec) {
     }
 }
 
+static const char* httpStatusText(int code) {
+    switch (code) {
+        case 200: return "OK";
+        case 201: return "Created";
+        case 202: return "Accepted";
+        case 204: return "No Content";
+        case 206: return "Partial Content";
+        case 301: return "Moved Permanently";
+        case 302: return "Found";
+        case 304: return "Not Modified";
+        case 400: return "Bad Request";
+        case 401: return "Unauthorized";
+        case 403: return "Forbidden";
+        case 404: return "Not Found";
+        case 405: return "Method Not Allowed";
+        case 409: return "Conflict";
+        case 413: return "Payload Too Large";
+        case 416: return "Range Not Satisfiable";
+        case 422: return "Unprocessable Entity";
+        case 429: return "Too Many Requests";
+        case 500: return "Internal Server Error";
+        case 501: return "Not Implemented";
+        case 503: return "Service Unavailable";
+        default: return "OK";
+    }
+}
+
 static void processClientRequest(SocketHandle clientSock, const HttpRequest* req) {
 #ifdef _WIN32
     InterlockedIncrement64((LONG64*)&totalRequestsCount);
 #else
     __atomic_fetch_add(&totalRequestsCount, 1, __ATOMIC_RELAXED);
 #endif
+
+    /* Negotiate response compression per request. The value is thread-local, so
+     * concurrent connections on the worker pool never share it. */
+    s_threadAcceptGzip = false;
+    {
+        char acceptEncoding[256];
+        if (findRequestHeaderValue(req->headers, "Accept-Encoding", acceptEncoding,
+                                   sizeof(acceptEncoding))) {
+            s_threadAcceptGzip = strstr(acceptEncoding, "gzip") != NULL ||
+                                 strstr(acceptEncoding, "GZIP") != NULL ||
+                                 strstr(acceptEncoding, "Gzip") != NULL;
+        }
+    }
 
     /* B-5: resolve the app once, so the preflight and every response share the
      * same CORS/credential policy. */
@@ -901,7 +1853,8 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
             else snprintf(fullUrl, sizeof(fullUrl), "%s", req->path);
             dictSetByCString(reqDict, "url", OBJ_VAL(copyString(fullUrl, (int)strlen(fullUrl))));
             dictSetByCString(reqDict, "path", OBJ_VAL(copyString(req->path, (int)strlen(req->path))));
-            dictSetByCString(reqDict, "body", OBJ_VAL(copyString(req->body, (int)strlen(req->body))));
+            /* Using bodyLength keeps NUL bytes inside binary bodies (uploads) intact. */
+            dictSetByCString(reqDict, "body", OBJ_VAL(copyString(req->body, req->bodyLength)));
             /* B-5: auth/CSRF middlewares need the real request headers. */
             {
                 ObjDict* reqHeaderDict = newDict();
@@ -924,6 +1877,20 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                 int statusCode = 200;
                 Value scVal, ctVal, bodyVal;
                 if (dictGetByCString(resDict, "status", &scVal) && IS_INT(scVal)) statusCode = (int)AS_INT(scVal);
+
+                /* Static/SPA fallback for WebApps. A web.App that does not own the
+                 * path answers 404, which used to shadow the static asset and
+                 * index.html fallback documented in docs/web-framework.md. Only
+                 * idempotent methods fall through; when no file matches, the
+                 * app's own 404 body (custom not_found included) is kept. */
+                if (statusCode == 404 &&
+                    (strcmp(req->method, "GET") == 0 || strcmp(req->method, "HEAD") == 0)) {
+                    if (tryServeStaticFile(clientSock, req->path, req) ||
+                        tryServeStaticFile(clientSock, "index.html", req)) {
+                        INFERENCE_UNLOCK();
+                        return;
+                    }
+                }
                 const char* ctype = (dictGetByCString(resDict, "type", &ctVal) && IS_STRING(ctVal)) ? AS_CSTRING(ctVal) : "text/plain; charset=utf-8";
                 /* T3 fix: a JSON-typed response must serialize with the JSON
                  * encoder; valueToStringAlloc() renders Python repr, which
@@ -945,9 +1912,7 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                         if (allocBody) bodyStr = allocBody;
                     }
                 }
-                const char* statusText = (statusCode == 200) ? "OK" : (statusCode == 201) ? "Created" : (statusCode == 204) ? "No Content" :
-                                         (statusCode == 400) ? "Bad Request" : (statusCode == 401) ? "Unauthorized" :
-                                         (statusCode == 403) ? "Forbidden" : (statusCode == 404) ? "Not Found" : (statusCode == 500) ? "Internal Server Error" : "OK";
+                const char* statusText = httpStatusText(statusCode);
                 char extraHeaders[2048];
                 size_t extraLen = buildForwardedResponseHeaders(resDict, extraHeaders, sizeof(extraHeaders),
                                                                 security.hasCredentials);
@@ -993,7 +1958,8 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                 dictSetByCString(reqDict, "method", OBJ_VAL(copyString(req->method, (int)strlen(req->method))));
                 dictSetByCString(reqDict, "path", OBJ_VAL(copyString(req->path, (int)strlen(req->path))));
                 dictSetByCString(reqDict, "query", OBJ_VAL(copyString(req->queryString, (int)strlen(req->queryString))));
-                dictSetByCString(reqDict, "body", OBJ_VAL(copyString(req->body, (int)strlen(req->body))));
+                /* Using bodyLength keeps NUL bytes inside binary bodies (uploads) intact. */
+            dictSetByCString(reqDict, "body", OBJ_VAL(copyString(req->body, req->bodyLength)));
 
                 int initialFrameCount = vm.frameCount;
                 bool callOk = false;
@@ -1062,12 +2028,12 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
     }
 
     // 3. Static Assets & Single Page Application (SPA) Fallback
-    if (tryServeStaticFile(clientSock, req->path)) {
+    if (tryServeStaticFile(clientSock, req->path, req)) {
         return;
     }
 
     // SPA fallback: serve index.html for root or unknown web paths if available
-    if (tryServeStaticFile(clientSock, "index.html")) {
+    if (tryServeStaticFile(clientSock, "index.html", req)) {
         return;
     }
 

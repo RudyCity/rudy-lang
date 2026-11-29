@@ -2,6 +2,7 @@
 #include "rudy/web/web_handlers.h"
 #include "rudy/web/web_framework.h"
 #include "rudy/web/web_async.h"
+#include "rudy/web/web_backend.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -898,6 +899,10 @@ bool webTestClientDispatchMethod(Value receiver, const char* methodName, int arg
 // -----------------------------------------------------------------------------
 
 bool webContextFeatureDispatch(ObjDict* c, const char* methodName, int argCount, Value* args, Value* outResult) {
+    if (webBackendContextDispatch(c, methodName, argCount, args, outResult)) {
+        return true;
+    }
+
     if (webContextCookieDispatch(c, methodName, argCount, args, outResult)) {
         return true;
     }
@@ -919,9 +924,16 @@ bool webContextFeatureDispatch(ObjDict* c, const char* methodName, int argCount,
             *outResult = NONE_VAL;
             return true;
         }
+        webBackendParseBody(c);
         Value reqVal;
         if (dictGetByCString(c, "req", &reqVal) && IS_DICT(reqVal)) {
             Value bodyVal;
+            /* validate() accepts a JSON request body decoded from the wire or a
+             * dict handed straight to app.fetch(). */
+            if (dictGetByCString(AS_DICT(reqVal), "json", &bodyVal) && IS_DICT(bodyVal)) {
+                *outResult = runValidation(AS_DICT(args[0]), AS_DICT(bodyVal));
+                return true;
+            }
             if (dictGetByCString(AS_DICT(reqVal), "body", &bodyVal) && IS_DICT(bodyVal)) {
                 *outResult = runValidation(AS_DICT(args[0]), AS_DICT(bodyVal));
                 return true;

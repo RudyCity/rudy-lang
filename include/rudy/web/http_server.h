@@ -73,6 +73,22 @@ Value createSslModule(void);
 void sendHttpResponse(SocketHandle clientSock, int status, const char* statusText, const char* contentType, const char* body);
 bool extractJsonStringField(const char* json, const char* field, char* outVal, size_t maxLen);
 
+/* gzip (RFC 1952) transport compression.
+ *
+ * Compress emits a complete gzip member: header, one fixed-Huffman DEFLATE
+ * block (LZ77 with a 32 KiB window), CRC32 and ISIZE. Compress returns false if
+ * the caller's buffer is too small. Callers normally compare outLen with inLen
+ * and send the original bytes when compression made the payload larger.
+ *
+ * Decompress accepts gzip members whose DEFLATE stream uses stored or
+ * fixed-Huffman blocks (exactly what Compress emits). Dynamic-Huffman streams
+ * written by other encoders are rejected instead of decoded incorrectly; the
+ * function returns false in that case.
+ *
+ * Both functions are pure and thread-safe (no shared state). */
+bool httpGzipCompress(const char* in, size_t inLen, char* out, size_t outCap, size_t* outLen);
+bool httpGzipDecompress(const char* in, size_t inLen, char* out, size_t outCap, size_t* outLen);
+
 #ifdef __cplusplus
 }
 #endif
