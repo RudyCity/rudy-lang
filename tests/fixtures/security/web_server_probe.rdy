@@ -1,0 +1,21 @@
+# Server-hardening probe for tests/security/run_server_checks.sh.
+#
+# Serves a protected route plus a large body (so a client can reset while the
+# server is still writing), then keeps the process alive for the driver. The
+# port comes from SERVER_CHECK_PORT so the gate can pick a free one.
+
+import web
+import os
+import time
+
+port = 18099
+envPort = os.getenv("SERVER_CHECK_PORT")
+if envPort is not None:
+    port = int(envPort)
+
+app = web.App()
+app.use(web.bearer_auth('tok123'))
+app.get('/p', lambda c: c.text('SECRET'))
+app.get('/big', lambda c: c.text('A' * 200000))
+app.listen(port)
+time.sleep(120)

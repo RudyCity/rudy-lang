@@ -79,3 +79,12 @@ jobs:
         # The script asserts non-zero exit + clear rejection + no signal/ASan
         # output per fixture, and that --dry-run prints only "Syntax OK".
         run: bash tests/security/run_fixtures.sh ./build-security/rudy
+
+      - name: Run server hardening checks
+        # Starts a real loopback HTTP server from a fixture app and asserts the
+        # hardening that is not parser-related: loopback-only bind, bearer auth
+        # rejecting missing/wrong tokens without leaking the body, no wildcard
+        # CORS origin for a guarded app, an ignored X-Forwarded-For spoof, the
+        # SIGPIPE client-reset regression (a reset must not kill the process)
+        # and the empty --api-key startup guard.
+        run: bash tests/security/run_server_checks.sh ./build-security/rudy

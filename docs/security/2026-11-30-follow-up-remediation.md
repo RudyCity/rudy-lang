@@ -24,6 +24,8 @@ ditemukan saat menguji jalur error server.
 | `695cb6d` | Gate fixture parser, generator fixture, workflow CI ASan |
 | `de91b7e` | Validasi path reservasi tidak bisa diblokir FIFO (`O_NONBLOCK`) |
 | `a1ed43b` | Hapus helper `pbListHeader` yang tak terpakai (gate `-Werror`) |
+| `165902f` | Dokumen remediasi lanjutan (file ini) |
+| `…` | Gate regresi server (`tests/security/run_server_checks.sh`) di workflow |
 
 ---
 
@@ -110,6 +112,7 @@ Release + `-DRUDY_WERROR=ON` (gate CI):
 |---|---|
 | Build `rudy` + `rudy_test` | **RC=0** (Werror bersih) |
 | `tests/security/run_fixtures.sh` | **13/13 PASS** |
+| `tests/security/run_server_checks.sh` | **14/14 PASS** (bind loopback, auth, CORS, XFF spoof, SIGPIPE, `--api-key ""`) |
 | `tests/security/p0_regressions.rdy` | **ALL CHECKS PASSED** |
 | `rudy_test` | 159 pass, lalu berhenti di `DB wire client test` (kegagalan pre-existing pada WIP DB, bukan dari tranche ini) |
 
