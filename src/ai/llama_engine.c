@@ -113,6 +113,23 @@ void llamaEngineSetCacheCapacity(int capacity) {
     s_cacheCapacity = capacity;
 }
 
+/* B-6: a candidate that carries a directory component is resolved beside the
+ * executable, never from the working directory. A bare name stays an
+ * OS-directory lookup through LOAD_LIB(), which does not consult the CWD. */
+static DllHandle loadDriverCandidate(const char* name) {
+    if (!name || !*name) return NULL;
+    for (const char* p = name; *p != '\0'; ++p) {
+        if (*p == '/' || *p == '\\') {
+#ifdef _WIN32
+            return (DllHandle)rudyLoadLibraryBesideExecutable(name, 0);
+#else
+            return rudyLoadLibraryBesideExecutable(name, RTLD_LAZY);
+#endif
+        }
+    }
+    return LOAD_LIB(name);
+}
+
 void initLlamaDriver(void) {
     if (g_llama.isChecked) return;
     g_llama.isChecked = true;
@@ -140,9 +157,6 @@ void initLlamaDriver(void) {
     /* Deployment layout first: llama.dll beside rudy.exe. */
     if ((!dllOverride || !*dllOverride) && !g_llama.dll) {
         g_llama.dll = (DllHandle)rudyLoadLibraryBesideExecutable("llama.dll", 0);
-        if (g_llama.dll && !absBinPath[0]) {
-            rudyExecutableDir(absBinPath, sizeof(absBinPath));
-        }
     }
     const char* winPaths[] = {
         "third_party\\llama_bin\\llama.dll",
@@ -155,9 +169,13 @@ void initLlamaDriver(void) {
         "build/bin/Release/llama.dll"
     };
     if (!dllOverride || !*dllOverride) for (size_t i = 0; i < sizeof(winPaths)/sizeof(winPaths[0]); i++) {
-        g_llama.dll = LOAD_LIB(winPaths[i]);
+        g_llama.dll = loadDriverCandidate(winPaths[i]);
         if (g_llama.dll) break;
     }
+    /* ggml.dll and the backend plugins sit next to llama.dll, so they come from
+     * the executable's directory as well - a CWD-relative scan would load
+     * whatever the project directory ships. */
+    if (!absBinPath[0]) rudyExecutableDir(absBinPath, sizeof(absBinPath));
 #elif defined(__APPLE__)
     const char* dllOverride = getenv("RUDY_LLAMA_DLL");
     if (dllOverride && *dllOverride) g_llama.dll = LOAD_LIB(dllOverride);
@@ -167,7 +185,7 @@ void initLlamaDriver(void) {
         "build/libllama.dylib"
     };
     if (!dllOverride || !*dllOverride) for (size_t i = 0; i < sizeof(macPaths)/sizeof(macPaths[0]); i++) {
-        g_llama.dll = LOAD_LIB(macPaths[i]);
+        g_llama.dll = loadDriverCandidate(macPaths[i]);
         if (g_llama.dll) break;
     }
 #else
@@ -179,7 +197,7 @@ void initLlamaDriver(void) {
         "build/libllama.so"
     };
     if (!dllOverride || !*dllOverride) for (size_t i = 0; i < sizeof(linuxPaths)/sizeof(linuxPaths[0]); i++) {
-        g_llama.dll = LOAD_LIB(linuxPaths[i]);
+        g_llama.dll = loadDriverCandidate(linuxPaths[i]);
         if (g_llama.dll) break;
     }
 #endif
@@ -327,7 +345,7 @@ void initLlamaDriver(void) {
             DllHandle hGgml = NULL;
             if (absBinPath[0] && snprintf(absGgmlPath, sizeof(absGgmlPath), "%s\\ggml.dll", absBinPath) > 0)
                 hGgml = LOAD_LIB(absGgmlPath);
-            if (!hGgml && (!dllOverride || !*dllOverride)) hGgml = LOAD_LIB("third_party\\llama_bin\\ggml.dll");
+            if (!hGgml && (!dllOverride || !*dllOverride)) hGgml = loadDriverCandidate("third_party\\llama_bin\\ggml.dll");
             if (!hGgml) hGgml = LOAD_LIB("ggml.dll");
 
             if (hGgml) {
@@ -335,9 +353,8 @@ void initLlamaDriver(void) {
                 /* The opt-in matching edge builds are linked with GGML_BACKEND_DL=OFF;
                    their CUDA backend registers statically. Do not scan DLLs as
                    plugins (which prints misleading missing-init warnings). */
-                if (fn_load_path && (!dllOverride || !*dllOverride)) {
-                    if (absBinPath[0]) fn_load_path(absBinPath);
-                    else fn_load_path("third_party\\llama_bin");
+                if (fn_load_path && (!dllOverride || !*dllOverride) && absBinPath[0]) {
+                    fn_load_path(absBinPath);
                 }
                 pfn_ggml_backend_load_all fn_load_all = (pfn_ggml_backend_load_all)GET_SYM(hGgml, "ggml_backend_load_all");
                 if (fn_load_all) fn_load_all();

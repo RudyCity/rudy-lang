@@ -110,21 +110,55 @@ typedef struct {
 
 static RudyMtmdApi s_mtmd = {0};
 
+/* B-6 follow-up: RUDY_MTMD_DLL is an operator override, so it has to name an
+ * absolute path. A relative value would be resolved against the working
+ * directory - exactly what the dynlib helpers exist to prevent. */
+static bool rudyMtmdPathIsAbsolute(const char* path) {
+    if (!path || !*path) return false;
+#ifdef _WIN32
+    if (path[1] == ':' && (path[2] == '\\' || path[2] == '/')) return true;
+    if ((path[0] == '\\' && path[1] == '\\') || (path[0] == '/' && path[1] == '/')) return true;
+    return false;
+#else
+    return path[0] == '/';
+#endif
+}
+
+/* Implicit candidates are a deployment layout, never the working directory: a
+ * candidate with a separator is resolved beside the executable, a bare name is
+ * left to the OS search order only. */
+static DllHandle rudyMtmdLoadCandidate(const char* candidate) {
+    if (!candidate || !*candidate) return NULL;
+    for (const char* p = candidate; *p != '\0'; ++p) {
+        if (*p == '/' || *p == '\\') {
+#ifdef _WIN32
+            return (DllHandle)rudyLoadLibraryBesideExecutable(candidate, 0);
+#else
+            return rudyLoadLibraryBesideExecutable(candidate, RTLD_LAZY);
+#endif
+        }
+    }
+    return LOAD_LIB(candidate);
+}
+
 static bool rudyMtmdLoad(void) {
     if (s_mtmd.attempted) return s_mtmd.ready;
     s_mtmd.attempted = true;
 
     const char* override = getenv("RUDY_MTMD_DLL");
-    if (override && *override) {
-        s_mtmd.dll = LOAD_LIB(override);
-        if (s_mtmd.dll) {
-            fprintf(stderr, "[rudy/mtmd] loaded library: %s\n", override);
+    if (override) {
+        if (!rudyMtmdPathIsAbsolute(override)) {
+            fprintf(stderr, "[rudy/mtmd] ignoring RUDY_MTMD_DLL=%s (empty or not an absolute path)\n", override);
+        } else {
+            s_mtmd.dll = LOAD_LIB(override);
+            if (s_mtmd.dll) {
+                fprintf(stderr, "[rudy/mtmd] loaded library: %s\n", override);
+            }
         }
     }
 #ifdef _WIN32
     const char* paths[] = {
         "third_party\\llama_bin\\mtmd.dll",
-        "third_party/llama_bin/mtmd.dll",
         "mtmd.dll",
         NULL
     };
@@ -136,7 +170,7 @@ static bool rudyMtmdLoad(void) {
     if (!s_mtmd.dll) {
         for (int i = 0; paths[i] != NULL; i++) {
             if (!paths[i] || !*paths[i]) continue;
-            s_mtmd.dll = LOAD_LIB(paths[i]);
+            s_mtmd.dll = rudyMtmdLoadCandidate(paths[i]);
             if (s_mtmd.dll) {
                 fprintf(stderr, "[rudy/mtmd] loaded library: %s\n", paths[i]);
                 break;
