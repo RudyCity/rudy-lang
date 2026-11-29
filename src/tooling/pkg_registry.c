@@ -343,6 +343,12 @@ static bool pkgBufAppend(uint8_t** buf, size_t* len, size_t* cap, const void* sr
 }
 
 #define PKG_MAX_FILES 64
+/* Per-entry and per-archive unpack budget. pkgReadFileBytes() already caps one
+ * artifact at 64 MiB, so a legitimate entry cannot exceed that and the sum of
+ * all entries cannot exceed the verified artifact. State both limits here so
+ * the unpacker's bound does not silently depend on the reader's cap. */
+#define PKG_MAX_ENTRY_BYTES (64u * 1024u * 1024u)
+#define PKG_MAX_UNPACKED_BYTES PKG_MAX_ENTRY_BYTES
 #define PKG_MAX_ENTRIES_PACKED 64
 
 typedef struct {
@@ -699,6 +705,7 @@ int pkgInstallFromRegistry(const char* packageName, const char* registryDir, con
         return 1;
     }
     size_t off = 12;
+    uint64_t unpackedBytes = 0;
     uint32_t unpacked = 0;
     for (uint32_t i = 0; i < fcount; i++) {
         if (off + 2 > artLen) break;
@@ -717,7 +724,10 @@ int pkgInstallFromRegistry(const char* packageName, const char* registryDir, con
          * and handed pkgWriteFileBytes() a ~2^64 length - an unbounded read
          * past the artifact and a gigantic write. Bound the size against the
          * bytes that actually remain. */
-        if (off > artLen || sz > (uint64_t)(artLen - off) || !pkgIsSafeRelPath(rel)) {
+        if (off > artLen || sz > (uint64_t)(artLen - off) ||
+            sz > (uint64_t)PKG_MAX_ENTRY_BYTES ||
+            sz > (uint64_t)PKG_MAX_UNPACKED_BYTES - unpackedBytes ||
+            !pkgIsSafeRelPath(rel)) {
             fprintf(stderr, "[RUDY PKG] Error: corrupt or unsafe entry '%s' in artifact - aborting unpack.\n", rel);
             free(art);
             return 1;
@@ -730,6 +740,7 @@ int pkgInstallFromRegistry(const char* packageName, const char* registryDir, con
             return 1;
         }
         off += (size_t)sz;
+        unpackedBytes += sz;
         unpacked++;
     }
     if (unpacked != fcount) {
