@@ -1,5 +1,5 @@
 // =============================================================================
-// db_mock_server.c Ã¢â‚¬â€ loopback Redis (RESP) and PostgreSQL mock servers
+// db_mock_server.c - loopback Redis (RESP) and PostgreSQL mock servers
 // =============================================================================
 // Test-only helpers: they speak just enough of each protocol for the rudy
 // wire clients (db_wire.c) to be exercised over a real TCP socket. Each server
@@ -46,12 +46,16 @@ static MockServer g_redis;
 static MockServer g_pg;
 static MockServer g_mysql;
 static MockServer g_mongo;
+static MockServer g_cassandra;
+static MockServer g_neo4j;
 static volatile int g_stop = 0;
 
 static void redisServe(mock_socket c);
 static void pgServe(mock_socket c);
 static void mysqlServe(mock_socket c);
 static void mongoServe(mock_socket c);
+static void cassandraServe(mock_socket c);
+static void neo4jServe(mock_socket c);
 
 static void mockClose(mock_socket s) {
 #ifdef _WIN32
@@ -319,7 +323,9 @@ static void serveLoop(MockServer* server) {
         if (server->kind == 0) redisServe(client);
         else if (server->kind == 1) pgServe(client);
         else if (server->kind == 2) mysqlServe(client);
-        else mongoServe(client);
+        else if (server->kind == 3) mongoServe(client);
+        else if (server->kind == 4) cassandraServe(client);
+        else neo4jServe(client);
         mockClose(client);
     }
 }
@@ -371,6 +377,8 @@ int dbMockStartRedis(void) { return startServer(&g_redis, 0); }
 int dbMockStartPostgres(void) { return startServer(&g_pg, 1); }
 int dbMockStartMysql(void) { return startServer(&g_mysql, 2); }
 int dbMockStartMongo(void) { return startServer(&g_mongo, 3); }
+int dbMockStartCassandra(void) { return startServer(&g_cassandra, 4); }
+int dbMockStartNeo4j(void) { return startServer(&g_neo4j, 5); }
 
 void dbMockStopAll(void) {
     g_stop = 1;
@@ -378,6 +386,8 @@ void dbMockStopAll(void) {
     stopServer(&g_pg);
     stopServer(&g_mysql);
     stopServer(&g_mongo);
+    stopServer(&g_cassandra);
+    stopServer(&g_neo4j);
 }
 
 /* ------------------------------- MySQL ---------------------------------- */
@@ -608,5 +618,179 @@ static void mongoServe(mock_socket c) {
         }
         mongoSendDoc(c, requestId, &els);
         free(body);
+    }
+}
+
+/* ------------------------------ Cassandra -------------------------------- */
+static unsigned int be32(const char* p) {
+    return ((unsigned int)(unsigned char)p[0] << 24) | ((unsigned int)(unsigned char)p[1] << 16) |
+           ((unsigned int)(unsigned char)p[2] << 8) | (unsigned int)(unsigned char)p[3];
+}
+
+static void cqlPutU16(char* p, unsigned int v) { p[0] = (char)((v >> 8) & 0xFF); p[1] = (char)(v & 0xFF); }
+static void cqlPutU32(char* p, unsigned int v) {
+    p[0] = (char)((v >> 24) & 0xFF); p[1] = (char)((v >> 16) & 0xFF);
+    p[2] = (char)((v >> 8) & 0xFF); p[3] = (char)(v & 0xFF);
+}
+
+static void cassandraSendFrame(mock_socket c, const char* streamBytes, unsigned char opcode,
+                               const char* body, int bodyLen) {
+    char hdr[9];
+    hdr[0] = (char)-124; /* 0x84: response bit + version 4 */
+    hdr[1] = 0;
+    hdr[2] = streamBytes[0];
+    hdr[3] = streamBytes[1];
+    hdr[4] = (char)opcode;
+    cqlPutU32(hdr + 5, (unsigned int)bodyLen);
+    send(c, hdr, 9, 0);
+    if (bodyLen > 0) send(c, body, bodyLen, 0);
+}
+
+static void cassandraServe(mock_socket c) {
+    for (;;) {
+        char hdr[9];
+        if (mockReadExact(c, hdr, 9) < 0) break;
+        unsigned char opcode = (unsigned char)hdr[4];
+        unsigned int len = be32(hdr + 5);
+        if (len > 65536) break;
+        char* body = (char*)malloc(len ? len : 1);
+        if (!body) break;
+        if (len > 0 && mockReadExact(c, body, (int)len) < 0) { free(body); break; }
+
+        if (opcode == 0x01) {                    /* STARTUP -> AUTHENTICATE (PLAIN) */
+            const char* cls = "org.apache.cassandra.auth.PasswordAuthenticator";
+            char authBody[128];
+            int ap = 0;
+            cqlPutU16(authBody + ap, (unsigned int)strlen(cls)); ap += 2;
+            memcpy(authBody + ap, cls, strlen(cls)); ap += (int)strlen(cls);
+            cassandraSendFrame(c, hdr + 2, 0x03, authBody, ap);
+        } else if (opcode == 0x0F) {             /* AUTH_RESPONSE */
+            int ok = 0;
+            if (len >= 4) {
+                unsigned int tokLen = be32(body);
+                if (tokLen == 17 && len >= 4 + 17 &&
+                    memcmp(body + 4, "\0cassandra\0secret", 17) == 0) {
+                    ok = 1;
+                }
+            }
+            if (ok) {
+                char success[4];
+                cqlPutU32(success, 0);           /* empty token */
+                cassandraSendFrame(c, hdr + 2, 0x10, success, 4);
+            } else {
+                char err[32];
+                cqlPutU32(err, 0x2100);
+                cqlPutU16(err + 4, 15);
+                memcpy(err + 6, "Bad credentials", 15);
+                cassandraSendFrame(c, hdr + 2, 0x00, err, 21);
+            }
+        } else if (opcode == 0x07) {             /* QUERY */
+            unsigned int qlen = be32(body);
+            int isSelect = 0;
+            if ((int)qlen + 4 <= (int)len) {
+                const char* q = body + 4;
+                isSelect = (q[0] == 'S' || q[0] == 's') &&
+                           (qlen > 6) && (q[1] == 'E' || q[1] == 'e');
+            }
+            if (isSelect) {
+                char res[128];
+                int p = 0;
+                cqlPutU32(res + p, 2); p += 4;             /* kind: rows */
+                cqlPutU32(res + p, 0x0001); p += 4;        /* flags: global spec */
+                cqlPutU32(res + p, 1); p += 4;             /* one column */
+                cqlPutU16(res + p, 2); p += 2; memcpy(res + p, "ks", 2); p += 2;
+                cqlPutU16(res + p, 1); p += 2; memcpy(res + p, "t", 1); p += 1;
+                cqlPutU16(res + p, 1); p += 2; memcpy(res + p, "n", 1); p += 1;
+                cqlPutU16(res + p, 0x0009); p += 2;        /* int */
+                cqlPutU32(res + p, 1); p += 4;             /* one row */
+                cqlPutU32(res + p, 4); p += 4;             /* value length */
+                cqlPutU32(res + p, 42); p += 4;
+                cassandraSendFrame(c, hdr + 2, 0x08, res, p);
+            } else {
+                char res[4];
+                cqlPutU32(res, 1);                          /* kind: void */
+                cassandraSendFrame(c, hdr + 2, 0x08, res, 4);
+            }
+        } else {
+            char err[16];
+            cqlPutU32(err, 0x000A);
+            cqlPutU16(err + 4, 5);
+            memcpy(err + 6, "error", 5);
+            cassandraSendFrame(c, hdr + 2, 0x00, err, 11);
+        }
+        free(body);
+    }
+}
+
+/* -------------------------------- Neo4j ---------------------------------- */
+typedef struct { char b[2048]; int n; } NBuf;
+
+static void nbByte(NBuf* b, unsigned char v) { if (b->n < (int)sizeof(b->b)) b->b[b->n++] = (char)v; }
+static void nbRaw(NBuf* b, const void* d, int n) {
+    if (b->n + n > (int)sizeof(b->b)) n = (int)sizeof(b->b) - b->n;
+    memcpy(b->b + b->n, d, (size_t)n);
+    b->n += n;
+}
+static void nbInt(NBuf* b, int v) { nbByte(b, (unsigned char)(v & 0xFF)); }
+static void nbStr(NBuf* b, const char* s) {
+    int n = (int)strlen(s);
+    if (n < 16) nbByte(b, (unsigned char)(0x80 | n));
+    else { nbByte(b, 0xD0); nbByte(b, (unsigned char)n); }
+    nbRaw(b, s, n);
+}
+static void nbList1(NBuf* b) { nbByte(b, 0x91); }
+static void nbMap(NBuf* b, int count) { nbByte(b, (unsigned char)(0xA0 | count)); }
+static void nbStruct(NBuf* b, int fields, unsigned char sig) { nbByte(b, (unsigned char)(0xB0 | fields)); nbByte(b, sig); }
+
+static void neo4jSendMessage(mock_socket c, NBuf* msg) {
+    char len[2] = { (char)((msg->n >> 8) & 0xFF), (char)(msg->n & 0xFF) };
+    char end[2] = { 0, 0 };
+    send(c, len, 2, 0);
+    send(c, msg->b, msg->n, 0);
+    send(c, end, 2, 0);
+}
+
+static void neo4jServe(mock_socket c) {
+    char handshake[20];
+    if (mockReadExact(c, handshake, 20) < 0) return;
+    char chosen[4] = { 0, 0, 4, 4 };
+    send(c, chosen, 4, 0);
+    for (;;) {
+        /* chunked message */
+        NBuf msg;
+        msg.n = 0;
+        for (;;) {
+            char hdr[2];
+            if (mockReadExact(c, hdr, 2) < 0) return;
+            int len = ((unsigned char)hdr[0] << 8) | (unsigned char)hdr[1];
+            if (len == 0) break;
+            if (msg.n + len > (int)sizeof(msg.b)) return;
+            if (mockReadExact(c, msg.b + msg.n, len) < 0) return;
+            msg.n += len;
+        }
+        if (msg.n < 2) return;
+        unsigned char sig = (unsigned char)msg.b[1];
+        NBuf out;
+        out.n = 0;
+        if (sig == 0x01) {                    /* HELLO -> SUCCESS {server} */
+            nbStruct(&out, 1, 0x70);
+            nbMap(&out, 1);
+            nbStr(&out, "server"); nbStr(&out, "Neo4j/5.24.0-mock");
+        } else if (sig == 0x10) {             /* RUN -> SUCCESS {fields:[n]} */
+            nbStruct(&out, 1, 0x70);
+            nbMap(&out, 1);
+            nbStr(&out, "fields"); nbList1(&out); nbStr(&out, "n");
+        } else if (sig == 0x3F) {             /* PULL -> RECORD [42] + SUCCESS */
+            nbStruct(&out, 1, 0x71);
+            nbList1(&out); nbInt(&out, 42);
+            neo4jSendMessage(c, &out);
+            out.n = 0;
+            nbStruct(&out, 1, 0x70);
+            nbMap(&out, 1);
+            nbStr(&out, "type"); nbStr(&out, "r");
+        } else {
+            nbStruct(&out, 0, 0x70);
+        }
+        neo4jSendMessage(c, &out);
     }
 }

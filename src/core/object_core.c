@@ -1,4 +1,5 @@
 #include "rudy/core/object.h"
+#include "rudy/tooling/flutter_engine.h"
 #include "rudy/runtime/gpu.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/table.h"
@@ -1160,7 +1161,9 @@ ObjDataFrame* newDataFrame(int numRows, int numCols, ObjString** colNames, Value
 ObjFlutterEngine* newFlutterEngine(ObjString* projectDir) {
     ObjFlutterEngine* fe = ALLOCATE_OBJ(ObjFlutterEngine, OBJ_FLUTTER_ENGINE);
     fe->projectDir = projectDir;
-    fe->isRunning = true;
+    /* No embedder -> nothing is running; the platform-channel queue still works
+     * so code can be written and unit-tested without the Flutter engine. */
+    fe->isRunning = isFlutterEmbedderLoaded();
     fe->pid = 0;
     fe->embedderHandle = NULL;
     initTable(&fe->channels);

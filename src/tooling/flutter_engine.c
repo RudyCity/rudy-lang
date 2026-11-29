@@ -213,7 +213,9 @@ void freeFlutterBridge(void) {
 
 bool isFlutterAvailable(void) {
     checkFlutterDartEnvironment();
-    return (flutterCliAvailable || dartAvailable || flutterEmbedderLoaded || flutterBridgeInitialized);
+    /* T3 honesty: the in-process bridge being initialised is not the same as a
+     * Flutter SDK or embedder being present, so it no longer counts. */
+    return (flutterCliAvailable || dartAvailable || flutterEmbedderLoaded);
 }
 
 bool isFlutterEmbedderLoaded(void) {

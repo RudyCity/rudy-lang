@@ -1,4 +1,4 @@
-﻿#include "rudy/stdlib/database.h"
+#include "rudy/stdlib/database.h"
 #include "rudy/stdlib/db_wire.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
@@ -397,7 +397,9 @@ static Value redisClientConstructor(int argc, Value* args) {
     DbWire* wire = dbWireOpen(hostBuf, port, timeoutMs, wireErr, sizeof(wireErr));
     if (wire && password && *password) {
         const char* auth[2] = { "AUTH", password };
-        if (!redisWireCommand(wire, 2, auth, wireErr, sizeof(wireErr))) {
+        Value reply = NONE_VAL;
+        if (!redisWireCommand(wire, 2, auth, wireErr, sizeof(wireErr)) ||
+            !redisWireReply(wire, &reply, wireErr, sizeof(wireErr))) {
             dbWireFree(wire);
             wire = NULL;
         }
@@ -406,7 +408,9 @@ static Value redisClientConstructor(int argc, Value* args) {
         char idx[16];
         snprintf(idx, sizeof(idx), "%d", dbIndex);
         const char* sel[2] = { "SELECT", idx };
-        if (!redisWireCommand(wire, 2, sel, wireErr, sizeof(wireErr))) {
+        Value reply = NONE_VAL;
+        if (!redisWireCommand(wire, 2, sel, wireErr, sizeof(wireErr)) ||
+            !redisWireReply(wire, &reply, wireErr, sizeof(wireErr))) {
             dbWireFree(wire);
             wire = NULL;
         }
@@ -527,20 +531,29 @@ static Value mongoGetDatabaseNative(int argc, Value* args) {
 }
 
 static void mongoParseUri(const char* uri, char* host, size_t hostLen, int* port,
-                          char* dbName, size_t dbLen);
+                          char* dbName, size_t dbLen, char* user, size_t userLen,
+                          char* password, size_t passLen);
 static Value mongoMakeDatabase(DbWire* wire, const char* dbName, bool simulated);
 static Value mongoMakeCollection(DbWire* wire, const char* dbName, const char* collName, bool simulated);
 
 static Value mongoClientConstructor(int argc, Value* args) {
     const char* uri = (argc > 0 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "mongodb://localhost:27017";
 
-    char host[128], defaultDb[64];
+    char host[128], defaultDb[64], mongoUser[64], mongoPass[128];
     int port = 27017;
-    mongoParseUri(uri, host, sizeof(host), &port, defaultDb, sizeof(defaultDb));
+    mongoParseUri(uri, host, sizeof(host), &port, defaultDb, sizeof(defaultDb),
+                  mongoUser, sizeof(mongoUser), mongoPass, sizeof(mongoPass));
 
     int timeoutMs = (argc >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 800;
     char wireErr[256] = {0};
     DbWire* wire = dbWireOpen(host, port, timeoutMs, wireErr, sizeof(wireErr));
+    if (wire && mongoUser[0]) {
+        const char* authDb = (strcmp(defaultDb, "test") != 0) ? defaultDb : "admin";
+        if (!mongoWireAuthenticate(wire, authDb, mongoUser, mongoPass, wireErr, sizeof(wireErr))) {
+            dbWireFree(wire);
+            wire = NULL;
+        }
+    }
 
     ObjDict* client = newDict();
     push(OBJ_VAL(client));
@@ -582,12 +595,43 @@ static Value cassandraExecuteCqlNative(int argc, Value* args) {
 }
 
 static Value cassandraConnectNative(int argc, Value* args) {
-    (void)argc; (void)args;
+    char host[128] = "127.0.0.1";
+    int port = 9042;
+    const char* user = "cassandra";
+    const char* password = "";
+    int timeoutMs = 800;
+    if (argc >= 1 && IS_STRING(args[0])) {
+        const char* uri = AS_CSTRING(args[0]);
+        if (strncmp(uri, "cassandra://", 12) == 0) uri += 12;
+        snprintf(host, sizeof(host), "%s", uri);
+        char* colon = strchr(host, ':');
+        if (colon) { *colon = '\0'; port = atoi(colon + 1); }
+    }
+    if (argc >= 2 && IS_STRING(args[1])) user = AS_CSTRING(args[1]);
+    if (argc >= 3 && IS_STRING(args[2])) password = AS_CSTRING(args[2]);
+    if (argc >= 4 && IS_INT(args[3])) timeoutMs = (int)AS_INT(args[3]);
+    char wireErr[256] = {0};
+    DbWire* wire = dbWireOpen(host, port, timeoutMs, wireErr, sizeof(wireErr));
+    if (wire && !cassandraWireConnect(wire, user, password, wireErr, sizeof(wireErr))) {
+        dbWireFree(wire);
+        wire = NULL;
+    }
+
     ObjDict* cluster = newDict();
     push(OBJ_VAL(cluster));
+    dictSetByCString(cluster, "_type", OBJ_VAL(copyString("CassandraConn", 13)));
     dictSet(cluster, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSetByCString(cluster, "simulated", BOOL_VAL(true)); /* in-memory simulation, no CQL wire client */
-    dictSetByCString(cluster, "engine", OBJ_VAL(copyString("Cassandra 5.0", 13)));
+    dictSetByCString(cluster, "simulated", BOOL_VAL(wire == NULL));
+    dictSetByCString(cluster, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSet(cluster, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    if (wire) {
+        trackVmResource(wire, closeDbWireResource);
+        dictSetByCString(cluster, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+        dictSetByCString(cluster, "engine", OBJ_VAL(copyString("Cassandra (wire)", 16)));
+    } else {
+        dictSetByCString(cluster, "engine", OBJ_VAL(copyString("Cassandra 5.0 (simulated)", 25)));
+        if (wireErr[0]) dictSetByCString(cluster, "connect_error", OBJ_VAL(copyString(wireErr, (int)strlen(wireErr))));
+    }
     dictSetByCString(cluster, "execute_cql", OBJ_VAL(newNative(cassandraExecuteCqlNative, "execute_cql", 1)));
     return pop();
 }
@@ -604,12 +648,64 @@ static Value neo4jRunCypherNative(int argc, Value* args) {
 }
 
 static Value neo4jConnectNative(int argc, Value* args) {
-    (void)argc; (void)args;
+    char host[128] = "127.0.0.1";
+    int port = 7687;
+    char userBuf[64] = "neo4j";
+    const char* user = userBuf;
+    const char* password = "";
+    char uriBuf[256];
+    if (argc >= 1 && IS_STRING(args[0])) {
+        const char* uri = AS_CSTRING(args[0]);
+        if (strncmp(uri, "bolt://", 7) == 0) uri += 7;
+        else if (strncmp(uri, "neo4j://", 8) == 0) uri += 8;
+        snprintf(uriBuf, sizeof(uriBuf), "%s", uri);
+        char* hostPart = uriBuf;
+        char* at = strchr(uriBuf, '@');
+        if (at) {
+            *at = '\0';
+            char* colonUser = strchr(uriBuf, ':');
+            if (colonUser) {
+                *colonUser = '\0';
+                snprintf(userBuf, sizeof(userBuf), "%s", colonUser + 1);
+            } else {
+                snprintf(userBuf, sizeof(userBuf), "%s", uriBuf);
+            }
+            hostPart = at + 1;
+        }
+        snprintf(host, sizeof(host), "%s", hostPart);
+        char* colon = strchr(host, ':');
+        if (colon) { *colon = '\0'; port = atoi(colon + 1); }
+        if (argc >= 2 && IS_STRING(args[1])) password = AS_CSTRING(args[1]);
+    } else if (argc >= 4 && IS_STRING(args[0])) {
+        snprintf(host, sizeof(host), "%s", AS_CSTRING(args[0]));
+        port = (int)AS_INT(args[1]);
+        snprintf(userBuf, sizeof(userBuf), "%s", AS_CSTRING(args[2]));
+        password = AS_CSTRING(args[3]);
+    }
+
+    int timeoutMs = (argc >= 5 && IS_INT(args[4])) ? (int)AS_INT(args[4]) : 800;
+    char wireErr[256] = {0};
+    DbWire* wire = dbWireOpen(host, port, timeoutMs, wireErr, sizeof(wireErr));
+    if (wire && !neo4jWireConnect(wire, user, password, wireErr, sizeof(wireErr))) {
+        dbWireFree(wire);
+        wire = NULL;
+    }
+
     ObjDict* driver = newDict();
     push(OBJ_VAL(driver));
+    dictSetByCString(driver, "_type", OBJ_VAL(copyString("Neo4jConn", 9)));
     dictSet(driver, OBJ_VAL(copyString("is_connected", 12)), BOOL_VAL(true));
-    dictSetByCString(driver, "simulated", BOOL_VAL(true)); /* in-memory simulation, no Bolt wire client */
-    dictSetByCString(driver, "engine", OBJ_VAL(copyString("Neo4j Bolt Protocol", 19)));
+    dictSetByCString(driver, "simulated", BOOL_VAL(wire == NULL));
+    dictSetByCString(driver, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSet(driver, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    if (wire) {
+        trackVmResource(wire, closeDbWireResource);
+        dictSetByCString(driver, "_sock", INT_VAL((int64_t)(intptr_t)wire));
+        dictSetByCString(driver, "engine", OBJ_VAL(copyString("Neo4j (wire)", 12)));
+    } else {
+        dictSetByCString(driver, "engine", OBJ_VAL(copyString("Neo4j Bolt Protocol (simulated)", 31)));
+        if (wireErr[0]) dictSetByCString(driver, "connect_error", OBJ_VAL(copyString(wireErr, (int)strlen(wireErr))));
+    }
     dictSetByCString(driver, "run_cypher", OBJ_VAL(newNative(neo4jRunCypherNative, "run_cypher", 1)));
     return pop();
 }
@@ -653,16 +749,16 @@ void initDatabaseModules(void) {
     const char* cassNames[] = { "cassandra", "scylla" };
     for (int i = 0; i < 2; i++) {
         ObjModule* cMod = getOrCreateModule(cassNames[i]);
-        defineNativeInTable(&cMod->globals, "connect", cassandraConnectNative, 0);
-        defineNativeInTable(&cMod->globals, "Cluster", cassandraConnectNative, 0);
+        defineNativeInTable(&cMod->globals, "connect", cassandraConnectNative, -1);
+        defineNativeInTable(&cMod->globals, "Cluster", cassandraConnectNative, -1);
     }
 
     // 6. Neo4j Graph Database Module
     const char* neoNames[] = { "neo4j", "graphdb" };
     for (int i = 0; i < 2; i++) {
         ObjModule* gMod = getOrCreateModule(neoNames[i]);
-        defineNativeInTable(&gMod->globals, "connect", neo4jConnectNative, 0);
-        defineNativeInTable(&gMod->globals, "Driver", neo4jConnectNative, 0);
+        defineNativeInTable(&gMod->globals, "connect", neo4jConnectNative, -1);
+        defineNativeInTable(&gMod->globals, "Driver", neo4jConnectNative, -1);
     }
 
     if (redisStoreCount == 0) {
@@ -1016,15 +1112,30 @@ bool mysqlConnDispatch(Value receiver, const char* methodName, int argCount, Val
 // =============================================================================
 // MongoDB wire-backed handles (OP_MSG)
 // =============================================================================
-static void mongoParseUri(const char* uri, char* host, size_t hostLen, int* port, char* dbName, size_t dbLen) {
+static void mongoParseUri(const char* uri, char* host, size_t hostLen, int* port,
+                          char* dbName, size_t dbLen, char* user, size_t userLen,
+                          char* password, size_t passLen) {
     snprintf(host, hostLen, "127.0.0.1");
     *port = 27017;
     snprintf(dbName, dbLen, "test");
+    user[0] = '\0';
+    password[0] = '\0';
     if (!uri) return;
     const char* p = uri;
     if (strncmp(p, "mongodb://", 10) == 0) p += 10;
     const char* at = strchr(p, '@');
-    if (at) p = at + 1;
+    if (at) {
+        const char* colon = memchr(p, ':', (size_t)(at - p));
+        size_t ul = colon ? (size_t)(colon - p) : (size_t)(at - p);
+        if (ul >= userLen) ul = userLen - 1;
+        memcpy(user, p, ul); user[ul] = '\0';
+        if (colon) {
+            size_t pl = (size_t)(at - colon - 1);
+            if (pl >= passLen) pl = passLen - 1;
+            memcpy(password, colon + 1, pl); password[pl] = '\0';
+        }
+        p = at + 1;
+    }
     const char* endHost = p;
     while (*endHost && *endHost != ':' && *endHost != '/' && *endHost != '?') endHost++;
     size_t hl = (size_t)(endHost - p);
@@ -1277,6 +1388,92 @@ bool mongoCollectionDispatch(Value receiver, const char* methodName, int argCoun
         Value n = INT_VAL(0);
         if (IS_DICT(reply)) dictGetByCString(AS_DICT(reply), "n", &n);
         *outResult = n;
+        return true;
+    }
+    return false;
+}
+
+
+bool cassandraConnDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjDict* d = AS_DICT(receiver);
+    DbWire* w = dbWireFromDict(d);
+    if (!w) {
+        if (strcmp(methodName, "execute_cql") == 0 || strcmp(methodName, "query") == 0 ||
+            strcmp(methodName, "execute") == 0) {
+            *outResult = cassandraExecuteCqlNative(argCount, args);
+            return true;
+        }
+        if (strcmp(methodName, "close") == 0) {
+            dictSetByCString(d, "is_connected", BOOL_VAL(false));
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+        return false;
+    }
+    if (strcmp(methodName, "close") == 0) {
+        untrackVmResource(w);
+        dbWireFree(w);
+        dictSetByCString(d, "_sock", INT_VAL(0));
+        dictSetByCString(d, "is_connected", BOOL_VAL(false));
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+    if (strcmp(methodName, "execute_cql") == 0 || strcmp(methodName, "query") == 0 ||
+        strcmp(methodName, "execute") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) {
+            runtimeError("cassandra.execute_cql(sql) requires a CQL string.");
+            return true;
+        }
+        char err[512] = {0};
+        Value result = NONE_VAL;
+        if (!cassandraWireQuery(w, objStringChars(AS_STRING(args[0])), &result, err, sizeof(err))) {
+            runtimeError("%s", err[0] ? err : "cassandra: query failed");
+            return true;
+        }
+        *outResult = result;
+        return true;
+    }
+    return false;
+}
+
+
+bool neo4jConnDispatch(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjDict* d = AS_DICT(receiver);
+    DbWire* w = dbWireFromDict(d);
+    if (!w) {
+        if (strcmp(methodName, "run_cypher") == 0 || strcmp(methodName, "query") == 0 ||
+            strcmp(methodName, "execute") == 0) {
+            *outResult = neo4jRunCypherNative(argCount, args);
+            return true;
+        }
+        if (strcmp(methodName, "close") == 0) {
+            dictSetByCString(d, "is_connected", BOOL_VAL(false));
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+        return false;
+    }
+    if (strcmp(methodName, "close") == 0) {
+        untrackVmResource(w);
+        dbWireFree(w);
+        dictSetByCString(d, "_sock", INT_VAL(0));
+        dictSetByCString(d, "is_connected", BOOL_VAL(false));
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+    if (strcmp(methodName, "run_cypher") == 0 || strcmp(methodName, "query") == 0 ||
+        strcmp(methodName, "execute") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) {
+            runtimeError("neo4j.run_cypher(cypher) requires a Cypher string.");
+            return true;
+        }
+        char err[512] = {0};
+        Value result = NONE_VAL;
+        if (!neo4jWireQuery(w, objStringChars(AS_STRING(args[0])), &result, err, sizeof(err))) {
+            runtimeError("%s", err[0] ? err : "neo4j: query failed");
+            return true;
+        }
+        *outResult = result;
         return true;
     }
     return false;

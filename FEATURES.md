@@ -64,8 +64,8 @@ compiler + stack VM, all pure ANSI C11.
 
 - **SQLite3** loaded at runtime (`winsqlite3.dll` / `libsqlite3`): bound `?` parameters, persistence, full SQL; in-memory subset fallback ([docs/orm.md](docs/orm.md))
 - **ORM**: model CRUD (`save`/`find`/`all`/`count`/`update`/`delete`), parameterized QueryBuilder, persistent migrations
-- **PostgreSQL** (wire v3: trust/cleartext/md5 auth, simple query) and **Redis** (RESP2) clients open real sockets and fall back to an in-memory simulation (flagged `simulated: True` + `connect_error`) when no server is reachable
-- `mysql`/`mongo`/`cassandra`/`neo4j` remain **in-memory simulations** (`simulated: True` on the handle); they open no socket — see [docs/orm.md](docs/orm.md)
+- **PostgreSQL** (v3: trust/cleartext/md5/SCRAM-SHA-256), **MySQL** (protocol 41: native + caching_sha2 fast auth), **MongoDB** (OP_MSG/BSON CRUD + SCRAM-SHA-256), **Cassandra** (CQL native v4 + SASL PLAIN) and **Redis** (RESP2 + AUTH) clients open real sockets and fall back to an in-memory simulation (flagged `simulated: True` + `connect_error`) when no server is reachable
+- **Neo4j** (Bolt v4.4: HELLO/RUN/PULL, PackStream) also opens a real socket; every driver falls back to a labelled simulation when unreachable
 - Ergonomic **pathlib**, in-memory `StringIO`, **HTTP requests**, **SSL/TLS** ([docs/ssl-tls.md](docs/ssl-tls.md))
 - System telemetry: CPU/RAM/disk/network via `psutil` ([docs/psutil.md](docs/psutil.md))
 - Codecs (`csv`, `base64`, `json`), `re` regular expressions, `hashlib`, `math`,
@@ -79,7 +79,7 @@ compiler + stack VM, all pure ANSI C11.
 - Async HTTP micro-framework with SSE + OpenAPI, real socket listener via `app.listen()` ([docs/web-framework.md](docs/web-framework.md))
 - **Cloudflare Workers** runtime: KV, D1, R2, Queues, Durable Objects ([docs/cloudflare-workers.md](docs/cloudflare-workers.md))
 - Mobile device bridge: real host battery/screen metrics, no-op haptics, no camera backend; Flutter message channel ([docs/mobile.md](docs/mobile.md))
-- **WebGPU**-shaped compute API (simulated adapter/buffers; no GPU dispatch) ([docs/webgpu.md](docs/webgpu.md))
+- **WebGPU compute** via vendored wgpu-native: WGSL shaders, storage buffers and read-back; simulated fallback when no adapter/library ([docs/webgpu.md](docs/webgpu.md))
 - Enterprise surface: OpenTelemetry, Prometheus, JWT/RBAC, DLQ, Redlock ([docs/enterprise.md](docs/enterprise.md))
 - C **FFI** for native `.so`/`.dll` loading ([docs/ffi.md](docs/ffi.md))
 

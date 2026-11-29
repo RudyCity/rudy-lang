@@ -227,7 +227,9 @@ void testDatabaseSuite(void) {
     int pgPort = dbMockStartPostgres();
     int mysqlPort = dbMockStartMysql();
     int mongoPort = dbMockStartMongo();
-    if (redisPort > 0 && pgPort > 0 && mysqlPort > 0 && mongoPort > 0) {
+    int cassandraPort = dbMockStartCassandra();
+    int neo4jPort = dbMockStartNeo4j();
+    if (redisPort > 0 && pgPort > 0 && mysqlPort > 0 && mongoPort > 0 && cassandraPort > 0 && neo4jPort > 0) {
         char wire[2560];
         snprintf(wire, sizeof(wire),
             "import redis\n"
@@ -276,8 +278,27 @@ void testDatabaseSuite(void) {
             "assert mcol.delete_many({}) == 1\n"
             "assert cl.ping() == True\n"
             "cl.close()\n"
-            "print('DB wire clients: redis + postgres + mysql + mongo OK')\n",
-            redisPort, pgPort, mysqlPort, mongoPort);
+            "import cassandra\n"
+            "ca = cassandra.connect('cassandra://127.0.0.1:%d', 'cassandra', 'secret', 2000)\n"
+            "assert ca['simulated'] == False\n"
+            "cres = ca.execute_cql('SELECT n FROM t')\n"
+            "assert cres['status'] == 'success'\n"
+            "assert cres['columns'] == ['n']\n"
+            "assert cres['rows'][0]['n'] == 42\n"
+            "cddl = ca.execute_cql('CREATE TABLE t (n int)')\n"
+            "assert cddl['command'] == 'VOID'\n"
+            "ca.close()\n"
+            "import neo4j\n"
+            "n4 = neo4j.connect('bolt://neo4j:secret@127.0.0.1:%d', 'secret', 2000)\n"
+            "assert n4['simulated'] == False\n"
+            "nres = n4.run_cypher('MATCH (n) RETURN n')\n"
+            "assert nres['status'] == 'success'\n"
+            "assert nres['columns'] == ['n']\n"
+            "assert nres['rows'][0][0] == 42\n"
+            "assert nres['record_count'] == 1\n"
+            "n4.close()\n"
+            "print('DB wire clients: redis + postgres + mysql + mongo + cassandra + neo4j OK')\n",
+            redisPort, pgPort, mysqlPort, mongoPort, cassandraPort, neo4jPort);
         initVM();
         InterpretResult wireRes = interpret(wire);
         freeVM();

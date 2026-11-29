@@ -13,9 +13,10 @@ RudyLang includes a native **`mobile`** and **`flutter`** bridge written in ANSI
 > desktop, and `mobile.camera_capture()` **raises** — no camera backend (JNI,
 > Media Foundation, V4L2) ships in this build. The Flutter bridge
 > (`flutter.Engine`) keeps a real in-process two-way message queue but does not
-> attach a Flutter embedder; `flutter.is_available()` reports whether the bridge
-> is compiled in, not whether a Flutter SDK exists. `rudy main.dart` needs a
-> real `dart` or `flutter` on `PATH`.
+> attach a Flutter embedder: `flutter.is_available()` now reports `False` unless a
+> real Dart/Flutter SDK or engine embedder is found, and `Engine.is_running()`
+> reflects the embedder. The message queue (`send_message`/`recv_message`) keeps
+> working without it. `rudy main.dart` needs a real `dart` or `flutter` on `PATH`.
 
 ---
 

@@ -12,6 +12,8 @@ int dbMockStartRedis(void);
 int dbMockStartPostgres(void);
 int dbMockStartMysql(void);
 int dbMockStartMongo(void);
+int dbMockStartCassandra(void);
+int dbMockStartNeo4j(void);
 void dbMockStopAll(void);
 
 #ifdef __cplusplus

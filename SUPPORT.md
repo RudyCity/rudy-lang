@@ -53,9 +53,9 @@ Broad integrations that ship, but are not allowed to destabilize the core.
 | Web frameworks / async HTTP surface | [docs/web-framework.md](docs/web-framework.md) |
 | React toolchain, QuickJS/JSX bridge, Node/Bun/Dart delegation | [docs/polyglot.md](docs/polyglot.md) |
 | Cloudflare Workers runtime | [docs/cloudflare-workers.md](docs/cloudflare-workers.md) |
-| DB drivers beyond embedded SQLite — `postgres`/`redis` have real TCP wire clients (v3 simple query, RESP2) with an in-memory fallback; `mysql`/`mongo`/`cassandra`/`neo4j` are simulations — and ORM edge features | [docs/orm.md](docs/orm.md) |
+| DB drivers beyond embedded SQLite — `postgres`/`mysql`/`mongo`/`cassandra`/`redis` have real TCP wire clients (v3 simple query, MySQL protocol 41, OP_MSG/BSON, CQL v4, RESP2) with an in-memory fallback; `neo4j` (Bolt) too — and ORM edge features | [docs/orm.md](docs/orm.md) |
 | Mobile / Flutter bridge (real desktop telemetry; no camera backend) | [docs/mobile.md](docs/mobile.md) |
-| WASM MVP execution (`wasm.call`, linear memory); WebGPU-shaped compute API (simulated device) | [docs/wasm.md](docs/wasm.md), [docs/webgpu.md](docs/webgpu.md) |
+| WASM MVP execution (`wasm.call`, linear memory); WebGPU compute through the vendored wgpu-native runtime (simulated fallback) | [docs/wasm.md](docs/wasm.md), [docs/webgpu.md](docs/webgpu.md) |
 
 **Contract:** fixes are welcomed; internal breaking changes may land with
 T3 layers temporarily lagging. T3 code must never regress T1/T2 gates.

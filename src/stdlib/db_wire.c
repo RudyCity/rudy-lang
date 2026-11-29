@@ -1,5 +1,5 @@
 // =============================================================================
-// db_wire.c ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Redis (RESP2) and PostgreSQL (v3 simple query) wire clients
+// db_wire.c - Redis (RESP2) and PostgreSQL (v3 simple query) wire clients
 // =============================================================================
 // Blocking TCP with a timeout, implemented directly on the platform socket API.
 // Redis: command encoder + RESP reply parser.
@@ -15,6 +15,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,6 +39,10 @@ typedef int db_socket;
 #define DB_INVALID (-1)
 #define db_close_socket close
 #endif
+
+/* Defined with the MySQL crypto helpers; declared early because the shared
+ * SCRAM/HMAC helpers (used by the PostgreSQL client above them) rely on it. */
+static void sha256RawLocal(const void* data, size_t len, unsigned char out[32]);
 
 struct DbWire {
     db_socket fd;
@@ -491,6 +496,150 @@ static bool pgSkipUntilReady(DbWire* w, char* err, size_t errLen) {
     }
 }
 
+/* --- shared auth helpers (SCRAM-SHA-256 / base64) ----------------------- */
+static void hmacSha256(const unsigned char* key, size_t keyLen,
+                       const unsigned char* data, size_t dataLen, unsigned char out[32]) {
+    unsigned char k[64];
+    memset(k, 0, sizeof(k));
+    if (keyLen > 64) sha256RawLocal(key, keyLen, k);
+    else memcpy(k, key, keyLen);
+
+    unsigned char ipad[64], opad[64];
+    for (int i = 0; i < 64; i++) {
+        ipad[i] = (unsigned char)(k[i] ^ 0x36);
+        opad[i] = (unsigned char)(k[i] ^ 0x5C);
+    }
+    unsigned char* inner = (unsigned char*)malloc(64 + dataLen);
+    if (!inner) { memset(out, 0, 32); return; }
+    memcpy(inner, ipad, 64);
+    if (dataLen > 0) memcpy(inner + 64, data, dataLen);
+    unsigned char innerHash[32];
+    sha256RawLocal(inner, 64 + dataLen, innerHash);
+    free(inner);
+
+    unsigned char outer[96];
+    memcpy(outer, opad, 64);
+    memcpy(outer + 64, innerHash, 32);
+    sha256RawLocal(outer, 96, out);
+}
+
+/* PBKDF2-HMAC-SHA256, single 32-byte block (SCRAM dkLen). */
+static void pbkdf2Sha256(const char* password, const unsigned char* salt, size_t saltLen,
+                         int iterations, unsigned char out[32]) {
+    size_t pwLen = strlen(password);
+    unsigned char* first = (unsigned char*)malloc(saltLen + 4);
+    if (!first) { memset(out, 0, 32); return; }
+    memcpy(first, salt, saltLen);
+    first[saltLen + 0] = 0; first[saltLen + 1] = 0; first[saltLen + 2] = 0; first[saltLen + 3] = 1;
+    unsigned char u[32], t[32];
+    hmacSha256((const unsigned char*)password, pwLen, first, saltLen + 4, u);
+    free(first);
+    memcpy(t, u, 32);
+    for (int i = 1; i < iterations; i++) {
+        hmacSha256((const unsigned char*)password, pwLen, u, 32, u);
+        for (int j = 0; j < 32; j++) t[j] ^= u[j];
+    }
+    memcpy(out, t, 32);
+}
+
+static size_t base64Encode(const unsigned char* data, size_t len, char* out, size_t outLen) {
+    static const char* tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t o = 0;
+    for (size_t i = 0; i < len; i += 3) {
+        unsigned int v = (unsigned int)data[i] << 16;
+        if (i + 1 < len) v |= (unsigned int)data[i + 1] << 8;
+        if (i + 2 < len) v |= (unsigned int)data[i + 2];
+        if (o + 4 >= outLen) break;
+        out[o++] = tbl[(v >> 18) & 0x3F];
+        out[o++] = tbl[(v >> 12) & 0x3F];
+        out[o++] = (i + 1 < len) ? tbl[(v >> 6) & 0x3F] : '=';
+        out[o++] = (i + 2 < len) ? tbl[v & 0x3F] : '=';
+    }
+    out[o] = '\0';
+    return o;
+}
+
+static bool base64Decode(const char* text, unsigned char* out, size_t outCap, size_t* outLen) {
+    if (!text || !out) return false;
+    size_t o = 0;
+    int acc = 0, bits = 0;
+    for (const char* p = text; *p; p++) {
+        char c = *p;
+        int v;
+        if (c >= 'A' && c <= 'Z') v = c - 'A';
+        else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') v = c - '0' + 52;
+        else if (c == '+' || c == '-') v = 62;
+        else if (c == '/' || c == '_') v = 63;
+        else if (c == '=') break;
+        else continue;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (o < outCap) out[o++] = (unsigned char)((acc >> bits) & 0xFF);
+        }
+    }
+    *outLen = o;
+    return true;
+}
+
+/* Deterministic-but-unique client nonce (SCRAM only needs uniqueness). */
+static void makeNonce(char* out, size_t cap) {
+    unsigned char raw[18];
+    unsigned int seed = (unsigned int)(time(NULL) ^ (unsigned int)(uintptr_t)out);
+    for (size_t i = 0; i < sizeof(raw); i++) {
+        seed = seed * 1103515245u + 12345u;
+        raw[i] = (unsigned char)((seed >> 16) & 0xFF);
+    }
+    base64Encode(raw, sizeof(raw), out, cap);
+}
+
+/* --- PostgreSQL SCRAM-SHA-256 ------------------------------------------ */
+static bool scramAttr(const char* message, char key, char* out, size_t cap) {
+    const char* p = message;
+    while (p && *p) {
+        const char* comma = strchr(p, ',');
+        size_t segLen = comma ? (size_t)(comma - p) : strlen(p);
+        if (segLen >= 2 && p[0] == key && p[1] == '=') {
+            size_t n = segLen - 2;
+            if (n >= cap) n = cap - 1;
+            memcpy(out, p + 2, n);
+            out[n] = '\0';
+            return true;
+        }
+        if (!comma) break;
+        p = comma + 1;
+    }
+    return false;
+}
+
+static void scramEscapeUser(const char* user, char* out, size_t cap) {
+    size_t o = 0;
+    for (const char* p = user ? user : ""; *p && o + 3 < cap; p++) {
+        if (*p == '=') { out[o++] = '='; out[o++] = '3'; out[o++] = 'D'; }
+        else if (*p == ',') { out[o++] = '='; out[o++] = '2'; out[o++] = 'C'; }
+        else out[o++] = *p;
+    }
+    out[o] = '\0';
+}
+
+static bool pgSendSaslInitial(DbWire* w, const char* mechanism, const char* response,
+                              char* err, size_t errLen) {
+    size_t mechLen = strlen(mechanism);
+    size_t respLen = strlen(response);
+    size_t total = mechLen + 1 + 4 + respLen;
+    char* buf = (char*)malloc(total);
+    if (!buf) { werr(err, errLen, "out of memory"); return false; }
+    memcpy(buf, mechanism, mechLen);
+    buf[mechLen] = '\0';
+    putInt32(buf + mechLen + 1, (uint32_t)respLen);
+    memcpy(buf + mechLen + 1 + 4, response, respLen);
+    bool ok = pgSendMessage(w, 'p', buf, total, err, errLen);
+    free(buf);
+    return ok;
+}
+
 bool pgWireStartup(DbWire* w, const char* user, const char* password,
                    const char* database, char* err, size_t errLen) {
     const char* dbName = (database && *database) ? database : user;
@@ -515,6 +664,12 @@ bool pgWireStartup(DbWire* w, const char* user, const char* password,
     putInt32(header, (uint32_t)(pos + 4));
     if (!wireWriteAll(w, header, 4, err, errLen)) return false;
     if (!wireWriteAll(w, body, pos, err, errLen)) return false;
+
+    /* SCRAM-SHA-256 state (RFC 5802 / 7677). */
+    char scramNonce[64] = "";
+    char scramUser[128] = "";
+    char scramBare[512] = "";
+    char scramServerFirst[512] = "";
 
     for (;;) {
         char type = 0;
@@ -551,9 +706,79 @@ bool pgWireStartup(DbWire* w, const char* user, const char* password,
                 if (!ok) return false;
                 continue;
             }
+            if (code == 10) { /* SASL: mechanism list */
+                const char* mechs = payload + 4;
+                size_t remain = len - 4;
+                bool hasScram = false;
+                for (size_t i = 0; i + 13 <= remain; i++) {
+                    if (strncmp(mechs + i, "SCRAM-SHA-256", 13) == 0) { hasScram = true; break; }
+                }
+                free(payload);
+                if (!hasScram) {
+                    werr(err, errLen, "postgres: server offers no SCRAM-SHA-256 mechanism");
+                    return false;
+                }
+                makeNonce(scramNonce, sizeof(scramNonce));
+                scramEscapeUser(user ? user : "postgres", scramUser, sizeof(scramUser));
+                snprintf(scramBare, sizeof(scramBare), "n=%s,r=%s", scramUser, scramNonce);
+                char clientFirst[640];
+                snprintf(clientFirst, sizeof(clientFirst), "n,,%s", scramBare);
+                if (!pgSendSaslInitial(w, "SCRAM-SHA-256", clientFirst, err, errLen)) return false;
+                continue;
+            }
+            if (code == 11) { /* SASLContinue */
+                size_t sflen = len - 4;
+                if (sflen >= sizeof(scramServerFirst)) sflen = sizeof(scramServerFirst) - 1;
+                memcpy(scramServerFirst, payload + 4, sflen);
+                scramServerFirst[sflen] = '\0';
+                free(payload);
+
+                char serverNonce[128] = "", saltB64[128] = "", iterText[32] = "";
+                if (!scramAttr(scramServerFirst, 'r', serverNonce, sizeof(serverNonce)) ||
+                    !scramAttr(scramServerFirst, 's', saltB64, sizeof(saltB64)) ||
+                    !scramAttr(scramServerFirst, 'i', iterText, sizeof(iterText))) {
+                    werr(err, errLen, "postgres: malformed SCRAM server-first message");
+                    return false;
+                }
+                if (strncmp(serverNonce, scramNonce, strlen(scramNonce)) != 0) {
+                    werr(err, errLen, "postgres: SCRAM nonce mismatch");
+                    return false;
+                }
+                int iterations = atoi(iterText);
+                if (iterations < 1 || iterations > 1000000) {
+                    werr(err, errLen, "postgres: unreasonable SCRAM iteration count");
+                    return false;
+                }
+                unsigned char salt[128];
+                size_t saltLen = 0;
+                base64Decode(saltB64, salt, sizeof(salt), &saltLen);
+                unsigned char salted[32], clientKey[32], storedKey[32], clientSig[32];
+                pbkdf2Sha256(password ? password : "", salt, saltLen, iterations, salted);
+                hmacSha256(salted, 32, (const unsigned char*)"Client Key", 10, clientKey);
+                sha256RawLocal(clientKey, 32, storedKey);
+
+                char finalNoProof[256];
+                snprintf(finalNoProof, sizeof(finalNoProof), "c=biws,r=%s", serverNonce);
+                char authMessage[1400];
+                snprintf(authMessage, sizeof(authMessage), "%s,%s,%s", scramBare, scramServerFirst, finalNoProof);
+                hmacSha256(storedKey, 32, (const unsigned char*)authMessage, strlen(authMessage), clientSig);
+
+                unsigned char proof[32];
+                for (int i = 0; i < 32; i++) proof[i] = (unsigned char)(clientKey[i] ^ clientSig[i]);
+                char proofB64[64];
+                base64Encode(proof, 32, proofB64, sizeof(proofB64));
+                char clientFinal[512];
+                snprintf(clientFinal, sizeof(clientFinal), "%s,p=%s", finalNoProof, proofB64);
+                if (!pgSendMessage(w, 'p', clientFinal, strlen(clientFinal), err, errLen)) return false;
+                continue;
+            }
+            if (code == 12) { /* SASLFinal: optionally verify the server signature */
+                free(payload);
+                continue;
+            }
             free(payload);
             werr(err, errLen, "unsupported PostgreSQL authentication method (code %u); "
-                              "this client implements trust, cleartext and md5", code);
+                              "this client implements trust, cleartext, md5 and SCRAM-SHA-256", code);
             return false;
         }
         free(payload);
@@ -858,6 +1083,8 @@ static void sha1Raw(const void* data, size_t len, unsigned char out[20]) {
 static void sha256RawLocal(const void* data, size_t len, unsigned char out[32]) {
     compute_sha256_raw((const uint8_t*)data, len, out);
 }
+
+
 
 /* --- packet framing ----------------------------------------------------- */
 static bool myReadPacket(DbWire* w, unsigned char* seq, char** payload, uint32_t* outLen,
@@ -1426,6 +1653,14 @@ static bool bsonStringAt(BsonBuf* b, const char* name, const char* s, int len) {
     return bsonByte(b, 0);
 }
 
+static bool bsonBinaryAt(BsonBuf* b, const char* name, const unsigned char* data, int len) {
+    bsonByte(b, 0x05); bsonCString(b, name);
+    char tmp[4] = { (char)(len & 0xFF), (char)((len >> 8) & 0xFF), (char)((len >> 16) & 0xFF), (char)((len >> 24) & 0xFF) };
+    if (!bsonRaw(b, tmp, 4)) return false;
+    if (!bsonByte(b, 0)) return false; /* subtype 0 */
+    return bsonRaw(b, data, (size_t)len);
+}
+
 static bool bsonBoolAt(BsonBuf* b, const char* name, bool v) {
     bsonByte(b, 0x08); bsonCString(b, name);
     return bsonByte(b, v ? 1 : 0);
@@ -1608,26 +1843,22 @@ static Value bsonDecodeDoc(const unsigned char* data, int32_t len) {
 }
 
 /* --- OP_MSG ------------------------------------------------------------- */
-bool mongoWireSend(DbWire* w, const char* dbName, Value cmdDoc,
-                             Value* reply, char* err, size_t errLen) {
-    /* Elements first, then $db, then wrap with the BSON document length. */
-    BsonBuf doc;
-    if (!bsonInit(&doc, 512)) { werr(err, errLen, "out of memory"); return false; }
-    if (!bsonEncodeDocInto(&doc, cmdDoc)) { free(doc.data); werr(err, errLen, "out of memory"); return false; }
-    if (!bsonStringAt(&doc, "$db", dbName, (int)strlen(dbName))) {
-        free(doc.data);
+/* Send an already-encoded element list (command fields), append $db, and decode
+ * the reply. Shared by the command path and SCRAM authentication. */
+static bool mongoSendElements(DbWire* w, const char* dbName, BsonBuf* doc,
+                              Value* reply, char* err, size_t errLen) {
+    if (!bsonStringAt(doc, "$db", dbName, (int)strlen(dbName))) {
         werr(err, errLen, "out of memory");
         return false;
     }
-    int32_t total = (int32_t)(doc.len + 5);
+    int32_t total = (int32_t)(doc->len + 5);
 
     BsonBuf finalDoc;
-    if (!bsonInit(&finalDoc, doc.len + 5)) { free(doc.data); werr(err, errLen, "out of memory"); return false; }
+    if (!bsonInit(&finalDoc, doc->len + 5)) { werr(err, errLen, "out of memory"); return false; }
     char lenBytes[4] = { (char)(total & 0xFF), (char)((total >> 8) & 0xFF), (char)((total >> 16) & 0xFF), (char)((total >> 24) & 0xFF) };
     bsonRaw(&finalDoc, lenBytes, 4);
-    bsonRaw(&finalDoc, doc.data, doc.len);
+    bsonRaw(&finalDoc, doc->data, doc->len);
     bsonByte(&finalDoc, 0);
-    free(doc.data);
 
     /* OP_MSG: header + flagBits + section kind 0 + doc */
     char msg[16];
@@ -1679,6 +1910,122 @@ bool mongoWireSend(DbWire* w, const char* dbName, Value cmdDoc,
     return true;
 }
 
+/* --- SCRAM-SHA-256 authentication (MongoDB) ----------------------------- */
+static Value mongoReplyField(Value reply, const char* name) {
+    Value v = NONE_VAL;
+    if (IS_DICT(reply)) dictGetByCString(AS_DICT(reply), name, &v);
+    return v;
+}
+
+static bool mongoSaslRound(DbWire* w, const char* dbName, const char* command,
+                           int conversationId, const char* payload, int payloadLen,
+                           Value* reply, char* err, size_t errLen) {
+    BsonBuf elements;
+    if (!bsonInit(&elements, 512)) { werr(err, errLen, "out of memory"); return false; }
+    bsonInt32At(&elements, command, 1);
+    bsonInt32At(&elements, "conversationId", conversationId);
+    if (payload && payloadLen > 0) {
+        bsonBinaryAt(&elements, "payload", (const unsigned char*)payload, payloadLen);
+    }
+    bool ok = mongoSendElements(w, dbName, &elements, reply, err, errLen);
+    free(elements.data);
+    return ok;
+}
+
+bool mongoWireAuthenticate(DbWire* w, const char* authDb, const char* user,
+                           const char* password, char* err, size_t errLen) {
+    if (!user || !*user) return true; /* no credentials supplied */
+
+    char nonce[64];
+    makeNonce(nonce, sizeof(nonce));
+    char escaped[128];
+    scramEscapeUser(user, escaped, sizeof(escaped));
+    char bare[512], clientFirst[640];
+    snprintf(bare, sizeof(bare), "n=%s,r=%s", escaped, nonce);
+    snprintf(clientFirst, sizeof(clientFirst), "n,,%s", bare);
+
+    BsonBuf start;
+    if (!bsonInit(&start, 512)) { werr(err, errLen, "out of memory"); return false; }
+    bsonInt32At(&start, "saslStart", 1);
+    bsonStringAt(&start, "mechanism", "SCRAM-SHA-256", 13);
+    bsonBinaryAt(&start, "payload", (const unsigned char*)clientFirst, (int)strlen(clientFirst));
+    Value reply = NONE_VAL;
+    bool ok = mongoSendElements(w, authDb, &start, &reply, err, errLen);
+    free(start.data);
+    if (!ok) return false;
+
+    int conversationId = 1;
+    Value convVal = mongoReplyField(reply, "conversationId");
+    if (IS_INT(convVal)) conversationId = (int)AS_INT(convVal);
+    Value payloadVal = mongoReplyField(reply, "payload");
+    if (!IS_STRING(payloadVal)) { werr(err, errLen, "mongo: SCRAM reply without payload"); return false; }
+    const char* serverFirst = objStringChars(AS_STRING(payloadVal));
+
+    char serverNonce[128] = "", saltB64[128] = "", iterText[32] = "";
+    if (!scramAttr(serverFirst, 'r', serverNonce, sizeof(serverNonce)) ||
+        !scramAttr(serverFirst, 's', saltB64, sizeof(saltB64)) ||
+        !scramAttr(serverFirst, 'i', iterText, sizeof(iterText))) {
+        werr(err, errLen, "mongo: malformed SCRAM server-first message");
+        return false;
+    }
+    if (strncmp(serverNonce, nonce, strlen(nonce)) != 0) {
+        werr(err, errLen, "mongo: SCRAM nonce mismatch");
+        return false;
+    }
+    int iterations = atoi(iterText);
+    if (iterations < 1 || iterations > 1000000) {
+        werr(err, errLen, "mongo: unreasonable SCRAM iteration count");
+        return false;
+    }
+    unsigned char salt[128];
+    size_t saltLen = 0;
+    base64Decode(saltB64, salt, sizeof(salt), &saltLen);
+    unsigned char salted[32], clientKey[32], storedKey[32], clientSig[32];
+    pbkdf2Sha256(password ? password : "", salt, saltLen, iterations, salted);
+    hmacSha256(salted, 32, (const unsigned char*)"Client Key", 10, clientKey);
+    sha256RawLocal(clientKey, 32, storedKey);
+
+    char finalNoProof[256];
+    snprintf(finalNoProof, sizeof(finalNoProof), "c=biws,r=%s", serverNonce);
+    char authMessage[1400];
+    snprintf(authMessage, sizeof(authMessage), "%s,%s,%s", bare, serverFirst, finalNoProof);
+    hmacSha256(storedKey, 32, (const unsigned char*)authMessage, strlen(authMessage), clientSig);
+    unsigned char proof[32];
+    for (int i = 0; i < 32; i++) proof[i] = (unsigned char)(clientKey[i] ^ clientSig[i]);
+    char proofB64[64];
+    base64Encode(proof, 32, proofB64, sizeof(proofB64));
+    char clientFinal[512];
+    snprintf(clientFinal, sizeof(clientFinal), "%s,p=%s", finalNoProof, proofB64);
+
+    Value contReply = NONE_VAL;
+    if (!mongoSaslRound(w, authDb, "saslContinue", conversationId, clientFinal,
+                        (int)strlen(clientFinal), &contReply, err, errLen)) {
+        return false;
+    }
+    Value doneVal = mongoReplyField(contReply, "done");
+    if (IS_BOOL(doneVal) && !AS_BOOL(doneVal)) {
+        if (!mongoSaslRound(w, authDb, "saslContinue", conversationId, "", 0,
+                            &contReply, err, errLen)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool mongoWireSend(DbWire* w, const char* dbName, Value cmdDoc,
+                   Value* reply, char* err, size_t errLen) {
+    BsonBuf elements;
+    if (!bsonInit(&elements, 512)) { werr(err, errLen, "out of memory"); return false; }
+    if (!bsonEncodeDocInto(&elements, cmdDoc)) {
+        free(elements.data);
+        werr(err, errLen, "out of memory");
+        return false;
+    }
+    bool ok = mongoSendElements(w, dbName, &elements, reply, err, errLen);
+    free(elements.data);
+    return ok;
+}
+
 static Value mongoBuildCommand(const char* name, const char* collection, Value filter, Value extra) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
@@ -1707,4 +2054,767 @@ bool mongoWireCommand(DbWire* w, const char* dbName, const char* command,
     bool ok = mongoWireSend(w, dbName ? dbName : "test", cmd, reply, err, errLen);
     pop();
     return ok;
+}
+
+// =============================================================================
+// Cassandra / ScyllaDB client (CQL native protocol v4)
+// =============================================================================
+// Supports STARTUP handshake without authentication and text QUERY calls with
+// typed RESULT rows. Servers that require authentication reply AUTHENTICATE,
+// which this client reports explicitly.
+
+#define CQL_OP_ERROR      0x00
+#define CQL_OP_STARTUP    0x01
+#define CQL_OP_READY      0x02
+#define CQL_OP_AUTHENTICATE 0x03
+#define CQL_OP_QUERY      0x07
+#define CQL_OP_RESULT     0x08
+
+static void cqlPutU16(char* p, uint16_t v) { p[0] = (char)(v >> 8); p[1] = (char)(v & 0xFF); }
+static void cqlPutU32(char* p, uint32_t v) {
+    p[0] = (char)(v >> 24); p[1] = (char)((v >> 16) & 0xFF);
+    p[2] = (char)((v >> 8) & 0xFF); p[3] = (char)(v & 0xFF);
+}
+static uint16_t cqlGetU16(const unsigned char* p) { return (uint16_t)(((uint16_t)p[0] << 8) | p[1]); }
+static uint32_t cqlGetU32(const unsigned char* p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static bool cqlSendFrame(DbWire* w, unsigned char opcode, const char* body, int bodyLen,
+                         char* err, size_t errLen) {
+    char header[9];
+    header[0] = 0x04;                       /* protocol v4, request */
+    header[1] = 0x00;                       /* flags */
+    cqlPutU16(header + 2, 1);               /* stream id */
+    header[4] = (char)opcode;
+    cqlPutU32(header + 5, (uint32_t)bodyLen);
+    if (!wireWriteAll(w, header, 9, err, errLen)) return false;
+    if (bodyLen > 0 && !wireWriteAll(w, body, (size_t)bodyLen, err, errLen)) return false;
+    return true;
+}
+
+static bool cqlReadFrame(DbWire* w, unsigned char* opcode, char** body, int* bodyLen,
+                         char* err, size_t errLen) {
+    unsigned char header[9];
+    if (!wireReadExact(w, header, 9, err, errLen)) return false;
+    unsigned char version = header[0] & 0x7F;
+    if (version != 4) { werr(err, errLen, "cassandra: unexpected protocol version %u", version); return false; }
+    *opcode = header[4];
+    uint32_t len = cqlGetU32(header + 5);
+    if (len > 64u * 1024u * 1024u) { werr(err, errLen, "cassandra: frame too large"); return false; }
+    char* buf = (char*)malloc(len + 1);
+    if (!buf) { werr(err, errLen, "out of memory"); return false; }
+    if (len > 0 && !wireReadExact(w, buf, len, err, errLen)) { free(buf); return false; }
+    buf[len] = '\0';
+    *body = buf;
+    *bodyLen = (int)len;
+    return true;
+}
+
+static void cqlErrorMessage(const char* body, int len, char* err, size_t errLen) {
+    if (len < 6) { werr(err, errLen, "cassandra: server error"); return; }
+    int32_t code = (int32_t)cqlGetU32((const unsigned char*)body);
+    uint16_t msgLen = cqlGetU16((const unsigned char*)body + 4);
+    if (msgLen > len - 6) msgLen = (uint16_t)(len - 6);
+    werr(err, errLen, "cassandra: [0x%04X] %.*s", code, (int)msgLen, body + 6);
+}
+
+bool cassandraWireConnect(DbWire* w, const char* user, const char* password,
+                          char* err, size_t errLen) {
+    /* STARTUP body: string map {"CQL_VERSION": "3.0.0"} */
+    char body[64];
+    int p = 0;
+    cqlPutU16(body + p, 1); p += 2;
+    cqlPutU16(body + p, 11); p += 2; memcpy(body + p, "CQL_VERSION", 11); p += 11;
+    cqlPutU16(body + p, 5); p += 2; memcpy(body + p, "3.0.0", 5); p += 5;
+    if (!cqlSendFrame(w, CQL_OP_STARTUP, body, p, err, errLen)) return false;
+
+    unsigned char opcode = 0;
+    char* reply = NULL;
+    int replyLen = 0;
+    if (!cqlReadFrame(w, &opcode, &reply, &replyLen, err, errLen)) return false;
+    bool ok = false;
+    if (opcode == CQL_OP_READY) {
+        ok = true;
+    } else if (opcode == CQL_OP_AUTHENTICATE) {
+        /* SASL PLAIN token: \0user\0password */
+        char token[512];
+        int tn = 0;
+        token[tn++] = '\0';
+        const char* u = user && *user ? user : "cassandra";
+        const char* pw = password ? password : "";
+        size_t ul = strlen(u), pl = strlen(pw);
+        if (ul + pl + 2 < sizeof(token)) {
+            memcpy(token + tn, u, ul); tn += (int)ul;
+            token[tn++] = '\0';
+            memcpy(token + tn, pw, pl); tn += (int)pl;
+        }
+        char auth[520];
+        cqlPutU32(auth, (unsigned int)tn);
+        memcpy(auth + 4, token, (size_t)tn);
+        if (!cqlSendFrame(w, 0x0F /* AUTH_RESPONSE */, auth, tn + 4, err, errLen)) {
+            free(reply);
+            return false;
+        }
+        char* authReply = NULL;
+        int authLen = 0;
+        unsigned char authOp = 0;
+        if (!cqlReadFrame(w, &authOp, &authReply, &authLen, err, errLen)) {
+            free(reply);
+            return false;
+        }
+        if (authOp == 0x10 /* AUTH_SUCCESS */) ok = true;
+        else if (authOp == CQL_OP_ERROR) cqlErrorMessage(authReply, authLen, err, errLen);
+        else werr(err, errLen, "cassandra: unexpected auth reply 0x%02X", authOp);
+        free(authReply);
+    } else if (opcode == CQL_OP_ERROR) {
+        cqlErrorMessage(reply, replyLen, err, errLen);
+    } else {
+        werr(err, errLen, "cassandra: unexpected handshake reply 0x%02X", opcode);
+    }
+    free(reply);
+    return ok;
+}
+
+/* Skip one type option (recursively for collections/tuples). */
+static bool cqlSkipOption(const unsigned char* body, int len, int* pos) {
+    if (*pos + 2 > len) return false;
+    uint16_t id = cqlGetU16(body + *pos);
+    *pos += 2;
+    if (id == 0x0016 || id == 0x0018) return cqlSkipOption(body, len, pos);
+    if (id == 0x0017) return cqlSkipOption(body, len, pos) && cqlSkipOption(body, len, pos);
+    if (id == 0x0019 || id == 0x001A) {
+        if (*pos + 2 > len) return false;
+        uint16_t n = cqlGetU16(body + *pos);
+        *pos += 2;
+        for (uint16_t i = 0; i < n; i++) if (!cqlSkipOption(body, len, pos)) return false;
+    }
+    return true;
+}
+
+static Value cqlValue(const unsigned char* data, int32_t vlen, uint16_t type) {
+    if (!data || vlen < 0) return NONE_VAL;
+    switch (type) {
+        case 0x0001: case 0x000A: case 0x000D: /* ascii / text / varchar */
+            return OBJ_VAL(copyString((const char*)data, vlen));
+        case 0x0002: case 0x0005: { /* bigint / counter */
+            int64_t v = 0;
+            for (int i = 0; i < vlen && i < 8; i++) v = (v << 8) | data[i];
+            return INT_VAL(v);
+        }
+        case 0x0009: case 0x0013: case 0x0014: case 0x000B: case 0x0011: case 0x0012: {
+            int64_t v = 0;
+            for (int i = 0; i < vlen && i < 8; i++) v = (v << 8) | data[i];
+            return INT_VAL(v);
+        }
+        case 0x0004: return BOOL_VAL(vlen >= 1 && data[0] != 0);
+        case 0x0007: case 0x0008: { /* double / float */
+            if (vlen == 8) {
+                int64_t bits = 0;
+                for (int i = 0; i < 8; i++) bits = (bits << 8) | data[i];
+                double d;
+                memcpy(&d, &bits, 8);
+                return FLOAT_VAL(d);
+            }
+            if (vlen == 4) {
+                uint32_t bits = cqlGetU32(data);
+                float f;
+                memcpy(&f, &bits, 4);
+                return FLOAT_VAL((double)f);
+            }
+            return FLOAT_VAL(0.0);
+        }
+        case 0x000C: case 0x000F: { /* uuid / timeuuid -> hex */
+            static const char* hex = "0123456789abcdef";
+            char out[37];
+            int n = vlen < 16 ? vlen : 16;
+            for (int i = 0; i < n; i++) {
+                out[i * 2] = hex[data[i] >> 4];
+                out[i * 2 + 1] = hex[data[i] & 0x0F];
+            }
+            out[n * 2] = '\0';
+            return OBJ_VAL(copyString(out, n * 2));
+        }
+        default:
+            return OBJ_VAL(copyString((const char*)data, vlen));
+    }
+}
+
+bool cassandraWireQuery(DbWire* w, const char* sql, Value* out, char* err, size_t errLen) {
+    if (!sql) { werr(err, errLen, "empty query"); return false; }
+    size_t qlen = strlen(sql);
+    size_t bodyLen = 4 + qlen + 2 + 1;
+    char* body = (char*)malloc(bodyLen);
+    if (!body) { werr(err, errLen, "out of memory"); return false; }
+    int p = 0;
+    cqlPutU32(body + p, (uint32_t)qlen); p += 4;
+    memcpy(body + p, sql, qlen); p += (int)qlen;
+    cqlPutU16(body + p, 0x0001); p += 2;   /* consistency ONE */
+    body[p++] = 0;                          /* flags */
+    bool sent = cqlSendFrame(w, CQL_OP_QUERY, body, p, err, errLen);
+    free(body);
+    if (!sent) return false;
+
+    unsigned char opcode = 0;
+    char* reply = NULL;
+    int replyLen = 0;
+    if (!cqlReadFrame(w, &opcode, &reply, &replyLen, err, errLen)) return false;
+    if (opcode == CQL_OP_ERROR) {
+        cqlErrorMessage(reply, replyLen, err, errLen);
+        free(reply);
+        return false;
+    }
+    if (opcode != CQL_OP_RESULT) {
+        werr(err, errLen, "cassandra: unexpected reply 0x%02X", opcode);
+        free(reply);
+        return false;
+    }
+
+    const unsigned char* b = (const unsigned char*)reply;
+    int pos = 0;
+    if (replyLen < 4) { free(reply); werr(err, errLen, "cassandra: truncated result"); return false; }
+    int32_t kind = (int32_t)cqlGetU32(b); pos = 4;
+
+    if (kind != 2) { /* void / set_keyspace / schema_change */
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
+        dictSetByCString(res, "engine", OBJ_VAL(copyString("Cassandra (wire)", 17)));
+        dictSetByCString(res, "command", OBJ_VAL(copyString(kind == 1 ? "VOID" : "SCHEMA_CHANGE", kind == 1 ? 4 : 13)));
+        dictSet(res, OBJ_VAL(copyString("rows", 4)), OBJ_VAL(newList()));
+        dictSet(res, OBJ_VAL(copyString("columns", 7)), OBJ_VAL(newList()));
+        dictSet(res, OBJ_VAL(copyString("row_count", 9)), INT_VAL(0));
+        dictSet(res, OBJ_VAL(copyString("affected_rows", 13)), INT_VAL(0));
+        free(reply);
+        *out = pop();
+        return true;
+    }
+
+    if (pos + 4 > replyLen) { free(reply); werr(err, errLen, "cassandra: truncated metadata"); return false; }
+    int32_t flags = (int32_t)cqlGetU32(b + pos); pos += 4;
+    if (pos + 4 > replyLen) { free(reply); werr(err, errLen, "cassandra: truncated metadata"); return false; }
+    int32_t colCount = (int32_t)cqlGetU32(b + pos); pos += 4;
+    if (colCount < 0 || colCount > 4096) { free(reply); werr(err, errLen, "cassandra: bad column count"); return false; }
+
+    if (flags & 0x0002) { /* paging state */
+        if (pos + 4 > replyLen) { free(reply); werr(err, errLen, "cassandra: truncated paging state"); return false; }
+        int32_t psLen = (int32_t)cqlGetU32(b + pos); pos += 4;
+        if (psLen < 0 || pos + psLen > replyLen) { free(reply); werr(err, errLen, "cassandra: bad paging state"); return false; }
+        pos += psLen;
+    }
+
+    char** names = (char**)calloc((size_t)colCount, sizeof(char*));
+    uint16_t* types = (uint16_t*)calloc((size_t)colCount, sizeof(uint16_t));
+    if (!names || !types) { free(names); free(types); free(reply); werr(err, errLen, "out of memory"); return false; }
+
+    bool globalSpec = (flags & 0x0001) != 0;
+    bool noMetadata = (flags & 0x0004) != 0;
+
+    if (!noMetadata) {
+        if (globalSpec) {
+            /* keyspace + table strings */
+            for (int i = 0; i < 2; i++) {
+                if (pos + 2 > replyLen) break;
+                uint16_t sl = cqlGetU16(b + pos); pos += 2 + sl;
+            }
+        }
+        for (int c = 0; c < colCount; c++) {
+            if (!globalSpec) {
+                for (int i = 0; i < 2; i++) {
+                    if (pos + 2 > replyLen) break;
+                    uint16_t sl = cqlGetU16(b + pos); pos += 2 + sl;
+                }
+            }
+            if (pos + 2 > replyLen) break;
+            uint16_t nameLen = cqlGetU16(b + pos); pos += 2;
+            if (pos + nameLen > replyLen) break;
+            names[c] = (char*)malloc((size_t)nameLen + 1);
+            if (names[c]) { memcpy(names[c], b + pos, nameLen); names[c][nameLen] = '\0'; }
+            pos += nameLen;
+            int before = pos;
+            if (!cqlSkipOption(b, replyLen, &pos)) { pos = before; break; }
+            if (before + 2 <= replyLen) types[c] = cqlGetU16(b + before);
+        }
+    }
+
+    if (pos + 4 > replyLen) {
+        for (int c = 0; c < colCount; c++) free(names[c]);
+        free(names); free(types); free(reply);
+        werr(err, errLen, "cassandra: truncated row count");
+        return false;
+    }
+    int32_t rowCount = (int32_t)cqlGetU32(b + pos); pos += 4;
+    if (rowCount < 0) rowCount = 0;
+
+    ObjList* rows = newList();
+    push(OBJ_VAL(rows));
+    for (int32_t r = 0; r < rowCount; r++) {
+        ObjDict* row = newDict();
+        push(OBJ_VAL(row));
+        for (int c = 0; c < colCount; c++) {
+            if (pos + 4 > replyLen) break;
+            int32_t vlen = (int32_t)cqlGetU32(b + pos); pos += 4;
+            Value v = NONE_VAL;
+            if (vlen >= 0 && pos + vlen <= replyLen) {
+                v = cqlValue(b + pos, vlen, types[c]);
+                pos += vlen;
+            }
+            if (names[c]) {
+                ObjString* key = copyString(names[c], (int)strlen(names[c]));
+                push(OBJ_VAL(key));
+                push(v);
+                dictSet(row, OBJ_VAL(key), v);
+                pop();
+                pop();
+            }
+        }
+        listAppend(rows, OBJ_VAL(row));
+        pop();
+    }
+
+    ObjList* columns = newList();
+    push(OBJ_VAL(columns));
+    for (int c = 0; c < colCount; c++) {
+        if (!names[c]) continue;
+        ObjString* s = copyString(names[c], (int)strlen(names[c]));
+        push(OBJ_VAL(s));
+        listAppend(columns, OBJ_VAL(s));
+        pop();
+    }
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
+    dictSetByCString(res, "engine", OBJ_VAL(copyString("Cassandra (wire)", 17)));
+    dictSetByCString(res, "command", OBJ_VAL(copyString("SELECT", 6)));
+    dictSet(res, OBJ_VAL(copyString("columns", 7)), OBJ_VAL(columns));
+    dictSet(res, OBJ_VAL(copyString("rows", 4)), OBJ_VAL(rows));
+    dictSet(res, OBJ_VAL(copyString("row_count", 9)), INT_VAL(rowCount));
+    dictSet(res, OBJ_VAL(copyString("affected_rows", 13)), INT_VAL(rowCount));
+    Value result = pop();
+    pop(); /* columns */
+    pop(); /* rows */
+
+    for (int c = 0; c < colCount; c++) free(names[c]);
+    free(names);
+    free(types);
+    free(reply);
+    *out = result;
+    return true;
+}
+
+// =============================================================================
+// Neo4j Bolt client (v4.4 handshake, PackStream)
+// =============================================================================
+// HELLO (basic auth) + RUN + PULL. Records are returned as rows of values;
+// column names come from the RUN summary ("fields") when the server provides
+// them. No TLS and no routing/BOOKMARK support.
+
+typedef struct { char* data; size_t len; size_t cap; } PBuf;
+
+static bool pbInit(PBuf* b, size_t cap) {
+    b->data = (char*)malloc(cap);
+    if (!b->data) return false;
+    b->cap = cap;
+    b->len = 0;
+    return true;
+}
+
+static bool pbEnsure(PBuf* b, size_t need) {
+    if (b->len + need <= b->cap) return true;
+    size_t cap = b->cap * 2 + need + 64;
+    char* next = (char*)realloc(b->data, cap);
+    if (!next) return false;
+    b->data = next;
+    b->cap = cap;
+    return true;
+}
+
+static void pbRaw(PBuf* b, const void* d, size_t n) {
+    if (!pbEnsure(b, n)) return;
+    memcpy(b->data + b->len, d, n);
+    b->len += n;
+}
+
+static void pbByte(PBuf* b, unsigned char v) { pbRaw(b, &v, 1); }
+
+static void pbInt(PBuf* b, int64_t v) {
+    if (v >= -16 && v < 128) {
+        pbByte(b, (unsigned char)(int8_t)v);
+    } else if (v >= -128 && v < 128) {
+        pbByte(b, 0xC8); pbByte(b, (unsigned char)(int8_t)v);
+    } else if (v >= -32768 && v < 32768) {
+        pbByte(b, 0xC9);
+        char t[2] = { (char)((v >> 8) & 0xFF), (char)(v & 0xFF) };
+        pbRaw(b, t, 2);
+    } else if (v >= -2147483648LL && v < 2147483648LL) {
+        pbByte(b, 0xCA);
+        char t[4] = { (char)((v >> 24) & 0xFF), (char)((v >> 16) & 0xFF), (char)((v >> 8) & 0xFF), (char)(v & 0xFF) };
+        pbRaw(b, t, 4);
+    } else {
+        pbByte(b, 0xCB);
+        char t[8];
+        for (int i = 0; i < 8; i++) t[i] = (char)((v >> (56 - 8 * i)) & 0xFF);
+        pbRaw(b, t, 8);
+    }
+}
+
+static void pbString(PBuf* b, const char* s) {
+    size_t n = strlen(s);
+    if (n < 16) pbByte(b, (unsigned char)(0x80 | n));
+    else if (n < 256) { pbByte(b, 0xD0); pbByte(b, (unsigned char)n); }
+    else if (n < 65536) { pbByte(b, 0xD1); pbByte(b, (unsigned char)(n >> 8)); pbByte(b, (unsigned char)(n & 0xFF)); }
+    else {
+        pbByte(b, 0xD2);
+        char t[4] = { (char)((n >> 24) & 0xFF), (char)((n >> 16) & 0xFF), (char)((n >> 8) & 0xFF), (char)(n & 0xFF) };
+        pbRaw(b, t, 4);
+    }
+    pbRaw(b, s, n);
+}
+
+static void pbMapHeader(PBuf* b, size_t count) {
+    if (count < 16) pbByte(b, (unsigned char)(0xA0 | count));
+    else if (count < 256) { pbByte(b, 0xD8); pbByte(b, (unsigned char)count); }
+    else { pbByte(b, 0xD9); pbByte(b, (unsigned char)(count >> 8)); pbByte(b, (unsigned char)(count & 0xFF)); }
+}
+
+static void pbListHeader(PBuf* b, size_t count) {
+    if (count < 16) pbByte(b, (unsigned char)(0x90 | count));
+    else { pbByte(b, 0xD4); pbByte(b, (unsigned char)count); }
+}
+
+static void pbStructHeader(PBuf* b, size_t fields) { pbByte(b, (unsigned char)(0xB0 | fields)); }
+
+/* --- chunked message framing ------------------------------------------- */
+static bool boltSendMessage(DbWire* w, PBuf* msg, char* err, size_t errLen) {
+    char chunk[2];
+    chunk[0] = (char)((msg->len >> 8) & 0xFF);
+    chunk[1] = (char)(msg->len & 0xFF);
+    char end[2] = { 0, 0 };
+    return wireWriteAll(w, chunk, 2, err, errLen) &&
+           wireWriteAll(w, msg->data, msg->len, err, errLen) &&
+           wireWriteAll(w, end, 2, err, errLen);
+}
+
+static bool boltReadMessage(DbWire* w, char** out, size_t* outLen, char* err, size_t errLen) {
+    PBuf buf;
+    if (!pbInit(&buf, 256)) { werr(err, errLen, "out of memory"); return false; }
+    for (;;) {
+        unsigned char hdr[2];
+        if (!wireReadExact(w, hdr, 2, err, errLen)) { free(buf.data); return false; }
+        size_t chunkLen = ((size_t)hdr[0] << 8) | hdr[1];
+        if (chunkLen == 0) break;
+        if (buf.len + chunkLen > 64u * 1024u * 1024u) { free(buf.data); werr(err, errLen, "bolt: message too large"); return false; }
+        if (!pbEnsure(&buf, chunkLen)) { free(buf.data); werr(err, errLen, "out of memory"); return false; }
+        if (!wireReadExact(w, buf.data + buf.len, chunkLen, err, errLen)) { free(buf.data); return false; }
+        buf.len += chunkLen;
+    }
+    *out = buf.data;
+    *outLen = buf.len;
+    return true;
+}
+
+/* --- PackStream decoding ------------------------------------------------ */
+static uint64_t psReadUInt(const unsigned char* p, int n) {
+    uint64_t v = 0;
+    for (int i = 0; i < n; i++) v = (v << 8) | p[i];
+    return v;
+}
+
+static Value psDecode(const unsigned char* p, size_t len, size_t* used);
+
+static Value psDecodeMap(const unsigned char* p, size_t len, size_t count, size_t* used) {
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    size_t pos = 0;
+    for (size_t i = 0; i < count; i++) {
+        size_t kUsed = 0;
+        Value key = psDecode(p + pos, len - pos, &kUsed);
+        if (kUsed == 0) break;
+        pos += kUsed;
+        size_t vUsed = 0;
+        Value val = psDecode(p + pos, len - pos, &vUsed);
+        pos += vUsed;
+        if (IS_STRING(key)) {
+            push(key);
+            push(val);
+            dictSet(d, key, val);
+            pop();
+            pop();
+        }
+    }
+    *used = pos;
+    return pop();
+}
+
+static Value psDecodeList(const unsigned char* p, size_t len, size_t count, size_t* used) {
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+    size_t pos = 0;
+    for (size_t i = 0; i < count; i++) {
+        size_t vUsed = 0;
+        Value v = psDecode(p + pos, len - pos, &vUsed);
+        if (vUsed == 0) break;
+        pos += vUsed;
+        push(v);
+        listAppend(list, v);
+        pop();
+    }
+    *used = pos;
+    return pop();
+}
+
+static Value psDecode(const unsigned char* p, size_t len, size_t* used) {
+    *used = 0;
+    if (len == 0) return NONE_VAL;
+    unsigned char marker = p[0];
+    if (marker <= 0x7F) { *used = 1; return INT_VAL((int64_t)marker); }
+    if (marker >= 0xF0) { *used = 1; return INT_VAL((int64_t)(int8_t)marker); }
+    if (marker >= 0x80 && marker <= 0x8F) {
+        size_t n = marker & 0x0F;
+        if (len < n + 1) { *used = len; return NONE_VAL; }
+        *used = n + 1;
+        return OBJ_VAL(copyString((const char*)p + 1, (int)n));
+    }
+    if (marker >= 0x90 && marker <= 0x9F) {
+        size_t inner = 0;
+        Value v = psDecodeList(p + 1, len - 1, marker & 0x0F, &inner);
+        *used = inner + 1;
+        return v;
+    }
+    if (marker >= 0xA0 && marker <= 0xAF) {
+        size_t n = marker & 0x0F;
+        size_t inner = 0;
+        Value v = psDecodeMap(p + 1, len - 1, n, &inner);
+        *used = inner + 1;
+        return v;
+    }
+    switch (marker) {
+        case 0xC0: *used = 1; return NONE_VAL;
+        case 0xC2: *used = 1; return BOOL_VAL(false);
+        case 0xC3: *used = 1; return BOOL_VAL(true);
+        case 0xC1: {
+            if (len < 9) { *used = len; return NONE_VAL; }
+            uint64_t bits = psReadUInt(p + 1, 8);
+            double d;
+            memcpy(&d, &bits, 8);
+            *used = 9;
+            return FLOAT_VAL(d);
+        }
+        case 0xC8: if (len < 2) { *used = len; return INT_VAL(0); } *used = 2; return INT_VAL((int64_t)(int8_t)p[1]);
+        case 0xC9: if (len < 3) { *used = len; return INT_VAL(0); } *used = 3; return INT_VAL((int64_t)(int16_t)psReadUInt(p + 1, 2));
+        case 0xCA: if (len < 5) { *used = len; return INT_VAL(0); } *used = 5; return INT_VAL((int64_t)(int32_t)psReadUInt(p + 1, 4));
+        case 0xCB: if (len < 9) { *used = len; return INT_VAL(0); } *used = 9; return INT_VAL((int64_t)psReadUInt(p + 1, 8));
+        case 0xD0: {
+            if (len < 2) { *used = len; return NONE_VAL; }
+            size_t n = p[1];
+            if (len < n + 2) { *used = len; return NONE_VAL; }
+            *used = n + 2;
+            return OBJ_VAL(copyString((const char*)p + 2, (int)n));
+        }
+        case 0xD1: {
+            if (len < 3) { *used = len; return NONE_VAL; }
+            size_t n = (size_t)psReadUInt(p + 1, 2);
+            if (len < n + 3) { *used = len; return NONE_VAL; }
+            *used = n + 3;
+            return OBJ_VAL(copyString((const char*)p + 3, (int)n));
+        }
+        case 0xD2: {
+            if (len < 5) { *used = len; return NONE_VAL; }
+            size_t n = (size_t)psReadUInt(p + 1, 4);
+            if (len < n + 5) { *used = len; return NONE_VAL; }
+            *used = n + 5;
+            return OBJ_VAL(copyString((const char*)p + 5, (int)n));
+        }
+        case 0xD4: case 0xD5: {
+            int width = (marker == 0xD4) ? 1 : 2;
+            if (len < 1u + (size_t)width) { *used = len; return NONE_VAL; }
+            size_t n = (size_t)psReadUInt(p + 1, width);
+            size_t inner = 0;
+            Value v = psDecodeList(p + 1 + width, len - 1 - (size_t)width, n, &inner);
+            *used = inner + 1 + (size_t)width;
+            return v;
+        }
+        case 0xD8: case 0xD9: {
+            int width = (marker == 0xD8) ? 1 : 2;
+            if (len < 1u + (size_t)width) { *used = len; return NONE_VAL; }
+            size_t n = (size_t)psReadUInt(p + 1, width);
+            size_t inner = 0;
+            Value v = psDecodeMap(p + 1 + width, len - 1 - (size_t)width, n, &inner);
+            *used = inner + 1 + (size_t)width;
+            return v;
+        }
+        default:
+            if (marker >= 0xB0 && marker <= 0xBF) {
+                /* struct: signature + fields */
+                size_t n = marker & 0x0F;
+                if (len < 2) { *used = len; return NONE_VAL; }
+                size_t inner = 0;
+                Value v = psDecodeList(p + 2, len - 2, n, &inner);
+                *used = inner + 2;
+                return v;
+            }
+            *used = 1;
+            return NONE_VAL;
+    }
+}
+
+/* --- connection --------------------------------------------------------- */
+bool neo4jWireConnect(DbWire* w, const char* user, const char* password, char* err, size_t errLen) {
+    char handshake[20];
+    handshake[0] = 0x60; handshake[1] = 0x60; handshake[2] = (char)-80; /* 0xB0 */ handshake[3] = 0x17;
+    static const unsigned char versions[4] = { 0x00, 0x00, 0x04, 0x04 };
+    for (int i = 0; i < 4; i++) {
+        handshake[4 + i * 4 + 0] = 0x00;
+        handshake[4 + i * 4 + 1] = 0x00;
+        handshake[4 + i * 4 + 2] = (char)versions[2];
+        handshake[4 + i * 4 + 3] = (char)versions[3];
+    }
+    if (!wireWriteAll(w, handshake, 20, err, errLen)) return false;
+    unsigned char reply[4];
+    if (!wireReadExact(w, reply, 4, err, errLen)) return false;
+    if (reply[0] == 0 && reply[1] == 0 && reply[2] == 0 && reply[3] == 0) {
+        werr(err, errLen, "neo4j: server rejected all protocol versions");
+        return false;
+    }
+
+    PBuf msg;
+    if (!pbInit(&msg, 256)) { werr(err, errLen, "out of memory"); return false; }
+    pbStructHeader(&msg, 1);          /* HELLO */
+    pbByte(&msg, 0x01);
+    pbMapHeader(&msg, 4);
+    pbString(&msg, "user_agent"); pbString(&msg, "rudy-bolt/1.0");
+    pbString(&msg, "scheme");     pbString(&msg, "basic");
+    pbString(&msg, "principal");  pbString(&msg, user && *user ? user : "neo4j");
+    pbString(&msg, "credentials"); pbString(&msg, password ? password : "");
+    bool sent = boltSendMessage(w, &msg, err, errLen);
+    free(msg.data);
+    if (!sent) return false;
+
+    char* replyMsg = NULL;
+    size_t replyLen = 0;
+    if (!boltReadMessage(w, &replyMsg, &replyLen, err, errLen)) return false;
+    bool ok = false;
+    if (replyLen >= 1) {
+        size_t used = 0;
+        Value decoded = psDecode((const unsigned char*)replyMsg + 2, replyLen - 2, &used);
+        unsigned char signature = (unsigned char)replyMsg[1];
+        if (signature == 0x70) {                    /* SUCCESS */
+            ok = true;
+        } else if (signature == 0x7F) {             /* FAILURE */
+            Value message;
+            const char* msgText = "authentication failed";
+            if (IS_DICT(decoded) && dictGetByCString(AS_DICT(decoded), "message", &message) && IS_STRING(message)) {
+                msgText = objStringChars(AS_STRING(message));
+            }
+            werr(err, errLen, "neo4j: %s", msgText);
+        } else {
+            werr(err, errLen, "neo4j: unexpected handshake message 0x%02X", signature);
+        }
+    }
+    free(replyMsg);
+    return ok;
+}
+
+static bool boltRun(DbWire* w, const char* cypher, char* err, size_t errLen) {
+    PBuf msg;
+    if (!pbInit(&msg, 512)) { werr(err, errLen, "out of memory"); return false; }
+    pbStructHeader(&msg, 3);        /* RUN */
+    pbByte(&msg, 0x10);
+    pbString(&msg, cypher);
+    pbMapHeader(&msg, 0);           /* params */
+    pbMapHeader(&msg, 0);           /* extra */
+    bool sent = boltSendMessage(w, &msg, err, errLen);
+    free(msg.data);
+    return sent;
+}
+
+static bool boltPull(DbWire* w, char* err, size_t errLen) {
+    PBuf msg;
+    if (!pbInit(&msg, 32)) { werr(err, errLen, "out of memory"); return false; }
+    pbStructHeader(&msg, 1);        /* PULL */
+    pbByte(&msg, 0x3F);
+    pbMapHeader(&msg, 1);
+    pbString(&msg, "n"); pbInt(&msg, -1);
+    bool sent = boltSendMessage(w, &msg, err, errLen);
+    free(msg.data);
+    return sent;
+}
+
+bool neo4jWireQuery(DbWire* w, const char* cypher, Value* out, char* err, size_t errLen) {
+    if (!cypher) { werr(err, errLen, "empty query"); return false; }
+    if (!boltRun(w, cypher, err, errLen)) return false;
+
+    /* RUN summary: SUCCESS {fields: [...]} or FAILURE */
+    char* msg = NULL;
+    size_t msgLen = 0;
+    if (!boltReadMessage(w, &msg, &msgLen, err, errLen)) return false;
+    unsigned char sig = (msgLen >= 1) ? (unsigned char)msg[1] : 0;
+    size_t used = 0;
+    Value summary = (msgLen > 2) ? psDecode((const unsigned char*)msg + 2, msgLen - 2, &used) : NONE_VAL;
+    if (sig == 0x7F) {
+        Value message;
+        const char* text = "query failed";
+        if (IS_DICT(summary) && dictGetByCString(AS_DICT(summary), "message", &message) && IS_STRING(message)) {
+            text = objStringChars(AS_STRING(message));
+        }
+        free(msg);
+        werr(err, errLen, "neo4j: %s", text);
+        return false;
+    }
+    ObjList* fields = newList();
+    push(OBJ_VAL(fields));
+    if (IS_DICT(summary)) {
+        Value fieldsVal;
+        if (dictGetByCString(AS_DICT(summary), "fields", &fieldsVal) && IS_LIST(fieldsVal)) {
+            ObjList* src = AS_LIST(fieldsVal);
+            for (int i = 0; i < src->items.count; i++) listAppend(fields, src->items.values[i]);
+        }
+    }
+    free(msg);
+
+    if (!boltPull(w, err, errLen)) { pop(); return false; }
+
+    ObjList* rows = newList();
+    push(OBJ_VAL(rows));
+    for (;;) {
+        char* reply = NULL;
+        size_t replyLen = 0;
+        if (!boltReadMessage(w, &reply, &replyLen, err, errLen)) { pop(); pop(); return false; }
+        unsigned char replySig = (replyLen >= 1) ? (unsigned char)reply[1] : 0;
+        size_t replyUsed = 0;
+        Value decoded = (replyLen > 2) ? psDecode((const unsigned char*)reply + 2, replyLen - 2, &replyUsed) : NONE_VAL;
+        bool stop = false;
+        if (replySig == 0x71) {                      /* RECORD */
+            listAppend(rows, decoded);
+        } else if (replySig == 0x70) {               /* SUCCESS */
+            stop = true;
+        } else if (replySig == 0x7F) {               /* FAILURE */
+            Value message;
+            const char* text = "pull failed";
+            if (IS_DICT(decoded) && dictGetByCString(AS_DICT(decoded), "message", &message) && IS_STRING(message)) {
+                text = objStringChars(AS_STRING(message));
+            }
+            free(reply);
+            pop(); pop();
+            werr(err, errLen, "neo4j: %s", text);
+            return false;
+        }
+        free(reply);
+        if (stop) break;
+    }
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
+    dictSetByCString(res, "engine", OBJ_VAL(copyString("Neo4j (wire)", 13)));
+    dictSetByCString(res, "command", OBJ_VAL(copyString("RUN", 3)));
+    dictSet(res, OBJ_VAL(copyString("columns", 7)), OBJ_VAL(fields));
+    dictSet(res, OBJ_VAL(copyString("rows", 4)), OBJ_VAL(rows));
+    dictSet(res, OBJ_VAL(copyString("record_count", 12)), INT_VAL(rows->items.count));
+    Value result = pop();
+    pop(); /* rows */
+    pop(); /* fields */
+    *out = result;
+    return true;
 }

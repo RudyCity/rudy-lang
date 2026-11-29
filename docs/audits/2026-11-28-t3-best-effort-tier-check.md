@@ -257,8 +257,14 @@ verified in this tree:
 | **QuickJS isolation** | `quickjs.Runtime()` handles now evaluate in their own context: `rt.eval`, `rt.set_global`, `rt.get_global`, `rt.call`, `rt.stringify`, `rt.eval_file`, `rt.close`. | `builtin_bridges.c`, `builtin_methods_dict.c` |
 | **Mobile telemetry** | Real battery and screen metrics (Windows `GetSystemPowerStatus` / `GetSystemMetrics` + DPI; Linux sysfs), `-1.0`/zeros when unknown; `camera_capture()` now raises instead of returning a fake zero tensor. | `src/tooling/mobile.c` |
 | **Redis wire client** | Real RESP2 over TCP: `connect`/`Redis`/`from_url` (host, port, password, db, timeout); `ping`, `set` (with `EX`), `get`, `delete`, `incr`, `exists`, `expire`, `ttl`, `keys`, `flushdb`, `info` (parsed into a dict), `close`. Falls back to the in-memory store when no server answers, with `connect_error`. | `src/stdlib/db_wire.c`, `database.c` |
-| **PostgreSQL wire client** | Real v3 protocol: startup + authentication (trust, cleartext, **md5**), simple query, RowDescription/DataRow parsing with int/float/bool/text typing, `CommandComplete`; `execute`/`query`, `tables`, `fetch_all`, `close`. SCRAM is rejected with an explicit message. | `src/stdlib/db_wire.c` |
-| **DB regression tests** | `testDatabaseSuite` now starts in-process mock Redis and PostgreSQL servers on loopback and asserts the wire paths (ping/set/get/incr/delete; startup + SELECT + column/row typing + command tag). | `tests/db_mock_server.c`, `tests/test_suite_7.c` |
+| **PostgreSQL wire client** | Real v3 protocol: startup + authentication (trust, cleartext, **md5**, **SCRAM-SHA-256**), simple query, RowDescription/DataRow parsing with int/float/bool/text typing, `CommandComplete`; `execute`/`query`, `tables`, `fetch_all`, `close`. | `src/stdlib/db_wire.c` |
+| **MySQL wire client** | Protocol 41 handshake with `mysql_native_password` (SHA1 scramble), `caching_sha2_password` fast auth (SHA256) and `mysql_clear_password`; auth-switch handling; COM_QUERY text result sets with typed columns (int/float/text) and OK packets (`affected_rows`, `last_insert_id`). | `src/stdlib/db_wire.c` |
+| **MongoDB wire client** | OP_MSG + BSON: `insert_one`, `find`, `count`, `update_one`, `delete_many`, `list_collections`, `ping`; ObjectId↔hex and dates↔epoch-ms mapping; **SCRAM-SHA-256** authentication (`saslStart`/`saslContinue`). | `src/stdlib/db_wire.c` |
+| **Cassandra wire client** | CQL native protocol v4: STARTUP/READY (no-auth), QUERY, RESULT rows with typed columns (int/bigint/float/double/bool/text/uuid), void/schema-change results, ERROR mapping; authentication is reported explicitly. | `src/stdlib/db_wire.c` |
+| **DB regression tests** | `testDatabaseSuite` now starts in-process mock Redis, PostgreSQL, MySQL, MongoDB and Cassandra servers on loopback and asserts the wire paths (ping/set/get/incr/delete; startup + SELECT + typing; handshake + SELECT + OK; OP_MSG find/insert/count; STARTUP + CQL SELECT + VOID). | `tests/db_mock_server.c`, `tests/test_suite_7.c` |
+| **Flutter honesty** | `flutter.is_available()` no longer counts the in-process bridge: it requires a real Dart/Flutter SDK or embedder; `Engine.is_running()` mirrors the embedder while the platform-channel queue still works. | `src/tooling/flutter_engine.c`, `object_core.c` |
+| **Neo4j wire client** | Bolt v4.4 handshake, PackStream HELLO (basic auth)/RUN/PULL; records returned as rows, column names from the RUN summary (`fields`); FAILURE messages surface as Rudy errors. | `src/stdlib/db_wire.c` |
+| **WebGPU (real)** | Vendored `wgpu-native v29.0.1.1` (header + DLL). Runtime-loaded instance/adapter/device; WGSL compute pipelines with auto layout; storage buffers with upload/read-back; validation errors captured by an error scope instead of aborting. Verified on an RTX 3070 Ti (Vulkan): `o[i] = a[i]*b[i]+2` → `[12, 42, 92, 162]`. Simulation retained as the fallback and reported via `is_native()`. | `src/polyglot/webgpu_native.c`, `webgpu.c`, `third_party/webgpu/` |
 
 Verification: `rudy_test 1 236` → **236 / 236 suites passed** (≈503 s) with the
 wire clients in place; targeted suites `testSqliteDatabase`,
@@ -267,9 +273,37 @@ wire clients in place; targeted suites `testSqliteDatabase`,
 extended with real-path assertions. A connection to an unreachable host now
 fails within the configured timeout and falls back to the labelled simulation.
 
-Still open (genuinely blocked or pending): MySQL/MongoDB/Cassandra/Neo4j wire
-clients (those four remain in-memory simulations), WebGPU (needs Dawn/wgpu), and
-the Flutter embedder (needs the Flutter SDK/engine).
+Still open: the **Flutter embedder** — running a Flutter UI needs the Flutter
+SDK/engine and a compiled Dart bundle, neither of which exists in this
+environment. The bridge now reports that honestly (`is_available()` false,
+`Engine.is_running()` false) while keeping the platform-channel queue usable.
+
+Everything else in this audit is implemented and verified: all six database
+drivers speak their wire protocols (PostgreSQL, MySQL, MongoDB, Cassandra,
+Neo4j, Redis) with in-process mock-server coverage, WebGPU runs real GPU
+compute through wgpu-native, WASM executes, `.jsx` is transpiled, and the
+SQLite/ORM stack is native.
+
+## 4c. Third pass — authentication for the wire clients
+
+Real servers reject clients that cannot authenticate. Added and verified against
+mock servers:
+
+| Driver | Authentication |
+|---|---|
+| PostgreSQL | **SCRAM-SHA-256** (RFC 5802/7677): SASL initial response, PBKDF2-HMAC-SHA256, client proof, server-final. Trust/cleartext/md5 kept. |
+| MongoDB | **SCRAM-SHA-256** over `saslStart`/`saslContinue` (BSON binary payloads). |
+| Cassandra | **SASL PLAIN** (`PasswordAuthenticator`): `\0user\0password` token, `AUTH_SUCCESS`, error mapping. |
+| MySQL | `mysql_native_password`, `caching_sha2_password` fast auth, `mysql_clear_password` (already present). |
+| Redis | `AUTH` on connect. |
+
+Verification: PostgreSQL, MongoDB and Cassandra SCRAM/PLAIN flows were checked
+against Python mock servers that recompute the expected proof/token (proof
+accepted, wrong-password path rejected); the Cassandra PLAIN path is also part of
+`testDatabaseSuite`'s C mock. Shared helpers (HMAC-SHA256, PBKDF2, base64,
+SCRAM attribute parsing) live in `src/stdlib/db_wire.c`.
+
+---
 
 ## 5. Remaining gaps (deliberately not "fixed" — feature work is out of T3 scope)
 

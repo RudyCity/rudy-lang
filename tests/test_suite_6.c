@@ -307,7 +307,18 @@ void testWebGPUComputeEngine(void) {
         "shader = webgpu.create_shader_module('@compute @workgroup_size(64) fn main() {}')\n"
         "dispatched = webgpu.dispatch_compute(shader, 1, 1, 1)\n"
         "read_res = webgpu.read_buffer(buf)\n"
-        "print('WebGPU avail:', avail, 'backend:', adapter['backend'], 'buf size:', buf['size'], 'dispatched:', dispatched, 'read len:', len(read_res))\n";
+        "print('WebGPU avail:', avail, 'backend:', adapter['backend'], 'buf size:', buf['size'], 'dispatched:', dispatched, 'read len:', len(read_res))\n"
+        /* Real backend: run an elementwise kernel and verify the values. Hosts
+         * without a GPU adapter keep the documented simulation. */
+        "if webgpu.is_native():\n"
+        "    wgsl = '@group(0) @binding(0) var<storage, read> a: array<f32>;\\n@group(0) @binding(1) var<storage, read> b: array<f32>;\\n@group(0) @binding(2) var<storage, read_write> o: array<f32>;\\n@compute @workgroup_size(4)\\nfn main(@builtin(global_invocation_id) gid: vec3<u32>) {\\n    let i = gid.x;\\n    o[i] = a[i] * b[i] + 2.0;\\n}\\n'\n"
+        "    sh = webgpu.create_shader_module(wgsl)\n"
+        "    ba = webgpu.create_buffer(16, 'storage', [1, 2, 3, 4])\n"
+        "    bb = webgpu.create_buffer(16, 'storage', [10, 20, 30, 40])\n"
+        "    bo = webgpu.create_buffer(16, 'storage', [0, 0, 0, 0])\n"
+        "    assert webgpu.dispatch_compute(sh, 1, 1, 1, [ba, bb, bo]) == True\n"
+        "    out = webgpu.read_buffer(bo)\n"
+        "    assert out[0] == 12.0 and out[1] == 42.0 and out[2] == 92.0 and out[3] == 162.0\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }

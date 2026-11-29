@@ -112,6 +112,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (mongoDbDispatch(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "MongoCollection") == 0) {
                 if (mongoCollectionDispatch(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "CassandraConn") == 0) {
+                if (cassandraConnDispatch(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "Neo4jConn") == 0) {
+                if (neo4jConnDispatch(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "datetime") == 0 || strcmp(typeStr, "date") == 0) {
                 if (datetimeDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "Path") == 0) {

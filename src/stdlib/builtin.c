@@ -198,6 +198,8 @@ void registerStandardModules(void) {
     defineNativeInTable(&webgpuMod->globals, "create_shader_module", webgpuCreateShaderNative, 1);
     defineNativeInTable(&webgpuMod->globals, "dispatch_compute", webgpuDispatchComputeNative, -1);
     defineNativeInTable(&webgpuMod->globals, "read_buffer", webgpuReadBufferNative, 1);
+    defineNativeInTable(&webgpuMod->globals, "write_buffer", webgpuWriteBufferNative, -1);
+    defineNativeInTable(&webgpuMod->globals, "is_native", webgpuIsNativeNative, 0);
 
     // 70. torch module (PyTorch ecosystem)
     registerTorchModule();

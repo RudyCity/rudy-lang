@@ -63,7 +63,7 @@ else()
     endif()
 endif()
 
-include_directories(include third_party/llama.cpp/include third_party/llama.cpp/ggml/include third_party/onnxruntime/include)
+include_directories(include third_party/llama.cpp/include third_party/llama.cpp/ggml/include third_party/onnxruntime/include third_party/webgpu/include)
 
 # Unicode normalization is a Rudy compiler/runtime dependency, not a QuickJS
 # feature. Keep it available even in minimal RUDY_QUICKJS=OFF builds.
@@ -373,6 +373,7 @@ set(RUDY_CORE_SOURCES
     src/polyglot/hermes_bridge.c
     src/polyglot/wasm_engine.c
     src/polyglot/wasm_runtime.c
+    src/polyglot/webgpu_native.c
     src/polyglot/webgpu.c
     src/polyglot/lua_bridge.c
     src/polyglot/python_bridge.c
@@ -437,6 +438,14 @@ endif()
 
 # Main CLI executable.
 add_executable(rudy ${RUDY_CORE_SOURCES} src/tooling/main.c)
+
+# Ship the optional wgpu-native runtime beside the binaries when it is vendored.
+if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/webgpu/lib/wgpu_native.dll")
+    add_custom_command(TARGET rudy POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_SOURCE_DIR}/third_party/webgpu/lib/wgpu_native.dll"
+                "$<TARGET_FILE_DIR:rudy>/wgpu_native.dll")
+endif()
 
 # Core unit test runner (covers lexer/compiler/VM/GC/JIT/builtins).
 add_executable(rudy_test
@@ -677,3 +686,11 @@ add_executable(rudy_version_check
 
 # Installation rules
 install(TARGETS rudy DESTINATION bin)
+
+# Copy the optional wgpu-native runtime beside the test binary as well.
+if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/webgpu/lib/wgpu_native.dll")
+    add_custom_command(TARGET rudy_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_SOURCE_DIR}/third_party/webgpu/lib/wgpu_native.dll"
+                "$<TARGET_FILE_DIR:rudy_test>/wgpu_native.dll")
+endif()

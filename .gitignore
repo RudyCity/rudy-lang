@@ -84,3 +84,6 @@ build_*/
 
 # Tool state (kilo worktrees)
 /.kilo/
+
+# Optional real WebGPU backend (see THIRD_PARTY_NOTICES.md).
+!third_party/webgpu/lib/wgpu_native.dll

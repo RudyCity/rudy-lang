@@ -52,7 +52,7 @@ Authoritative reference manual, architectural specifications, and module guides 
 | [`opcodes.md`](opcodes.md) | 64 bytecode instruction specifications, stack effects, and super-instructions. |
 | [`ffi.md`](ffi.md) | Dynamic Foreign Function Interface (`import ffi`) for loading native C `.so`/`.dll` libraries. |
 | [`gpu.md`](gpu.md) | Tensor SIMD AVX2 acceleration and GPU matrix operations (`import gpu`). |
-| [`webgpu.md`](webgpu.md) | WebGPU-shaped compute API — simulated adapter/buffers, no GPU dispatch (`import webgpu`). |
+| [`webgpu.md`](webgpu.md) | GPU compute through the vendored wgpu-native runtime (WGSL, storage buffers, read-back) with a simulated fallback (`import webgpu`). |
 
 ### 4. AI, Deep Learning & LLM Runtime
 | Document | Topic & Scope |

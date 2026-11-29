@@ -25,6 +25,10 @@ bool mongoDbDispatch(Value receiver, const char* methodName, int argCount,
                      Value* args, Value* outResult);
 bool mongoCollectionDispatch(Value receiver, const char* methodName, int argCount,
                              Value* args, Value* outResult);
+bool cassandraConnDispatch(Value receiver, const char* methodName, int argCount,
+                           Value* args, Value* outResult);
+bool neo4jConnDispatch(Value receiver, const char* methodName, int argCount,
+                       Value* args, Value* outResult);
 
 // Core database constructors & module initializers
 Value createPostgresModule(void);

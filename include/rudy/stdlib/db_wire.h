@@ -45,6 +45,19 @@ void mysqlParseUrl(const char* url, char* host, size_t hostLen, int* port,
                    char* user, size_t userLen, char* password, size_t passLen,
                    char* database, size_t dbLen);
 
+/* --- Cassandra / ScyllaDB ---------------------------------------------- */
+/* CQL native protocol v4: STARTUP (no auth) + text QUERY + typed RESULT. */
+bool cassandraWireConnect(DbWire* wire, const char* user, const char* password,
+                          char* err, size_t errLen);
+bool cassandraWireQuery(DbWire* wire, const char* sql, Value* out, char* err, size_t errLen);
+
+/* --- Neo4j -------------------------------------------------------------- */
+/* Bolt v4.4 handshake + PackStream: HELLO (basic auth), RUN, PULL. */
+bool neo4jWireConnect(DbWire* wire, const char* user, const char* password,
+                      char* err, size_t errLen);
+bool neo4jWireQuery(DbWire* wire, const char* cypher, Value* out,
+                    char* err, size_t errLen);
+
 /* --- MongoDB ------------------------------------------------------------ */
 /* Send one OP_MSG command document (already containing the command name as its
  * first field) and decode the BSON reply. */
@@ -54,6 +67,9 @@ bool mongoWireSend(DbWire* wire, const char* dbName, Value cmdDoc, Value* reply,
 bool mongoWireCommand(DbWire* wire, const char* dbName, const char* command,
                       const char* collection, Value filter, Value extra,
                       Value* reply, char* err, size_t errLen);
+/* SCRAM-SHA-256 authentication against `authDb` (usually "admin"). */
+bool mongoWireAuthenticate(DbWire* wire, const char* authDb, const char* user,
+                           const char* password, char* err, size_t errLen);
 
 /* Parse "postgresql://user:pass@host:port/dbname". Missing parts fall back to
  * the supplied defaults. */
