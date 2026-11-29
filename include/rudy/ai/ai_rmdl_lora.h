@@ -51,8 +51,15 @@ bool rmdlLoraSaveGguf(const RmdlLoraAdapter* adapter, const char* path, const ch
 bool rmdlLoraExportPeft(const RmdlLoraAdapter* adapter, const char* outDir, const char* baseModelName);
 RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath);
 
-/* Evaluation: adds alpha/rank * B * (A * in) to out (in-place accumulation) */
+/* Evaluation: adds alpha/rank * B * (A * in) to out (in-place accumulation).
+ * Unbounded: the caller guarantees in/out hold the projection's widths. */
 void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out);
+
+/* Bounds-checked evaluation: `inCapacity`/`outCapacity` are the element counts
+ * actually available at `in`/`out`. A projection wider than either buffer (or a
+ * non-positive capacity) applies nothing instead of reading/writing past it. */
+void rmdlLoraApplyBounded(const RmdlLoraProjection* proj, const float* in, float* out,
+                          int64_t inCapacity, int64_t outCapacity);
 
 /* Direct matrix fusion: W += scale * (B * A) */
 bool rmdlLoraFuseTensor(float* w, int inDim, int outDim, const char* tensorName, const RmdlLoraAdapter* adapter, float userScaling);

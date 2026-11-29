@@ -1028,6 +1028,21 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
     // input (q/k/v, gate/up, ...) are batched: one H2D upload + N device
     // kernels + one sync per group. See rmdlCudaGroupGemv().
 
+    /* Triage 1.1: real capacities (in floats) of the activation buffers below,
+     * mirroring the allocations in rmdlTransformerCreate(). An adapter declares
+     * its own in_dim/out_dim, so every LoRA application is bounds-checked
+     * against the buffer it targets. */
+    int64_t loraQCap = (int64_t)ctx->n_heads * ctx->head_dim;
+    if (ctx->has_q_gate && loraQCap < 8192) loraQCap = 8192;
+    if (loraQCap < dim) loraQCap = dim;
+    int64_t loraKvCap = ctx->kv_dim;
+    if (loraKvCap < 1024) loraKvCap = 1024;
+    int64_t loraAttnOutCap = (int64_t)ctx->n_heads * ctx->head_dim;
+    if (loraAttnOutCap < ctx->ssm_z_dim) loraAttnOutCap = ctx->ssm_z_dim;
+    if (loraAttnOutCap < dim) loraAttnOutCap = dim;
+    int64_t loraGateCap = ((int64_t)ctx->intermediate_dim > loraQCap) ? (int64_t)ctx->intermediate_dim : loraQCap;
+    int64_t loraFfnOutCap = ((int64_t)dim > ctx->intermediate_dim) ? (int64_t)dim : ctx->intermediate_dim;
+
     /* 2. Layer-by-Layer Forward Pass */
     for (int32_t l = 0; l < nLayers; l++) {
         /* Passive-Active Layer Skipping on CPU */
@@ -1062,7 +1077,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                 /* Q & Gate Projection (Qwen3.8 Gated Attention) */
                 rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->attn_out_buf, dim, 8192);
                 if (ctx->lora && l < ctx->lora->n_layers) {
-                    rmdlLoraApply(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->attn_out_buf);
+                    rmdlLoraApplyBounded(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->attn_out_buf, dim, loraAttnOutCap);
                 }
                 for (int32_t h = 0; h < nHeads; h++) {
                     const float* srcHead = ctx->attn_out_buf + (int64_t)h * 512;
@@ -1081,7 +1096,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                     rmdlDispatchGemv(ctx->norm_buf, lw->v_proj, ctx->v_buf, dim, kvDim);
                 }
                 if (ctx->lora && l < ctx->lora->n_layers) {
-                    rmdlLoraApply(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->q_buf);
+                    rmdlLoraApplyBounded(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->q_buf, dim, loraQCap);
                 }
             }
 
@@ -1096,8 +1111,8 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                 }
             }
             if (ctx->lora && l < ctx->lora->n_layers) {
-                rmdlLoraApply(&ctx->lora->layers[l].k_proj, ctx->norm_buf, ctx->k_buf);
-                rmdlLoraApply(&ctx->lora->layers[l].v_proj, ctx->norm_buf, ctx->v_buf);
+                rmdlLoraApplyBounded(&ctx->lora->layers[l].k_proj, ctx->norm_buf, ctx->k_buf, dim, loraKvCap);
+                rmdlLoraApplyBounded(&ctx->lora->layers[l].v_proj, ctx->norm_buf, ctx->v_buf, dim, loraKvCap);
             }
             if (do_prof) t_qkv += (rmdl_now_ms() - t0);
 
@@ -1195,7 +1210,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             }
 
             if (ctx->lora && l < ctx->lora->n_layers) {
-                rmdlLoraApply(&ctx->lora->layers[l].out_proj, ctx->attn_out_buf, ctx->ffn_out_buf);
+                rmdlLoraApplyBounded(&ctx->lora->layers[l].out_proj, ctx->attn_out_buf, ctx->ffn_out_buf, loraAttnOutCap, loraFfnOutCap);
             }
             if (ctx->scale_res > 0.0f && ctx->scale_res != 1.0f) {
                 for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d] * ctx->scale_res;
@@ -1216,7 +1231,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             if (lw->qkv_proj != NULL) {
                 rmdlDispatchGemv(ctx->norm_buf, lw->qkv_proj, ctx->ssm_qkv_buf, dim, qkvDim);
                 if (ctx->lora && l < ctx->lora->n_layers) {
-                    rmdlLoraApply(&ctx->lora->layers[l].qkv_proj, ctx->norm_buf, ctx->ssm_qkv_buf);
+                    rmdlLoraApplyBounded(&ctx->lora->layers[l].qkv_proj, ctx->norm_buf, ctx->ssm_qkv_buf, dim, ctx->ssm_qkv_dim);
                 }
             } else {
                 memset(ctx->ssm_qkv_buf, 0, (size_t)qkvDim * sizeof(float));
@@ -1322,7 +1337,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             if (lw->ssm_out != NULL) {
                 rmdlDispatchGemv(ctx->attn_out_buf, lw->ssm_out, ctx->ffn_out_buf, zDim, dim);
                 if (ctx->lora && l < ctx->lora->n_layers) {
-                    rmdlLoraApply(&ctx->lora->layers[l].ssm_out, ctx->attn_out_buf, ctx->ffn_out_buf);
+                    rmdlLoraApplyBounded(&ctx->lora->layers[l].ssm_out, ctx->attn_out_buf, ctx->ffn_out_buf, loraAttnOutCap, loraFfnOutCap);
                 }
                 for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
             }
@@ -1400,11 +1415,11 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                     }
                 }
                 if (ctx->lora && l < ctx->lora->n_layers) {
-                    rmdlLoraApply(&ctx->lora->layers[l].gate_proj, ctx->norm_buf, ctx->gate_buf);
-                    rmdlLoraApply(&ctx->lora->layers[l].up_proj, ctx->norm_buf, ctx->up_buf);
+                    rmdlLoraApplyBounded(&ctx->lora->layers[l].gate_proj, ctx->norm_buf, ctx->gate_buf, dim, loraGateCap);
+                    rmdlLoraApplyBounded(&ctx->lora->layers[l].up_proj, ctx->norm_buf, ctx->up_buf, dim, ctx->intermediate_dim);
                 }
                 rmdlDispatchGemv(ctx->gate_buf, lw->down_proj, ctx->ffn_out_buf, ffnDim, dim);
-                if (ctx->lora && l < ctx->lora->n_layers) rmdlLoraApply(&ctx->lora->layers[l].down_proj, ctx->gate_buf, ctx->ffn_out_buf);
+                if (ctx->lora && l < ctx->lora->n_layers) rmdlLoraApplyBounded(&ctx->lora->layers[l].down_proj, ctx->gate_buf, ctx->ffn_out_buf, loraGateCap, loraFfnOutCap);
             }
             float rScale = (ctx->scale_res > 0.0f && ctx->scale_res != 1.0f) ? ctx->scale_res : 1.0f;
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d] * rScale;

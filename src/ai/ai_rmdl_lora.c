@@ -246,7 +246,7 @@ void rmdlLoraFree(RmdlLoraAdapter* adapter) {
  *    Adds alpha/rank * B * (A * in) to out (in-place accumulation)
  * ============================================================================ */
 
-void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out) {
+static void loraApplyUnbounded(const RmdlLoraProjection* proj, const float* in, float* out) {
     if (!proj || !proj->a || !proj->b || proj->rank <= 0 || !in || !out) return;
 
     int32_t rank = proj->rank;
@@ -302,6 +302,35 @@ void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out) 
     }
 
     if (v != stack_v) free(v);
+}
+
+/* Adapter geometry comes from a downloaded file, while the engine's activation
+ * buffers are sized by the base model. Applying a projection wider than its
+ * target would read/write past that buffer, so the bounded entry point refuses
+ * the whole projection. A per-token warning would flood stderr, hence once. */
+static void loraWarnCapacityOnce(void) {
+    static int warned = 0;
+    if (warned) return;
+    warned = 1;
+    fprintf(stderr, "[RMDL LoRA] Adapter projection exceeds the target activation buffer; projection skipped\n");
+}
+
+void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out) {
+    loraApplyUnbounded(proj, in, out);
+}
+
+void rmdlLoraApplyBounded(const RmdlLoraProjection* proj, const float* in, float* out,
+                          int64_t inCapacity, int64_t outCapacity) {
+    if (!proj || !proj->a || !proj->b || !in || !out) return;
+    if (proj->rank <= 0 || proj->in_dim <= 0 || proj->out_dim <= 0) return;
+    /* Zero capacity cannot hold anything: treat it as a mismatch, not as
+     * "unbounded", so a caller that forgot to pass sizes fails closed. */
+    if (inCapacity <= 0 || outCapacity <= 0 ||
+        (int64_t)proj->in_dim > inCapacity || (int64_t)proj->out_dim > outCapacity) {
+        loraWarnCapacityOnce();
+        return;
+    }
+    loraApplyUnbounded(proj, in, out);
 }
 
 /* ============================================================================
