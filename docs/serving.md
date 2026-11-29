@@ -22,6 +22,7 @@ up to 8 entries routed by the request's `"model"` field).
 |--------|-----------------------------------------|------------------------------------|
 | GET    | `/health`, `/v1/health`                 | status/version/model count/uptime  |
 | GET    | `/v1/models`, `/models`                 | registry listing or single model   |
+| GET    | `/v1/models/{id}`, `/models/{id}`       | single model metadata; 404 `model_not_found` for an unknown id |
 | POST   | `/v1/chat/completions`, `/chat/completions` | JSON and SSE (`stream: true`)  |
 | POST   | `/v1/completions`, `/completions`       | legacy text completion             |
 | POST   | `/v1/embeddings`, `/embeddings`         | single string or array of strings  |
@@ -144,3 +145,9 @@ python tools/dev/verify_p2_4_serving.py
 - Non-finite sampling parameters (`temperature: NaN`) fall through
   `jsonExtractNumber`'s `strtod` and are passed to the engine; they are
   never serialized into responses.
+- Legacy `/v1/completions` always answers with a non-stream JSON
+  `text_completion`; `"stream": true` is ignored there (SSE is supported on
+  `/v1/chat/completions` only).
+- Sampling covers `max_tokens`, `temperature` and `top_p`. `stop`, `n`,
+  presence/frequency penalties, `seed` and `logprobs` are accepted but not
+  applied.

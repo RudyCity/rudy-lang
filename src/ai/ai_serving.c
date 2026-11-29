@@ -535,6 +535,42 @@ Value torchServingHandleRequestNative(int argCount, Value* args) {
         return OBJ_VAL(copyString(resp, (int)strlen(resp)));
     }
 
+    // 2b. GET /v1/models/{id} (in-process parity with the socket server)
+    if (strcmp(method, "GET") == 0 &&
+        (strncmp(path, "/v1/models/", 11) == 0 || strncmp(path, "/models/", 8) == 0)) {
+        const char* modelId = (strncmp(path, "/v1/models/", 11) == 0) ? path + 11 : path + 8;
+        char modelPath[256];
+        strncpy(modelPath, modelId, sizeof(modelPath) - 1);
+        modelPath[sizeof(modelPath) - 1] = '\0';
+        char* qmark = strchr(modelPath, '?');
+        if (qmark) *qmark = '\0';
+
+        if (modelPath[0] != '\0' && strcmp(modelPath, modelName) == 0) {
+            time_t now = time(NULL);
+            JsonBuf mb; jbInit(&mb);
+            jbAppendStr(&mb, "{\"id\":");
+            jbAppendJsonString(&mb, modelPath);
+            jbAppendFmt(&mb, ",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}",
+                        (long long)now);
+            char* resp = jbFinish(&mb);
+            if (resp) {
+                Value v = OBJ_VAL(copyString(resp, (int)strlen(resp)));
+                free(resp);
+                return v;
+            }
+            const char* oom = "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}";
+            return OBJ_VAL(copyString(oom, (int)strlen(oom)));
+        }
+
+        char escaped[512];
+        escapeJsonString(modelPath, strlen(modelPath), escaped, sizeof(escaped));
+        char resp[768];
+        snprintf(resp, sizeof(resp),
+                 "{\"error\":{\"message\":\"The model '%s' does not exist\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"model_not_found\"}}",
+                 escaped);
+        return OBJ_VAL(copyString(resp, (int)strlen(resp)));
+    }
+
     // 3. POST /v1/chat/completions
     if (strcmp(path, "/v1/chat/completions") == 0 && (strcmp(method, "POST") == 0 || strcmp(method, "post") == 0)) {
         bool stream = jsonExtractBool(body, "stream", false);
@@ -612,6 +648,12 @@ Value torchServingHandleRequestNative(int argCount, Value* args) {
             }
         }
 
+        /* Real token estimates instead of the old hard-coded 16/32/48 (the
+         * in-process handler has no tokenizer attached, so this mirrors the
+         * chars/4 heuristic used by handleCompletionsRequest). */
+        int promptTokens = (int)(strlen(lastPrompt) / 4) + 1;
+        int compTokens = (int)(strlen(genResponse) / 4) + 1;
+
         if (stream) {
             // Emit Server-Sent Events (SSE) stream format
             size_t cap = 8192;
@@ -657,21 +699,23 @@ Value torchServingHandleRequestNative(int argCount, Value* args) {
                          "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":["
                          "{\"id\":\"call_rudy_1\",\"type\":\"function\",\"function\":{\"name\":\"%s\",\"arguments\":\"%s\"}}"
                          "]},\"finish_reason\":\"tool_calls\"}],"
-                         "\"usage\":{\"prompt_tokens\":16,\"completion_tokens\":32,\"total_tokens\":48}}",
-                         (long long)now, modelName, toolName, escArgs);
+                         "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
+                         (long long)now, modelName, toolName, escArgs,
+                         promptTokens, compTokens, promptTokens + compTokens);
             } else {
                 snprintf(jsonResp, sizeof(jsonResp),
                          "{\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
                          "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"%s\"},\"finish_reason\":\"stop\"}],"
-                         "\"usage\":{\"prompt_tokens\":16,\"completion_tokens\":32,\"total_tokens\":48}}",
-                         (long long)now, modelName, genResponse);
+                         "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
+                         (long long)now, modelName, genResponse,
+                         promptTokens, compTokens, promptTokens + compTokens);
             }
             return OBJ_VAL(copyString(jsonResp, (int)strlen(jsonResp)));
         }
     }
 
-    // Default 404
-    const char* notFound = "{\"error\":{\"message\":\"Endpoint not found\",\"type\":\"invalid_request_error\",\"code\":404}}";
+    // Default 404 (OpenAI error envelope: message/type/param/code)
+    const char* notFound = "{\"error\":{\"message\":\"Endpoint not found\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":null}}";
     return OBJ_VAL(copyString(notFound, (int)strlen(notFound)));
 }
 
@@ -912,16 +956,22 @@ static bool routeRequestModel(SocketHandle clientSock, const char* body,
         ServeModelEntry* e = findServeModel(body);
         if (!e) {
             char reqModel[256];
-            char err[512];
             if (jsonExtractString(body, "model", reqModel, sizeof(reqModel))) {
-                snprintf(err, sizeof(err),
-                    "{\"error\":{\"message\":\"The model '%s' does not exist\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"model_not_found\"}}",
-                    reqModel);
+                /* Build the message first so the request-derived model name is
+                 * JSON-escaped exactly once (the old snprintf interpolated it
+                 * raw and could emit invalid JSON). */
+                JsonBuf msg; jbInit(&msg);
+                jbAppendStr(&msg, "The model '");
+                jbAppendStr(&msg, reqModel);
+                jbAppendStr(&msg, "' does not exist");
+                char* msgText = jbFinish(&msg);
+                sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
+                                msgText ? msgText : "model not found", "model_not_found");
+                free(msgText);
             } else {
-                snprintf(err, sizeof(err),
-                    "{\"error\":{\"message\":\"No registered model available\",\"type\":\"invalid_request_error\",\"param\":\"model\",\"code\":\"model_not_found\"}}");
+                sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
+                                "No registered model available", "model_not_found");
             }
-            sendAiHttpResponse(clientSock, 404, "Not Found", "application/json", err);
             return false;
         }
         *outCtx = e->ctx;
@@ -2414,12 +2464,13 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
     printf("  Listening On   : http://%s:%d\n", host, port);
     printf("  API Protocols  : OpenAI v1 REST & Server-Sent Events (SSE)\n");
     printf("  Compatibility  : Vercel AI SDK, OpenAI SDK, Cursor, Cline, cURL\n");
-    printf("  Endpoints      : • POST /v1/chat/completions (JSON & Real-time SSE)\n");
-    printf("                   • POST /v1/completions      (Legacy text completions)\n");
-    printf("                   • POST /v1/embeddings       (Vector representations)\n");
-    printf("                   • GET  /v1/models           (Registered model metadata)\n");
-    printf("                   • GET  /health              (Server heartbeat)\n");
-    printf("                   • OPTIONS *                 (CORS preflight)\n");
+    printf("  Endpoints      : - POST /v1/chat/completions (JSON & Real-time SSE)\n");
+    printf("                   - POST /v1/completions      (Legacy text completions)\n");
+    printf("                   - POST /v1/embeddings       (Vector representations)\n");
+    printf("                   - GET  /v1/models           (Registered model metadata)\n");
+    printf("                   - GET  /v1/models/{id}      (Single model metadata)\n");
+    printf("                   - GET  /health              (Server heartbeat)\n");
+    printf("                   - OPTIONS *                 (CORS preflight)\n");
     if (s_serveApiKey[0] != '\0') {
         printf("  Security       : Authentication REQUIRED (Bearer Token Authenticated)\n");
     } else {
@@ -2851,6 +2902,67 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     resolvedAlias, (long long)now, (long long)now);
                 sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
             }
+        } else if (strcmp(method, "GET") == 0 &&
+                   (strncmp(path, "/v1/models/", 11) == 0 || strncmp(path, "/models/", 8) == 0)) {
+            /* OpenAI-compatible single-model lookup: GET /v1/models/{id}.
+             * Works in registry mode and in the single-model alias mode; an
+             * unknown id gets the standard model_not_found envelope. */
+            char requestPath[256];
+            strncpy(requestPath, path, sizeof(requestPath) - 1);
+            requestPath[sizeof(requestPath) - 1] = '\0';
+            char* qmark = strchr(requestPath, '?');
+            if (qmark) *qmark = '\0';
+
+            const char* modelId = (strncmp(requestPath, "/v1/models/", 11) == 0)
+                                      ? requestPath + 11
+                                      : requestPath + 8;
+            bool known = false;
+            if (modelId[0] != '\0' && modelId[strlen(modelId) - 1] != '/') {
+                if (s_serveModelCount > 0) {
+                    for (int i = 0; i < s_serveModelCount; i++) {
+                        if (strcmp(s_serveModels[i].id, modelId) == 0) {
+                            known = true;
+                            break;
+                        }
+                    }
+                } else {
+                    known = (strcmp(modelId, resolvedAlias) == 0);
+                }
+            }
+
+            char timeBuf[32];
+            getLogTimestamp(timeBuf, sizeof(timeBuf));
+            if (known) {
+                time_t now = time(NULL);
+                JsonBuf mb; jbInit(&mb);
+                jbAppendStr(&mb, "{\"id\":");
+                jbAppendJsonString(&mb, modelId);
+                jbAppendFmt(&mb, ",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}",
+                            (long long)now);
+                char* respJson = jbFinish(&mb);
+                if (respJson) {
+                    printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model lookup) from %s\033[0m\n",
+                           timeBuf, path, clientIp);
+                    fflush(stdout);
+                    sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+                    free(respJson);
+                } else {
+                    sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
+                                    "out of memory", NULL);
+                }
+            } else {
+                JsonBuf msg; jbInit(&msg);
+                jbAppendStr(&msg, "The model '");
+                jbAppendStr(&msg, modelId);
+                jbAppendStr(&msg, "' does not exist");
+                char* msgText = jbFinish(&msg);
+                printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 404 model_not_found from %s\033[0m\n",
+                       timeBuf, path, clientIp);
+                fflush(stdout);
+                sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
+                                msgText ? msgText : "model not found", "model_not_found");
+                free(msgText);
+            }
         } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/embeddings") == 0 || strcmp(path, "/embeddings") == 0)) {
             char timeBuf[32];
             ObjLlamaContext* routeCtx = ctx;
@@ -2957,8 +3069,8 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     printf("\033[90m[%s]\033[0m \033[1;31m--> POST %s 400 Bad Request (Invalid messages payload) from %s\033[0m\n",
                            timeBuf, path, clientIp);
                     fflush(stdout);
-                    sendAiHttpResponse(clientSock, 400, "Bad Request", "application/json",
-                        "{\"error\":{\"message\":\"Invalid messages payload\",\"type\":\"invalid_request_error\"}}");
+                    sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
+                                    "Invalid messages payload", "invalid_messages");
                 }
                 free(chatml);
             }
@@ -2968,8 +3080,8 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             printf("\033[90m[%s]\033[0m \033[1;31m--> %s %s 404 Not Found from %s\033[0m\n",
                    timeBuf, method, path, clientIp);
             fflush(stdout);
-            sendAiHttpResponse(clientSock, 404, "Not Found", "application/json",
-                "{\"error\":{\"message\":\"Endpoint not found\",\"type\":\"invalid_request_error\",\"code\":404}}");
+            sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
+                            "Endpoint not found", NULL);
         }
 
         free(rxBuf);
