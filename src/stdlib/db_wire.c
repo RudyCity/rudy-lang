@@ -2478,11 +2478,6 @@ static void pbMapHeader(PBuf* b, size_t count) {
     else { pbByte(b, 0xD9); pbByte(b, (unsigned char)(count >> 8)); pbByte(b, (unsigned char)(count & 0xFF)); }
 }
 
-static void pbListHeader(PBuf* b, size_t count) {
-    if (count < 16) pbByte(b, (unsigned char)(0x90 | count));
-    else { pbByte(b, 0xD4); pbByte(b, (unsigned char)count); }
-}
-
 static void pbStructHeader(PBuf* b, size_t fields) { pbByte(b, (unsigned char)(0xB0 | fields)); }
 
 /* --- chunked message framing ------------------------------------------- */
