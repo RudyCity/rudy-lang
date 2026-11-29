@@ -45,11 +45,13 @@ typedef struct {
 static MockServer g_redis;
 static MockServer g_pg;
 static MockServer g_mysql;
+static MockServer g_mongo;
 static volatile int g_stop = 0;
 
 static void redisServe(mock_socket c);
 static void pgServe(mock_socket c);
 static void mysqlServe(mock_socket c);
+static void mongoServe(mock_socket c);
 
 static void mockClose(mock_socket s) {
 #ifdef _WIN32
@@ -316,7 +318,8 @@ static void serveLoop(MockServer* server) {
         if (client == MOCK_INVALID) continue;
         if (server->kind == 0) redisServe(client);
         else if (server->kind == 1) pgServe(client);
-        else mysqlServe(client);
+        else if (server->kind == 2) mysqlServe(client);
+        else mongoServe(client);
         mockClose(client);
     }
 }
@@ -367,12 +370,14 @@ static void stopServer(MockServer* server) {
 int dbMockStartRedis(void) { return startServer(&g_redis, 0); }
 int dbMockStartPostgres(void) { return startServer(&g_pg, 1); }
 int dbMockStartMysql(void) { return startServer(&g_mysql, 2); }
+int dbMockStartMongo(void) { return startServer(&g_mongo, 3); }
 
 void dbMockStopAll(void) {
     g_stop = 1;
     stopServer(&g_redis);
     stopServer(&g_pg);
     stopServer(&g_mysql);
+    stopServer(&g_mongo);
 }
 
 /* ------------------------------- MySQL ---------------------------------- */
@@ -466,5 +471,142 @@ static void mysqlServe(mock_socket c) {
             char okp[7] = { 0, 1, 7, 2, 0, 0, 0 };      /* affected=1, last id=7 */
             mysqlSendPacket(c, 1, okp, 7);
         }
+    }
+}
+
+/* ------------------------------- MongoDB -------------------------------- */
+typedef struct { char b[4096]; int n; } MBuf;
+
+static void mbRaw(MBuf* m, const void* d, int n) {
+    if (m->n + n > (int)sizeof(m->b)) n = (int)sizeof(m->b) - m->n;
+    memcpy(m->b + m->n, d, (size_t)n);
+    m->n += n;
+}
+static void mbByte(MBuf* m, unsigned char v) { mbRaw(m, &v, 1); }
+static void mbCStr(MBuf* m, const char* s) { mbRaw(m, s, (int)strlen(s) + 1); }
+static void mbI32(MBuf* m, int v) {
+    char t[4] = { (char)(v & 0xFF), (char)((v >> 8) & 0xFF), (char)((v >> 16) & 0xFF), (char)((v >> 24) & 0xFF) };
+    mbRaw(m, t, 4);
+}
+static void mbI64(MBuf* m, long long v) {
+    char t[8];
+    for (int i = 0; i < 8; i++) t[i] = (char)((v >> (8 * i)) & 0xFF);
+    mbRaw(m, t, 8);
+}
+static void mbDouble(MBuf* m, double d) { mbRaw(m, &d, 8); }
+
+static void mbElemStr(MBuf* m, const char* name, const char* val) {
+    mbByte(m, 0x02); mbCStr(m, name);
+    int len = (int)strlen(val) + 1;
+    mbI32(m, len); mbRaw(m, val, len - 1); mbByte(m, 0);
+}
+static void mbElemInt(MBuf* m, const char* name, int v) { mbByte(m, 0x10); mbCStr(m, name); mbI32(m, v); }
+static void mbElemI64(MBuf* m, const char* name, long long v) { mbByte(m, 0x12); mbCStr(m, name); mbI64(m, v); }
+static void mbElemDouble(MBuf* m, const char* name, double v) { mbByte(m, 0x01); mbCStr(m, name); mbDouble(m, v); }
+
+/* Wrap accumulated elements into a document (adds length prefix + terminator). */
+static void mbDoc(MBuf* out, MBuf* elems) {
+    int total = elems->n + 5;
+    mbI32(out, total);
+    mbRaw(out, elems->b, elems->n);
+    mbByte(out, 0);
+}
+static void mbElemDoc(MBuf* m, const char* name, MBuf* elems) {
+    mbByte(m, 0x03); mbCStr(m, name);
+    int total = elems->n + 5;
+    mbI32(m, total);
+    mbRaw(m, elems->b, elems->n);
+    mbByte(m, 0);
+}
+static void mbElemArr(MBuf* m, const char* name, MBuf* elems) {
+    mbByte(m, 0x04); mbCStr(m, name);
+    int total = elems->n + 5;
+    mbI32(m, total);
+    mbRaw(m, elems->b, elems->n);
+    mbByte(m, 0);
+}
+
+static void mongoSendDoc(mock_socket c, int requestId, MBuf* elements) {
+    MBuf doc;
+    doc.n = 0;
+    mbDoc(&doc, elements);
+    int total = 16 + 4 + 1 + doc.n;
+    char header[16];
+    header[0] = (char)(total & 0xFF); header[1] = (char)((total >> 8) & 0xFF);
+    header[2] = (char)((total >> 16) & 0xFF); header[3] = (char)((total >> 24) & 0xFF);
+    int rid = 1, rto = requestId, op = 2013;
+    memcpy(header + 4, &rid, 4);
+    memcpy(header + 8, &rto, 4);
+    memcpy(header + 12, &op, 4);
+    char flags[4] = { 0, 0, 0, 0 };
+    char kind = 0;
+    send(c, header, 16, 0);
+    send(c, flags, 4, 0);
+    send(c, &kind, 1, 0);
+    send(c, doc.b, doc.n, 0);
+}
+
+static int mongoFindCommand(const char* doc, int len, const char* name) {
+    char needle[64];
+    int nl = snprintf(needle, sizeof(needle), "%s", name);
+    for (int i = 0; i + nl + 1 < len; i++) {
+        if (memcmp(doc + i, needle, (size_t)nl) == 0 && doc[i + nl] == '\0') return 1;
+    }
+    return 0;
+}
+
+static void mongoServe(mock_socket c) {
+    for (;;) {
+        char hdr[16];
+        if (mockReadExact(c, hdr, 16) < 0) break;
+        int len = (unsigned char)hdr[0] | ((unsigned char)hdr[1] << 8) |
+                  ((unsigned char)hdr[2] << 16) | ((unsigned char)hdr[3] << 24);
+        int requestId = 0;
+        memcpy(&requestId, hdr + 4, 4);
+        if (len < 21 || len > 65536) break;
+        char* body = (char*)malloc((size_t)(len - 16));
+        if (!body) break;
+        if (mockReadExact(c, body, len - 16) < 0) { free(body); break; }
+        const char* doc = body + 5;              /* skip flags + kind */
+        int docLen = len - 16 - 5;
+
+        MBuf els;
+        els.n = 0;
+        mbElemDouble(&els, "ok", 1.0);
+        if (mongoFindCommand(doc, docLen, "ping")) {
+            /* ok only */
+        } else if (mongoFindCommand(doc, docLen, "find")) {
+            MBuf first;
+            first.n = 0;
+            mbElemStr(&first, "name", "alice");
+            mbElemInt(&first, "age", 30);
+            mbElemStr(&first, "_id", "64f0c0ffee11223344556677");
+            MBuf batch;
+            batch.n = 0;
+            mbElemDoc(&batch, "0", &first);
+            MBuf cursor;
+            cursor.n = 0;
+            mbElemI64(&cursor, "id", 0);
+            mbElemStr(&cursor, "ns", "appdb.users");
+            mbElemArr(&cursor, "firstBatch", &batch);
+            mbElemDoc(&els, "cursor", &cursor);
+        } else if (mongoFindCommand(doc, docLen, "listCollections")) {
+            MBuf nameDoc;
+            nameDoc.n = 0;
+            mbElemStr(&nameDoc, "name", "users");
+            MBuf batch;
+            batch.n = 0;
+            mbElemDoc(&batch, "0", &nameDoc);
+            MBuf cursor;
+            cursor.n = 0;
+            mbElemI64(&cursor, "id", 0);
+            mbElemStr(&cursor, "ns", "appdb.$cmd");
+            mbElemArr(&cursor, "firstBatch", &batch);
+            mbElemDoc(&els, "cursor", &cursor);
+        } else {
+            mbElemInt(&els, "n", 1);
+        }
+        mongoSendDoc(c, requestId, &els);
+        free(body);
     }
 }

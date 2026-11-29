@@ -11,6 +11,7 @@ extern "C" {
 int dbMockStartRedis(void);
 int dbMockStartPostgres(void);
 int dbMockStartMysql(void);
+int dbMockStartMongo(void);
 void dbMockStopAll(void);
 
 #ifdef __cplusplus

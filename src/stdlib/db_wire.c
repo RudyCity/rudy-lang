@@ -1,4 +1,4 @@
-﻿// =============================================================================
+// =============================================================================
 // db_wire.c ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Redis (RESP2) and PostgreSQL (v3 simple query) wire clients
 // =============================================================================
 // Blocking TCP with a timeout, implemented directly on the platform socket API.
@@ -1392,6 +1392,12 @@ static bool bsonCString(BsonBuf* b, const char* s) {
     return bsonRaw(b, s, strlen(s) + 1);
 }
 
+/* BSON int32 field writer. Not wired yet (the Mongo paths only need the
+ * int64/double/string/oid forms today); annotated so -Werror GCC/Clang builds
+ * do not reject it. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
 static bool bsonInt32At(BsonBuf* b, const char* name, int32_t v) {
     bsonByte(b, 0x10); bsonCString(b, name);
     char tmp[4] = { (char)(v & 0xFF), (char)((v >> 8) & 0xFF), (char)((v >> 16) & 0xFF), (char)((v >> 24) & 0xFF) };

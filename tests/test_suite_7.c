@@ -226,7 +226,8 @@ void testDatabaseSuite(void) {
     int redisPort = dbMockStartRedis();
     int pgPort = dbMockStartPostgres();
     int mysqlPort = dbMockStartMysql();
-    if (redisPort > 0 && pgPort > 0 && mysqlPort > 0) {
+    int mongoPort = dbMockStartMongo();
+    if (redisPort > 0 && pgPort > 0 && mysqlPort > 0 && mongoPort > 0) {
         char wire[2560];
         snprintf(wire, sizeof(wire),
             "import redis\n"
@@ -262,8 +263,21 @@ void testDatabaseSuite(void) {
             "assert mddl['affected_rows'] == 1\n"
             "assert mddl['last_insert_id'] == 7\n"
             "m.close()\n"
-            "print('DB wire clients: redis + postgres + mysql OK')\n",
-            redisPort, pgPort, mysqlPort);
+            "import mongo\n"
+            "cl = mongo.MongoClient('mongodb://127.0.0.1:%d/appdb', 2000)\n"
+            "assert cl['simulated'] == False\n"
+            "mdb = cl.get_database('appdb')\n"
+            "mcol = mdb.get_collection('users')\n"
+            "assert mcol.insert_one({'name': 'alice', 'age': 30}) == True\n"
+            "docs = mcol.find({})\n"
+            "assert len(docs) == 1 and docs[0]['name'] == 'alice' and docs[0]['age'] == 30\n"
+            "assert mcol.count({}) == 1\n"
+            "assert mcol.update_one({'name': 'alice'}, {'age': 31}) == 1\n"
+            "assert mcol.delete_many({}) == 1\n"
+            "assert cl.ping() == True\n"
+            "cl.close()\n"
+            "print('DB wire clients: redis + postgres + mysql + mongo OK')\n",
+            redisPort, pgPort, mysqlPort, mongoPort);
         initVM();
         InterpretResult wireRes = interpret(wire);
         freeVM();
