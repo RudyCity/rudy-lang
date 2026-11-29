@@ -1,0 +1,81 @@
+name: Security parser gate (ASan)
+
+# Workstream D of REMEDIATION-PLAN.md: build rudy with AddressSanitizer +
+# UndefinedBehaviorSanitizer on Linux and drive the hostile containers from
+# tests/fixtures/security through the real CLI. A fixture that is accepted
+# (exit 0), rejected without a diagnostic, killed by a signal, or reported by a
+# sanitizer fails the job.
+#
+# This is the fast, path-filtered parser gate. The broader PR ASan job in
+# ci.yml keeps running the larger tests/security/p0_regressions.rdy driver; this
+# workflow exists so a change to the model/tooling/web parsers is gated on push
+# as well. It needs no secrets and publishes nothing.
+
+on:
+  push:
+    paths:
+      - "src/ai/**"
+      - "src/tooling/**"
+      - "src/web/**"
+      - "tests/fixtures/security/**"
+      - "tests/security/**"
+      - "scripts/security/**"
+      - ".github/workflows/security-parsers.yml"
+  pull_request:
+    paths:
+      - "src/ai/**"
+      - "src/tooling/**"
+      - "src/web/**"
+      - "tests/fixtures/security/**"
+      - "tests/security/**"
+      - "scripts/security/**"
+      - ".github/workflows/security-parsers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parser-asan:
+    name: Hostile fixtures vs ASan+UBSan rudy (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The gate targets memory corruption, not allocation hygiene: the
+      # converter keeps a few one-shot buffers for the process lifetime.
+      ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake python3
+
+      - name: Verify fixtures match the generator
+        # Reproducibility guard: the committed hostile bytes must be exactly
+        # what scripts/security/make_fixtures.py produces.
+        run: python3 scripts/security/make_fixtures.py --check
+
+      - name: Configure (Debug, ASan + UBSan)
+        run: |
+          cmake -B build-security \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -g -O1" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build rudy
+        run: cmake --build build-security --target rudy --parallel 2
+
+      - name: Smoke (binary runs)
+        run: ./build-security/rudy --version
+
+      - name: Run hostile fixture gate
+        # The script asserts non-zero exit + clear rejection + no signal/ASan
+        # output per fixture, and that --dry-run prints only "Syntax OK".
+        run: bash tests/security/run_fixtures.sh ./build-security/rudy

@@ -1,6 +1,6 @@
 [package]
 name = "evil"
 version = "1.0.0"
-sha256 = "0f33c5da4d5b95d8d2467f9e90dc9c7bd9f2a424e26ff90eaeb265194bb94337"
-size = 27
+sha256 = "a8a3bb273cd9b3caaafb96dc3d5d9901140aba99e101daf47c36066bb81c1c58"
+size = 23
 format = "RDYPKG1"
