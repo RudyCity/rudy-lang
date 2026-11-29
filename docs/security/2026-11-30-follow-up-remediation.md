@@ -114,7 +114,10 @@ Release + `-DRUDY_WERROR=ON` (gate CI):
 | `tests/security/run_fixtures.sh` | **13/13 PASS** |
 | `tests/security/run_server_checks.sh` | **14/14 PASS** (bind loopback, auth, CORS, XFF spoof, SIGPIPE, `--api-key ""`) |
 | `tests/security/p0_regressions.rdy` | **ALL CHECKS PASSED** |
-| `rudy_test` | 159 pass, lalu berhenti di `DB wire client test` (kegagalan pre-existing pada WIP DB, bukan dari tranche ini) |
+| Job CI "Linux (GCC)": build semua target + `rudy_test` + `rudy_test_threads` + `rudy_test_socket_posix` + `rudy_version_check` + smoke hello | **semua rc=0**, `rudy_test` **262 pass** |
+| Job CI "portable runtime" (QuickJS OFF): build + hello + gate JS fail-closed (exit 70) + probe AVX2/scalar parity | **semua lulus** |
+
+Catatan lingkungan: `rudy_test` memakai mock TCP server, jadi **loopback harus up** (`ip link set lo up`). Di runner CI selalu up; di sandbox uji lokal tanpa loopback, test DB berhenti dengan assertion — itu artefak environment, bukan regresi.
 
 Verifikasi tambahan selama pengerjaan: konversi GGUF/SafeTensors/`rudy convert`
 byte-identik, `rudy build` + executable hasil mencetak payload, `--dry-run` tidak
