@@ -125,15 +125,45 @@ menjalankan init, 360 mutasi fixture parser tanpa crash, SIGPIPE before/after.
 
 ---
 
-## 6. Sisa pekerjaan (desain, bukan tambalan kecil)
+## 6. Status lanjutan dan sisa pekerjaan
 
-1. **Worker pool / event loop `rudy serve`** — satu koneksi masih memonopoli handler;
-   mitigasi saat ini membatasi tiap koneksi ~10 s. Perlu desain + uji beban karena
-   `g_llama` dan state serving dipakai bersama.
-2. **CSRF ber-sesi** — butuh session/cookie store; format token 32 hex saat ini dipin
-   fixture. Sedang dikerjakan bersama `web_backend` (session/rate_limit).
-3. **Serah-terima `fd` ke loader/konverter** — menutup sisa jendela TOCTOU.
-4. **Side file JSON teks** (MLX/index) memakai helper mode teks.
-5. **Escaping metadata** `;key=value` untuk nilai string (mis. `source_path`).
-6. **`RUDY_LLAMA_DLL` absolut-only** — perlu koordinasi `llama_engine.c` +
-   `ai_model_cli.c` + docs.
+### 6.1 Sudah dikerjakan setelah bagian 5
+
+| Perubahan | Status |
+|---|---|
+| `rudyOpenReservedForText()` + side file JSON (MLX, SafeTensors index) | **commit `ffaf341`** |
+| Sanitasi CR/LF pada metadata `;key=value` (cegah injeksi baris lewat `source_path`) | **commit `ffaf341`** |
+| **Worker pool `rudy serve`** (4 worker + antrian 128, inferensi diserialkan mutex, 503 saat antrian penuh, 408/401/413 tetap) | **diterapkan + diverifikasi di working tree**, belum di-commit karena `src/ai/ai_serving.c` juga memuat fitur `task-6` (stop sequence/seed/penalty) yang sedang dikerjakan pemilik repo |
+| Gate server diperluas: starvation slowloris, 2 request konkuren, reset mid-response, SIGINT + socket hilang | **menyatu dengan perubahan pool di working tree** |
+
+Bukti pool (binary ASan, `tests/security/run_server_checks.sh`): **21/21 PASS** —
+slowloris tidak lagi memblokir klien lain (**0,00 s**, sebelumnya **9,81 s**), dua
+request konkuren selesai, reset mid-response tidak mematikan proses, SIGINT keluar
+dan socket listen hilang. `run_fixtures.sh` tetap 13/13.
+
+Catatan: pohon saat ini gagal gate `-Werror` karena fitur `task-6` yang belum selesai
+(`ai_serving.c`: variabel `includeUsage` tak terpakai). Perbaiki itu saat men-commit
+fitur tersebut, lalu jalankan ulang gate.
+
+### 6.2 Sisa pekerjaan yang tersisa (dengan analisis)
+
+1. **CSRF ber-sesi** — `web.session()` + `c.session_id()` sekarang ada, tetapi
+   `web.csrf_token()` tidak menerima context (`c`), jadi token belum bisa diikat ke
+   sesi tanpa perubahan API framework (mis. `c.csrf_token()` atau `csrf_token(c)`).
+   Itu keputusan desain pemilik; double-submit + `SameSite` adalah mitigasi saat ini.
+2. **Serah-terima `fd` ke loader/konverter** — **dianalisis, tidak diperlukan**:
+   helper safe-open sudah menolak symlink, hardlink (`nlink != 1`), FIFO, dan
+   non-regular file. Varian yang tersisa (penggantian dengan file regular milik
+   penyerang di direktori output) hanya memberi penyerang kemampuan yang sudah ia
+   miliki atas direktori itu, dan tidak bisa mengarah ke file korban karena hardlink
+   ditolak. Refactor `fd` lintas modul tidak menambah jaminan keamanan.
+3. **`RUDY_LLAMA_DLL` absolut-only** — keputusan kebijakan: dokumentasi saat ini
+   justru mengizinkan path relatif (di-resolve ke absolut). Mengubahnya memutus
+   workflow pengembang; rekomendasi: tetap relatif + peringatan sekali, atau
+   absolut-only pada rilis besar berikutnya dengan catatan migrasi.
+4. **Hardlink di Windows** — `_stat` tidak punya padanan link count; hanya reparse
+   point/direktori yang ditolak. Batasan platform, bukan regresi.
+5. **Escaping penuh metadata** (`;`/`=`) — saat ini hanya CR/LF yang disanitasi
+   (bagian yang berbahaya untuk injeksi baris). Escaping `;`/`=` memerlukan
+   perubahan format + reader; nilai yang mengandung karakter itu sekarang diterima
+   apa adanya seperti sebelumnya.
