@@ -2101,7 +2101,9 @@ static bool serveEphemeralPathIsRegular(const char* path) {
     if (_stat(path, &st) != 0) return false;
     return (st.st_mode & _S_IFREG) != 0;
 #else
-    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    /* O_NONBLOCK so a FIFO at the path cannot hang the validation; the
+     * regular-file check below rejects it. */
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) return false;
     struct stat st;
     bool ok = (fstat(fd, &st) == 0) && S_ISREG(st.st_mode);
