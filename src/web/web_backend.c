@@ -281,6 +281,28 @@ static ObjDict* sessionCreate(ObjDict* c, ObjDict* mw) {
     return data;
 }
 
+/* Sliding expiration: refresh the server-side deadline once less than half of
+ * the configured ttl remains, so an active client keeps its session without a
+ * cookie rewrite on every response. */
+static void sessionTouch(ObjDict* entry, ObjDict* mw, long long now) {
+    if (!entry) return;
+    int ttl = backendIntOption(mw, "ttl", RUDY_SESSION_DEFAULT_TTL);
+    if (ttl <= 0) return;
+    Value expVal;
+    long long exp = 0;
+    if (dictGetByCString(entry, "exp", &expVal) && IS_INT(expVal)) exp = AS_INT(expVal);
+    if (exp - now >= ttl / 2) return;
+    dictSetByCString(entry, "exp", INT_VAL(now + ttl));
+}
+
+static void sessionTouchFromContext(ObjDict* c, ObjDict* mw) {
+    Value idVal;
+    if (!dictGetByCString(c, "_session_id", &idVal) || !IS_STRING(idVal)) return;
+    Value entryVal;
+    if (!dictGetByCString(sessionStore(), AS_CSTRING(idVal), &entryVal) || !IS_DICT(entryVal)) return;
+    sessionTouch(AS_DICT(entryVal), mw, backendNow());
+}
+
 static ObjDict* sessionLookup(ObjDict* c, ObjDict* mw, const char* cookieValue) {
     const char* dot = strrchr(cookieValue, '.');
     if (!dot || dot == cookieValue) return NULL;
@@ -316,6 +338,7 @@ static ObjDict* sessionLookup(ObjDict* c, ObjDict* mw, const char* cookieValue) 
     Value dataVal;
     if (!dictGetByCString(entry, "data", &dataVal) || !IS_DICT(dataVal)) return NULL;
     ObjDict* data = AS_DICT(dataVal);
+    sessionTouch(entry, mw, now);
 
     dictSetByCString(c, "_session_id", OBJ_VAL(copyString(sid, 32)));
     dictSetByCString(c, "_session_data", OBJ_VAL(data));
@@ -338,15 +361,18 @@ static bool sessionContext(ObjDict* c, int argCount, Value* args, Value* outResu
     }
 
     if (argCount == 0) {
+        sessionTouchFromContext(c, mw);
         *outResult = OBJ_VAL(data);
         return true;
     }
     if (argCount == 1) {
         Value v;
+        sessionTouchFromContext(c, mw);
         *outResult = dictGet(data, args[0], &v) ? v : NONE_VAL;
         return true;
     }
     dictSet(data, args[0], args[1]);
+    sessionTouchFromContext(c, mw);
     *outResult = args[1];
     return true;
 }
@@ -827,6 +853,13 @@ bool webBackendContextDispatch(ObjDict* c, const char* methodName, int argCount,
     }
     if (strcmp(methodName, "session_destroy") == 0) {
         return sessionDestroyContext(c, outResult);
+    }
+    if (strcmp(methodName, "session_id") == 0) {
+        Value idVal;
+        *outResult = (dictGetByCString(c, "_session_id", &idVal) && IS_STRING(idVal))
+                         ? idVal
+                         : NONE_VAL;
+        return true;
     }
     if (strcmp(methodName, "session_regenerate") == 0) {
         return sessionRegenerateContext(c, outResult);

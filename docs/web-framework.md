@@ -200,10 +200,15 @@ Options: `secret` (HMAC key; a per-process random key is used when omitted),
 
 - `c.session()` returns the session dict, `c.session(key)` reads a value and
   `c.session(key, value)` writes one.
+- `c.session_id()` returns the current session id (useful for logging and for
+  keying per-session state), or `None` when no session exists yet.
 - `c.session_regenerate()` drops the old entry and issues a fresh empty session
   (use it on login to defeat session fixation).
 - `c.session_destroy()` deletes the server entry and expires the cookie
   (`Max-Age=0`).
+- Expiration slides: once less than half of `ttl` remains, the server-side
+  deadline is refreshed on the next access, so an active client keeps its
+  session while an idle one expires.
 - A cookie with a bad signature, an unknown id or an expired entry is ignored;
   handlers see an empty session, never a forged one.
 - The store is in-process (bounded at 8192 live sessions). It does not survive
