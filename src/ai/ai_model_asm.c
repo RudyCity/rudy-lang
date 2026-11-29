@@ -323,7 +323,7 @@ typedef struct {
 #define RUDY_RASM_MAX_PARAM_ELEMS 131072
 
 static bool flushCurrentTensor(ParsedAsmLayer* layers, int layerCount, int layerIdx, const char* pType, const double* buf, int64_t count) {
-    if (layerIdx < 0 || layerIdx >= layerCount || count <= 0) return true;
+    if (layerIdx < 0 || layerIdx >= layerCount || layerIdx >= RUDY_RASM_MAX_LAYERS || count <= 0) return true;
     int64_t shape[2];
     int ndim = 1;
     if (strcmp(pType, "weight") == 0) {

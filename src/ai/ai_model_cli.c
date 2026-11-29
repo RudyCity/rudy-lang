@@ -20,6 +20,11 @@
 #include <stdint.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <sys/stat.h> /* B-4: _stat for reserved-path validation */
+#else
+#include <fcntl.h>    /* B-4: O_NOFOLLOW for reserved-path validation */
+#include <sys/stat.h> /* B-4: fstat */
+#include <unistd.h>   /* B-4: open/close */
 #endif
 #include "rudy/ai/nn.h"
 #include "rudy/runtime/vm.h"
@@ -88,6 +93,13 @@ static const char* getPrecisionDescription(uint32_t flags) {
     if (flags & RMDL_FLAG_FP32) return "FP32 32-Bit Single Precision";
     return "FP64 64-Bit Double Precision";
 }
+
+/* Mirror the plausibility caps of the primary RMDL reader
+ * (RMDL_FORMAT_MAX_* in ai_model_format.c) so the inspector never accepts a
+ * header the loader would reject, and a forged count cannot size a huge table
+ * out of a correspondingly huge file. */
+#define RMDL_CLI_MAX_LAYERS 65536u
+#define RMDL_CLI_MAX_METADATA_BYTES (64u * 1024u * 1024u)
 
 static int rmdlInspectCli(const char* modelPath) {
     if (isGgufFile(modelPath)) {
@@ -247,7 +259,8 @@ static int rmdlInspectCli(const char* modelPath) {
          * exist inside the file, and metadataLen + 1 must not wrap size_t on
          * 32-bit hosts, before it sizes malloc() or fread(). */
         size_t metaAlloc = 0;
-        bool metaLenOk = rudy_ck_add((size_t)h.metadataLen, 1, &metaAlloc);
+        bool metaLenOk = h.metadataLen <= RMDL_CLI_MAX_METADATA_BYTES &&
+                         rudy_ck_add((size_t)h.metadataLen, 1, &metaAlloc);
         if (metaLenOk && fileSize >= 0 &&
             (fileSize < (int64_t)sizeof(RmdlHeader) ||
              (uint64_t)h.metadataLen > (uint64_t)(fileSize - (int64_t)sizeof(RmdlHeader)))) {
@@ -255,8 +268,9 @@ static int rmdlInspectCli(const char* modelPath) {
         }
         if (!metaLenOk) {
             fprintf(stderr,
-                    "Error: '%s' declares metadataLen=%u, which is not backed by the %lld-byte file\n",
-                    modelPath, h.metadataLen, (long long)fileSize);
+                    "Error: '%s' declares metadataLen=%u, which exceeds the supported maximum "
+                    "(%u bytes) or is not backed by the %lld-byte file\n",
+                    modelPath, h.metadataLen, RMDL_CLI_MAX_METADATA_BYTES, (long long)fileSize);
             fclose(f);
             return 1;
         }
@@ -317,7 +331,8 @@ static int rmdlInspectCli(const char* modelPath) {
          * the multiplication and the file-backed byte count before malloc. */
         size_t layerBytes = 0;
         size_t graphStart = 0;
-        bool layerCountOk = rudy_ck_mul(h.layerCount, sizeof(SerializedLayerCli), &layerBytes) &&
+        bool layerCountOk = h.layerCount <= RMDL_CLI_MAX_LAYERS &&
+                            rudy_ck_mul(h.layerCount, sizeof(SerializedLayerCli), &layerBytes) &&
                             rudy_ck_add(sizeof(RmdlHeader), h.metadataLen, &graphStart);
         if (layerCountOk && fileSize >= 0 &&
             ((uint64_t)fileSize < (uint64_t)graphStart ||
@@ -327,28 +342,40 @@ static int rmdlInspectCli(const char* modelPath) {
         }
         if (!layerCountOk) {
             fprintf(stderr,
-                    "Error: '%s' declares layerCount=%u, which is not backed by the %lld-byte file\n",
-                    modelPath, h.layerCount, (long long)fileSize);
+                    "Error: '%s' declares layerCount=%u, which exceeds the supported maximum "
+                    "(%u layers) or is not backed by the %lld-byte file\n",
+                    modelPath, h.layerCount, RMDL_CLI_MAX_LAYERS, (long long)fileSize);
             fclose(f);
             return 1;
         }
         fseek(f, sizeof(RmdlHeader) + h.metadataLen, SEEK_SET);
         SerializedLayerCli* layers = (SerializedLayerCli*)malloc(layerBytes);
-        if (layers && fread(layers, sizeof(SerializedLayerCli), h.layerCount, f) == h.layerCount) {
-            printf("Computational Layers:\n");
-            for (uint32_t i = 0; i < h.layerCount; i++) {
-                printf("  [%u] %-14.*s", i, (int)sizeof(layers[i].typeName), layers[i].typeName);
-                if (layers[i].inFeatures > 0 || layers[i].outFeatures > 0) {
-                    printf("(in: %d, out: %d, bias: %s)",
-                           layers[i].inFeatures, layers[i].outFeatures,
-                           layers[i].hasBias ? "true" : "false");
-                } else if (layers[i].dropoutP > 0) {
-                    printf("(p: %.2f)", layers[i].dropoutP);
-                }
-                printf("\n");
-            }
-            free(layers);
+        if (!layers) {
+            fprintf(stderr, "Error: '%s' declares layerCount=%u, which cannot be allocated\n",
+                    modelPath, h.layerCount);
+            fclose(f);
+            return 1;
         }
+        if (fread(layers, sizeof(SerializedLayerCli), h.layerCount, f) != h.layerCount) {
+            fprintf(stderr, "Error: '%s' layer table is truncated (%u layers declared)\n",
+                    modelPath, h.layerCount);
+            free(layers);
+            fclose(f);
+            return 1;
+        }
+        printf("Computational Layers:\n");
+        for (uint32_t i = 0; i < h.layerCount; i++) {
+            printf("  [%u] %-14.*s", i, (int)sizeof(layers[i].typeName), layers[i].typeName);
+            if (layers[i].inFeatures > 0 || layers[i].outFeatures > 0) {
+                printf("(in: %d, out: %d, bias: %s)",
+                       layers[i].inFeatures, layers[i].outFeatures,
+                       layers[i].hasBias ? "true" : "false");
+            } else if (layers[i].dropoutP > 0) {
+                printf("(p: %.2f)", layers[i].dropoutP);
+            }
+            printf("\n");
+        }
+        free(layers);
     }
     printf("======================================================================\n");
     fclose(f);
@@ -1147,6 +1174,31 @@ static const char* formatName(int fmt) {
     }
 }
 
+/* B-4 follow-up: the intermediate bridge path is reserved exclusively and then
+ * re-opened BY NAME by the conversion steps. Verify before such a re-open that
+ * the name still resolves to a regular file and refuse to follow a symlink at
+ * the final component (O_NOFOLLOW), so a swapped entry is rejected. */
+static bool cliReservedPathIsRegular(const char* path) {
+    if (!path || path[0] == '\0') return false;
+#ifdef _WIN32
+    /* No O_NOFOLLOW on Windows; a symlink/junction is a reparse point there,
+       so reject reparse points, directories, and anything not a regular file. */
+    DWORD attr = GetFileAttributesA(path);
+    if (attr == INVALID_FILE_ATTRIBUTES) return false;
+    if ((attr & FILE_ATTRIBUTE_REPARSE_POINT) || (attr & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    struct _stat st;
+    if (_stat(path, &st) != 0) return false;
+    return (st.st_mode & _S_IFREG) != 0;
+#else
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) return false;
+    struct stat st;
+    bool ok = (fstat(fd, &st) == 0) && S_ISREG(st.st_mode);
+    close(fd);
+    return ok;
+#endif
+}
+
 int handleConvertCommand(int argc, const char** argv) {
     if (argc < 3 || strcmp(argv[2], "--help") == 0 || strcmp(argv[2], "-h") == 0) {
         printf("Usage: rudy convert <input> -o <output> [options]\n\n"
@@ -1327,6 +1379,14 @@ int handleConvertCommand(int argc, const char** argv) {
         fprintf(stderr, "Error: Intermediate conversion step 1 failed.\n");
         remove(tempRmdl);
         return r1;
+    }
+
+    /* B-4 follow-up: step 2 re-opens the reserved bridge by name; refuse a
+     * swapped entry (symlink/non-regular) instead of reading it. */
+    if (!cliReservedPathIsRegular(tempRmdl)) {
+        fprintf(stderr, "Error: Intermediate RMDL file '%s' is not a regular file; refusing to read it.\n", tempRmdl);
+        remove(tempRmdl);
+        return 1;
     }
 
     const char* s2Argv[128];

@@ -5,6 +5,7 @@
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/core/memory.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/runtime/vm.h"
 
 #include <stdio.h>
@@ -241,7 +242,7 @@ bool convertRmdlToSafetensorsEx(const char* rmdlPath, const char* safetensorsPat
         strcat(jsonBuf, "}");
         jsonLen = strlen(jsonBuf);
 
-        FILE* fOut = fopen(safetensorsPath, "wb");
+        FILE* fOut = rudyOpenReservedForWrite(safetensorsPath);
         if (!fOut) {
             fprintf(stderr, "[RMDL->SafeTensors] Error: Failed to open target '%s'\n", safetensorsPath);
             free(jsonBuf);
@@ -407,7 +408,7 @@ bool convertRmdlToSafetensorsEx(const char* rmdlPath, const char* safetensorsPat
             strcat(jsonBuf, "}");
             jsonLen = strlen(jsonBuf);
 
-            FILE* fOut = fopen(shardPath, "wb");
+            FILE* fOut = rudyOpenReservedForWrite(shardPath);
             if (!fOut) {
                 free(jsonBuf);
                 continue;

@@ -2557,6 +2557,27 @@ Value safetensorsLoadNative(int argCount, Value* args) {
     push(OBJ_VAL(d));
 
     int64_t dataOffsetBase = 8 + (int64_t)headerLen;
+
+    /* data_offsets are relative to the data section that starts right after the
+     * JSON header, so a forged header can describe an internally consistent
+     * span that simply reaches past EOF. Measure the real file length once and
+     * bound every span by it before newTensor() sizes the allocation from the
+     * declared element count. */
+    int64_t fileSize = -1;
+#if defined(_WIN32)
+    if (_fseeki64(f, 0, SEEK_END) == 0) fileSize = (int64_t)_ftelli64(f);
+#else
+    if (fseeko(f, 0, SEEK_END) == 0) fileSize = (int64_t)ftello(f);
+#endif
+    if (fileSize < dataOffsetBase) {
+        free(jsonBuf);
+        fclose(f);
+        pop(); // d
+        runtimeError("Invalid SafeTensors file '%s': cannot determine data section bounds.", path);
+        return NONE_VAL;
+    }
+    const int64_t dataBytesMax = fileSize - dataOffsetBase;
+
     const char* p = jsonBuf;
     const char* end = jsonBuf + headerLen;
 
@@ -2647,7 +2668,10 @@ Value safetensorsLoadNative(int argCount, Value* args) {
                                        : 4u; /* anything else is decoded as int32 */
             uint64_t shapeProduct = 1;
             uint64_t payloadBytes = 0;
-            bool ok = (ndim > 0 && ndim <= 8 && offStart >= 0 && offEnd >= offStart);
+            bool pastEof = (offStart >= 0 && offEnd >= offStart &&
+                            offEnd > dataBytesMax);
+            bool ok = (ndim > 0 && ndim <= 8 && offStart >= 0 && offEnd >= offStart &&
+                       !pastEof);
             for (int s = 0; ok && s < ndim; s++) {
                 if (shape[s] <= 0 ||
                     !rudy_ck_mul_u64(shapeProduct, (uint64_t)shape[s], &shapeProduct)) {
@@ -2664,7 +2688,8 @@ Value safetensorsLoadNative(int argCount, Value* args) {
                         "data_offsets=[%lld,%lld], dtype=%s\n",
                         tName, ndim, (unsigned long long)total,
                         (long long)offStart, (long long)offEnd, dtype);
-                stReject = "a tensor shape does not match its payload";
+                stReject = pastEof ? "a tensor data span reaches past end of file"
+                                   : "a tensor shape does not match its payload";
             }
         }
         if (stReject != NULL) break;

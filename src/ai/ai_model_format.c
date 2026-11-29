@@ -71,7 +71,20 @@ static bool rmdlTensorShapeConsistent(uint32_t ndim, const uint64_t shape[8],
         if (shape[d] == 0) return false;
         if (!rudy_ck_mul_u64(product, shape[d], &product)) return false;
     }
+    /* The object model stores the count in int64_t and materializes it as
+     * doubles, so a product beyond either range is not representable and would
+     * wrap the size arithmetic downstream. */
+    if (product > (uint64_t)INT64_MAX) return false;
+    if (product > (uint64_t)(SIZE_MAX / sizeof(double))) return false;
     return product == totalElements;
+}
+
+/* True when `totalElements` can be backed by `remaining` payload bytes. No RMDL
+ * encoding packs more than 64 elements per byte (BIT0125, 8 weights per bit),
+ * so a larger count cannot be present in the file. Division keeps the test free
+ * of the wrap the untrusted count is otherwise able to cause. */
+static bool rmdlTensorCountFits(uint64_t totalElements, uint64_t remaining) {
+    return totalElements / 64u + ((totalElements % 64u) != 0) <= remaining;
 }
 
 static int getHardwareThreadCount(void) {
@@ -490,7 +503,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
         }
     }
 
-    FILE* f = fopen(filepath, "wb");
+    FILE* f = rudyOpenReservedForWrite(filepath);
     if (!f) {
         free(sLayers);
         return false;
@@ -1024,6 +1037,31 @@ Value rmdlLoadModel(const char* filepath) {
         }
     }
 
+    /* Same file-capacity rule as the mmap loader: a self-consistent shape can
+     * still claim far more elements than the rest of the file can hold, and
+     * rmdlLoadModel() falls back to this stream parser when the mmap loader
+     * rejects the file. Only possible when the size is known (seekable files). */
+    if (streamFileSize >= 0) {
+        int64_t tableEnd = RUDY_FTELL64(f);
+        if (tableEnd >= 0 && tableEnd <= streamFileSize) {
+            uint64_t remaining = (uint64_t)(streamFileSize - tableEnd);
+            for (uint32_t t = 0; t < header.tensorCount; t++) {
+                if (rmdlTensorCountFits(sTensors[t].totalElements, remaining)) continue;
+                char badName[128];
+                snprintf(badName, sizeof(badName), "%s", sTensors[t].name);
+                if (metaBuf) free(metaBuf);
+                free(sLayers);
+                free(sTensors);
+                if (streamBuf) free(streamBuf);
+                fclose(f);
+                runtimeError("Tensor '%s' in model '%s' claims more elements than the "
+                             "remaining file bytes can hold - refusing the file.",
+                             badName, filepath);
+                return NONE_VAL;
+            }
+        }
+    }
+
     // Instantiate and stream tensors directly into heap memory (Zero-Copy intermediate buffer)
     ObjTensor** loadedTensors = (ObjTensor**)malloc(header.tensorCount * sizeof(ObjTensor*));
     if (loadedTensors == NULL && header.tensorCount > 0) {
@@ -1081,8 +1119,11 @@ Value rmdlLoadModel(const char* filepath) {
         } else {
             loadedTensors[t] = newTensor((int)sTensors[t].ndim, shape);
             push(OBJ_VAL(loadedTensors[t]));
-            size_t nRead = fread(loadedTensors[t]->data, sizeof(double), (size_t)sTensors[t].totalElements, f);
-            if (nRead != (size_t)sTensors[t].totalElements) {
+            /* Read exactly what newTensor() allocated: the consistency gate
+             * above made the declared count equal to the shape product, and the
+             * allocation's count is the one that bounds the buffer. */
+            size_t nRead = fread(loadedTensors[t]->data, sizeof(double), (size_t)loadedTensors[t]->totalElements, f);
+            if (nRead != (size_t)loadedTensors[t]->totalElements) {
                 streamError = true;
                 break;
             }
@@ -1290,7 +1331,25 @@ Value rmdlLoadModelMmap(const char* filepath) {
         }
 
         void* rawBytes = NULL;
-        if (curOff + rawLen <= mf->size) {
+        if (curOff > mf->size ||
+            !rmdlTensorCountFits(sTensors[t].totalElements, (uint64_t)(mf->size - curOff))) {
+            /* As above: keep the name off the tables being freed. The tensors
+             * already built for earlier records are still rooted on the VM
+             * stack, so unwind those pushes too. */
+            char badName[128];
+            snprintf(badName, sizeof(badName), "%s", sTensors[t].name);
+            if (metaBuf) free(metaBuf);
+            free(sLayers); free(sTensors); free(loadedTensors);
+            for (uint32_t pushed = 0; pushed < t; pushed++) pop();
+            rmdlMmapClose(mf);
+            runtimeError("Tensor '%s' in mmap model '%s' claims more elements than the "
+                         "remaining file bytes can hold - refusing the file.",
+                         badName, filepath);
+            return NONE_VAL;
+        }
+        /* rawLen is derived from the file's own count; subtract instead of
+         * adding so a bogus length cannot wrap the comparison. */
+        if (rawLen <= mf->size - curOff) {
             rawBytes = (void*)((uint8_t*)mf->addr + curOff);
             curOff += rawLen;
         }

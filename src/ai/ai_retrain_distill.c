@@ -23,9 +23,13 @@
 
 #ifdef _WIN32
 #include <process.h>
+#include <windows.h>  /* B-4: GetFileAttributesA for reserved-path validation */
+#include <sys/stat.h> /* B-4: _stat */
 #define GETPID() _getpid()
 #else
 #include <unistd.h>
+#include <fcntl.h>    /* B-4: O_NOFOLLOW for reserved-path validation */
+#include <sys/stat.h> /* B-4: fstat */
 #define GETPID() getpid()
 #endif
 
@@ -168,6 +172,31 @@ static int loadDatasetSamples(const char* path, RetrainSample* outSamples, int m
 }
 
 
+/* B-4 follow-up: the teacher baseline path is reserved exclusively and then
+ * re-opened BY NAME by the GGUF converter and by rmdlLoadModel(). Verify that
+ * the name still resolves to a regular file and refuse to follow a symlink at
+ * the final component (O_NOFOLLOW), so a swapped entry is rejected. */
+static bool retrainReservedPathIsRegular(const char* path) {
+    if (!path || path[0] == '\0') return false;
+#ifdef _WIN32
+    /* No O_NOFOLLOW on Windows; a symlink/junction is a reparse point there,
+       so reject reparse points, directories, and anything not a regular file. */
+    DWORD attr = GetFileAttributesA(path);
+    if (attr == INVALID_FILE_ATTRIBUTES) return false;
+    if ((attr & FILE_ATTRIBUTE_REPARSE_POINT) || (attr & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    struct _stat st;
+    if (_stat(path, &st) != 0) return false;
+    return (st.st_mode & _S_IFREG) != 0;
+#else
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) return false;
+    struct stat st;
+    bool ok = (fstat(fd, &st) == 0) && S_ISREG(st.st_mode);
+    close(fd);
+    return ok;
+#endif
+}
+
 bool rmdlRetrainModelEx(const char* inputPath, const char* outputPath, const char* precision,
                        int epochs, float lr, float temperature, const char* datasetPath,
                        int batchSize, int maxTokens, const char* teacherPath, RmdlRetrainStats* stats) {
@@ -201,6 +230,13 @@ bool rmdlRetrainModelEx(const char* inputPath, const char* outputPath, const cha
         bool convOk = convertGgufToRmdl(teacherSource, tempTeacherPath, "q4_k_m", -1, NULL);
         if (!convOk) {
             fprintf(stderr, "[Retrain Engine] Error: Failed to provision teacher baseline from GGUF '%s'\n", teacherSource);
+            return false;
+        }
+        /* B-4 follow-up: rmdlLoadModel() below re-opens this path by name;
+         * refuse a swapped entry (symlink/non-regular) instead of loading it. */
+        if (!retrainReservedPathIsRegular(tempTeacherPath)) {
+            fprintf(stderr, "[Retrain Engine] Error: temporary teacher baseline '%s' is not a regular file; refusing to load it.\n", tempTeacherPath);
+            remove(tempTeacherPath);
             return false;
         }
         teacherModelPath = tempTeacherPath;

@@ -8,6 +8,7 @@
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/gguf_dequant.h"
 #include "rudy/core/memory.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/runtime/vm.h"
 
 #include <stdio.h>
@@ -337,7 +338,7 @@ bool convertRmdlToGgufEx(const char* rmdlPath, const char* ggufPath, const char*
     }
 
     /* Open target GGUF file */
-    FILE* fOut = fopen(ggufPath, "wb");
+    FILE* fOut = rudyOpenReservedForWrite(ggufPath);
     if (!fOut) {
         fprintf(stderr, "[RMDL->GGUF] Error: Failed to create target '%s'\n", ggufPath);
         if (tensors) free(tensors);

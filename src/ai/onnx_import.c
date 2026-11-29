@@ -276,7 +276,8 @@ Value onnxImportFile(const char* onnxPath, char* errBuf, size_t errBufSize) {
 
     // GC anchor: keep everything reachable on the VM stack while building
     Value* stackBase = vm.stackTop;
-    push(OBJ_VAL(copyString(onnxPath, (int)strlen(onnxPath)))); // [path]
+    Value pathVal = OBJ_VAL(copyString(onnxPath, (int)strlen(onnxPath)));
+    push(pathVal); // [path]
     ObjDict* modelDict = newDict();
     push(OBJ_VAL(modelDict)); // [path, model]
 
@@ -309,16 +310,17 @@ Value onnxImportFile(const char* onnxPath, char* errBuf, size_t errBufSize) {
                 if (!pbSkip(&tn, w2)) break;
             }
             if (!name) continue;
-            push(OBJ_VAL(copyString(name, (int)strlen(name)))); // [..., name]
-            ObjTensor* t = parseTensorProto(&tp, errBuf, errBufSize);
-            if (!t) { pop(); free(name); goto fail; }
-            push(OBJ_VAL(t)); // [..., name, tensor]
+            /* Anchor below the pair: peek(1)=name, peek(0)=tensor at dictSet. */
             if (stateDict == NULL) {
                 stateDict = newDict();
                 push(OBJ_VAL(stateDict)); // anchored until the end
                 dictSet(modelDict, sdKey, OBJ_VAL(stateDict));
             }
-            dictSet(stateDict, peek(0), peek(1));
+            push(OBJ_VAL(copyString(name, (int)strlen(name)))); // [..., name]
+            ObjTensor* t = parseTensorProto(&tp, errBuf, errBufSize);
+            if (!t) { pop(); free(name); goto fail; }
+            push(OBJ_VAL(t)); // [..., name, tensor]
+            dictSet(stateDict, peek(1), peek(0)); // key = initializer name, value = tensor
             pop(); pop(); // tensor, name
             free(name);
             initCount++;
@@ -404,7 +406,9 @@ Value onnxImportFile(const char* onnxPath, char* errBuf, size_t errBufSize) {
     // Metadata / provenance
     dictSetByCString(modelDict, "type", OBJ_VAL(copyString("Module", 6)));
     dictSetByCString(modelDict, "source", OBJ_VAL(copyString("onnx", 4)));
-    dictSet(modelDict, OBJ_VAL(copyString("source_path", 11)), peek(0)); // path anchor
+    /* Captured path value, not peek(0): the layers anchor sits on top here, and
+     * the stateDict anchor is only present when the graph has initializers. */
+    dictSet(modelDict, OBJ_VAL(copyString("source_path", 11)), pathVal);
     dictSet(modelDict, OBJ_VAL(copyString("onnx_initializer_count", 22)), INT_VAL(initCount));
     dictSet(modelDict, OBJ_VAL(copyString("onnx_node_count", 15)), INT_VAL(nodeCount));
     dictSetByCString(modelDict, "framework", OBJ_VAL(copyString("RudyLang", 8)));

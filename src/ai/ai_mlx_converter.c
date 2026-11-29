@@ -741,7 +741,7 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
         if (grStr) { int val = atoi(grStr + 10); if (val > 0 && val <= 64) gateRank = val; }
     }
 
-    fOut = fopen(rmdlPath, "wb");
+    fOut = rudyOpenReservedForWrite(rmdlPath);
     if (!fOut) {
         fprintf(stderr, "[MLX Converter] Error: Failed to open output '%s'\n", rmdlPath);
         for (int s = 0; s < shards.count; s++) if (shards.files[s]) fclose(shards.files[s]);

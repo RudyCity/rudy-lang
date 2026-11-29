@@ -3,6 +3,7 @@
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_rmdl_block_quant.h"
 #include "rudy/ai/cuda_autograd.h"
+#include "rudy/core/safe_arith.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,40 +17,47 @@ bool rmdlReadQuantizedTensorData(FILE* f, uint32_t flags, int64_t totalElements,
     if (!f || totalElements <= 0 || !outScale || !outRawBytes || !outRawLen) return false;
 
     float scale = 1.0f;
-    size_t rawLen = 0;
+    /* totalElements comes from a file record. Size the payload with checked
+     * arithmetic: an astronomically large count would otherwise wrap the byte
+     * length and hand the dequantizer a short buffer for a huge tensor. */
+    uint64_t count = (uint64_t)totalElements;   /* totalElements > 0 checked above */
+    uint64_t rawLen64 = 0;
 
     if (rmdlIsBlockQuantized(flags)) {
         scale = 1.0f;
-        int bSize = rmdlBlockSize(flags);
-        size_t bBytes = rmdlBlockBytes(flags);
-        rawLen = ((size_t)totalElements + (size_t)bSize - 1) / (size_t)bSize * bBytes;
+        uint64_t bSize = (uint64_t)rmdlBlockSize(flags);
+        uint64_t blocks = count / bSize + ((count % bSize) != 0);
+        if (!rudy_ck_mul_u64(blocks, (uint64_t)rmdlBlockBytes(flags), &rawLen64)) return false;
     } else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
         if (fread(&scale, sizeof(float), 1, f) != 1) return false;
-        int wPerBit = rmdlSubBitWeightsPerBit(flags);
-        int wPerByte = wPerBit * 8;
-        rawLen = ((size_t)totalElements + (size_t)wPerByte - 1) / (size_t)wPerByte;
+        uint64_t wPerByte = (uint64_t)rmdlSubBitWeightsPerBit(flags) * 8u;
+        rawLen64 = count / wPerByte + ((count % wPerByte) != 0);
     } else if (flags & RMDL_FLAG_BIT1) {
         if (fread(&scale, sizeof(float), 1, f) != 1) return false;
-        rawLen = ((size_t)totalElements + 7) / 8;
+        rawLen64 = count / 8u + ((count % 8u) != 0);
     } else if (flags & RMDL_FLAG_TERNARY) {
         if (fread(&scale, sizeof(float), 1, f) != 1) return false;
-        rawLen = ((size_t)totalElements + 3) / 4;
+        rawLen64 = count / 4u + ((count % 4u) != 0);
     } else if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
         scale = 1.0f;
-        rawLen = (size_t)totalElements * sizeof(uint16_t);
+        if (!rudy_ck_mul_u64(count, sizeof(uint16_t), &rawLen64)) return false;
     } else if (flags & RMDL_FLAG_FP32) {
         scale = 1.0f;
-        rawLen = (size_t)totalElements * sizeof(float);
+        if (!rudy_ck_mul_u64(count, sizeof(float), &rawLen64)) return false;
     } else if (flags & RMDL_FLAG_FP64) {
         scale = 1.0f;
-        rawLen = (size_t)totalElements * sizeof(double);
+        if (!rudy_ck_mul_u64(count, sizeof(double), &rawLen64)) return false;
     } else {
         // Universal Integer quant (INT2..INT8)
         if (fread(&scale, sizeof(float), 1, f) != 1) return false;
         int nBits = rmdlFlagToBits(flags);
         if (nBits <= 0) nBits = 4;
-        rawLen = ((size_t)totalElements * (size_t)nBits + 7) / 8;
+        uint64_t bits = 0;
+        if (!rudy_ck_mul_u64(count, (uint64_t)nBits, &bits)) return false;
+        rawLen64 = bits / 8u + ((bits % 8u) != 0);
     }
+    if (rawLen64 > (uint64_t)(SIZE_MAX - 16)) return false;
+    size_t rawLen = (size_t)rawLen64;
 
     void* raw = malloc(rawLen + 16);
     if (!raw) return false;

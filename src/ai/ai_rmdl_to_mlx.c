@@ -7,6 +7,7 @@
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/core/memory.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/runtime/vm.h"
 
 #include <stdio.h>
@@ -589,7 +590,7 @@ bool convertRmdlToMlxEx(const char* rmdlPath, const char* outDir, const char* pr
     strcat(jsonBuf, "}");
     jsonLen = strlen(jsonBuf);
 
-    FILE* fOut = fopen(safePath, "wb");
+    FILE* fOut = rudyOpenReservedForWrite(safePath);
     if (!fOut) {
         fprintf(stderr, "[RMDL->MLX] Error: Failed to open '%s'\n", safePath);
         free(jsonBuf);

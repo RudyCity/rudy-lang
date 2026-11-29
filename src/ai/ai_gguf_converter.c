@@ -10,6 +10,7 @@
 #include "rudy/ai/gguf_dequant.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/safe_arith.h"
+#include "rudy/core/tempfile.h"
 #include "rudy/runtime/vm.h"
 
 #include <stdio.h>
@@ -64,8 +65,13 @@ typedef struct {
 #else
 #define RUDY_GGUF_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 #endif
+/* These pins assume the 64-bit data model the conversion constants were
+ * measured on; a hypothetical 32-bit build shrinks both descriptors (224/116)
+ * and would fail them for layout reasons unrelated to the conversion. */
+#if defined(_WIN64) || defined(__LP64__) || defined(_LP64)
 RUDY_GGUF_STATIC_ASSERT(sizeof(GgufInternalTensor) == 232, "GgufInternalTensor layout changed");
 RUDY_GGUF_STATIC_ASSERT(sizeof(GgufSerializedLayer) == 120, "GgufSerializedLayer layout changed");
+#endif
 
 
 /* Task 53: resolve a tensor table index by exact name (-1 when absent). */
@@ -294,6 +300,17 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
         uint32_t ndims = 0;
         if (fread(&ndims, sizeof(uint32_t), 1, fIn) != 1) break;
+        /* The RMDL tensor descriptor stores at most eight shape words. Folding a
+         * higher rank into the element count would emit a container whose
+         * declared element count no longer matches its shape, which the strict
+         * loader rejects; refuse the tensor here instead. */
+        if (ndims > 8) {
+            fprintf(stderr,
+                    "[GGUF Converter] Error: tensor '%s' declares %u dimensions (max 8) in '%s'\n",
+                    nameBuf, ndims, ggufPath);
+            tensorDimsRejected = true;
+            break;
+        }
         uint64_t dims[8] = {1, 1, 1, 1, 1, 1, 1, 1};
         uint64_t elems = 1;
         /* A forged rank/dims record must not wrap the element product: the
@@ -501,7 +518,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     }
 
     // Open destination RMDL file
-    FILE* fOut = fopen(rmdlPath, "wb");
+    FILE* fOut = rudyOpenReservedForWrite(rmdlPath);
     if (!fOut) {
         fprintf(stderr, "[GGUF Converter] Error: Failed to create target '%s'\n", rmdlPath);
         free(tensors);
