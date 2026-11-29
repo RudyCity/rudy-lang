@@ -31,11 +31,20 @@ typedef SOCKET SocketHandle;
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <signal.h>
 #include <pthread.h>
 #define CLOSE_SOCKET close
 #define INVALID_SOCKET -1
 #define SOCKET_ERROR -1
 typedef int SocketHandle;
+#endif
+
+/* SIGPIPE is ignored when a server starts; MSG_NOSIGNAL additionally keeps a
+ * single send() from raising it if a caller restores the default disposition. */
+#ifdef MSG_NOSIGNAL
+#define RUDY_SOCKET_SEND_FLAGS MSG_NOSIGNAL
+#else
+#define RUDY_SOCKET_SEND_FLAGS 0
 #endif
 
 static bool httpServerInitialized = false;
@@ -124,10 +133,11 @@ static void handleClientPooled(SocketHandle clientSock, HttpWorkerContext* ctx) 
         socklen_t peerLen = sizeof(peerAddr);
 #endif
         if (getpeername(clientSock, (struct sockaddr*)&peerAddr, &peerLen) == 0) {
-            const char* ipText = inet_ntoa(peerAddr.sin_addr);
-            if (ipText != NULL) {
-                strncpy(req->clientIp, ipText, sizeof(req->clientIp) - 1);
-                req->clientIp[sizeof(req->clientIp) - 1] = '\0';
+            /* inet_ntop is the thread-safe form; the worker pool runs many
+             * connections concurrently. */
+            if (inet_ntop(AF_INET, &peerAddr.sin_addr, req->clientIp,
+                          sizeof(req->clientIp)) == NULL) {
+                req->clientIp[0] = '\0';
             }
         }
     }
@@ -432,7 +442,7 @@ Value createHttpServer(void) {
 static int sendAll(SocketHandle sock, const char* buf, int len) {
     int totalSent = 0;
     while (totalSent < len) {
-        int sent = send(sock, buf + totalSent, len - totalSent, 0);
+        int sent = send(sock, buf + totalSent, len - totalSent, RUDY_SOCKET_SEND_FLAGS);
         if (sent <= 0) return sent;
         totalSent += sent;
     }
@@ -441,26 +451,94 @@ static int sendAll(SocketHandle sock, const char* buf, int len) {
 
 
 
-void sendHttpResponse(SocketHandle clientSock, int status, const char* statusText, const char* contentType, const char* body) {
+/* B-5: response headers the web framework puts directly on the response dict and
+ * that the raw socket writer may therefore publish. Values are CRLF-checked in
+ * buildForwardedResponseHeaders() so application data cannot split a response. */
+static const char* const kForwardedResponseHeaders[] = {
+    "Access-Control-Allow-Origin",
+    "Access-Control-Allow-Credentials",
+    "Access-Control-Allow-Methods",
+    "Access-Control-Allow-Headers",
+    "Access-Control-Max-Age",
+    "Access-Control-Expose-Headers",
+    "Vary",
+    "Set-Cookie",
+    "WWW-Authenticate",
+    "Location",
+    "Cache-Control",
+    "Content-Disposition",
+    "Retry-After",
+    "X-Request-Id",
+    NULL
+};
+
+static bool isSafeHeaderValue(const char* value) {
+    for (; *value != '\0'; value++) {
+        unsigned char c = (unsigned char)*value;
+        if (c == '\r' || c == '\n' || c == 0x7f) return false;
+        if (c < 0x20 && c != '\t') return false;
+    }
+    return true;
+}
+
+/* Serialise the whitelisted headers of a WebApp response as "Name: value\r\n"
+ * lines. Returns 0 when there is nothing to forward. When the app configures a
+ * credential guard, a wildcard origin is dropped: credentials and "*" are not a
+ * valid combination. */
+static size_t buildForwardedResponseHeaders(ObjDict* resDict, char* out, size_t cap, bool dropWildcardOrigin) {
+    if (!resDict || !out || cap < 8) return 0;
+    size_t used = 0;
+    out[0] = '\0';
+    for (int i = 0; kForwardedResponseHeaders[i] != NULL; i++) {
+        Value v;
+        if (!dictGetByCString(resDict, kForwardedResponseHeaders[i], &v) || !IS_STRING(v)) continue;
+        const char* val = AS_CSTRING(v);
+        /* An empty value is how the cors middleware says "origin rejected". */
+        if (val[0] == '\0' || !isSafeHeaderValue(val)) continue;
+        if (dropWildcardOrigin && strcmp(kForwardedResponseHeaders[i], "Access-Control-Allow-Origin") == 0 &&
+            strcmp(val, "*") == 0) {
+            continue;
+        }
+        int n = snprintf(out + used, cap - used, "%s: %s\r\n", kForwardedResponseHeaders[i], val);
+        if (n < 0 || (size_t)n >= cap - used) {
+            out[used] = '\0';
+            continue;
+        }
+        used += (size_t)n;
+    }
+    return used;
+}
+
+static void sendHttpResponseEx(SocketHandle clientSock, int status, const char* statusText, const char* contentType,
+                               const char* body, const char* extraHeaders, bool emitDefaultCors) {
     size_t bodyLen = body ? strlen(body) : 0;
     char headerBuf[4096];
+    /* Default CORS is for responders with no configured credential guard: a
+     * wildcard origin must never be advertised next to cookie/token auth. */
+    const char* corsDefault = emitDefaultCors
+        ? "Access-Control-Allow-Origin: *\r\n"
+          "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS\r\n"
+          "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n"
+          "Access-Control-Max-Age: 86400\r\n"
+        : "";
     int headerLen = snprintf(headerBuf, sizeof(headerBuf),
         "HTTP/1.1 %d %s\r\n"
         "Content-Type: %s\r\n"
         "Content-Length: %zu\r\n"
-        "Access-Control-Allow-Origin: *\r\n"
-        "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS\r\n"
-        "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n"
-        "Access-Control-Max-Age: 86400\r\n"
+        "%s"
         "X-Content-Type-Options: nosniff\r\n"
         "X-Frame-Options: SAMEORIGIN\r\n"
         "X-XSS-Protection: 1; mode=block\r\n"
         "Referrer-Policy: strict-origin-when-cross-origin\r\n"
+        "%s"
         "Server: RudyLang-Universal/%s\r\n"
         "%s",
-        status, statusText, contentType, bodyLen, RUDY_VERSION,
+        status, statusText, contentType, bodyLen, corsDefault,
+        extraHeaders ? extraHeaders : "", RUDY_VERSION,
         s_threadKeepAlive ? "Connection: keep-alive\r\nKeep-Alive: timeout=5, max=100\r\n\r\n" : "Connection: close\r\n\r\n");
 
+    if (headerLen < 0) return;
+    if ((size_t)headerLen >= sizeof(headerBuf)) headerLen = (int)sizeof(headerBuf) - 1;
     if (bodyLen > 0 && (size_t)headerLen + bodyLen < sizeof(headerBuf)) {
         memcpy(headerBuf + headerLen, body, bodyLen);
         headerLen += (int)bodyLen;
@@ -473,16 +551,63 @@ void sendHttpResponse(SocketHandle clientSock, int status, const char* statusTex
     }
 }
 
-static void handleOptionsRequest(SocketHandle clientSock) {
-    const char* resp =
+void sendHttpResponse(SocketHandle clientSock, int status, const char* statusText, const char* contentType, const char* body) {
+    sendHttpResponseEx(clientSock, status, statusText, contentType, body, NULL, true);
+}
+
+/* B-5: preflight keeps advertising the methods/headers, but the origin policy
+ * follows the app: an allowlist echoes the matching Origin, a credentialed app
+ * without an allowlist gets no wildcard, and only a plain app keeps "*". */
+static bool corsOriginAllowed(ObjDict* app, const char* origin) {
+    Value mwVal;
+    if (!app || !origin || !dictGetByCString(app, "middlewares", &mwVal) || !IS_LIST(mwVal)) return false;
+    ObjList* mwList = AS_LIST(mwVal);
+    for (int i = 0; i < mwList->items.count; i++) {
+        Value item = mwList->items.values[i];
+        if (!IS_DICT(item)) continue;
+        ObjDict* d = AS_DICT(item);
+        Value nameVal;
+        if (!dictGetByCString(d, "name", &nameVal) || !IS_STRING(nameVal) ||
+            strcmp(AS_CSTRING(nameVal), "cors") != 0) {
+            continue;
+        }
+        Value originsVal;
+        if (!dictGetByCString(d, "origins", &originsVal) || !IS_LIST(originsVal)) return false;
+        ObjList* oList = AS_LIST(originsVal);
+        for (int j = 0; j < oList->items.count; j++) {
+            if (IS_STRING(oList->items.values[j]) &&
+                strcmp(AS_CSTRING(oList->items.values[j]), origin) == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return false;
+}
+
+static void handleOptionsRequest(SocketHandle clientSock, const char* origin, ObjDict* app,
+                                 bool hasCredentials, bool hasCorsAllowlist) {
+    char acao[320];
+    acao[0] = '\0';
+    if (hasCorsAllowlist) {
+        if (origin != NULL && corsOriginAllowed(app, origin)) {
+            snprintf(acao, sizeof(acao), "Access-Control-Allow-Origin: %s\r\n", origin);
+        }
+    } else if (!hasCredentials) {
+        snprintf(acao, sizeof(acao), "Access-Control-Allow-Origin: *\r\n");
+    }
+    char resp[1600];
+    int n = snprintf(resp, sizeof(resp),
         "HTTP/1.1 204 No Content\r\n"
-        "Access-Control-Allow-Origin: *\r\n"
+        "%s"
         "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS\r\n"
-        "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n"
+        "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-CSRF-Token, X-Request-Id\r\n"
         "Access-Control-Max-Age: 86400\r\n"
+        "%s"
         "Content-Length: 0\r\n"
-        "Connection: close\r\n\r\n";
-    sendAll(clientSock, resp, (int)strlen(resp));
+        "Connection: close\r\n\r\n",
+        acao, hasCorsAllowlist ? "Vary: Origin\r\n" : "");
+    if (n > 0) sendAll(clientSock, resp, n);
 }
 
 static const char* guessContentType(const char* path) {
@@ -633,6 +758,104 @@ static void parseRequestHeadersIntoDict(const char* raw, ObjDict* target) {
     }
 }
 
+/* B-5: single-header lookup over the raw block for paths that must not allocate
+ * VM objects (the OPTIONS preflight runs without the interpreter lock). Names
+ * are case-insensitive, leading/trailing OWS is trimmed, first occurrence wins,
+ * and scanning stops at the blank line that ends the header block. */
+static bool findRequestHeaderValue(const char* raw, const char* name, char* out, size_t cap) {
+    if (!raw || !name || !out || cap == 0) return false;
+    size_t nameLen = strlen(name);
+    const char* p = raw;
+    while (*p && *p != '\n') p++;
+    if (*p == '\n') p++;
+
+    while (*p) {
+        const char* lineEnd = strchr(p, '\n');
+        if (lineEnd == NULL) lineEnd = p + strlen(p);
+        size_t lineLen = (size_t)(lineEnd - p);
+        if (lineLen == 0 || (lineLen == 1 && p[0] == '\r')) break;
+
+        const char* colon = (const char*)memchr(p, ':', lineLen);
+        if (colon != NULL && colon > p) {
+            size_t klen = (size_t)(colon - p);
+            while (klen > 0 && (p[klen - 1] == ' ' || p[klen - 1] == '\t')) klen--;
+            bool nameMatch = (klen == nameLen);
+            for (size_t i = 0; nameMatch && i < klen; i++) {
+                if (tolower((unsigned char)p[i]) != tolower((unsigned char)name[i])) nameMatch = false;
+            }
+            if (nameMatch) {
+                const char* value = colon + 1;
+                while (value < lineEnd && (*value == ' ' || *value == '\t')) value++;
+                size_t vlen = (size_t)(lineEnd - value);
+                while (vlen > 0 && (value[vlen - 1] == '\r' || value[vlen - 1] == '\n' ||
+                                    value[vlen - 1] == ' ' || value[vlen - 1] == '\t')) {
+                    vlen--;
+                }
+                if (vlen == 0 || vlen >= cap) return false;
+                for (size_t i = 0; i < vlen; i++) {
+                    unsigned char c = (unsigned char)value[i];
+                    if (c < 0x20 || c == 0x7f) return false;
+                }
+                memcpy(out, value, vlen);
+                out[vlen] = '\0';
+                return true;
+            }
+        }
+        if (*lineEnd == '\n') p = lineEnd + 1; else break;
+    }
+    return false;
+}
+
+typedef struct {
+    bool hasCredentials;    /* a bearer/basic/JWT/CSRF guard is configured */
+    bool hasCors;           /* a web.cors() middleware is configured */
+    bool hasCorsAllowlist;  /* ... and it restricts the origin */
+} WebAppSecurity;
+
+static void inspectMiddlewareList(ObjList* list, WebAppSecurity* sec) {
+    if (!list || !sec) return;
+    for (int i = 0; i < list->items.count; i++) {
+        Value item = list->items.values[i];
+        if (!IS_DICT(item)) continue;
+        ObjDict* d = AS_DICT(item);
+        Value nameVal;
+        if (!dictGetByCString(d, "name", &nameVal) || !IS_STRING(nameVal)) continue;
+        const char* n = AS_CSTRING(nameVal);
+        if (strcmp(n, "bearer_auth") == 0 || strcmp(n, "basic_auth") == 0 ||
+            strcmp(n, "jwt_auth") == 0 || strcmp(n, "csrf") == 0) {
+            sec->hasCredentials = true;
+        } else if (strcmp(n, "cors") == 0) {
+            sec->hasCors = true;
+            Value originsVal;
+            if (dictGetByCString(d, "origins", &originsVal) && IS_LIST(originsVal)) {
+                sec->hasCorsAllowlist = true;
+            }
+        }
+    }
+}
+
+/* The cors/credential decision must see guards mounted on individual routes too,
+ * because `app.get('/p', web.bearer_auth('x'), handler)` protects just that path. */
+static void inspectWebAppSecurity(ObjDict* app, WebAppSecurity* sec) {
+    memset(sec, 0, sizeof(*sec));
+    if (!app) return;
+    Value mwVal;
+    if (dictGetByCString(app, "middlewares", &mwVal) && IS_LIST(mwVal)) {
+        inspectMiddlewareList(AS_LIST(mwVal), sec);
+    }
+    Value routesVal;
+    if (dictGetByCString(app, "routes", &routesVal) && IS_LIST(routesVal)) {
+        ObjList* routes = AS_LIST(routesVal);
+        for (int i = 0; i < routes->items.count; i++) {
+            if (!IS_DICT(routes->items.values[i])) continue;
+            Value rmw;
+            if (dictGetByCString(AS_DICT(routes->items.values[i]), "middlewares", &rmw) && IS_LIST(rmw)) {
+                inspectMiddlewareList(AS_LIST(rmw), sec);
+            }
+        }
+    }
+}
+
 static void processClientRequest(SocketHandle clientSock, const HttpRequest* req) {
 #ifdef _WIN32
     InterlockedIncrement64((LONG64*)&totalRequestsCount);
@@ -640,18 +863,35 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
     __atomic_fetch_add(&totalRequestsCount, 1, __ATOMIC_RELAXED);
 #endif
 
+    /* B-5: resolve the app once, so the preflight and every response share the
+     * same CORS/credential policy. */
+    ObjDict* appObj = NULL;
+    WebAppSecurity security;
+    memset(&security, 0, sizeof(security));
+    if (IS_DICT(s_currentRouter)) {
+        ObjDict* routerObj = AS_DICT(s_currentRouter);
+        Value typeVal;
+        if (dictGetByCString(routerObj, "_type", &typeVal) && IS_STRING(typeVal) &&
+            strcmp(AS_CSTRING(typeVal), "WebApp") == 0) {
+            appObj = routerObj;
+            inspectWebAppSecurity(appObj, &security);
+        }
+    }
+    bool emitDefaultCors = !(security.hasCors || security.hasCredentials);
+
     // 1. CORS Preflight
     if (strcmp(req->method, "OPTIONS") == 0) {
-        handleOptionsRequest(clientSock);
+        char origin[256];
+        bool haveOrigin = findRequestHeaderValue(req->headers, "Origin", origin, sizeof(origin));
+        handleOptionsRequest(clientSock, haveOrigin ? origin : NULL, appObj,
+                             security.hasCredentials, security.hasCorsAllowlist);
         return;
     }
 
     // 2. Dynamic Route Dispatch from s_currentRouter (if provided)
     if (IS_DICT(s_currentRouter)) {
         ObjDict* routerObj = AS_DICT(s_currentRouter);
-        Value typeVal;
-        if (dictGetByCString(routerObj, "_type", &typeVal) && IS_STRING(typeVal) &&
-            strcmp(AS_CSTRING(typeVal), "WebApp") == 0) {
+        if (appObj != NULL) {
             INFERENCE_LOCK();
             ObjDict* reqDict = newDict();
             push(OBJ_VAL(reqDict));
@@ -708,7 +948,11 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                 const char* statusText = (statusCode == 200) ? "OK" : (statusCode == 201) ? "Created" : (statusCode == 204) ? "No Content" :
                                          (statusCode == 400) ? "Bad Request" : (statusCode == 401) ? "Unauthorized" :
                                          (statusCode == 403) ? "Forbidden" : (statusCode == 404) ? "Not Found" : (statusCode == 500) ? "Internal Server Error" : "OK";
-                sendHttpResponse(clientSock, statusCode, statusText, ctype, bodyStr);
+                char extraHeaders[2048];
+                size_t extraLen = buildForwardedResponseHeaders(resDict, extraHeaders, sizeof(extraHeaders),
+                                                                security.hasCredentials);
+                sendHttpResponseEx(clientSock, statusCode, statusText, ctype, bodyStr,
+                                   extraLen > 0 ? extraHeaders : NULL, emitDefaultCors);
                 if (allocBody) free(allocBody);
                 INFERENCE_UNLOCK();
                 return;
@@ -828,8 +1072,8 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
     }
 
     // 4. Standard HTTP 404 Not Found
-    sendHttpResponse(clientSock, 404, "Not Found", "application/json",
-                     "{\"status\":404,\"error\":\"Not Found\"}");
+    sendHttpResponseEx(clientSock, 404, "Not Found", "application/json",
+                       "{\"status\":404,\"error\":\"Not Found\"}", NULL, emitDefaultCors);
 }
 
 static volatile bool s_isHttpListening = false;
@@ -853,9 +1097,39 @@ Value getHttpServerRouter(void) {
 // Server Execution Engine (Real Non-Blocking Socket Listener)
 // =============================================================================
 
-int runHttpServer(int port, Value routerDict, int maxRequests) {
+/* B-5: an app may name its bind address explicitly with app['host']. Without
+ * that (or an explicit host argument) a web.App() gets loopback, while the
+ * legacy raw `http.server` dict keeps its documented INADDR_ANY exposure. */
+static const char* appBindHost(Value routerDict) {
+    if (!IS_DICT(routerDict)) return NULL;
+    Value hostVal;
+    if (dictGetByCString(AS_DICT(routerDict), "host", &hostVal) && IS_STRING(hostVal) &&
+        AS_CSTRING(hostVal)[0] != '\0') {
+        return AS_CSTRING(hostVal);
+    }
+    return NULL;
+}
+
+static const char* defaultBindHostForRouter(Value routerDict) {
+    if (IS_DICT(routerDict)) {
+        Value typeVal;
+        if (dictGetByCString(AS_DICT(routerDict), "_type", &typeVal) && IS_STRING(typeVal) &&
+            strcmp(AS_CSTRING(typeVal), "WebApp") == 0) {
+            return "127.0.0.1";
+        }
+    }
+    return "0.0.0.0";
+}
+
+int runHttpServerOn(int port, const char* host, Value routerDict, int maxRequests) {
     initHttpServerSubsystem();
+#ifndef _WIN32
+    /* A client that resets mid-response used to terminate this process: send()
+     * raises SIGPIPE, whose default disposition kills the whole server. */
+    signal(SIGPIPE, SIG_IGN);
+#endif
     s_currentRouter = routerDict;
+    if (host == NULL || host[0] == '\0') host = defaultBindHostForRouter(routerDict);
 
     SocketHandle listenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listenSock == INVALID_SOCKET) {
@@ -873,7 +1147,19 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
+    /* Bind exactly what was asked for. A web.App() defaults to loopback; binding
+     * INADDR_ANY while announcing 127.0.0.1 silently exposed every interface. */
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (strcmp(host, "localhost") == 0) {
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    } else if (strcmp(host, "0.0.0.0") == 0) {
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    } else if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
+        fprintf(stderr, "[HTTP SERVER] Error: bind address '%.63s' is not an IPv4 literal "
+                        "(use 127.0.0.1 or 0.0.0.0 to opt in explicitly).\n", host);
+        CLOSE_SOCKET(listenSock);
+        return 1;
+    }
     addr.sin_port = htons((uint16_t)port);
 
     if (bind(listenSock, (struct sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR) {
@@ -888,9 +1174,32 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         return 1;
     }
 
+    /* Report the address the kernel actually assigned, not the requested one. */
+    char boundIp[64];
+    strncpy(boundIp, "127.0.0.1", sizeof(boundIp) - 1);
+    boundIp[sizeof(boundIp) - 1] = '\0';
+    unsigned short boundPort = (unsigned short)port;
+    {
+        struct sockaddr_in boundAddr;
+        memset(&boundAddr, 0, sizeof(boundAddr));
+#ifdef _WIN32
+        int boundLen = (int)sizeof(boundAddr);
+#else
+        socklen_t boundLen = sizeof(boundAddr);
+#endif
+        if (getsockname(listenSock, (struct sockaddr*)&boundAddr, &boundLen) == 0) {
+            if (inet_ntop(AF_INET, &boundAddr.sin_addr, boundIp, sizeof(boundIp)) == NULL) {
+                strncpy(boundIp, "127.0.0.1", sizeof(boundIp) - 1);
+                boundIp[sizeof(boundIp) - 1] = '\0';
+            }
+            boundPort = ntohs(boundAddr.sin_port);
+        }
+    }
+
     s_activeListenSock = listenSock;
     s_isHttpListening = true;
-    printf("[RUDY HTTP SERVER] Listening on http://127.0.0.1:%d (Worker Thread Pool & Zero-Malloc Reusable Contexts)\n", port);
+    printf("[RUDY HTTP SERVER] Listening on http://%s:%d (Worker Thread Pool & Zero-Malloc Reusable Contexts)\n",
+           boundIp, (int)boundPort);
 
     HttpThreadPool* pool = createHttpThreadPool(0, 4096, handleClientPooled, NULL);
 
@@ -971,9 +1280,14 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
     return 0;
 }
 
+int runHttpServer(int port, Value routerDict, int maxRequests) {
+    return runHttpServerOn(port, appBindHost(routerDict), routerDict, maxRequests);
+}
+
 typedef struct {
     int port;
     Value router;
+    char host[64];   /* B-5: copied, the VM string may move with the router object */
 } BackgroundServerArgs;
 
 #ifdef _WIN32
@@ -981,8 +1295,10 @@ static unsigned __stdcall backgroundServerRunnerWin(void* p) {
     BackgroundServerArgs* args = (BackgroundServerArgs*)p;
     int port = args->port;
     Value router = args->router;
+    char host[64];
+    memcpy(host, args->host, sizeof(host));
     free(args);
-    runHttpServer(port, router, 0);
+    runHttpServerOn(port, host, router, 0);
     return 0;
 }
 #else
@@ -990,18 +1306,24 @@ static void* backgroundServerRunnerPosix(void* p) {
     BackgroundServerArgs* args = (BackgroundServerArgs*)p;
     int port = args->port;
     Value router = args->router;
+    char host[64];
+    memcpy(host, args->host, sizeof(host));
     free(args);
-    runHttpServer(port, router, 0);
+    runHttpServerOn(port, host, router, 0);
     return NULL;
 }
 #endif
 
-bool startHttpServerBackground(int port, Value routerDict) {
+bool startHttpServerBackgroundOn(int port, const char* host, Value routerDict) {
     if (s_isHttpListening) return true;
     BackgroundServerArgs* args = (BackgroundServerArgs*)malloc(sizeof(BackgroundServerArgs));
     if (!args) return false;
     args->port = port;
     args->router = routerDict;
+    args->host[0] = '\0';
+    if (host != NULL && host[0] != '\0') {
+        snprintf(args->host, sizeof(args->host), "%s", host);
+    }
 
 #ifdef _WIN32
     s_bgServerThread = (HANDLE)_beginthreadex(NULL, 0, backgroundServerRunnerWin, args, 0, NULL);
@@ -1025,6 +1347,10 @@ bool startHttpServerBackground(int port, Value routerDict) {
 #endif
     }
     return s_isHttpListening;
+}
+
+bool startHttpServerBackground(int port, Value routerDict) {
+    return startHttpServerBackgroundOn(port, appBindHost(routerDict), routerDict);
 }
 
 void stopHttpServer(void) {

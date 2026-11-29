@@ -502,13 +502,16 @@ Value webBearerAuthNative(int argc, Value* args) {
 }
 
 Value webJwtAuthNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) {
-        return NONE_VAL;
-    }
+    /* B-5: a non-string secret used to yield NONE_VAL, and app.use(None) then
+     * registered no guard at all - the route stayed open. Always return a
+     * middleware; a missing secret is reported as misconfiguration by the
+     * evaluator (500), never silently skipped. */
     ObjDict* mw = newDict();
     push(OBJ_VAL(mw));
     dictSetByCString(mw, "name", OBJ_VAL(copyString("jwt_auth", 8)));
-    dictSet(mw, OBJ_VAL(copyString("secret", 6)), args[0]);
+    if (argc >= 1 && IS_STRING(args[0])) {
+        dictSet(mw, OBJ_VAL(copyString("secret", 6)), args[0]);
+    }
     dictSetByCString(mw, "alg", OBJ_VAL(copyString((argc >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "HS256",
                                (int)strlen((argc >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "HS256"))));
     dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
@@ -579,16 +582,29 @@ static bool webCookieValue(const char* cookieHeader, const char* name, char* out
     return false;
 }
 
+/* B-5: guard responses must follow the cors middleware's origin decision. A
+ * wildcard is only correct for an app with no origin allowlist; when the
+ * middleware already ran, cDict carries the echoed origin (or "" = rejected). */
+static void applyGuardCors(ObjDict* resp, ObjDict* cDict, bool corsEnabled) {
+    if (!resp || !corsEnabled) return;
+    const char* origin = "*";
+    Value originVal;
+    if (dictGetByCString(cDict, "cors_allow_origin", &originVal) && IS_STRING(originVal)) {
+        origin = AS_CSTRING(originVal);
+    }
+    if (origin[0] == '\0') return;
+    dictSetByCString(resp, "Access-Control-Allow-Origin",
+                     OBJ_VAL(copyString(origin, (int)strlen(origin))));
+}
+
 /* B-5: shared early-response builder for the middleware guards. */
-static Value webGuardResponse(int status, const char* body, bool corsEnabled) {
+static Value webGuardResponse(int status, const char* body, bool corsEnabled, ObjDict* cDict) {
     ObjDict* resp = newDict();
     push(OBJ_VAL(resp));
     dictSet(resp, OBJ_VAL(copyString("status", 6)), INT_VAL(status));
     dictSetByCString(resp, "type", OBJ_VAL(copyString("application/json", 16)));
     dictSetByCString(resp, "body", OBJ_VAL(copyString(body, (int)strlen(body))));
-    if (corsEnabled) {
-        dictSetByCString(resp, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-    }
+    applyGuardCors(resp, cDict, corsEnabled);
     return pop();
 }
 
@@ -708,9 +724,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 dictSet(pl, OBJ_VAL(copyString("status", 6)), INT_VAL(413));
                 dictSetByCString(pl, "type", OBJ_VAL(copyString("application/json", 16)));
                 dictSetByCString(pl, "body", OBJ_VAL(copyString("{\"error\":\"Payload Too Large\"}", 28)));
-                if (corsEnabled) {
-                    dictSetByCString(pl, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-                }
+                if (corsEnabled) applyGuardCors(pl, cDict, corsEnabled);
                 *outEarlyResponse = pop();
                 return true;
             }
@@ -761,7 +775,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                                                cookieToken, strlen(cookieToken)));
             if (!csrfOk) {
                 *outEarlyResponse = webGuardResponse(403,
-                    "{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", corsEnabled);
+                    "{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", corsEnabled, cDict);
                 return true;
             }
         }
@@ -779,7 +793,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
         if (expTok == NULL || expTok[0] == '\0') {
             *outEarlyResponse = webGuardResponse(500,
                 "{\"error\":\"Server misconfigured: bearer_auth requires a non-empty token\"}",
-                corsEnabled);
+                corsEnabled, cDict);
             return true;
         }
 
@@ -794,7 +808,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
             }
         }
         if (!authOk) {
-            *outEarlyResponse = webGuardResponse(401, "{\"error\":\"Unauthorized\"}", corsEnabled);
+            *outEarlyResponse = webGuardResponse(401, "{\"error\":\"Unauthorized\"}", corsEnabled, cDict);
             return true;
         }
         return true;
@@ -810,7 +824,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
         if (!haveUser || !havePass) {
             *outEarlyResponse = webGuardResponse(500,
                 "{\"error\":\"Server misconfigured: basic_auth requires username and password\"}",
-                corsEnabled);
+                corsEnabled, cDict);
             return true;
         }
         {
@@ -825,9 +839,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
                 dictSetByCString(unauth, "WWW-Authenticate", OBJ_VAL(copyString("Basic realm=\"Restricted\"", 25)));
                 dictSetByCString(unauth, "body", OBJ_VAL(copyString("{\"error\":\"Unauthorized\"}", 24)));
-                if (corsEnabled) {
-                    dictSetByCString(unauth, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-                }
+                applyGuardCors(unauth, cDict, corsEnabled);
                 *outEarlyResponse = pop();
                 return true;
             }
@@ -845,7 +857,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
         if (secretStr == NULL || secretStr[0] == '\0') {
             *outEarlyResponse = webGuardResponse(500,
                 "{\"error\":\"Server misconfigured: jwt_auth requires a non-empty secret\"}",
-                corsEnabled);
+                corsEnabled, cDict);
             return true;
         }
         {
@@ -895,9 +907,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
                 dictSetByCString(unauth, "type", OBJ_VAL(copyString("application/json", 16)));
                 dictSetByCString(unauth, "body", OBJ_VAL(copyString("{\"error\":\"Unauthorized: Invalid or expired JWT token\"}", 54)));
-                if (corsEnabled) {
-                    dictSetByCString(unauth, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
-                }
+                applyGuardCors(unauth, cDict, corsEnabled);
                 *outEarlyResponse = pop();
                 return true;
             }
@@ -954,7 +964,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                                  AS_LIST(allowProbe)->items.count > 0);
             if (hasAllowList) {
                 *outEarlyResponse = webGuardResponse(403,
-                    "{\"error\":\"Forbidden: client address is unknown\"}", corsEnabled);
+                    "{\"error\":\"Forbidden: client address is unknown\"}", corsEnabled, cDict);
                 return true;
             }
             return true;
@@ -972,7 +982,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                     dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
                     dictSetByCString(forb, "type", OBJ_VAL(copyString("application/json", 16)));
                     dictSetByCString(forb, "body", OBJ_VAL(copyString("{\"error\":\"Forbidden: IP address is blacklisted\"}", 48)));
-                    if (corsEnabled) dictSetByCString(forb, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
+                    applyGuardCors(forb, cDict, corsEnabled);
                     *outEarlyResponse = pop();
                     return true;
                 }
@@ -998,7 +1008,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                     dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
                     dictSetByCString(forb, "type", OBJ_VAL(copyString("application/json", 16)));
                     dictSetByCString(forb, "body", OBJ_VAL(copyString("{\"error\":\"Forbidden: IP address not allowed\"}", 45)));
-                    if (corsEnabled) dictSetByCString(forb, "Access-Control-Allow-Origin", OBJ_VAL(copyString("*", 1)));
+                    applyGuardCors(forb, cDict, corsEnabled);
                     *outEarlyResponse = pop();
                     return true;
                 }

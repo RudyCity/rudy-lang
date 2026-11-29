@@ -76,9 +76,13 @@ Value webCorsNative(int argc, Value* args) {
         Value originsVal;
         if (dictGetByCString(AS_DICT(args[0]), "origins", &originsVal) && IS_LIST(originsVal)) {
             dictSet(middleware, OBJ_VAL(copyString("origins", 7)), originsVal);
+            /* The advertised default is no longer a wildcard once the app
+             * restricts origins; the middleware echoes the matching Origin. */
+            dictSetByCString(middleware, "headers", OBJ_VAL(copyString("", 0)));
         }
     } else if (argc >= 1 && IS_LIST(args[0])) {
         dictSet(middleware, OBJ_VAL(copyString("origins", 7)), args[0]);
+        dictSetByCString(middleware, "headers", OBJ_VAL(copyString("", 0)));
     }
     return pop();
 }
@@ -218,6 +222,12 @@ Value webCsrfTokenNative(int argc, Value* args) {
     return OBJ_VAL(copyString(tokenBuf, 32));
 }
 
+/* B-5: CSRF is a stateless double-submit check. web.csrf_token() mints the
+ * value, the app stores it in the csrf_token cookie, and web.csrf() requires the
+ * X-CSRF-Token header to match that cookie in constant time. This framework has
+ * no session store, so the token is deliberately NOT session-bound; an app that
+ * needs that property must sign/associate the token itself. The check is still
+ * a real value comparison - presence alone is never enough. */
 Value webCsrfNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* mw = newDict();

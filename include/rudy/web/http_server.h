@@ -57,9 +57,14 @@ Value createHttpServer(void);
 
 // Core HTTP server execution loop (can be run synchronously or non-blocking)
 int runHttpServer(int port, Value routerDict, int maxRequests);
+/* B-5: explicit bind address. `host` is an IPv4 literal; NULL resolves to
+ * loopback for a web.App() and to the legacy INADDR_ANY for a raw http.server,
+ * so port-only callers keep working without silently exposing every interface. */
+int runHttpServerOn(int port, const char* host, Value routerDict, int maxRequests);
 int runHttpsServer(int port, Value routerDict, const char* certFile, const char* keyFile, int maxRequests);
 bool isHttpServerListening(void);
 bool startHttpServerBackground(int port, Value routerDict);
+bool startHttpServerBackgroundOn(int port, const char* host, Value routerDict);
 void stopHttpServer(void);
 Value getHttpServerRouter(void);
 Value createSslModule(void);
