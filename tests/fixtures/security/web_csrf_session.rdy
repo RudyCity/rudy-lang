@@ -1,0 +1,112 @@
+# Session-bound CSRF regression fixture — follow-up remediation §6.2 item 1.
+#
+# Drives the in-process dispatcher like the other web guard fixtures: with the
+# session middleware installed, c.csrf_token() binds the token to the
+# server-side session under "csrf", and the csrf middleware compares the header
+# against that value instead of the csrf_token cookie. Without a session the
+# stateless double-submit path must keep working. Exits non-zero on the first
+# violated expectation, so the driver only has to check the exit code and the
+# final marker.
+
+import web
+
+print("== session-bound CSRF regression ==")
+
+
+def fail(msg):
+    print("WEB_CSRF_SESSION_FAIL: " + msg)
+    exit(1)
+
+
+app = web.App()
+app.use(web.session())
+app.use(web.csrf())
+app.get('/token', lambda c: c.text(c.csrf_token()))
+app.post('/p', lambda c: c.text('POSTED'))
+
+# 1. c.csrf_token() mints a 32-hex token, stores it in the session, and the
+#    signed session cookie comes back with the response.
+r = app.fetch({'method': 'GET', 'url': '/token', 'headers': {}})
+if r['status'] != 200:
+    fail('GET /token returned ' + str(r['status']))
+token = r['body']
+if len(token) != 32:
+    fail('c.csrf_token() length ' + str(len(token)))
+set_cookie = r.get('Set-Cookie')
+if set_cookie == None or not set_cookie.startswith('rudy_session='):
+    fail('no session cookie issued: ' + str(set_cookie))
+session_pair = set_cookie.split(';')[0]
+
+# 2. The header matches the session token while the cookie carries another
+#    value: accepted, because the server-side session value is the authority.
+r = app.fetch({'method': 'POST', 'url': '/p',
+               'headers': {'X-CSRF-Token': token,
+                           'Cookie': session_pair + '; csrf_token=other'}})
+if r['status'] != 200:
+    fail('session token with a different cookie returned ' + str(r['status']))
+print("  [ok] session-bound token accepted even when the cookie differs")
+
+# 3. Header matches neither the session token nor the cookie: rejected with the
+#    existing 403 envelope.
+r = app.fetch({'method': 'POST', 'url': '/p',
+               'headers': {'X-CSRF-Token': 'deadbeef',
+                           'Cookie': session_pair + '; csrf_token=deadbeef'}})
+if r['status'] != 403:
+    fail('mismatched token returned ' + str(r['status']))
+if 'Forbidden: Invalid or missing CSRF token' not in str(r):
+    fail('reject envelope changed: ' + str(r))
+print("  [ok] mismatched token rejected with the existing envelope")
+
+# 4. A matching header/cookie pair cannot override the session binding.
+r = app.fetch({'method': 'POST', 'url': '/p',
+               'headers': {'X-CSRF-Token': 'cafebabe',
+                           'Cookie': session_pair + '; csrf_token=cafebabe'}})
+if r['status'] != 403:
+    fail('cookie pair bypassed the session token: ' + str(r['status']))
+print("  [ok] cookie pair cannot override the session binding")
+
+# 5. A POST carrying the session but no header is rejected.
+r = app.fetch({'method': 'POST', 'url': '/p', 'headers': {'Cookie': session_pair}})
+if r['status'] != 403:
+    fail('missing header returned ' + str(r['status']))
+print("  [ok] missing header rejected")
+
+# 6. Without the session middleware c.csrf_token() is stateless, exactly like
+#    web.csrf_token(): the double-submit pair still works.
+plain = web.App()
+plain.use(web.csrf())
+plain.get('/token', lambda c: c.text(c.csrf_token()))
+plain.post('/p', lambda c: c.text('POSTED'))
+r = plain.fetch({'method': 'GET', 'url': '/token', 'headers': {}})
+plain_token = r['body']
+if len(plain_token) != 32:
+    fail('stateless c.csrf_token() length ' + str(len(plain_token)))
+r = plain.fetch({'method': 'POST', 'url': '/p',
+                 'headers': {'X-CSRF-Token': plain_token,
+                             'Cookie': 'csrf_token=' + plain_token}})
+if r['status'] != 200:
+    fail('stateless double-submit returned ' + str(r['status']))
+r = plain.fetch({'method': 'POST', 'url': '/p',
+                 'headers': {'X-CSRF-Token': plain_token,
+                             'Cookie': 'csrf_token=zzz'}})
+if r['status'] != 403:
+    fail('stateless mismatch returned ' + str(r['status']))
+print("  [ok] stateless double-submit path unchanged")
+
+# 7. Session middleware installed but no c.csrf_token() issued: the session has
+#    no bound token, so the cookie double-submit fallback still decides.
+sess_only = web.App()
+sess_only.use(web.session())
+sess_only.use(web.csrf())
+sess_only.post('/p', lambda c: c.text('POSTED'))
+r = sess_only.fetch({'method': 'POST', 'url': '/p',
+                     'headers': {'X-CSRF-Token': 'abc', 'Cookie': 'csrf_token=abc'}})
+if r['status'] != 200:
+    fail('unbound session rejected a matching pair: ' + str(r['status']))
+r = sess_only.fetch({'method': 'POST', 'url': '/p',
+                     'headers': {'X-CSRF-Token': 'abc', 'Cookie': 'csrf_token=zzz'}})
+if r['status'] != 403:
+    fail('unbound session accepted a mismatch: ' + str(r['status']))
+print("  [ok] cookie fallback works when the session has no bound token")
+
+print("WEB_CSRF_SESSION_OK")

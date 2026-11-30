@@ -301,6 +301,13 @@ failures = failures + check("oversized frame rejected explicitly",
                             "Protocol error" in r["stdout"] and "frame cap" in r["stdout"],
                             r["stdout"])
 
+# ---------------------------------------------------------------- B-5 session CSRF
+print("\n[15] B-5: CSRF tokens bind to the session when one is mounted")
+csrf_script = os.path.abspath(BASE + "/web_csrf_session.rdy").replace("\\", "/")
+r = shell_run(quoted(RUDY) + " " + quoted(csrf_script) + " 2>&1")
+failures = failures + check("session-bound CSRF contract", r["returncode"] == 0, "exit=" + str(r["returncode"]))
+failures = failures + check("session CSRF fixture completed", "WEB_CSRF_SESSION_OK" in r["stdout"], "fixture did not finish")
+
 # ---------------------------------------------------------------- summary
 print("\n==============================================================")
 if failures == 0:

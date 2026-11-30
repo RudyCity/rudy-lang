@@ -53,6 +53,7 @@ The remaining fixtures back the wider remediation ledger and are driven by
 | `web_auth_guard.rdy` | B-5 | Drives `web.bearer_auth`/`basic_auth`/`jwt_auth` without secrets (must deny) and the CSRF double-submit pair (must match the cookie). |
 | `ip_filter_guard.rdy` | B-5 | `ip_filter` must decide from the peer address: spoofed `X-Forwarded-For` is ignored, unknown peer fails closed, `trust_proxy` opts in. |
 | `web_cors_guard.rdy` | B-5 | `web.cors({'origins': [...]})` echoes only allowed origins and omits the header otherwise; the default stays `*`. |
+| `web_csrf_session.rdy` | B-5 | `c.csrf_token()` stores the token in the session; the `csrf` gate compares the header against the session value (cookie pairs cannot override) and falls back to double-submit only when no session token exists. |
 
 ## Regenerating
 

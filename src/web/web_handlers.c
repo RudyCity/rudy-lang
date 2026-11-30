@@ -758,9 +758,29 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 headerToken = AS_CSTRING(csrfHdr);
             }
 
+            /* Session-bound token: c.csrf_token() stores the value in the
+             * session dict under "csrf". Read it only when the session
+             * middleware already materialised this request's session; the
+             * dispatch would otherwise create one (c.session() is lazy), and
+             * minting a session from the CSRF gate would let every rejected
+             * POST consume a slot in the 8192-entry session store. */
+            Value sessVal;
+            Value sessData;
+            const char* sessionToken = NULL;
+            if (dictGetByCString(cDict, "_session_data", &sessData) && IS_DICT(sessData) &&
+                webBackendContextDispatch(cDict, "session", 0, NULL, &sessVal) &&
+                IS_DICT(sessVal)) {
+                Value boundToken;
+                if (dictGetByCString(AS_DICT(sessVal), "csrf", &boundToken) &&
+                    IS_STRING(boundToken) && AS_CSTRING(boundToken)[0] != '\0') {
+                    sessionToken = AS_CSTRING(boundToken);
+                }
+            }
+
             /* B-5: the old gate only checked that *some* value was present, so
-             * any non-empty header passed. A double-submit check now compares
-             * the header against the csrf_token cookie the server issued. */
+             * any non-empty header passed. The header must now match the issued
+             * token: the session-bound one when it exists, otherwise the
+             * csrf_token cookie (stateless double submit). */
             char cookieToken[256];
             bool haveCookieToken = false;
             Value cookieHdr;
@@ -769,10 +789,16 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                                                  cookieToken, sizeof(cookieToken));
             }
 
-            bool csrfOk = (headerToken != NULL && headerToken[0] != '\0' &&
-                           haveCookieToken &&
-                           timing_safe_compare(headerToken, strlen(headerToken),
-                                               cookieToken, strlen(cookieToken)));
+            bool csrfOk = false;
+            if (headerToken != NULL && headerToken[0] != '\0') {
+                if (sessionToken != NULL) {
+                    csrfOk = timing_safe_compare(headerToken, strlen(headerToken),
+                                                 sessionToken, strlen(sessionToken));
+                } else if (haveCookieToken) {
+                    csrfOk = timing_safe_compare(headerToken, strlen(headerToken),
+                                                 cookieToken, strlen(cookieToken));
+                }
+            }
             if (!csrfOk) {
                 *outEarlyResponse = webGuardResponse(403,
                     "{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", corsEnabled, cDict);

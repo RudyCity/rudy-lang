@@ -417,6 +417,37 @@ static bool sessionDestroyContext(ObjDict* c, Value* outResult) {
     return true;
 }
 
+/* c.csrf_token(): mint a token and, when the session middleware is installed,
+ * bind it to the materialised session under "csrf" so web.csrf() can check the
+ * X-CSRF-Token header against the server-side value. Without a session there is
+ * nothing to bind to, so this degrades to the module-level web.csrf_token()
+ * contract: a fresh token that the app must store itself (double submit). */
+static bool csrfTokenContext(ObjDict* c, Value* outResult) {
+    char token[33];
+    if (!webCsrfMintHex(token)) {
+        runtimeError("c.csrf_token(): no secure random source is available on this system.");
+        *outResult = NONE_VAL;
+        return true;
+    }
+
+    Value dataVal;
+    ObjDict* data = NULL;
+    if (dictGetByCString(c, "_session_data", &dataVal) && IS_DICT(dataVal)) {
+        data = AS_DICT(dataVal);
+    } else if (sessionConfig(c) != NULL) {
+        /* c.session() materialises the session (and emits the signed cookie). */
+        Value sessVal = NONE_VAL;
+        if (sessionContext(c, 0, NULL, &sessVal) && IS_DICT(sessVal)) data = AS_DICT(sessVal);
+    }
+
+    ObjString* tokenStr = copyString(token, 32);
+    push(OBJ_VAL(tokenStr));
+    if (data) dictSetByCString(data, "csrf", OBJ_VAL(tokenStr));
+    *outResult = OBJ_VAL(tokenStr);
+    pop();
+    return true;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Multipart / form parsing                                                  */
 /* ------------------------------------------------------------------------- */
@@ -863,6 +894,9 @@ bool webBackendContextDispatch(ObjDict* c, const char* methodName, int argCount,
     }
     if (strcmp(methodName, "session_regenerate") == 0) {
         return sessionRegenerateContext(c, outResult);
+    }
+    if (strcmp(methodName, "csrf_token") == 0) {
+        return csrfTokenContext(c, outResult);
     }
     if (strcmp(methodName, "multipart") == 0) {
         webBackendParseBody(c);

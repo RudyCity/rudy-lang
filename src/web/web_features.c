@@ -187,11 +187,12 @@ Value webHelmetNative(int argc, Value* args) {
     return pop(); // mw
 }
 
-Value webCsrfTokenNative(int argc, Value* args) {
-    (void)argc; (void)args;
+/* B-5: 128 bits from the OS CSPRNG, hex-encoded into 32 characters. Shared by
+ * the module-level web.csrf_token() and the session-bound c.csrf_token(); false
+ * means no CSPRNG is available, so callers must refuse to emit a token. */
+bool webCsrfMintHex(char out[33]) {
     static const char hexChars[] = "0123456789abcdef";
     unsigned char raw[16];   /* 128 bits of entropy -> 32 hex characters */
-    char tokenBuf[33];
     bool haveEntropy = false;
 
 #ifdef _WIN32
@@ -209,26 +210,34 @@ Value webCsrfTokenNative(int argc, Value* args) {
         }
     }
 #endif
-    if (!haveEntropy) {
+    if (!haveEntropy) return false;
+
+    for (int i = 0; i < 16; i++) {
+        out[i * 2] = hexChars[(raw[i] >> 4) & 0x0F];
+        out[i * 2 + 1] = hexChars[raw[i] & 0x0F];
+    }
+    out[32] = '\0';
+    return true;
+}
+
+Value webCsrfTokenNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    char tokenBuf[33];
+    if (!webCsrfMintHex(tokenBuf)) {
         /* No CSPRNG available: refuse rather than emit a guessable token. */
         runtimeError("web.csrf_token(): no secure random source is available on this system.");
         return NONE_VAL;
     }
-
-    for (int i = 0; i < 16; i++) {
-        tokenBuf[i * 2] = hexChars[(raw[i] >> 4) & 0x0F];
-        tokenBuf[i * 2 + 1] = hexChars[raw[i] & 0x0F];
-    }
-    tokenBuf[32] = '\0';
     return OBJ_VAL(copyString(tokenBuf, 32));
 }
 
-/* B-5: CSRF is a stateless double-submit check. web.csrf_token() mints the
- * value, the app stores it in the csrf_token cookie, and web.csrf() requires the
- * X-CSRF-Token header to match that cookie in constant time. This framework has
- * no session store, so the token is deliberately NOT session-bound; an app that
- * needs that property must sign/associate the token itself. The check is still
- * a real value comparison - presence alone is never enough. */
+/* B-5: CSRF is a double-submit check. c.csrf_token() mints the value and binds
+ * it to the server-side session when the session middleware is installed, so
+ * the header is compared with the server-side token; web.csrf_token() stays
+ * stateless for apps without sessions, where the app puts the value in the
+ * csrf_token cookie and web.csrf() compares the header with that cookie in
+ * constant time. The check is still a real value comparison - presence alone is
+ * never enough. */
 Value webCsrfNative(int argc, Value* args) {
     (void)argc; (void)args;
     ObjDict* mw = newDict();
