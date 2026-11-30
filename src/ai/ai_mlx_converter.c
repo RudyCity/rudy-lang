@@ -88,6 +88,21 @@ static uint32_t adler32Checksum(const void* data, size_t len) {
     return (b << 16) | a;
 }
 
+/* The RMDL metadata section is a flat ";key=value" stream and the reader splits
+ * it on ';', so a ';' (or CR/LF) inside a value would start an extra record and
+ * inject metadata. architecture here comes from config.json, so it is copied
+ * through this filter before formatting. Ordinary names contain none of those
+ * bytes and stay byte-identical; the filter is lossy by design and truncates at
+ * cap-1 rather than risk a partial record. */
+static void sanitizeMetaValue(const char* src, char* dst, size_t cap) {
+    size_t i = 0;
+    for (; src[i] != '\0' && i + 1 < cap; i++) {
+        char c = src[i];
+        dst[i] = (c == ';' || c == '\r' || c == '\n') ? ' ' : c;
+    }
+    dst[i] = '\0';
+}
+
 static const char* skipWs(const char* s, const char* end) {
     while (s < end && ((unsigned char)*s <= ' ' || *s == ',')) s++;
     return s;
@@ -751,9 +766,14 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
     setvbuf(fOut, NULL, _IOFBF, 2 * 1024 * 1024);
 
     char metaBuf[1024];
+    /* architecture comes from config.json; sanitise it before it reaches the
+     * ";key=value" metadata stream (see sanitizeMetaValue) and keep the raw
+     * value for stats reporting. */
+    char metaArch[64];
+    sanitizeMetaValue(arch, metaArch, sizeof(metaArch));
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
         "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=MLX;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f",
-        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, optNoise ? "true" : "false",
+        RUDY_VERSION, metaArch, blockCount, embeddingLength, headCount, vocabSize, optNoise ? "true" : "false",
         enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, threshold);
     /* Router (topic-index/cerebellum) weights are deterministic noise until trained. */
     /* Clamp snprintf's would-be length to the actual buffer content first. */

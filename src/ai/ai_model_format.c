@@ -210,6 +210,23 @@ static uint32_t parsePrecisionFlag(const char* ps) {
     return rmdlStringToFlag(ps);
 }
 
+/* The metadata stream is a flat ";key=value" list and parseModelMetadata
+ * splits it on ';', so a ';' inside a record's key or value would start a new
+ * record (source_path carries a user path). Replace it with a space in the
+ * record just appended, keeping the leading separator; this is lossy by design
+ * because functional names never contain ';', and records without ';' or
+ * CR/LF stay byte-identical. */
+static void sanitizeMetaRecord(char* buf, size_t cap, int recStart, int recEnd) {
+    size_t begin = (recStart >= 0) ? (size_t)recStart + 1 : 0; /* skip the separator */
+    size_t end = (recEnd >= 0) ? (size_t)recEnd : 0;
+    if (end > cap) end = cap;
+    if (begin > cap) begin = cap; /* a caller's oversized range must not walk past cap */
+    if (begin >= end) return;
+    for (size_t i = begin; i < end; i++) {
+        if (buf[i] == ';') buf[i] = ' ';
+    }
+}
+
 bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta) {
     return rmdlExportModelEx(model, filepath, extraMeta, 0);
 }
@@ -520,8 +537,19 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
             if (extraMeta->entries[i].isOccupied && IS_STRING(extraMeta->entries[i].key)) {
                 const char* k = AS_CSTRING(extraMeta->entries[i].key);
                 if (IS_STRING(extraMeta->entries[i].value)) {
+                    /* Fail closed like the scalar loop below: once fewer than
+                     * 300 bytes remain, stop appending instead of letting the
+                     * size subtraction below wrap and write past metaBuf. */
+                    if (metaLen < 0 || (size_t)metaLen > sizeof(metaBuf) - 300) break;
+                    int recStart = metaLen;
                     metaLen += snprintf(metaBuf + metaLen, sizeof(metaBuf) - (size_t)metaLen,
                                         ";%s=%s", k, AS_CSTRING(extraMeta->entries[i].value));
+                    /* snprintf() returns the WOULD-BE length, so a single long
+                     * value can still push metaLen past the buffer; clamp it so
+                     * header.metadataLen, the checksum and the fwrite() below
+                     * never read past metaBuf. */
+                    if (metaLen > (int)sizeof(metaBuf) - 1) metaLen = (int)sizeof(metaBuf) - 1;
+                    sanitizeMetaRecord(metaBuf, sizeof(metaBuf), recStart, metaLen);
                 }
             }
         }
@@ -564,8 +592,11 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 continue;
             }
             if (metaLen < 0 || (size_t)metaLen > sizeof(metaBuf) - 300) break;
+            int recStart = metaLen;
             metaLen += snprintf(metaBuf + metaLen, sizeof(metaBuf) - (size_t)metaLen,
                                 ";%s=%s", k, scalarBuf);
+            if (metaLen > (int)sizeof(metaBuf) - 1) metaLen = (int)sizeof(metaBuf) - 1;
+            sanitizeMetaRecord(metaBuf, sizeof(metaBuf), recStart, metaLen);
         }
     }
 

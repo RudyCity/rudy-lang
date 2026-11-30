@@ -93,6 +93,22 @@ static uint32_t adler32Checksum(const void* data, size_t len) {
     return (b << 16) | a;
 }
 
+/* The RMDL metadata section is a flat ";key=value" stream and the reader splits
+ * it on ';', so a ';' (or CR/LF) inside a value would start an extra record and
+ * inject metadata. source_gguf carries the input path, architecture comes from
+ * the GGUF file and kv_quant/teacher from the precision tag, so each is copied
+ * through this filter before formatting. Ordinary values contain none of those
+ * bytes and stay byte-identical; the filter is lossy by design and truncates at
+ * cap-1 rather than risk a partial record. */
+static void sanitizeMetaValue(const char* src, char* dst, size_t cap) {
+    size_t i = 0;
+    for (; src[i] != '\0' && i + 1 < cap; i++) {
+        char c = src[i];
+        dst[i] = (c == ';' || c == '\r' || c == '\n') ? ' ' : c;
+    }
+    dst[i] = '\0';
+}
+
 
 static inline void rmdlProcessTensorTransform(float* buf, uint64_t count, const GgufInternalTensor* t, float pruneRatio, int lowRankDim) {
     if (pruneRatio > 0.0f && strstr(t->name, "weight") && !strstr(t->name, "norm")) {
@@ -562,21 +578,30 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     // Prepare metadata buffer with complete hyperparameters
     float scaleRes = (strcmp(arch, "minicpm") == 0 && originalBlockCount > 0) ? (1.4f / sqrtf((float)originalBlockCount)) : 1.0f;
     char metaBuf[2048];
+    /* Every string interpolated below is attacker-influenced (input path, GGUF
+     * architecture, precision tag); sanitise it before it reaches the
+     * ";key=value" stream (see sanitizeMetaValue). The copies also keep arch,
+     * kvQuant and teacherModel themselves unchanged for stats reporting. */
+    char metaArch[64], metaPath[sizeof(metaBuf)], metaKvQuant[16], metaTeacher[64];
+    sanitizeMetaValue(arch, metaArch, sizeof(metaArch));
+    sanitizeMetaValue(ggufPath, metaPath, sizeof(metaPath));
+    sanitizeMetaValue(kvQuant, metaKvQuant, sizeof(metaKvQuant));
+    sanitizeMetaValue(teacherModel, metaTeacher, sizeof(metaTeacher));
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
         "framework=RudyLang;version=%s;architecture=%s;layers=%u;orig_layers=%u;scale_res=%.4f;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;source_gguf=%s;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f;dendritic=%s;num_dendrites=%d;dendritic_act=silu;pruned=%s;prune_ratio=%.2f;low_rank=%s;svd_rank=%d;kv_quant=%s;distilled=%s;teacher=%s",
-        RUDY_VERSION, arch, blockCount, originalBlockCount, scaleRes, embeddingLength, headCount,
+        RUDY_VERSION, metaArch, blockCount, originalBlockCount, scaleRes, embeddingLength, headCount,
         ap.n_kv_heads > 0 ? ap.n_kv_heads : (int32_t)headCount,
         ap.head_dim > 0 ? ap.head_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
         ap.rope_dim > 0 ? ap.rope_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
         ap.rope_theta > 0.0f ? ap.rope_theta : 10000.0f,
         (long long)(ap.intermediate_dim > 0 ? ap.intermediate_dim : (int64_t)(embeddingLength * 4)),
-        vocabSize, ggufPath, optNoise ? "true" : "false",
+        vocabSize, metaPath, optNoise ? "true" : "false",
         enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, topicThreshold,
         enableDendritic ? "true" : "false", numDendrites,
         (pruneRatio > 0.0f) ? "true" : "false", pruneRatio,
         (lowRankDim > 0) ? "true" : "false", lowRankDim,
-        (strlen(kvQuant) > 0) ? kvQuant : "none",
-        (strlen(teacherModel) > 0) ? "true" : "false", teacherModel);
+        (strlen(metaKvQuant) > 0) ? metaKvQuant : "none",
+        (strlen(metaTeacher) > 0) ? "true" : "false", metaTeacher);
     /* Router (topic-index/cerebellum) weights are deterministic noise until trained.
      * Mark explicitly so the inference engine runs dense FFN and preserves quality. */
     /* snprintf() returns the WOULD-BE length; clamp to the actual buffer content
