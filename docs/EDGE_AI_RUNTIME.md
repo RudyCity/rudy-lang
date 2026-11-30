@@ -11,13 +11,13 @@ This is an experimental implementation for direct GGUF (`rudy run-model` and `ru
 
 ## Reproducible build: ABI-matched llama.cpp
 
-Do not overwrite `third_party/llama_bin/` (legacy precompiled CUDA DLL has a different model-parameter ABI). Select a compatible DLL through the per-process `RUDY_LLAMA_DLL` environment variable.
+Do not overwrite `third_party/llama_bin/` (legacy precompiled CUDA DLL has a different model-parameter ABI). Select a compatible DLL through the per-process `RUDY_LLAMA_DLL` environment variable. The value must be an **absolute path** (Windows drive/UNC, POSIX `/`). A relative or empty value is ignored with one stderr warning, `[rudy/edge] ignoring RUDY_LLAMA_DLL=<value> (empty or not an absolute path)`, and the beside-executable search then runs exactly as if the variable were unset - a relative value never selects the tiered or Q8 KV ABI.
 
 **Matching CUDA backend (Windows, Visual Studio 2022 BuildTools, CUDA 12.6, Ninja):**
 
 ```powershell
 cmd.exe /c 'tools\dev\build_llama_edge_cuda.cmd'
-$env:RUDY_LLAMA_DLL = 'build/llama-edge-cuda-ninja/bin/llama.dll'
+$env:RUDY_LLAMA_DLL = (Resolve-Path 'build\llama-edge-cuda-ninja\bin\llama.dll').Path
 ./build/Release/rudy.exe model bench models/qwen2.5-0.5b-instruct-q4_k_m.gguf --tiered --ram-budget 2 --vram-budget 1.2 --ctx 1024 --max-tokens 32 --iterations 2
 ```
 
@@ -26,11 +26,11 @@ $env:RUDY_LLAMA_DLL = 'build/llama-edge-cuda-ninja/bin/llama.dll'
 ```powershell
 cmake -S third_party/llama.cpp -B build/llama-edge-cpu -G 'Visual Studio 17 2022' -A x64 -DGGML_CUDA=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=OFF
 cmake --build build/llama-edge-cpu --config Release --target llama
-$env:RUDY_LLAMA_DLL = 'build/llama-edge-cpu/bin/Release/llama.dll'
+$env:RUDY_LLAMA_DLL = (Resolve-Path 'build\llama-edge-cpu\bin\Release\llama.dll').Path
 ./build/Release/rudy.exe run-model models/qwen2.5-0.5b-instruct-q4_k_m.gguf --tiered --gpu-layers 0 --ctx auto --max-tokens 8
 ```
 
-Without the explicit matching DLL, `--tiered` fails safely instead of passing the wrong struct layout. Ordinary inference keeps using the shipping backend. Auto-tiering falls back to ordinary mmap when no compatible DLL is specified.
+Without the explicit matching DLL, `--tiered` fails safely instead of passing the wrong struct layout. Ordinary inference keeps using the shipping backend. Auto-tiering falls back to ordinary mmap when no compatible DLL is specified, and a relative or empty `RUDY_LLAMA_DLL` counts as unspecified.
 
 ## Budget and true memory-limit testing
 
@@ -84,7 +84,7 @@ Do not infer functional 32B/70B support from a header sample, file size, or memo
 `--adapt-tiers` is available for `rudy model bench` with auto GPU layer selection. It releases the previous model/context, re-measures free VRAM/RAM, recalculates GPU layers/context/batch and loads another model. It **does not migrate weights while one token is decoding**. The KV cache/previous generation is not preserved.
 
 ```powershell
-$env:RUDY_LLAMA_DLL = 'build/llama-edge-cuda-ninja/bin/llama.dll'
+$env:RUDY_LLAMA_DLL = (Resolve-Path 'build\llama-edge-cuda-ninja\bin\llama.dll').Path
 ./build/Release/rudy.exe model bench models/qwen2.5-0.5b-instruct-q4_k_m.gguf --tiered --adapt-tiers --vram-budget 1.2 --next-pass-vram 0 --ctx 512 --iterations 2 --max-tokens 8
 python tools/dev/verify_edge_ai.py --run-real --cuda-tiered --adaptive-passes --windows-job
 ```
@@ -129,7 +129,7 @@ Full 32B/70B inference and true low-physical-RAM certification remain **not veri
 The new `--migrate-at-token N` + `--migrate-to-gpu-layers M` options cause **a real native model reload after token N has been decoded**, checkpointing decoder state with llama.cpp `llama_state_get_data` and restoring with `llama_state_set_data`. The final decoded token is replayed after the restore to rebuild valid next-token logits. Accepted output tokens are replayed into a fresh sampler chain to recover repetition-penalty history, but the sampler RNG and grammar-state are not fully serializable. Grammar-mode inference is therefore excluded from this experimental migration. It only runs with an explicitly ABI-matched `RUDY_LLAMA_DLL` and `--tiered`.
 
 ```powershell
-$env:RUDY_LLAMA_DLL = 'build/llama-edge-cuda-ninja/bin/llama.dll'
+$env:RUDY_LLAMA_DLL = (Resolve-Path 'build\llama-edge-cuda-ninja\bin\llama.dll').Path
 ./build/Release/rudy.exe run-model models/qwen2.5-0.5b-instruct-q4_k_m.gguf --tiered --gpu-layers 12 --ctx 512 --max-tokens 12 --migrate-at-token 1 --migrate-to-gpu-layers 0 --prompt 'Why is clean water important?'
 ./build/Release/rudy.exe run-model models/qwen2.5-0.5b-instruct-q4_k_m.gguf --tiered --gpu-layers 0 --ctx 512 --max-tokens 12 --migrate-at-token 1 --migrate-to-gpu-layers 12 --prompt 'Why is clean water important?'
 python tools/dev/verify_edge_ai.py --token-migration
@@ -151,10 +151,10 @@ Both fixed migration directions (12→0 and 0→12 layers) and positive/negative
 
 ### Quantized K/V cache for constrained devices
 
-`--kv-cache q8_0` passes native Q8_0 precision for **both K and V** cache buffers to the ABI-matched llama.cpp runtime, with default `f16`. This does not quantize the original model weights. Q8 currently requires explicitly setting `RUDY_LLAMA_DLL` to a compatible build; model/architecture support is not universal.
+`--kv-cache q8_0` passes native Q8_0 precision for **both K and V** cache buffers to the ABI-matched llama.cpp runtime, with default `f16`. This does not quantize the original model weights. Q8 currently requires explicitly setting `RUDY_LLAMA_DLL` to a compatible build as an absolute path; model/architecture support is not universal.
 
 ```powershell
-$env:RUDY_LLAMA_DLL = 'build/llama-edge-cuda-ninja/bin/llama.dll'
+$env:RUDY_LLAMA_DLL = (Resolve-Path 'build\llama-edge-cuda-ninja\bin\llama.dll').Path
 ./build/Release/rudy.exe run-model models/qwen2.5-0.5b-instruct-q4_k_m.gguf --tiered --gpu-layers 12 --kv-cache q8_0 --migrate-at-token 1 --migrate-to-gpu-layers 0 --ctx 512 --max-tokens 8
 python tools/dev/verify_edge_ai.py --kv-cache-q8
 ```

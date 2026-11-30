@@ -735,6 +735,20 @@ static int rudyModelEdgePlan(const char* path, int argc, const char** argv) {
     return 0;
 }
 
+/* B-6 follow-up: RUDY_LLAMA_DLL is an operator override, so it has to name an
+ * absolute path. A relative value would be resolved against the working
+ * directory - exactly what the dynlib helpers exist to prevent. */
+static bool modelCliOverrideIsAbsolute(const char* path) {
+    if (!path || !*path) return false;
+#ifdef _WIN32
+    if (path[1] == ':' && (path[2] == '\\' || path[2] == '/')) return true;
+    if ((path[0] == '\\' && path[1] == '\\') || (path[0] == '/' && path[1] == '/')) return true;
+    return false;
+#else
+    return path[0] == '/';
+#endif
+}
+
 int handleModelCommand(int argc, const char** argv) {
     if (argc < 3) {
         printf("Usage: rudy model <info|run|compress|bench|to-asm|inject-dendritic> <file.rmdl> [options]\n"
@@ -899,7 +913,12 @@ int handleModelCommand(int argc, const char** argv) {
             }
             if (kvCacheOption && !strcmp(kvCacheOption, "q8_0")) {
                 const char* compatible = getenv("RUDY_LLAMA_DLL");
-                if (!compatible || !*compatible) {
+                if (!modelCliOverrideIsAbsolute(compatible)) {
+                    /* A relative value is ignored by the engine, so it cannot
+                     * certify the Q8 KV ABI; fail with the existing error. */
+                    if (compatible) {
+                        fprintf(stderr, "[rudy/edge] ignoring RUDY_LLAMA_DLL=%s (empty or not an absolute path)\n", compatible);
+                    }
                     fprintf(stderr, "[ERROR] Q8 KV requires an explicit ABI-matched "
                             "RUDY_LLAMA_DLL backend; legacy binary is not certified.\n");
                     return 1;

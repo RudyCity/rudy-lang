@@ -130,12 +130,33 @@ static DllHandle loadDriverCandidate(const char* name) {
     return LOAD_LIB(name);
 }
 
+/* B-6 follow-up: RUDY_LLAMA_DLL is an operator override, so it has to name an
+ * absolute path. A relative value would be resolved against the working
+ * directory - exactly what the dynlib helpers exist to prevent. */
+static bool llamaOverrideIsAbsolute(const char* path) {
+    if (!path || !*path) return false;
+#ifdef _WIN32
+    if (path[1] == ':' && (path[2] == '\\' || path[2] == '/')) return true;
+    if ((path[0] == '\\' && path[1] == '\\') || (path[0] == '/' && path[1] == '/')) return true;
+    return false;
+#else
+    return path[0] == '/';
+#endif
+}
+
 void initLlamaDriver(void) {
     if (g_llama.isChecked) return;
     g_llama.isChecked = true;
 
-#ifdef _WIN32
+    /* An ignored value has to behave exactly like an unset one, so the
+     * beside-executable deployment layout still applies. */
     const char* dllOverride = getenv("RUDY_LLAMA_DLL");
+    if (dllOverride && !llamaOverrideIsAbsolute(dllOverride)) {
+        fprintf(stderr, "[rudy/edge] ignoring RUDY_LLAMA_DLL=%s (empty or not an absolute path)\n", dllOverride);
+        dllOverride = NULL;
+    }
+
+#ifdef _WIN32
     char absOverride[MAX_PATH] = {0};
     char absBinPath[MAX_PATH] = {0};
     if (dllOverride && *dllOverride) {
@@ -177,7 +198,6 @@ void initLlamaDriver(void) {
      * whatever the project directory ships. */
     if (!absBinPath[0]) rudyExecutableDir(absBinPath, sizeof(absBinPath));
 #elif defined(__APPLE__)
-    const char* dllOverride = getenv("RUDY_LLAMA_DLL");
     if (dllOverride && *dllOverride) g_llama.dll = LOAD_LIB(dllOverride);
     const char* macPaths[] = {
         "libllama.dylib",
@@ -189,7 +209,6 @@ void initLlamaDriver(void) {
         if (g_llama.dll) break;
     }
 #else
-    const char* dllOverride = getenv("RUDY_LLAMA_DLL");
     if (dllOverride && *dllOverride) g_llama.dll = LOAD_LIB(dllOverride);
     const char* linuxPaths[] = {
         "libllama.so",
@@ -831,7 +850,7 @@ bool llamaMigrateNativeContextAtToken(ObjLlamaContext* ctx, int targetGpuLayers)
         !g_llama.model_default_params || !g_llama.context_default_params ||
         !g_llama.init_from_model) return false;
     const char* override = getenv("RUDY_LLAMA_DLL");
-    if (!override || !*override) {
+    if (!llamaOverrideIsAbsolute(override)) {
         fprintf(stderr, "[rudy/edge] Token migration requires ABI-matched RUDY_LLAMA_DLL\n");
         return false;
     }

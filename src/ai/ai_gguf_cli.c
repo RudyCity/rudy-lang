@@ -542,6 +542,20 @@ static double inspectNowSeconds(void) {
 #endif
 }
 
+/* B-6 follow-up: RUDY_LLAMA_DLL is an operator override, so it has to name an
+ * absolute path. A relative value would be resolved against the working
+ * directory - exactly what the dynlib helpers exist to prevent. */
+static bool ggufOverrideIsAbsolute(const char* path) {
+    if (!path || !*path) return false;
+#ifdef _WIN32
+    if (path[1] == ':' && (path[2] == '\\' || path[2] == '/')) return true;
+    if ((path[0] == '\\' && path[1] == '\\') || (path[0] == '/' && path[1] == '/')) return true;
+    return false;
+#else
+    return path[0] == '/';
+#endif
+}
+
 int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters,
                     int gpuLayers, int nCtx, int maxTokens,
                     int tierMode, double ramBudgetGiB, double vramBudgetGiB,
@@ -599,11 +613,18 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
         (double)stats.fileBytes > (double)freeRam * 0.55 &&
         gpuLayers < (int)stats.layers);
     /* Explicit matching native backend required for tiered model ABI.
-       Older prebuilt llama.dll is not layout-compatible with lazy_mode. */
+       Older prebuilt llama.dll is not layout-compatible with lazy_mode.
+       A relative RUDY_LLAMA_DLL is ignored by the engine, so it must not select
+       the tiered ABI either - treat it exactly like an unset variable. */
     if (tiered) {
         const char* compatible = getenv("RUDY_LLAMA_DLL");
-        if (!compatible || !*compatible) {
+        if (!ggufOverrideIsAbsolute(compatible)) {
             if (tierMode == 1) {
+                /* The engine never initializes on this path, so this is the one
+                 * warning; it is the same text the engine prints. */
+                if (compatible) {
+                    fprintf(stderr, "[rudy/edge] ignoring RUDY_LLAMA_DLL=%s (empty or not an absolute path)\n", compatible);
+                }
                 fprintf(stderr, "[ERROR] Tiered mode requires RUDY_LLAMA_DLL "
                         "pointing to a matching llama.cpp build.\n");
                 return 1;
