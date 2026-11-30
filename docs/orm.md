@@ -208,10 +208,73 @@ Transactions are **never faked**. On a host without the native SQLite library,
 same applies to a simulated PostgreSQL/MySQL connection: the error includes the
 driver's `connect_error`.
 
-There is no `with db.transaction() as tx:` form yet: the `with` statement
-dispatches `__enter__`/`__exit__` per object type and no transaction wrapper
-type is registered. Use the explicit calls above (a `try/except` with
-`db.rollback` in the handler mirrors the same shape).
+### `with db.transaction(conn) as tx:`
+
+`db.transaction(conn)` returns a transaction wrapper. `with` calls `__enter__`
+(BEGIN) and `__exit__` (COMMIT on a normal exit, ROLLBACK when the body raised).
+Nesting a `with db.transaction()` on the same connection is rejected with a
+clear error — finish the outer transaction or use `db.savepoint(conn, name)`.
+
+```python
+import sqlite3
+import db
+
+sq = sqlite3.connect("app.db")
+
+with db.transaction(sq) as tx:
+    db.execute(sq, "INSERT INTO users (name) VALUES ('alice')")
+# committed here
+
+try:
+    with db.transaction(sq) as tx:
+        db.execute(sq, "INSERT INTO users (name) VALUES ('bob')")
+        raise "boom"                    # rolled back; the exception still propagates
+except Exception as e:
+    print("rolled back:", e)
+
+with db.transaction(sq) as tx:
+    db.execute(sq, "INSERT INTO users (name) VALUES ('carol')")
+    tx.commit()                         # commit early; __exit__ then does nothing
+```
+
+* `tx.commit()` / `tx.rollback()` end the transaction early; `tx.active` becomes
+  `False` and `__exit__` turns into a no-op.
+* `tx.in_transaction()` reports whether the wrapper is still active.
+* Rudy's `with` protocol calls `__exit__()` with **no arguments** and ignores its
+  return value, so the wrapper derives "did the body raise?" from the
+  operand-stack depth (the exception path pushes the in-flight exception on top
+  of the `OP_TRY` depth). One shape is ambiguous and is resolved by checking
+  that the slot under the receiver is still this wrapper (the `as` binding);
+  anything unexpected rolls back rather than committing.
+* Do not `return`, `break` or `continue` out of a `with db.transaction()` block
+  (the `with` codegen would skip `__exit__` and leave the transaction open), and
+  do not call `tx.__exit__()` manually — use `tx.commit()` / `tx.rollback()`.
+
+### Simulated PostgreSQL/MySQL connections never invent rows
+
+When no server is reachable, `postgres.connect()` / `mysql.connect()` return a
+handle labelled `simulated: True` with a `connect_error`. Statements on that
+handle are **not executed** and no longer fabricate rows (the old driver made up
+"Enterprise PostgreSQL Node" / account rows). `execute` and `query` return an
+explicitly typed result:
+
+```python
+conn = postgres.connect("postgresql://localhost:5432/appdb", 200)
+print(conn["simulated"])   # True
+res = conn.execute("SELECT * FROM users")
+print(res["status"])       # "simulated"   (never "success")
+print(res["executed"])     # False
+print(res["rows"])         # []
+print(res["error"])        # "PostgreSQL (simulated): statement NOT executed — … (connect_error: …)"
+```
+
+`tables()`, `fetch_all()` and `show_tables()` on a simulated connection raise
+instead of returning an empty (indistinguishable) or invented list. The
+connection-less module helpers `postgres.execute(sql)` / `mysql.query(sql)`
+return the same typed "simulated" result, since they have no connection at all.
+Connect to a live server (or the in-process mock servers used by the test suite)
+to get real rows.
+
 
 ---
 

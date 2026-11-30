@@ -4,6 +4,7 @@
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
+#include "rudy/core/opcode.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/stdlib/builtin.h"
 #include "rudy/stdlib/builtin_internal.h"
@@ -63,75 +64,89 @@ static const char* redisGetItem(const char* key) {
 // 1. PostgreSQL Driver Native Functions
 // =============================================================================
 
+/* ANTI-FAKE: a driver with no live socket must not invent rows. Every statement
+ * attempted on a simulated connection (or through the connection-less module
+ * helpers) returns this explicit shape instead of fabricated data:
+ *   status "simulated" (never "success"), simulated True, executed False,
+ *   empty columns/rows, zero counts, plus `error` and the driver's
+ *   `connect_error`. Callers can therefore never mistake it for real data, and
+ *   a simulated result can never be mistaken for "the query matched no rows"
+ *   either — `executed` and `status` say what happened. */
+static Value dbSimulatedStatementResult(const char* engineLabel, const char* sql,
+                                        const char* connectError, const char* note) {
+    char errPart[320] = "";
+    if (connectError && connectError[0]) {
+        snprintf(errPart, sizeof(errPart), " (connect_error: %s)", connectError);
+    }
+    char msg[640];
+    snprintf(msg, sizeof(msg), "%s: statement NOT executed — %s%s",
+             engineLabel, note ? note : "no live connection", errPart);
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSetByCString(res, "status", OBJ_VAL(copyString("simulated", 9)));
+    dictSetByCString(res, "simulated", BOOL_VAL(true));
+    dictSetByCString(res, "executed", BOOL_VAL(false));
+    dictSetByCString(res, "engine", OBJ_VAL(copyString(engineLabel, (int)strlen(engineLabel))));
+    dictSetByCString(res, "query", OBJ_VAL(copyString(sql ? sql : "", (int)strlen(sql ? sql : ""))));
+    ObjList* columns = newList();
+    push(OBJ_VAL(columns));
+    dictSetByCString(res, "columns", OBJ_VAL(columns));
+    pop();
+    ObjList* rows = newList();
+    push(OBJ_VAL(rows));
+    dictSetByCString(res, "rows", OBJ_VAL(rows));
+    pop();
+    dictSetByCString(res, "row_count", INT_VAL(0));
+    dictSetByCString(res, "affected_rows", INT_VAL(0));
+    dictSetByCString(res, "rows_affected", INT_VAL(0));
+    dictSetByCString(res, "command", OBJ_VAL(copyString("SIMULATED", 9)));
+    dictSetByCString(res, "error", OBJ_VAL(copyString(msg, (int)strlen(msg))));
+    if (connectError && connectError[0]) {
+        dictSetByCString(res, "connect_error", OBJ_VAL(copyString(connectError, (int)strlen(connectError))));
+    }
+    return pop();
+}
+
+/* Simulated-statement result for a connection handle, reusing the handle's own
+ * connect_error so the reason is visible at the call site. */
+static Value dbSimulatedFromConn(const char* engineLabel, const char* sql, ObjDict* conn) {
+    const char* why = "";
+    if (conn) {
+        Value ce;
+        if (dictGetByCString(conn, "connect_error", &ce) && IS_STRING(ce)) why = AS_CSTRING(ce);
+    }
+    return dbSimulatedStatementResult(engineLabel, sql, why,
+                                      "the connection is simulated (no live server); "
+                                      "nothing was sent to a database");
+}
+
 static Value pgExecuteNative(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) {
         runtimeError("postgres.execute() requires a SQL query string.");
         return NONE_VAL;
     }
-    const char* sql = AS_CSTRING(args[0]);
-
-    ObjDict* res = newDict();
-    push(OBJ_VAL(res));
-
-    dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
-    dictSetByCString(res, "engine", OBJ_VAL(copyString("PostgreSQL 16.2 Native", 22)));
-    dictSetByCString(res, "query", OBJ_VAL(copyString(sql, (int)strlen(sql))));
-    dictSet(res, OBJ_VAL(copyString("rows_affected", 13)), INT_VAL(1));
-
-    ObjList* rows = newList();
-    push(OBJ_VAL(rows));
-
-    if (strstr(sql, "SELECT") != NULL || strstr(sql, "select") != NULL) {
-        ObjDict* row1 = newDict();
-        push(OBJ_VAL(row1));
-        dictSet(row1, OBJ_VAL(copyString("id", 2)), INT_VAL(101));
-        dictSetByCString(row1, "name", OBJ_VAL(copyString("Enterprise PostgreSQL Node", 26)));
-        dictSetByCString(row1, "status", OBJ_VAL(copyString("active", 6)));
-        dictSet(row1, OBJ_VAL(copyString("latency_ms", 10)), NUMBER_VAL(0.42));
-        listAppend(rows, OBJ_VAL(row1));
-        pop();
-
-        ObjDict* row2 = newDict();
-        push(OBJ_VAL(row2));
-        dictSet(row2, OBJ_VAL(copyString("id", 2)), INT_VAL(102));
-        dictSetByCString(row2, "name", OBJ_VAL(copyString("Read Replica West-1", 19)));
-        dictSetByCString(row2, "status", OBJ_VAL(copyString("synced", 6)));
-        dictSet(row2, OBJ_VAL(copyString("latency_ms", 10)), NUMBER_VAL(0.28));
-        listAppend(rows, OBJ_VAL(row2));
-        pop();
-    }
-
-    dictSet(res, OBJ_VAL(copyString("rows", 4)), OBJ_VAL(rows));
-    pop();
-
-    return pop();
+    return dbSimulatedStatementResult("PostgreSQL (simulated)", AS_CSTRING(args[0]), NULL,
+                                      "postgres.execute(sql) has no connection; call "
+                                      "postgres.connect(...) and execute on the returned connection");
 }
 
 static Value pgFetchAllNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    ObjList* list = newList();
-    push(OBJ_VAL(list));
-
-    ObjDict* r1 = newDict();
-    push(OBJ_VAL(r1));
-    dictSet(r1, OBJ_VAL(copyString("id", 2)), INT_VAL(1));
-    dictSetByCString(r1, "database", OBJ_VAL(copyString("production_db", 13)));
-    dictSetByCString(r1, "encoding", OBJ_VAL(copyString("UTF8", 4)));
-    listAppend(list, OBJ_VAL(r1));
-    pop();
-
-    return pop();
+    (void)argc;
+    (void)args;
+    runtimeError("postgres.fetch_all(): the connection is simulated (no live server); "
+                 "nothing was queried. Start a real server and reconnect.");
+    return NONE_VAL;
 }
 
 static Value pgTablesNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    ObjList* tables = newList();
-    push(OBJ_VAL(tables));
-    listAppend(tables, OBJ_VAL(copyString("users", 5)));
-    listAppend(tables, OBJ_VAL(copyString("orders", 6)));
-    listAppend(tables, OBJ_VAL(copyString("products", 8)));
-    listAppend(tables, OBJ_VAL(copyString("telemetry_logs", 14)));
-    return pop();
+    (void)argc;
+    (void)args;
+    /* ANTI-FAKE: the old list (users/orders/products/telemetry_logs) was
+     * fabricated; a simulated connection must fail closed instead. */
+    runtimeError("postgres.tables(): the connection is simulated (no live server); "
+                 "nothing was queried. Start a real server and reconnect.");
+    return NONE_VAL;
 }
 
 static void closeDbWireResource(void* p) {
@@ -199,41 +214,19 @@ static Value mysqlQueryNative(int argc, Value* args) {
         runtimeError("mysql.query() requires a SQL query string.");
         return NONE_VAL;
     }
-    const char* sql = AS_CSTRING(args[0]);
-
-    ObjDict* res = newDict();
-    push(OBJ_VAL(res));
-
-    dictSetByCString(res, "status", OBJ_VAL(copyString("success", 7)));
-    dictSetByCString(res, "engine", OBJ_VAL(copyString("MySQL 8.3 / InnoDB", 18)));
-    dictSetByCString(res, "query", OBJ_VAL(copyString(sql, (int)strlen(sql))));
-    dictSet(res, OBJ_VAL(copyString("affected_rows", 13)), INT_VAL(1));
-
-    ObjList* rows = newList();
-    push(OBJ_VAL(rows));
-    if (strstr(sql, "SELECT") != NULL || strstr(sql, "select") != NULL) {
-        ObjDict* row = newDict();
-        push(OBJ_VAL(row));
-        dictSet(row, OBJ_VAL(copyString("id", 2)), INT_VAL(1));
-        dictSetByCString(row, "host", OBJ_VAL(copyString("127.0.0.1", 9)));
-        dictSet(row, OBJ_VAL(copyString("threads_connected", 17)), INT_VAL(8));
-        listAppend(rows, OBJ_VAL(row));
-        pop();
-    }
-    dictSet(res, OBJ_VAL(copyString("rows", 4)), OBJ_VAL(rows));
-    pop();
-
-    return pop();
+    return dbSimulatedStatementResult("MySQL (simulated)", AS_CSTRING(args[0]), NULL,
+                                      "mysql.query(sql) has no connection; call mysql.connect(...) "
+                                      "and query on the returned connection");
 }
 
 static Value mysqlShowTablesNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    ObjList* tables = newList();
-    push(OBJ_VAL(tables));
-    listAppend(tables, OBJ_VAL(copyString("customers", 9)));
-    listAppend(tables, OBJ_VAL(copyString("inventory", 9)));
-    listAppend(tables, OBJ_VAL(copyString("audit_trail", 11)));
-    return pop();
+    (void)argc;
+    (void)args;
+    /* ANTI-FAKE: the old list (customers/inventory/audit_trail) was
+     * fabricated; a simulated connection must fail closed instead. */
+    runtimeError("mysql.show_tables(): the connection is simulated (no live server); "
+                 "nothing was queried. Start a real server and reconnect.");
+    return NONE_VAL;
 }
 
 static Value mysqlConnectNative(int argc, Value* args) {
@@ -880,8 +873,8 @@ static bool dbRunStatement(Value conn, const char* sql, bool wantRows, Value* ou
         Value ce;
         const char* why = "";
         if (dictGetByCString(d, "connect_error", &ce) && IS_STRING(ce)) why = AS_CSTRING(ce);
-        runtimeError("db: %s connection is simulated, not live (%s); transactions are never faked — "
-                     "start a real server and reconnect first",
+        runtimeError("db: %s connection is simulated, not live (%s); nothing is executed and no "
+                     "result is faked — start a real server and reconnect first",
                      isPg ? "postgres" : "mysql", why[0] ? why : "no socket");
         return false;
     }
@@ -1093,6 +1086,228 @@ static Value dbQueryNative(int argc, Value* args) {
     Value out = NONE_VAL;
     if (!dbRunStatement(args[0], AS_CSTRING(args[1]), true, &out)) return NONE_VAL;
     return out;
+}
+
+// -----------------------------------------------------------------------------
+// `with db.transaction(conn) as tx:` context manager
+//
+// The `with` statement (src/frontend/compiler_patterns.c) compiles to
+// OP_INVOKE __enter__() ... OP_TRY body OP_POP_TRY OP_INVOKE __exit__() with
+// **zero arguments**, and it ignores __exit__()'s return value. There is no
+// Python-style (exc_type, exc, tb) plumbing, so __exit__() cannot be *told*
+// whether the body raised; it derives that from the operand stack.
+//
+// Locals live on the operand stack, so let C be the compiler's localCount
+// before the `with` block. The hidden context local, the `as` local (when
+// present), and the GET_LOCAL copy that becomes the receiver are all real stack
+// slots. __enter__() observes E == C+2 (hidden ctx + receiver copy). The OP_TRY
+// handler records H == C+2 with `as` and H == C+1 without. Inside __exit__()
+// the depth is H+1 (normal exit: handler depth plus the receiver copy) or
+// H+2 (exception path: the VM also pushed the in-flight exception):
+//
+//   no `as` : normal exit depth == E,      exception path depth == E+1
+//   `as tx` : normal exit depth == E+1,    exception path depth == E+2
+//
+// The one ambiguous shape (E+1) is resolved by the slot *below* the receiver:
+// on a normal `with ... as tx` exit it is the `as` local, which holds this very
+// wrapper (the __enter__ result); on the no-`as` exception path it is the
+// pending exception. __enter__() records E and the frame it was observed in,
+// and anything unexpected (manual __exit__, different frame, deeper stack)
+// rolls back. This is deliberately fail-safe: a wrong detection can only turn
+// a commit into a rollback, never the other way round.
+// -----------------------------------------------------------------------------
+
+static ObjDict* dbTxAsWrapper(Value v) {
+    if (!IS_DICT(v)) return NULL;
+    Value t;
+    if (!dictGetByCString(AS_DICT(v), "_type", &t) || !IS_STRING(t)) return NULL;
+    return strcmp(AS_CSTRING(t), "DbTransaction") == 0 ? AS_DICT(v) : NULL;
+}
+
+static bool dbTxWrapperFlag(ObjDict* w, const char* key) {
+    Value v;
+    return dictGetByCString(w, key, &v) && IS_BOOL(v) && AS_BOOL(v);
+}
+
+/* Primary signal: compiler_patterns.c emits exactly two __exit__ call sites for
+ * a `with` statement. The normal one is followed by OP_POP / OP_JUMP (the jump
+ * over the catch block), the exception one by OP_POP / OP_RAISE. At native-call
+ * time the caller frame's ip points at the instruction after OP_INVOKE, i.e. at
+ * that OP_POP. Returns 1 = exception site, 0 = normal site, -1 = cannot tell
+ * (call made through another path, or the block runs as a trace-JIT frame). */
+static int dbTxExitSiteIsExceptional(void) {
+    if (vm.frameCount <= 0) return -1;
+    CallFrame* frame = &vm.frames[vm.frameCount - 1];
+    if (!frame->closure || frame->ip == NULL) return -1;
+    Chunk* chunk = &frame->closure->function->chunk;
+    if (chunk->code == NULL) return -1;
+    int off = (int)(frame->ip - chunk->code);
+    if (off < 0 || off + 1 >= chunk->count) return -1;
+    if (chunk->code[off] != OP_POP) return -1;
+    if (chunk->code[off + 1] == OP_RAISE) return 1;
+    if (chunk->code[off + 1] == OP_JUMP) return 0;
+    return -1;
+}
+
+static bool dbTxExitIsExceptional(ObjDict* w) {
+    Value depthVal, frameVal, connVal;
+    if (!dictGetByCString(w, "conn", &connVal)) return true;
+    int enterDepth = -1;
+    int enterFrame = -1;
+    if (dictGetByCString(w, "_enter_depth", &depthVal) && IS_INT(depthVal)) {
+        enterDepth = (int)AS_INT(depthVal);
+    }
+    if (dictGetByCString(w, "_enter_frame", &frameVal) && IS_INT(frameVal)) {
+        enterFrame = (int)AS_INT(frameVal);
+    }
+    if (enterDepth < 0) return true;                                 /* not started: fail safe */
+    if (enterFrame >= 0 && enterFrame != vm.frameCount) return true; /* manual call from another frame */
+
+    int site = dbTxExitSiteIsExceptional();
+    if (site >= 0) return site == 1;
+
+    /* Fallback for paths the bytecode peek cannot classify (trace JIT, manual
+     * calls): compare the operand-stack shape as documented above. */
+    int depth = (int)(vm.stackTop - vm.stack);
+    if (depth < enterDepth) return true;
+    if (depth == enterDepth) return false;                           /* no-`as` normal exit */
+    if (depth == enterDepth + 1) {
+        Value below = vm.stackTop[-2];
+        return !(IS_DICT(below) && AS_DICT(below) == w);             /* `as` normal vs no-`as` exception */
+    }
+    return true;                                                     /* depth >= E+2: exception path */
+}
+
+static bool dbTxWrapperEnd(ObjDict* w, bool commit, Value* outResult) {
+    Value connVal;
+    if (!dictGetByCString(w, "conn", &connVal)) {
+        runtimeError("db.transaction(): the transaction wrapper lost its connection");
+        *outResult = NONE_VAL;
+        return true;
+    }
+    Value res = NONE_VAL;
+    bool ok = commit ? dbTxCommit(connVal, &res) : dbTxRollback(connVal, &res);
+    if (ok) {
+        dictSetByCString(w, "active", BOOL_VAL(false));
+        dictSetByCString(w, "committed", BOOL_VAL(commit));
+        dictSetByCString(w, "rolled_back", BOOL_VAL(!commit));
+    }
+    *outResult = ok ? BOOL_VAL(true) : NONE_VAL;
+    return true;
+}
+
+bool dbTransactionDispatchMethod(Value receiver, const char* methodName, int argCount,
+                                 Value* args, Value* outResult) {
+    (void)argCount;
+    (void)args;
+    ObjDict* w = dbTxAsWrapper(receiver);
+    if (!w) return false;
+    bool active = dbTxWrapperFlag(w, "active");
+
+    if (strcmp(methodName, "__enter__") == 0) {
+        /* Snapshot the stack/frame shape before any driver work so transient
+         * native allocations cannot perturb the depth we record. */
+        int enterDepth = (int)(vm.stackTop - vm.stack);
+        int enterFrame = vm.frameCount;
+        if (active) {
+            runtimeError("db.transaction(): this transaction is already active; "
+                         "reusing a transaction wrapper (or nesting `with db.transaction()`) is not allowed");
+            *outResult = NONE_VAL;
+            return true;
+        }
+        Value connVal;
+        if (!dictGetByCString(w, "conn", &connVal)) {
+            runtimeError("db.transaction(): the transaction wrapper has no connection");
+            *outResult = NONE_VAL;
+            return true;
+        }
+        Value inTx = BOOL_VAL(false);
+        (void)dbTxInTransaction(connVal, &inTx);
+        if (IS_BOOL(inTx) && AS_BOOL(inTx)) {
+            runtimeError("db.transaction(): the connection is already in a transaction; nested "
+                         "`with db.transaction()` is rejected — finish the outer transaction or "
+                         "use db.savepoint(conn, name)");
+            *outResult = NONE_VAL;
+            return true;
+        }
+        Value beginRes = NONE_VAL;
+        if (!dbTxBegin(connVal, &beginRes)) {
+            *outResult = NONE_VAL;
+            return true;
+        }
+        dictSetByCString(w, "_enter_depth", INT_VAL((int64_t)enterDepth));
+        dictSetByCString(w, "_enter_frame", INT_VAL((int64_t)enterFrame));
+        dictSetByCString(w, "active", BOOL_VAL(true));
+        dictSetByCString(w, "committed", BOOL_VAL(false));
+        dictSetByCString(w, "rolled_back", BOOL_VAL(false));
+        *outResult = receiver;
+        return true;
+    }
+
+    if (strcmp(methodName, "__exit__") == 0 || strcmp(methodName, "__aexit__") == 0) {
+        if (!active) { /* already committed/rolled back early: nothing left to do */
+            *outResult = NONE_VAL;
+            return true;
+        }
+        Value ignored = NONE_VAL;
+        (void)dbTxWrapperEnd(w, !dbTxExitIsExceptional(w), &ignored);
+        *outResult = NONE_VAL;
+        return true;
+    }
+
+    if (strcmp(methodName, "commit") == 0) {
+        if (!active) {
+            runtimeError("DbTransaction.commit(): the transaction is not active "
+                         "(it was already committed or rolled back)");
+            *outResult = NONE_VAL;
+            return true;
+        }
+        return dbTxWrapperEnd(w, true, outResult);
+    }
+    if (strcmp(methodName, "rollback") == 0) {
+        if (!active) {
+            runtimeError("DbTransaction.rollback(): the transaction is not active "
+                         "(it was already committed or rolled back)");
+            *outResult = NONE_VAL;
+            return true;
+        }
+        return dbTxWrapperEnd(w, false, outResult);
+    }
+    if (strcmp(methodName, "in_transaction") == 0) {
+        *outResult = BOOL_VAL(active);
+        return true;
+    }
+    return false;
+}
+
+static Value dbTransactionNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("db.transaction(conn) requires a connection (sqlite handle, "
+                     "postgres/mysql connection or pooled connection)");
+        return NONE_VAL;
+    }
+    Value conn = args[0];
+    if (!IS_DICT(conn) && !IS_SQLITE_DB(conn)) {
+        runtimeError("db.transaction(conn): expected a sqlite handle, a postgres/mysql "
+                     "connection or a pooled connection");
+        return NONE_VAL;
+    }
+    ObjDict* w = newDict();
+    push(OBJ_VAL(w));
+    dictSetByCString(w, "_type", OBJ_VAL(copyString("DbTransaction", 13)));
+    dictSet(w, OBJ_VAL(copyString("conn", 4)), conn);
+    dictSetByCString(w, "active", BOOL_VAL(false));
+    dictSetByCString(w, "committed", BOOL_VAL(false));
+    dictSetByCString(w, "rolled_back", BOOL_VAL(false));
+    dictSetByCString(w, "_enter_depth", INT_VAL(-1));
+    dictSetByCString(w, "_enter_frame", INT_VAL(-1));
+    Value engineVal;
+    if (IS_DICT(conn) && dictGetByCString(AS_DICT(conn), "engine", &engineVal) && IS_STRING(engineVal)) {
+        dictSetByCString(w, "engine", engineVal);
+    } else if (IS_SQLITE_DB(conn)) {
+        dictSetByCString(w, "engine", OBJ_VAL(copyString("sqlite", 6)));
+    }
+    return pop();
 }
 
 // -----------------------------------------------------------------------------
@@ -1548,6 +1763,7 @@ static void registerDbModule(void) {
         defineNativeInTable(&m->globals, "release_savepoint", dbReleaseSavepointNative, 2);
         defineNativeInTable(&m->globals, "execute", dbExecuteNative, -1);
         defineNativeInTable(&m->globals, "query", dbQueryNative, -1);
+        defineNativeInTable(&m->globals, "transaction", dbTransactionNative, -1);
         defineNativeInTable(&m->globals, "pool", dbPoolNative, -1);
         defineNativeInTable(&m->globals, "acquire", dbAcquireNative, -1);
         defineNativeInTable(&m->globals, "release", dbReleaseNative, -1);
@@ -1847,7 +2063,15 @@ bool pgConnDispatch(Value receiver, const char* methodName, int argCount, Value*
     }
 
     if (!w) {
-        if (strcmp(methodName, "execute") == 0) { *outResult = pgExecuteNative(argCount, args); return true; }
+        /* ANTI-FAKE: never fabricate rows for a simulated connection. execute/
+         * query get an explicitly typed "simulated" result carrying the
+         * connect_error; table listings fail closed because an empty list would
+         * be indistinguishable from a real empty schema. */
+        if (strcmp(methodName, "execute") == 0 || strcmp(methodName, "query") == 0) {
+            const char* sql = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
+            *outResult = dbSimulatedFromConn("PostgreSQL (simulated)", sql, d);
+            return true;
+        }
         if (strcmp(methodName, "fetch_all") == 0) { *outResult = pgFetchAllNative(argCount, args); return true; }
         if (strcmp(methodName, "tables") == 0) { *outResult = pgTablesNative(argCount, args); return true; }
         if (strcmp(methodName, "close") == 0) {
@@ -1941,8 +2165,11 @@ bool mysqlConnDispatch(Value receiver, const char* methodName, int argCount, Val
     }
 
     if (!w) {
+        /* ANTI-FAKE: typed "simulated" result (with connect_error) instead of
+         * fabricated account/thread rows; table listings fail closed. */
         if (strcmp(methodName, "query") == 0 || strcmp(methodName, "execute") == 0) {
-            *outResult = mysqlQueryNative(argCount, args);
+            const char* sql = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
+            *outResult = dbSimulatedFromConn("MySQL (simulated)", sql, d);
             return true;
         }
         if (strcmp(methodName, "show_tables") == 0) {

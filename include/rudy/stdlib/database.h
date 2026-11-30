@@ -11,6 +11,12 @@ extern "C" {
 // Initialize and register all SQL & NoSQL database modules
 void initDatabaseModules(void);
 
+// `with db.transaction(conn) as tx:` wrapper. Begins on __enter__, commits on a
+// normal exit and rolls back when the body raised. `tx.commit()` /
+// `tx.rollback()` end the transaction early.
+bool dbTransactionDispatchMethod(Value receiver, const char* methodName, int argCount,
+                                 Value* args, Value* outResult);
+
 // Method dispatch for connection handles: wire client when a socket is open,
 // in-memory simulation otherwise.
 bool redisConnDispatch(Value receiver, const char* methodName, int argCount,
