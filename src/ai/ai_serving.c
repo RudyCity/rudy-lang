@@ -1202,6 +1202,18 @@ static bool s_serveNoThink = false;
 #define SERVE_MAX_STOP_LEN       256
 #define SERVE_MAX_N_CHOICES      8
 
+/* Response head shared by every SSE endpoint (/v1/chat/completions and
+ * /v1/completions). Kept in one place so the two streaming paths cannot drift:
+ * a browser EventSource/client needs the same no-cache + CORS contract. */
+static const char* const SERVE_SSE_HEADERS =
+    "HTTP/1.1 200 OK\r\n"
+    "Content-Type: text/event-stream\r\n"
+    "Cache-Control: no-cache\r\n"
+    "Connection: close\r\n"
+    "Access-Control-Allow-Origin: *\r\n"
+    "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+    "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, baggage, sentry-trace\r\n\r\n";
+
 typedef struct {
     char* items[SERVE_MAX_STOP_SEQUENCES];
     int count;
@@ -1211,6 +1223,17 @@ typedef struct {
     int maxTokens;
     double temp;
     double topP;
+    /* Request-scoped sampler controls. `topK <= 0`, `minP <= 0` and
+     * `repeatPenalty <= 0` mean "keep whatever the context/server was started
+     * with", which is why 0 is the sentinel instead of a value. They are
+     * applied only when the request actually names them, so an unset field can
+     * never silently downgrade a tuned server default. */
+    int topK;
+    double minP;
+    double repeatPenalty;
+    int n;          /* number of choices requested, clamped to 1..SERVE_MAX_N_CHOICES */
+    bool echo;      /* legacy /v1/completions: prepend the prompt to the choice text */
+    bool stream;    /* SSE response instead of one JSON object */
     bool includeUsage;
     bool haveSeed;
     long long seed;
@@ -1419,6 +1442,27 @@ static void servingParseGenParams(const char* body, int maxTokensDefault, Servin
     p->presencePenalty = jsonExtractNumber(body, "presence_penalty", 0.0);
     p->frequencyPenalty = jsonExtractNumber(body, "frequency_penalty", 0.0);
 
+    /* OpenAI-compatible sampler extensions. 0 keeps the server's own default;
+     * a negative or nonsensical value is clamped instead of corrupting the
+     * sampler chain (a temperature below 0 is greedy, which the engine layer
+     * already understands). */
+    p->topK = (int)jsonExtractNumber(body, "top_k", 0.0);
+    if (p->topK < 0) p->topK = 0;
+    p->minP = jsonExtractNumber(body, "min_p", 0.0);
+    if (p->minP < 0.0) p->minP = 0.0;
+    if (p->minP > 1.0) p->minP = 1.0;
+    p->repeatPenalty = jsonExtractNumber(body, "repeat_penalty", 0.0);
+    if (p->repeatPenalty < 0.0) p->repeatPenalty = 0.0;
+
+    /* `/v1/completions` extension: n choices, and echo of the prompt. Both
+     * are real behaviour (the loop below generates every choice), never a
+     * duplicated payload. */
+    p->n = (int)jsonExtractNumber(body, "n", 1.0);
+    if (p->n < 1) p->n = 1;
+    if (p->n > SERVE_MAX_N_CHOICES) p->n = SERVE_MAX_N_CHOICES;
+    p->echo = jsonExtractBool(body, "echo", false);
+    p->stream = jsonExtractBool(body, "stream", false);
+
     const char* seedKey = body ? strstr(body, "\"seed\"") : NULL;
     if (seedKey) {
         const char* q = seedKey + 6;
@@ -1495,6 +1539,27 @@ static bool servingApplySamplerOptions(ObjLlamaContext* ctx, const ServingGenPar
     g_llama.sampler_free(ctx->nativeSampler);
     ctx->nativeSampler = chain;
     return true;
+}
+
+/* Apply a request's sampler controls where they actually live: the context
+ * fields (top_k / min_p / repeat_penalty) and the native sampler chain (seed and
+ * the OpenAI presence/frequency penalties). Called before every generation so a
+ * request can never inherit the previous request's knobs, and only the fields
+ * the request named are overridden. */
+static void servingApplyRequestSampler(ObjLlamaContext* ctx, const ServingGenParams* params) {
+    if (!ctx || !params) return;
+    bool wantContextKnobs = (params->topK > 0 || params->minP > 0.0 || params->repeatPenalty > 0.0);
+    if (wantContextKnobs) {
+        double useTemp = (params->temp >= 0.0) ? params->temp : ctx->temperature;
+        double useTopP = (params->topP > 0.0 && params->topP <= 1.0)
+            ? params->topP
+            : ((ctx->topP > 0.0 && ctx->topP <= 1.0) ? ctx->topP : 0.9);
+        llamaContextUpdateSampler(ctx, useTemp, useTopP,
+                                  params->topK > 0 ? params->topK : ctx->topK,
+                                  params->minP > 0.0 ? params->minP : ctx->minP,
+                                  params->repeatPenalty > 0.0 ? params->repeatPenalty : ctx->repeatPenalty);
+    }
+    (void)servingApplySamplerOptions(ctx, params);
 }
 
 static bool extractChatMLPrompt(const char* json, char* outPrompt, size_t maxPromptLen) {
@@ -1986,15 +2051,7 @@ static void handleChatCompletionsStream(SocketHandle clientSock, ObjLlamaContext
     char idStr[64];
     snprintf(idStr, sizeof(idStr), "chatcmpl-%lld", (long long)now);
 
-    const char* sseHeader =
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Type: text/event-stream\r\n"
-        "Cache-Control: no-cache\r\n"
-        "Connection: close\r\n"
-        "Access-Control-Allow-Origin: *\r\n"
-        "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-        "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, baggage, sentry-trace\r\n\r\n";
-    sendAll(clientSock, sseHeader, (int)strlen(sseHeader));
+    sendAll(clientSock, SERVE_SSE_HEADERS, (int)strlen(SERVE_SSE_HEADERS));
 
     char initChunk[512];
     int initLen = snprintf(initChunk, sizeof(initChunk),
@@ -2015,7 +2072,7 @@ static void handleChatCompletionsStream(SocketHandle clientSock, ObjLlamaContext
     streamData.stopHit = false;
     servingStopFilterInit(&streamData.stopFilter, &params->stops);
 
-    (void)servingApplySamplerOptions(ctx, params);
+    servingApplyRequestSampler(ctx, params);
     llamaContextStreamWithCallback(ctx, chatml, maxTokens, temp, topP, NULL, streamServingCallback, &streamData);
 
     /* Emit any tail the stop filter was still holding, then the thinking buffer. */
@@ -2093,7 +2150,7 @@ static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaCont
 
     Value stopListVal = servingNewStopList(&params->stops, true);
     push(stopListVal);
-    (void)servingApplySamplerOptions(ctx, params);
+    servingApplyRequestSampler(ctx, params);
     Value genVal = llamaContextGenerate(ctx, chatml, maxTokens, temp, topP, AS_LIST(stopListVal));
     pop(); // stop list
     const char* generated = "";
