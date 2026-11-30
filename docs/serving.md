@@ -208,6 +208,25 @@ honest 400s for `logprobs`/`stream+n>1`. Evidence lands in
 python tools/dev/verify_serving_completions.py
 ```
 
+`tools/dev/verify_openai_sdk.py` is the client-side gate: it drives the same
+server with the official `openai` Python SDK (2.x) and asserts that
+`models.list`, `embeddings.create`, buffered and streamed completions (with
+`stream_options.include_usage`), `n`, `stop`, chat completions (buffered and
+streamed) and the `logprobs`/`stream+n>1` refusals all parse in the SDK's own
+typed models — the server is not adapted to the client, the client reads the
+envelopes as shipped. Evidence lands in `build/reports/openai_sdk/`.
+
+```
+python tools/dev/verify_openai_sdk.py
+```
+
+**Verification prerequisites.** These gates start the built engine against the
+local GGUF, so the native backend has to be available: `llama.dll` plus the
+`ggml*.dll` plugins beside `build/Release/rudy.exe`, or `RUDY_LLAMA_DLL` set to
+an absolute path. Without a driver the server falls back to the pure-C GGUF
+engine, which emits no tokens for this model; both gates then exit 3 with a
+`[BLOCKED]` explanation instead of reporting misleading failures.
+
 ## Known limitations (deliberate, bounded)
 
 - Tool-call extraction (`parseToolCallFromOutput`) uses bounded internal
