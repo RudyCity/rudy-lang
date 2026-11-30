@@ -151,25 +151,33 @@ hilang. `run_fixtures.sh` tetap 13/13, `p0_regressions.rdy` ALL PASSED.
 | `run_server_checks.sh` | **21/21 PASS** |
 | `rudy_test` (loopback up) | **264 pass, rc=0** |
 
-### 6.2 Sisa pekerjaan yang tersisa (dengan analisis)
+### 6.2 Item yang ditutup pada putaran terakhir
 
-1. **CSRF ber-sesi** — `web.session()` + `c.session_id()` sekarang ada, tetapi
-   `web.csrf_token()` tidak menerima context (`c`), jadi token belum bisa diikat ke
-   sesi tanpa perubahan API framework (mis. `c.csrf_token()` atau `csrf_token(c)`).
-   Itu keputusan desain pemilik; double-submit + `SameSite` adalah mitigasi saat ini.
-2. **Serah-terima `fd` ke loader/konverter** — **dianalisis, tidak diperlukan**:
+| Item | Commit | Ringkasan |
+|---|---|---|
+| **CSRF ber-sesi** | `683ebb2` | `c.csrf_token()` mencetak token CSPRNG, menyimpannya di sesi (`csrf`), dan `csrf` middleware membandingkan header dengan token sesi secara constant-time (cookie pair tidak bisa menimpa); app tanpa sesi tetap memakai double-submit. Fixture `web_csrf_session.rdy` + p0 bagian [15]. |
+| **`RUDY_LLAMA_DLL` absolut-only** | `ecbd2e8` | Predikat path absolut yang sama di engine, gate `--tiered` (`ai_gguf_cli.c`) dan gate Q8-KV (`ai_model_cli.c`). Nilai relatif/kosong → satu peringatan `[rudy/edge] ignoring RUDY_LLAMA_DLL=… (empty or not an absolute path)` dan dianggap unset; pencarian beside-executable tetap berjalan. Docs diperbarui. |
+| **Sanitasi metadata `;`** | `2ed3d74` | Konverter GGUF/MLX kini menyaring `;`/CR/LF pada `source_gguf`, `teacher`, `architecture` sebelum ditulis; injeksi record metadata lewat path/arch tertutup. |
+| **Overflow buffer metadata** (ditemukan saat verifikasi) | `2ed3d74` | Loop `extraMeta`/scalar menulis ke `metaBuf + metaLen` tanpa cek `metaLen < sizeof(metaBuf)`; metadata >4 KB meng-underflow argumen ukuran dan menulis melewati buffer stack 4096 byte (nilai 5000 byte membocorkan 983 byte stack ke file ekspor). Kini fail-closed + clamp panjang. |
+| **Double free vocab** (ditemukan saat verifikasi) | `5d61cdc` | `resolveCompanionGgufPath()` membebaskan `mbuf`/`fclose` di cabang `source_gguf` lalu membebaskan lagi di cleanup saat GGUF sumber hilang → model hasil konversi gagal dimuat dengan `free(): double free detected`. Kini satu cleanup. |
+
+Verifikasi putaran ini (salinan bersih HEAD + patch, Release `-DRYD_WERROR=ON`):
+build **RC=0**, fixture gate **13/13**, server gate **21/21**, p0 driver (15 bagian)
+**ALL CHECKS PASSED**, fixture CSRF sesi **OK**, unit suite **264 pass rc=0**.
+
+### 6.3 Sisa pekerjaan (analisis, bukan bug terbuka)
+
+1. **Serah-terima `fd` ke loader/konverter** — **dianalisis, tidak diperlukan**:
    helper safe-open sudah menolak symlink, hardlink (`nlink != 1`), FIFO, dan
    non-regular file. Varian yang tersisa (penggantian dengan file regular milik
    penyerang di direktori output) hanya memberi penyerang kemampuan yang sudah ia
    miliki atas direktori itu, dan tidak bisa mengarah ke file korban karena hardlink
    ditolak. Refactor `fd` lintas modul tidak menambah jaminan keamanan.
-3. **`RUDY_LLAMA_DLL` absolut-only** — keputusan kebijakan: dokumentasi saat ini
-   justru mengizinkan path relatif (di-resolve ke absolut). Mengubahnya memutus
-   workflow pengembang; rekomendasi: tetap relatif + peringatan sekali, atau
-   absolut-only pada rilis besar berikutnya dengan catatan migrasi.
-4. **Hardlink di Windows** — `_stat` tidak punya padanan link count; hanya reparse
+2. **Hardlink di Windows** — `_stat` tidak punya padanan link count; hanya reparse
    point/direktori yang ditolak. Batasan platform, bukan regresi.
-5. **Escaping penuh metadata** (`;`/`=`) — saat ini hanya CR/LF yang disanitasi
-   (bagian yang berbahaya untuk injeksi baris). Escaping `;`/`=` memerlukan
-   perubahan format + reader; nilai yang mengandung karakter itu sekarang diterima
-   apa adanya seperti sebelumnya.
+3. **Escaping `=` di metadata** — `;`/CR/LF sudah diganti spasi (lossy, hanya
+   provenance). Meng-escape `=` memerlukan perubahan format + reader dan tidak
+   menambah jaminan: `=` di dalam value tidak memulai record baru.
+4. **Token CSRF berotasi** — setiap `c.csrf_token()` menimpa `session["csrf"]`;
+   bila ingin token stabil per sesi, ganti menjadi "kembalikan token yang sudah
+   ada" (satu baris).
