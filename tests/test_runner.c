@@ -99,6 +99,7 @@ static const TestCase testCases[] = {
     {"testPolyglotExecution", testPolyglotExecution},
     {"testJsSsrAndRenderToString", testJsSsrAndRenderToString},
     {"testWebSocketServer", testWebSocketServer},
+    {"testWebSocketRoutingAndDbTransactionSuite", testWebSocketRoutingAndDbTransactionSuite},
     {"testNativeGuiWindow", testNativeGuiWindow},
     {"testPkgScaffolding", testPkgScaffolding},
     {"testFullstackIntegration", testFullstackIntegration},

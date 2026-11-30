@@ -89,6 +89,17 @@ bool extractJsonStringField(const char* json, const char* field, char* outVal, s
 bool httpGzipCompress(const char* in, size_t inLen, char* out, size_t outCap, size_t* outLen);
 bool httpGzipDecompress(const char* in, size_t inLen, char* out, size_t outCap, size_t* outLen);
 
+/* WebSocket send primitives used by the WS context methods (c.send / c.close).
+ *
+ * The socket handle is passed as an int64 so a context dictionary can carry it
+ * as a plain integer Value instead of a raw pointer. `opcode` is the RFC 6455
+ * opcode to write (0x1 text, 0x2 binary, 0x8 close). Both return false when the
+ * socket is gone or the write fails; they never close the descriptor. */
+bool httpWsSend(int64_t socketHandle, int opcode, const char* data, size_t len);
+/* Sends a close frame (status code + optional reason <=123 bytes) and returns
+ * whether the frame reached the socket. Callers still own the descriptor. */
+bool httpWsClose(int64_t socketHandle, int code, const char* reason);
+
 #ifdef __cplusplus
 }
 #endif

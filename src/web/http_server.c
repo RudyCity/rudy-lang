@@ -8,6 +8,9 @@
 #include "rudy/runtime/vm.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/web/web_framework.h"
+#include "rudy/web/web_async.h"
+#include "rudy/web/web_handlers.h"
+#include "rudy/stdlib/builtin_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +60,13 @@ static bool parseHttpRequest(const char* raw, HttpRequest* req);
 static void processClientRequest(SocketHandle clientSock, const HttpRequest* req);
 static bool tryHandleWebSocket(SocketHandle clientSock, const char* rawRequest);
 static bool findRequestHeaderValue(const char* raw, const char* name, char* out, size_t cap);
+static void parseRequestHeadersIntoDict(const char* raw, ObjDict* target);
+/* Returns 0 when the session stays open, 1 when the handler closed it, 2 when
+ * the handler failed (session must end with 1011), and 3 when the route was
+ * removed while the socket was open. */
+static int wsDispatchMessage(SocketHandle sock, const char* rawRequest, const char* path,
+                             const char* query, int opcode,
+                             const unsigned char* payload, size_t payloadLen);
 static void sendHttpResponseBinary(SocketHandle clientSock, int status, const char* statusText,
                                    const char* contentType, const char* body, size_t bodyLen,
                                    const char* extraHeaders, bool emitDefaultCors);
@@ -1043,12 +1053,18 @@ static bool wsSendFrame(SocketHandle sock, int opcode, const unsigned char* payl
 }
 
 /* Reads one complete, unfragmented client frame. Returns false on EOF, protocol
- * error, oversized payload or fragmentation (unsupported). */
+ * error, oversized payload or fragmentation (unsupported). When the connection
+ * must be failed with a close code, *closeCode receives it (1002 protocol
+ * error, 1009 message too big); 0 means "just drop the connection". */
 static bool wsReadFrame(SocketHandle sock, int* opcode, unsigned char* payload,
-                        size_t cap, size_t* payloadLen) {
+                        size_t cap, size_t* payloadLen, int* closeCode) {
+    if (closeCode) *closeCode = 0;
     unsigned char head[2];
     if (!wsRecvExact(sock, head, 2)) return false;
-    if ((head[0] & 0x80) == 0) return false; /* fragmented frames unsupported */
+    if ((head[0] & 0x80) == 0) { /* fragmented frames unsupported */
+        if (closeCode) *closeCode = 1002;
+        return false;
+    }
     *opcode = head[0] & 0x0f;
 
     bool masked = (head[1] & 0x80) != 0;
@@ -1063,7 +1079,14 @@ static bool wsReadFrame(SocketHandle sock, int* opcode, unsigned char* payload,
         len = 0;
         for (int i = 0; i < 8; i++) len = (len << 8) | (uint64_t)ext[i];
     }
-    if (!masked || len > (uint64_t)cap) return false;
+    if (!masked) { /* RFC 6455: every client frame must be masked */
+        if (closeCode) *closeCode = 1002;
+        return false;
+    }
+    if (len > (uint64_t)cap) {
+        if (closeCode) *closeCode = 1009;
+        return false;
+    }
 
     unsigned char mask[4];
     if (!wsRecvExact(sock, mask, 4)) return false;
@@ -1074,12 +1097,37 @@ static bool wsReadFrame(SocketHandle sock, int* opcode, unsigned char* payload,
     return true;
 }
 
+/* Sends a close frame. A zero/negative code sends an empty close frame (legal
+ * when the peer already initiated the close). The reason is capped at 123
+ * bytes so the control frame stays under the RFC 6455 125-byte limit. */
+static void wsSendCloseFrame(SocketHandle sock, int code, const char* reason) {
+    unsigned char payload[125];
+    size_t len = 0;
+    if (code > 0) {
+        payload[0] = (unsigned char)((code >> 8) & 0xff);
+        payload[1] = (unsigned char)(code & 0xff);
+        len = 2;
+        if (reason != NULL && reason[0] != '\0') {
+            size_t rl = strlen(reason);
+            if (rl > sizeof(payload) - 2) rl = sizeof(payload) - 2;
+            memcpy(payload + 2, reason, rl);
+            len += rl;
+        }
+    }
+    (void)wsSendFrame(sock, 0x8, payload, len);
+}
+
+/* Protocol-level echo, kept for apps that never call app.ws(). */
 static void wsEchoLoop(SocketHandle sock) {
     unsigned char payload[8192];
     for (;;) {
         int opcode = 0;
         size_t len = 0;
-        if (!wsReadFrame(sock, &opcode, payload, sizeof(payload), &len)) break;
+        int closeCode = 0;
+        if (!wsReadFrame(sock, &opcode, payload, sizeof(payload), &len, &closeCode)) {
+            if (closeCode != 0) wsSendCloseFrame(sock, closeCode, NULL);
+            break;
+        }
         if (opcode == 0x8) { /* close: echo and stop */
             (void)wsSendFrame(sock, 0x8, payload, len);
             break;
@@ -1093,12 +1141,342 @@ static void wsEchoLoop(SocketHandle sock) {
             if (!wsSendFrame(sock, opcode, payload, len)) break;
             continue;
         }
-        break; /* reserved opcodes are a protocol error */
+        wsSendCloseFrame(sock, 1002, "unsupported opcode");
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* WebSocket routing (app.ws)                                                */
+/* ------------------------------------------------------------------------- */
+
+#define WS_MAX_FRAME_BYTES     8192u
+#define WS_MAX_MESSAGES        10000
+#define WS_IDLE_TIMEOUT_SEC    120
+#define WS_MAX_SESSION_SEC     3600
+
+typedef struct {
+    char method[16];
+    char path[512];
+    char query[512];
+} WsTarget;
+
+/* Parse "GET /chat/room?token=x HTTP/1.1" from the raw request block. */
+static bool wsParseTarget(const char* rawRequest, WsTarget* out) {
+    if (rawRequest == NULL || out == NULL) return false;
+    const char* p = rawRequest;
+    while (*p == ' ' || *p == '\r' || *p == '\n') p++;
+
+    size_t m = 0;
+    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && m + 1 < sizeof(out->method)) {
+        out->method[m++] = *p++;
+    }
+    out->method[m] = '\0';
+    while (*p == ' ') p++;
+
+    char target[1024];
+    size_t t = 0;
+    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && t + 1 < sizeof(target)) {
+        target[t++] = *p++;
+    }
+    target[t] = '\0';
+    if (out->method[0] == '\0' || t == 0) return false;
+
+    const char* qmark = strchr(target, '?');
+    size_t pLen = qmark ? (size_t)(qmark - target) : t;
+    if (pLen >= sizeof(out->path)) pLen = sizeof(out->path) - 1;
+    memcpy(out->path, target, pLen);
+    out->path[pLen] = '\0';
+    if (qmark != NULL) {
+        snprintf(out->query, sizeof(out->query), "%s", qmark + 1);
+    } else {
+        out->query[0] = '\0';
+    }
+    return true;
+}
+
+/* The app currently served, but only when it is a WebApp (raw router dicts have
+ * no ws route table). */
+static ObjDict* wsCurrentApp(void) {
+    if (!IS_DICT(s_currentRouter)) return NULL;
+    ObjDict* app = AS_DICT(s_currentRouter);
+    Value typeVal;
+    if (!dictGetByCString(app, "_type", &typeVal) || !IS_STRING(typeVal)) return NULL;
+    if (strcmp(AS_CSTRING(typeVal), "WebApp") != 0) return NULL;
+    return app;
+}
+
+static bool wsAppHasRoutes(ObjDict* app) {
+    Value routesVal;
+    if (app == NULL) return false;
+    if (!dictGetByCString(app, "ws_routes", &routesVal) || !IS_LIST(routesVal)) return false;
+    return AS_LIST(routesVal)->items.count > 0;
+}
+
+/* First matching ws route wins (registration order), using the same matcher as
+ * app.get(). Params are copied into paramsOut only on a match, so a failed
+ * attempt cannot leak partial captures. Returns NONE_VAL when nothing matches. */
+static Value wsMatchHandler(ObjDict* app, const char* path, ObjDict* paramsOut) {
+    Value routesVal;
+    if (app == NULL || path == NULL) return NONE_VAL;
+    if (!dictGetByCString(app, "ws_routes", &routesVal) || !IS_LIST(routesVal)) return NONE_VAL;
+    ObjList* list = AS_LIST(routesVal);
+    for (int i = 0; i < list->items.count; i++) {
+        Value item = list->items.values[i];
+        if (!IS_DICT(item)) continue;
+        ObjDict* entry = AS_DICT(item);
+        Value patternVal, handlerVal;
+        if (!dictGetByCString(entry, "pattern", &patternVal) || !IS_STRING(patternVal)) continue;
+        if (!dictGetByCString(entry, "handler", &handlerVal)) continue;
+
+        ObjDict* trial = newDict();
+        push(OBJ_VAL(trial));
+        bool matched = matchRoute(AS_CSTRING(patternVal), path, trial);
+        if (matched && paramsOut != NULL) {
+            for (int k = 0; k < trial->capacity; k++) {
+                DictEntry* e = &trial->entries[k];
+                if (!e->isOccupied || e->isTombstone) continue;
+                dictSet(paramsOut, e->key, e->value);
+            }
+        }
+        pop();
+        if (matched) return handlerVal;
+    }
+    return NONE_VAL;
+}
+
+static void wsSetIdleTimeout(SocketHandle sock, int seconds) {
+#ifdef _WIN32
+    DWORD timeoutMs = (DWORD)seconds * 1000u;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+#else
+    struct timeval tv;
+    tv.tv_sec = seconds;
+    tv.tv_usec = 0;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
+#endif
+}
+
+static bool wsSendHandshake(SocketHandle clientSock, const char* key) {
+    char accept[64];
+    wsAcceptKey(key, accept, sizeof(accept));
+    if (accept[0] == '\0') return false;
+    char response[512];
+    int n = snprintf(response, sizeof(response),
+                     "HTTP/1.1 101 Switching Protocols\r\n"
+                     "Upgrade: websocket\r\n"
+                     "Connection: Upgrade\r\n"
+                     "Sec-WebSocket-Accept: %s\r\n\r\n",
+                     accept);
+    if (n <= 0 || (size_t)n >= sizeof(response)) return false;
+    return sendAll(clientSock, response, n) == n;
+}
+
+/* Public primitives used by the context methods in web_framework.c. */
+bool httpWsSend(int64_t socketHandle, int opcode, const char* data, size_t len) {
+    SocketHandle sock = (SocketHandle)(intptr_t)socketHandle;
+    if (sock == INVALID_SOCKET) return false;
+    if (data == NULL && len > 0) return false;
+    if (len > 4u * 1024u * 1024u) return false; /* server-side reply cap */
+    if (opcode != 0x1 && opcode != 0x2 && opcode != 0x9 && opcode != 0xA) return false;
+    return wsSendFrame(sock, opcode, (const unsigned char*)data, len);
+}
+
+bool httpWsClose(int64_t socketHandle, int code, const char* reason) {
+    SocketHandle sock = (SocketHandle)(intptr_t)socketHandle;
+    if (sock == INVALID_SOCKET) return false;
+    unsigned char payload[125];
+    size_t len = 0;
+    if (code > 0) {
+        payload[0] = (unsigned char)((code >> 8) & 0xff);
+        payload[1] = (unsigned char)(code & 0xff);
+        len = 2;
+        if (reason != NULL && reason[0] != '\0') {
+            size_t rl = strlen(reason);
+            if (rl > sizeof(payload) - 2) rl = sizeof(payload) - 2;
+            memcpy(payload + 2, reason, rl);
+            len += rl;
+        }
+    }
+    return wsSendFrame(sock, 0x8, payload, len);
+}
+
+/* Build the WebContext for one inbound message and run the Rudy handler under
+ * the same VM lock HTTP dispatch uses. The context is rebuilt per message so a
+ * handler can never observe the previous message's payload; every VM object
+ * touched here is created and released inside the lock window, so a WS session
+ * holding no VM roots between messages cannot race HTTP workers or the GC.
+ *
+ * Returns 0 = still open, 1 = handler closed it, 2 = handler failed,
+ * 3 = the route disappeared while the socket was open. */
+static int wsDispatchMessage(SocketHandle sock, const char* rawRequest, const char* path,
+                             const char* query, int opcode,
+                             const unsigned char* payload, size_t payloadLen) {
+    INFERENCE_LOCK();
+    Value* savedTop = vm.stackTop;
+
+    ObjDict* params = newDict();
+    push(OBJ_VAL(params));
+    Value handler = wsMatchHandler(wsCurrentApp(), path, params);
+    if (!IS_CLOSURE(handler) && !IS_FUNCTION(handler) && !IS_NATIVE(handler)) {
+        vm.stackTop = savedTop;
+        INFERENCE_UNLOCK();
+        return 3;
+    }
+    push(handler); /* keep the route target alive while we build the context */
+
+    ObjDict* headers = newDict();
+    push(OBJ_VAL(headers));
+    parseRequestHeadersIntoDict(rawRequest, headers);
+
+    ObjDict* cDict = newDict();
+    push(OBJ_VAL(cDict));
+    dictSetByCString(cDict, "_type", OBJ_VAL(copyString("WebContext", 10)));
+    dictSetByCString(cDict, "type", OBJ_VAL(copyString("WebContext", 10)));
+    dictSet(cDict, OBJ_VAL(copyString("res_status", 10)), INT_VAL(200));
+
+    ObjDict* resHeaders = newDict();
+    push(OBJ_VAL(resHeaders));
+    dictSet(cDict, OBJ_VAL(copyString("res_headers", 11)), OBJ_VAL(resHeaders));
+    pop();
+
+    ObjDict* queryDict = newDict();
+    push(OBJ_VAL(queryDict));
+    if (query != NULL && query[0] != '\0') parseQueryString(query, queryDict);
+
+    char urlBuf[1100];
+    if (query != NULL && query[0] != '\0') {
+        snprintf(urlBuf, sizeof(urlBuf), "%s?%s", path, query);
+    } else {
+        snprintf(urlBuf, sizeof(urlBuf), "%s", path);
+    }
+
+    ObjDict* reqDict = newDict();
+    push(OBJ_VAL(reqDict));
+    dictSetByCString(reqDict, "_type", OBJ_VAL(copyString("WebRequest", 10)));
+    dictSetByCString(reqDict, "type", OBJ_VAL(copyString("WebRequest", 10)));
+    dictSetByCString(reqDict, "method", OBJ_VAL(copyString("WS", 2)));
+    dictSetByCString(reqDict, "url", OBJ_VAL(copyString(urlBuf, (int)strlen(urlBuf))));
+    dictSetByCString(reqDict, "path", OBJ_VAL(copyString(path, (int)strlen(path))));
+    dictSet(reqDict, OBJ_VAL(copyString("query", 5)), OBJ_VAL(queryDict));
+    dictSet(reqDict, OBJ_VAL(copyString("params", 6)), OBJ_VAL(params));
+    dictSet(reqDict, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(headers));
+    dictSet(reqDict, OBJ_VAL(copyString("body", 4)),
+            OBJ_VAL(copyString((const char*)payload, (int)payloadLen)));
+    dictSet(cDict, OBJ_VAL(copyString("req", 3)), OBJ_VAL(reqDict));
+    pop(); /* reqDict */
+    pop(); /* queryDict */
+
+    dictSetByCString(cDict, "_ws_sock", INT_VAL((int64_t)(intptr_t)sock));
+    dictSetByCString(cDict, "_ws_message",
+                     OBJ_VAL(copyString((const char*)payload, (int)payloadLen)));
+    dictSetByCString(cDict, "_ws_opcode", INT_VAL(opcode));
+    dictSetByCString(cDict, "_ws_open", BOOL_VAL(true));
+
+    Value* entryTop = vm.stackTop; /* balance point: everything we pushed above savedTop */
+    Value ctxVal = OBJ_VAL(cDict);
+    Value result = callRudyFunction(handler, 1, &ctxVal);
+
+    if (vm.stackTop < entryTop) {
+        /* The handler raised an unhandled exception: raiseException() reset the
+         * VM stack, so the context objects may already be unreachable. Do not
+         * touch them; just restore our frame depth and fail the session. */
+        vm.stackTop = savedTop;
+        INFERENCE_UNLOCK();
+        return 2;
+    }
+
+    int state = 0;
+    Value openVal;
+    if (dictGetByCString(cDict, "_ws_open", &openVal) && IS_BOOL(openVal) && !AS_BOOL(openVal)) {
+        state = 1;
+    }
+
+    /* Convenience: a handler that returns a string is replying with one text
+     * frame (equivalent to c.send(...)). Never send after c.close(). Root the
+     * result while AS_CSTRING may flatten a cons cell. */
+    if (state == 0 && !IS_NONE(result)) {
+        push(result);
+        if (IS_STRING(result)) {
+            (void)wsSendFrame(sock, 0x1, (const unsigned char*)AS_CSTRING(result),
+                              (size_t)AS_STRING(result)->length);
+        }
+        pop();
+    }
+    vm.stackTop = savedTop;
+    INFERENCE_UNLOCK();
+    return state;
+}
+
+static void wsRouteLoop(SocketHandle sock, const char* rawRequest, const WsTarget* target) {
+    unsigned char payload[WS_MAX_FRAME_BYTES];
+    int messages = 0;
+    time_t started = time(NULL);
+
+    for (;;) {
+        /* stopHttpServer() joins the listener with a 1.5 s budget; an open WS
+         * session must notice the shutdown instead of pinning the worker. */
+        if (!isHttpServerListening()) {
+            wsSendCloseFrame(sock, 1001, "server stopping");
+            break;
+        }
+
+        int opcode = 0;
+        size_t len = 0;
+        int closeCode = 0;
+        if (!wsReadFrame(sock, &opcode, payload, sizeof(payload), &len, &closeCode)) {
+            if (closeCode != 0) wsSendCloseFrame(sock, closeCode, NULL);
+            break;
+        }
+        if (opcode == 0x8) { /* peer close: acknowledge and stop */
+            wsSendCloseFrame(sock, 1000, NULL);
+            break;
+        }
+        if (opcode == 0x9) { /* ping */
+            (void)wsSendFrame(sock, 0xA, payload, len);
+            continue;
+        }
+        if (opcode == 0xA) continue; /* pong */
+        if (opcode != 0x1 && opcode != 0x2) {
+            wsSendCloseFrame(sock, 1002, "unsupported opcode");
+            break;
+        }
+        if (++messages > WS_MAX_MESSAGES) {
+            wsSendCloseFrame(sock, 1008, "message limit");
+            break;
+        }
+        if (time(NULL) - started > WS_MAX_SESSION_SEC) {
+            wsSendCloseFrame(sock, 1008, "session limit");
+            break;
+        }
+
+        int state = wsDispatchMessage(sock, rawRequest, target->path, target->query,
+                                      opcode, payload, len);
+        if (state == 1) break; /* handler called c.close() */
+        if (state == 2) {
+            wsSendCloseFrame(sock, 1011, "handler error");
+            break;
+        }
+        if (state == 3) {
+            wsSendCloseFrame(sock, 1008, "route removed");
+            break;
+        }
     }
 }
 
 /* Returns true when the socket was consumed by a WebSocket session (the caller
- * must stop speaking HTTP on it). */
+ * must stop speaking HTTP on it).
+ *
+ * Routing contract:
+ *   - app has app.ws() routes: match path, handshake, dispatch per message;
+ *     an unmatched path is handshaked and closed with 1008.
+ *   - app has no ws routes at all: legacy protocol echo (backwards compatible).
+ *   - non-WebApp routers: legacy protocol echo.
+ *
+ * Concurrency contract: one open connection occupies one worker thread from the
+ * pool until it closes, idles out (WS_IDLE_TIMEOUT_SEC) or hits the message/time
+ * cap. Handlers run under the same VM lock as HTTP dispatch, so a handler that
+ * blocks stalls every other request; keep WS handlers short and non-blocking. */
 static bool tryHandleWebSocket(SocketHandle clientSock, const char* rawRequest) {
     /* Cheap pre-filter: almost every request is plain HTTP and should not pay
      * for two header scans. The handshake key only exists on WS upgrades. */
@@ -1113,21 +1491,45 @@ static bool tryHandleWebSocket(SocketHandle clientSock, const char* rawRequest) 
     char key[128];
     if (!findRequestHeaderValue(rawRequest, "Sec-WebSocket-Key", key, sizeof(key))) return false;
 
-    char accept[64];
-    wsAcceptKey(key, accept, sizeof(accept));
-    if (accept[0] == '\0') return false;
+    WsTarget target;
+    if (!wsParseTarget(rawRequest, &target)) return false;
 
-    char response[512];
-    int n = snprintf(response, sizeof(response),
-                     "HTTP/1.1 101 Switching Protocols\r\n"
-                     "Upgrade: websocket\r\n"
-                     "Connection: Upgrade\r\n"
-                     "Sec-WebSocket-Accept: %s\r\n\r\n",
-                     accept);
-    if (n <= 0 || (size_t)n >= sizeof(response)) return false;
-    if (sendAll(clientSock, response, n) != n) return true; /* socket dead, consumed */
+    ObjDict* app = wsCurrentApp();
+    bool hasRoutes = wsAppHasRoutes(app);
 
-    wsEchoLoop(clientSock);
+    bool routeMatched = false;
+    bool routeCallable = false;
+    if (hasRoutes) {
+        Value* savedTop = vm.stackTop;
+        INFERENCE_LOCK();
+        ObjDict* probe = newDict();
+        push(OBJ_VAL(probe));
+        Value handler = wsMatchHandler(app, target.path, probe);
+        routeMatched = !IS_NONE(handler);
+        routeCallable = IS_CLOSURE(handler) || IS_FUNCTION(handler) || IS_NATIVE(handler);
+        vm.stackTop = savedTop;
+        INFERENCE_UNLOCK();
+    }
+
+    if (!wsSendHandshake(clientSock, key)) {
+        return true; /* socket is dead either way */
+    }
+
+    if (!hasRoutes) {
+        wsEchoLoop(clientSock);
+        return true;
+    }
+    if (!routeMatched) {
+        wsSendCloseFrame(clientSock, 1008, "no websocket route");
+        return true;
+    }
+    if (!routeCallable) {
+        wsSendCloseFrame(clientSock, 1011, "invalid handler");
+        return true;
+    }
+
+    wsSetIdleTimeout(clientSock, WS_IDLE_TIMEOUT_SEC);
+    wsRouteLoop(clientSock, rawRequest, &target);
     return true;
 }
 

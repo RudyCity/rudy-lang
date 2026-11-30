@@ -77,6 +77,137 @@ static void appAddRoute(ObjDict* app, const char* method, const char* pattern, V
 }
 
 // -----------------------------------------------------------------------------
+// WebSocket Routes (app.ws)
+// -----------------------------------------------------------------------------
+//
+// WS routes live in their own "ws_routes" list; they never enter the HTTP
+// route table, so a ws path can coexist with a GET handler on the same pattern
+// and app.fetch() keeps its old HTTP semantics.
+
+static void appAddWsRoute(ObjDict* app, const char* pattern, Value handler) {
+    Value routesVal;
+    if (!dictGetByCString(app, "ws_routes", &routesVal) || !IS_LIST(routesVal)) {
+        ObjList* fresh = newList();
+        push(OBJ_VAL(fresh)); /* root across the map insert */
+        routesVal = OBJ_VAL(fresh);
+        dictSetByCString(app, "ws_routes", routesVal);
+        pop();
+    }
+    ObjList* list = AS_LIST(routesVal);
+    ObjDict* entry = newDict();
+    push(OBJ_VAL(entry));
+    dictSetByCString(entry, "pattern", OBJ_VAL(copyString(pattern, (int)strlen(pattern))));
+    dictSet(entry, OBJ_VAL(copyString("handler", 7)), handler);
+    listAppend(list, OBJ_VAL(entry));
+    pop();
+}
+
+// -----------------------------------------------------------------------------
+// WebSocket Context Methods (c.send / c.close / c.message / ...)
+// -----------------------------------------------------------------------------
+//
+// Only active on a WebContext built by the WS dispatcher (it carries the
+// "_ws_sock" integer). Returning false leaves the name to the regular context
+// methods, so "text" still builds an HTTP response outside a WS session.
+
+static bool webWsContextDispatch(ObjDict* c, const char* methodName, int argCount, Value* args, Value* outResult) {
+    Value sockVal;
+    if (!dictGetByCString(c, "_ws_sock", &sockVal) || !IS_INT(sockVal)) return false;
+    int64_t sock = (int64_t)AS_INT(sockVal);
+
+    if (strcmp(methodName, "send") == 0 || strcmp(methodName, "send_text") == 0 ||
+        strcmp(methodName, "send_binary") == 0) {
+        int opcode = (strcmp(methodName, "send_binary") == 0) ? 0x2 : 0x1;
+        const char* data = "";
+        size_t len = 0;
+        char* dyn = NULL;
+        if (argCount >= 1) {
+            if (IS_STRING(args[0])) {
+                data = AS_CSTRING(args[0]);
+                len = (size_t)AS_STRING(args[0])->length;
+            } else if (!IS_NONE(args[0])) {
+                dyn = valueToStringAlloc(args[0]);
+                if (dyn != NULL) {
+                    data = dyn;
+                    len = strlen(dyn);
+                }
+            }
+        }
+        bool ok = httpWsSend(sock, opcode, data, len);
+        if (dyn != NULL) free(dyn);
+        *outResult = BOOL_VAL(ok);
+        return true;
+    }
+
+    if (strcmp(methodName, "close") == 0) {
+        int code = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1000;
+        const char* reason = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "";
+        bool ok = httpWsClose(sock, code, reason);
+        dictSetByCString(c, "_ws_open", BOOL_VAL(false));
+        *outResult = BOOL_VAL(ok);
+        return true;
+    }
+
+    if (strcmp(methodName, "message") == 0 || strcmp(methodName, "payload") == 0) {
+        Value msg;
+        if (dictGetByCString(c, "_ws_message", &msg)) {
+            *outResult = msg;
+        } else {
+            *outResult = OBJ_VAL(copyString("", 0));
+        }
+        return true;
+    }
+
+    if (strcmp(methodName, "opcode") == 0) {
+        Value op;
+        *outResult = (dictGetByCString(c, "_ws_opcode", &op) && IS_INT(op)) ? op : INT_VAL(0);
+        return true;
+    }
+
+    if (strcmp(methodName, "is_open") == 0) {
+        Value openVal;
+        bool open = (dictGetByCString(c, "_ws_open", &openVal) && IS_BOOL(openVal)) ? AS_BOOL(openVal) : true;
+        *outResult = BOOL_VAL(open);
+        return true;
+    }
+
+    if (strcmp(methodName, "binary") == 0) {
+        Value op;
+        bool isBinary = (dictGetByCString(c, "_ws_opcode", &op) && IS_INT(op) && AS_INT(op) == 0x2);
+        if (!isBinary) {
+            *outResult = NONE_VAL;
+            return true;
+        }
+        Value msg;
+        *outResult = dictGetByCString(c, "_ws_message", &msg) ? msg : OBJ_VAL(copyString("", 0));
+        return true;
+    }
+
+    /* c.text() with no arguments reads the inbound payload inside a WS handler;
+     * c.text(value) keeps the HTTP response-builder meaning. */
+    if (strcmp(methodName, "text") == 0 && argCount == 0) {
+        Value msg;
+        *outResult = dictGetByCString(c, "_ws_message", &msg) ? msg : OBJ_VAL(copyString("", 0));
+        return true;
+    }
+
+    if (strcmp(methodName, "path") == 0) {
+        Value reqVal;
+        if (dictGetByCString(c, "req", &reqVal) && IS_DICT(reqVal)) {
+            Value p;
+            if (dictGetByCString(AS_DICT(reqVal), "path", &p)) {
+                *outResult = p;
+                return true;
+            }
+        }
+        *outResult = OBJ_VAL(copyString("", 0));
+        return true;
+    }
+
+    return false;
+}
+
+// -----------------------------------------------------------------------------
 // Cloudflare Workers / Fetch Request Dispatcher (app.fetch / app.handle)
 // -----------------------------------------------------------------------------
 
@@ -551,6 +682,18 @@ bool webAppDispatchMethod(Value receiver, const char* methodName, int argCount, 
         *outResult = receiver;
         return true;
     }
+    if (strcmp(methodName, "ws") == 0) {
+        /* app.ws(pattern, handler) - a single handler argument defaults to
+         * the catch-all route pattern so app.ws(my_handler) is valid. */
+        if (argCount >= 2 && IS_STRING(args[0])) {
+            appAddWsRoute(app, AS_CSTRING(args[0]), args[1]);
+        } else if (argCount >= 1 &&
+                   (IS_FUNCTION(args[0]) || IS_CLOSURE(args[0]) || IS_NATIVE(args[0]))) {
+            appAddWsRoute(app, "/*", args[0]);
+        }
+        *outResult = receiver;
+        return true;
+    }
     if (strcmp(methodName, "use") == 0) {
         Value mwVal;
         if (!dictGetByCString(app, "middlewares", &mwVal) || !IS_LIST(mwVal)) {
@@ -640,6 +783,10 @@ bool webAppDispatchMethod(Value receiver, const char* methodName, int argCount, 
 bool webContextDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (!IS_DICT(receiver)) return false;
     ObjDict* c = AS_DICT(receiver);
+
+    if (webWsContextDispatch(c, methodName, argCount, args, outResult)) {
+        return true;
+    }
 
     if (strcmp(methodName, "param") == 0) {
         if (argCount < 1) { *outResult = NONE_VAL; return true; }

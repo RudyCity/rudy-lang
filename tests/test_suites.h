@@ -65,6 +65,7 @@ void testHermesAndHotReloadSubsystem(void);
 void testPolyglotExecution(void);
 void testJsSsrAndRenderToString(void);
 void testWebSocketServer(void);
+void testWebSocketRoutingAndDbTransactionSuite(void);
 void testNativeGuiWindow(void);
 void testPkgScaffolding(void);
 void testFullstackIntegration(void);

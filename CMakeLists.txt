@@ -464,6 +464,7 @@ add_executable(rudy_test
     tests/test_suite_6.c
     tests/test_suite_7.c
     tests/test_suite_8.c
+    tests/test_suite_web_ws_db.c
     tests/test_doctor.c
     tests/test_suite_syntax_ext.c
     tests/test_suite_trace_jit.c

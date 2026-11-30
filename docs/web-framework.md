@@ -285,12 +285,60 @@ then tries the static roots, finally `index.html`, for `GET`/`HEAD` only.
 `POST`/`PUT`/`DELETE` keep the app's own 404 body, so API semantics are not
 swallowed by the SPA fallback.
 
-**WebSocket upgrade.** A request with `Upgrade: websocket` and
-`Connection: Upgrade` gets the RFC 6455 handshake (`Sec-WebSocket-Accept` =
-base64(SHA-1(key + GUID))) and the server echoes text/binary frames with
-ping/pong and close handling (client masking enforced, 8 KiB frame cap). This is
-protocol-level echo only: there is no WebSocket path routing, no fragmentation
-and no permessage-deflate.
+**WebSocket routing.** `app.ws(pattern, handler)` registers a WebSocket route.
+The path pattern uses the same matcher as `app.get()` (`:id` params and `*`
+wildcards), and WS routes live in their own table so the same pattern can also
+answer plain HTTP requests:
+
+```python
+def chat(c):
+    room = c.param("room")                  # from /chat/:room
+    token = c.query("token")                # from ?token=...
+    c.send("hello " + c.text())             # text frame; c.text() is the payload
+
+def on_binary(c):
+    c.send_binary(c.binary())               # c.binary() is None for text frames
+
+app.ws("/chat/:room", chat)
+app.ws("/bin", on_binary)
+app.ws("/bye", lambda c: c.close(1000, "done"))
+app.ws(any_handler)                         # one-arg form == app.ws("/*", ...)
+```
+
+A handler runs once per inbound message with a fresh `WebContext`:
+`c.text()` / `c.message()` / `c.payload()` return the message (binary-safe),
+`c.binary()` returns it only for binary frames, `c.opcode()` is `1` (text) or
+`2` (binary), `c.is_open()` reflects `c.close()`, `c.send()` / `c.send_binary()`
+write frames, and `c.close(code, reason)` sends a close frame and ends the
+session. The usual context helpers (`c.path()`, `c.query(name)`, `c.param(name)`,
+`c.header(name)`, `c['req']`) work unchanged. Returning a string from the
+handler is shorthand for one `c.send()`.
+
+Handshake details: `Sec-WebSocket-Accept` = base64(SHA-1(key + GUID)); client
+frames must be masked; control frames are handled (ping becomes pong, a client
+close is acknowledged with 1000). The frame size cap is 8 KiB; oversized
+messages close with `1009`, unmasked/fragmented frames with `1002`, unknown
+paths with `1008`, and a handler that raises with `1011`. Sessions end after
+120 s of idle, 10 000 messages or 3600 s, and a session notices `app.stop()` at
+its next frame (or when the idle read returns) and closes with `1001`.
+
+*Fallback:* an app with **no** `app.ws()` routes keeps the earlier
+protocol-level echo (frame opcodes mirrored, nothing else). Raw non-WebApp
+routers keep it too, so existing programs do not change behaviour.
+
+*Concurrency contract:* a WebSocket connection occupies one worker thread for
+its whole lifetime (the pool is `min(max(2 * CPUs, 8), 64)` threads), and each
+handler call runs under the same VM lock as HTTP dispatch. Keep handlers short:
+a handler that blocks stalls every other HTTP request, and a long-lived session
+removes one worker from the pool. A handler's WS context is per message; do not
+stash it in a global and use it later.
+
+Limitations: no permessage-deflate, no fragmented client frames, no
+`Sec-WebSocket-Protocol` negotiation, and no Origin allowlist (validate the
+`Origin` header in the handler if you need one). A client must wait for the
+`101` response before its first frame (RFC 6455 does require this; a frame sent
+in the same packet as the upgrade request is discarded).
+
 
 > The gzip inflater accepts stored and fixed-Huffman streams (what this encoder
 > emits); dynamic-Huffman request bodies are not decoded, and request-body
