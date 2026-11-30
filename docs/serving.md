@@ -220,6 +220,24 @@ envelopes as shipped. Evidence lands in `build/reports/openai_sdk/`.
 python tools/dev/verify_openai_sdk.py
 ```
 
+`tools/dev/verify_serving_formats.py` runs one battery against both native
+containers: it converts the repository's local GGUF to RMDL with the built
+engine, then serves the `.gguf` and the `.rmdl` on separate ports and checks
+`/v1/models`, buffered and streamed completions (including the usage chunk),
+buffered and streamed chat, embeddings and `stop` enforcement on each. That is
+the "load → serve → stream → embeddings" path for both formats in one run;
+evidence lands in `build/reports/serving_formats/`.
+
+```
+python tools/dev/verify_serving_formats.py
+```
+
+Serving an `.rmdl` synthesizes an ephemeral GGUF bridge (Q8_0) and reuses the
+companion GGUF tokenizer metadata, so the decoded text can differ from the
+same weights served at their original Q4_K_M precision. The gate therefore
+checks structure and semantics per format and prints the texts side by side
+as information, not as an equality assertion.
+
 **Verification prerequisites.** These gates start the built engine against the
 local GGUF, so the native backend has to be available: `llama.dll` plus the
 `ggml*.dll` plugins beside `build/Release/rudy.exe`, or `RUDY_LLAMA_DLL` set to
