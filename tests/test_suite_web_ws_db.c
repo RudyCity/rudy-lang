@@ -272,6 +272,7 @@ static bool wsTestUpgrade(SocketHandle s, const char* label) {
                "    expected: %s\n", label, WS_TEST_ACCEPT);
         return false;
     }
+    printf("  [OK] %s: 101 Switching Protocols, Sec-WebSocket-Accept=%s\n", label, WS_TEST_ACCEPT);
     return true;
 }
 
@@ -291,6 +292,7 @@ static bool wsTestExpectText(SocketHandle s, const char* expected, const char* l
                label, expected, (int)f.len, (const char*)f.payload);
         return false;
     }
+    printf("  [OK] %s: text frame payload \"%s\"\n", label, expected);
     return true;
 }
 
@@ -310,6 +312,8 @@ static bool wsTestExpectBinary(SocketHandle s, const unsigned char* expected, si
                label, (unsigned)f.len);
         return false;
     }
+    printf("  [OK] %s: binary opcode 0x2 payload \"%.*s\"\n",
+           label, (int)f.len, (const char*)f.payload);
     return true;
 }
 
@@ -328,6 +332,8 @@ static bool wsTestExpectPong(SocketHandle s, const unsigned char* payload, size_
         printf("  [FAIL] %s: pong payload does not mirror the ping\n", label);
         return false;
     }
+    printf("  [OK] %s: pong opcode 0xA payload \"%.*s\"\n",
+           label, (int)f.len, (const char*)f.payload);
     return true;
 }
 
@@ -358,7 +364,11 @@ static bool wsTestExpectClose(SocketHandle s, int expectedCode, const char* expe
                    label, expectedReason, (int)(f.len - 2), (const char*)f.payload + 2);
             return false;
         }
+        printf("  [OK] %s: close opcode 0x8 code %d reason \"%s\"\n",
+               label, code, expectedReason);
+        return true;
     }
+    printf("  [OK] %s: close opcode 0x8 code %d\n", label, code);
     return true;
 }
 
@@ -367,7 +377,10 @@ static bool wsTestExpectClose(SocketHandle s, int expectedCode, const char* expe
 static bool wsTestExpectEof(SocketHandle s, const char* label) {
     char byte = 0;
     int n = recv(s, &byte, 1, 0);
-    if (n == 0) return true;
+    if (n == 0) {
+        printf("  [OK] %s: connection ended (EOF)\n", label);
+        return true;
+    }
     if (n < 0) {
         printf("  [FAIL] %s: the connection stayed open after the close frame\n", label);
         return false;
@@ -554,6 +567,7 @@ static bool wsTestHttpCoexistenceScenario(void) {
                    "    response: %s\n", response);
             goto done;
         }
+        printf("  [OK] http coexistence: GET /chat/room1 -> 200 OK, body has http-room=room1\n");
     }
     ok = true;
 done:
@@ -748,6 +762,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "ensure(len(pg_res['error']) > 0, 'simulated postgres execute must carry an error string')\n"
         "ensure('NOT executed' in pg_res['error'], 'simulated postgres error must say it was NOT executed')\n"
         "ensure(pg_res.get('connect_error') != None, 'simulated postgres result must carry connect_error')\n"
+        "print('anti-fake pg:', pg_res['status'], 'executed=', pg_res['executed'], 'rows=', len(pg_res['rows']), 'NOT-executed-error=', 'NOT executed' in pg_res['error'])\n"
         "pg_tables_raised = False\n"
         "try:\n"
         "    sim_pg.tables()\n"
@@ -780,6 +795,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "my_exec = sim_my.execute('INSERT INTO t VALUES (1)')\n"
         "ensure(my_exec['status'] == 'simulated' and my_exec['executed'] == False, 'simulated mysql execute must not report execution')\n"
         "ensure(my_exec['affected_rows'] == 0, 'simulated mysql execute must not report affected rows')\n"
+        "print('anti-fake mysql:', my_res['status'], 'executed=', my_res['executed'], 'rows=', len(my_res['rows']), 'affected_rows=', my_exec['affected_rows'])\n"
         "my_tables_raised = False\n"
         "try:\n"
         "    sim_my.show_tables()\n"
@@ -806,6 +822,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "ensure(tx['rolled_back'] == False, 'normal exit: wrapper must not report rolled back')\n"
         "ensure(tx.in_transaction() == False, 'normal exit: tx.in_transaction() must be False after commit')\n"
         "ensure(conn['_tx_depth'] == 0, 'normal exit: _tx_depth must return to 0')\n"
+        "print('db.transaction normal exit: committed=', tx['committed'], 'rolled_back=', tx['rolled_back'], 'active=', tx['active'], '_tx_depth=', conn['_tx_depth'])\n"
         "\n"
         "tx_err = None\n"
         "body_raised = False\n"
@@ -822,6 +839,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "ensure(tx_err['rolled_back'] == True, 'exception body: wrapper must report rolled back')\n"
         "ensure(tx_err['committed'] == False, 'exception body: wrapper must not report committed')\n"
         "ensure(conn['_tx_depth'] == 0, 'exception body: _tx_depth must return to 0')\n"
+        "print('db.transaction body exception: rolled_back=', tx_err['rolled_back'], 'committed=', tx_err['committed'], '_tx_depth=', conn['_tx_depth'], 'propagated=', body_raised)\n"
         "\n"
         "tx_early = None\n"
         "with db.transaction(conn) as tx_early_live:\n"
@@ -853,6 +871,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "    second_rollback_raised = True\n"
         "    ensure('not active' in str(e), 'second rollback must explain the transaction is not active')\n"
         "ensure(second_rollback_raised, 'a second tx.rollback() must raise instead of pretending')\n"
+        "print('early commit + early rollback end the transaction; second commit/rollback calls raise')\n"
         "\n"
         "outer = None\n"
         "with db.transaction(conn) as outer_live:\n"
@@ -870,6 +889,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "    ensure(outer['active'] == True, 'nested rejection must not disturb the outer transaction')\n"
         "ensure(outer['committed'] == True, 'the outer transaction must still commit')\n"
         "ensure(conn['_tx_depth'] == 0, 'outer commit must reset _tx_depth')\n"
+        "print('nested with db.transaction() rejected; outer committed=', outer['committed'], '_tx_depth=', conn['_tx_depth'])\n"
         "\n"
         "bad_conn_raised = False\n"
         "try:\n"
@@ -899,10 +919,12 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "ensure(sim_conn_tx['committed'] == False, 'simulated connection: nothing may be reported as committed')\n"
         "ensure(sim_conn_tx['rolled_back'] == False, 'simulated connection: no rollback may be claimed either')\n"
         "ensure(db.in_transaction(sim_pg) == False, 'simulated connection: no transaction was started')\n"
+        "print('simulated conn transaction refused honestly: body_ran=', sim_body_ran, 'committed=', sim_conn_tx['committed'])\n"
         "conn.close()\n"
         "\n"
         "# --- sqlite branch: honest about the engine that is actually active ---\n"
         "engine = sqlite3.engine()\n"
+        "print('sqlite engine:', engine)\n"
         "ensure(engine in ('native', 'simulation'), 'sqlite3.engine() must report a known engine')\n"
         "sq = sqlite3.connect(':memory:')\n"
         "if engine == 'native':\n"
@@ -926,6 +948,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "        pass\n"
         "    ensure(stx_rb['rolled_back'] == True, 'sqlite native: a body exception must roll back')\n"
         "    ensure(len(sq.query('SELECT * FROM t')) == 1, 'sqlite native: rollback must drop the row')\n"
+        "    print('sqlite native: committed=', stx['committed'], 'rolled_back=', stx_rb['rolled_back'], 'rows_after_rollback=', len(sq.query('SELECT * FROM t')))\n"
         "else:\n"
         "    sim_sqlite_tx = db.transaction(sq)\n"
         "    sim_sqlite_ran = False\n"
@@ -939,6 +962,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "    ensure('has no transactions' in sim_sqlite_error, 'simulated sqlite must say it has no transactions')\n"
         "    ensure('never faked' in sim_sqlite_error, 'simulated sqlite must say commit/rollback are never faked')\n"
         "    ensure(sim_sqlite_tx['committed'] == False, 'simulated sqlite must not report a commit')\n"
+        "    print('sqlite simulation: transaction refused honestly (has-no-transactions=', 'has no transactions' in sim_sqlite_error, ')')\n"
         "sq.close()\n"
         "\n"
         "# --- guard against over-correcting: a live mock connection still works ---\n"
@@ -949,6 +973,7 @@ static void dbTestBuildSuiteCode(char* out, size_t outCap, int pgPort) {
         "ensure(live_res['row_count'] == 1, 'live mock postgres must return one row')\n"
         "ensure(len(live_res['rows']) == 1 and live_res['rows'][0]['n'] == 42, 'live mock postgres must return the real row value')\n"
         "ensure(len(live_res['columns']) == 1 and live_res['columns'][0] == 'n', 'live mock postgres must return the real column name')\n"
+        "print('live mock postgres: status=', live_res['status'], 'row_count=', live_res['row_count'], 'n=', live_res['rows'][0]['n'])\n"
         "live.close()\n"
         "print('db.transaction + anti-fake wire checks OK')\n";
 
