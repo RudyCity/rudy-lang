@@ -1444,11 +1444,13 @@ static bool resolveCompanionGgufPath(const char* modelFilepath, char* outPath, s
     FILE* fRmdl = fopen(modelFilepath, "rb");
     if (fRmdl) {
         uint8_t hdr[64];
+        char* mbuf = NULL;
+        bool haveSource = false;
         if (fread(hdr, 1, 64, fRmdl) == 64 && memcmp(hdr, "RMDL", 4) == 0) {
             uint32_t ml;
             memcpy(&ml, hdr + 36, 4);
             if (ml > 0 && ml < 65536) {
-                char* mbuf = (char*)malloc(ml + 1);
+                mbuf = (char*)malloc(ml + 1);
                 if (mbuf && fread(mbuf, 1, ml, fRmdl) == ml) {
                     mbuf[ml] = '\0';
                     char* sg = strstr(mbuf, "source_gguf=");
@@ -1459,15 +1461,19 @@ static bool resolveCompanionGgufPath(const char* modelFilepath, char* outPath, s
                         if (pl > 0 && pl < outSz) {
                             memcpy(outPath, sg, pl);
                             outPath[pl] = '\0';
-                            free(mbuf); fclose(fRmdl);
-                            if (fileExists(outPath)) return true;
+                            haveSource = true;
                         }
                     }
                 }
-                free(mbuf);
             }
         }
+        /* Single cleanup: the header/metadata buffer and the handle are freed
+         * exactly once, then the resolved path is validated. The previous code
+         * freed both inside the match branch and then again on the fall-through
+         * when the referenced GGUF was missing (double free on load). */
+        free(mbuf);
         fclose(fRmdl);
+        if (haveSource && fileExists(outPath)) return true;
     }
 
     /* 1. Same dir, .gguf extension */
