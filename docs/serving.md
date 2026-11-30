@@ -24,9 +24,73 @@ up to 8 entries routed by the request's `"model"` field).
 | GET    | `/v1/models`, `/models`                 | registry listing or single model   |
 | GET    | `/v1/models/{id}`, `/models/{id}`       | single model metadata; 404 `model_not_found` for an unknown id |
 | POST   | `/v1/chat/completions`, `/chat/completions` | JSON and SSE (`stream: true`)  |
-| POST   | `/v1/completions`, `/completions`       | legacy text completion             |
+| POST   | `/v1/completions`, `/completions`       | JSON and SSE (`stream: true`)      |
 | POST   | `/v1/embeddings`, `/embeddings`         | single string or array of strings  |
 | OPTIONS| `*`                                     | CORS preflight (204)               |
+
+## Legacy completions: streaming and sampling (`/v1/completions`)
+
+The legacy text-completion endpoint accepts the same request fields as the chat
+endpoint and, since this change, streams real tokens instead of buffering the
+whole completion.
+
+**Non-streaming (default).** One JSON object per `n` choice:
+
+```json
+{"id":"cmpl-...","object":"text_completion","created":1690000000,"model":"qwen2.5",
+ "choices":[{"text":"...","index":0,"logprobs":null,"finish_reason":"stop"}],
+ "usage":{"prompt_tokens":12,"completion_tokens":34,"total_tokens":46}}
+```
+
+`finish_reason` is `"stop"` (EOG token or a matched stop sequence) or `"length"`
+(the `max_tokens` budget was exhausted). `compTokens` in the response comes from
+the real generated-token counter, not a `chars/4` estimate.
+
+**Streaming (`"stream": true`).** `Content-Type: text/event-stream`, one
+`text_completion` chunk per token piece, then a final chunk with an empty text
+and the real `finish_reason`, an optional usage chunk, and `data: [DONE]`:
+
+```
+data: {"id":"cmpl-...","object":"text_completion","created":...,"model":"...","choices":[{"text":"Hello","index":0,"logprobs":null,"finish_reason":null}]}
+...
+data: {"id":"cmpl-...","object":"text_completion","created":...,"model":"...","choices":[{"text":"","index":0,"logprobs":null,"finish_reason":"stop"}]}
+data: {"id":"cmpl-...","object":"text_completion","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":34,"total_tokens":46}}
+data: [DONE]
+```
+
+The usage chunk appears only with `"stream_options": {"include_usage": true}`.
+The `stop` list is enforced by a streaming filter: the server holds back any
+suffix that is still a proper prefix of a stop sequence and drops the matched
+text (the engine's streaming entry point ignores the stop list, so this is done
+in `src/ai/ai_serving.c`).
+
+**Sampling parameters** (accepted by both completion endpoints; the chat endpoint
+honours the sampler ones too):
+
+| Field | Meaning |
+|---|---|
+| `max_tokens` | generation budget (default 256 for completions, 2048 for chat) |
+| `temperature` | `0` selects the engine's greedy path |
+| `top_p` | nucleus sampling (default 0.9) |
+| `top_k` | per-request top-k cut; `0`/absent keeps the server's value |
+| `min_p` | per-request min-p cut; `0`/absent keeps the server's value |
+| `repeat_penalty` | Rudy extension: per-request repetition penalty (`>1` penalises repeats) |
+| `seed` | fixes the sampler RNG for reproducible output; each `n` choice uses `seed + index` |
+| `presence_penalty`, `frequency_penalty` | OpenAI penalties, applied when the llama.cpp sampler hooks are available |
+| `stop` | string or array of up to 4 strings (256 bytes each), never returned |
+| `n` | 1–8 choices, each generated for real (non-streaming only) |
+| `echo` | prepend the prompt to each choice's text |
+| `stream_options.include_usage` | emit the final usage chunk in streaming mode |
+
+**Honest refusals (400 `invalid_request_error`)** instead of silently ignoring a
+field that changes the response contract:
+
+* `logprobs` with a value above 0 — this server has no log-probability path.
+* `stream: true` combined with `n > 1` — one choice per streamed response.
+* `suffix` (fill-in-the-middle) — prompt rewriting is not implemented.
+
+`"logprobs": null` is treated as "not requested", which is what several OpenAI
+SDKs send.
 
 ## The shared JSON response builder
 
@@ -133,6 +197,17 @@ cmake --build build --config Release --target rudy
 python tools/dev/verify_p2_4_serving.py
 ```
 
+`tools/dev/verify_serving_completions.py` is the companion gate for the legacy
+completions endpoint: it starts `rudy serve` on a private port and asserts the
+JSON and SSE envelopes, `finish_reason` semantics, `stop` enforcement,
+`stream_options.include_usage`, `n` choices, seeded/greedy determinism, and the
+honest 400s for `logprobs`/`stream+n>1`. Evidence lands in
+`build/reports/serving_completions/`.
+
+```
+python tools/dev/verify_serving_completions.py
+```
+
 ## Known limitations (deliberate, bounded)
 
 - Tool-call extraction (`parseToolCallFromOutput`) uses bounded internal
@@ -145,9 +220,13 @@ python tools/dev/verify_p2_4_serving.py
 - Non-finite sampling parameters (`temperature: NaN`) fall through
   `jsonExtractNumber`'s `strtod` and are passed to the engine; they are
   never serialized into responses.
-- Legacy `/v1/completions` always answers with a non-stream JSON
-  `text_completion`; `"stream": true` is ignored there (SSE is supported on
-  `/v1/chat/completions` only).
-- Sampling covers `max_tokens`, `temperature` and `top_p`. `stop`, `n`,
-  presence/frequency penalties, `seed` and `logprobs` are accepted but not
-  applied.
+- Legacy `/v1/completions` streams SSE with `"stream": true` and accepts the
+  full sampling field set above. It does **not** implement `logprobs`, `suffix`
+  or streaming with `n > 1`; those are refused with a 400 rather than ignored.
+- `presence_penalty`, `frequency_penalty` and `seed` require the llama.cpp
+  C-ABI sampler hooks (`sampler_init_penalties`/`sampler_init_dist`). On a build
+  without the native driver (pure-C engine) those values cannot be applied and
+  the server falls back to the engine's own sampler chain; `temperature`,
+  `top_p`, `top_k`, `min_p` and `repeat_penalty` still apply through the context.
+- A streaming completion can only report `finish_reason` after the fact: the
+  final chunk carries `stop` or `length`, but no earlier chunk can know.

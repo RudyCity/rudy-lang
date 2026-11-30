@@ -1541,6 +1541,10 @@ static bool servingApplySamplerOptions(ObjLlamaContext* ctx, const ServingGenPar
     return true;
 }
 
+/* One-time latch: the "values not applied" warning below must not spam once
+ * per request on a build without the native sampler hooks. */
+static bool s_serveSamplerWarningLogged = false;
+
 /* Apply a request's sampler controls where they actually live: the context
  * fields (top_k / min_p / repeat_penalty) and the native sampler chain (seed and
  * the OpenAI presence/frequency penalties). Called before every generation so a
@@ -1548,18 +1552,34 @@ static bool servingApplySamplerOptions(ObjLlamaContext* ctx, const ServingGenPar
  * the request named are overridden. */
 static void servingApplyRequestSampler(ObjLlamaContext* ctx, const ServingGenParams* params) {
     if (!ctx || !params) return;
-    bool wantContextKnobs = (params->topK > 0 || params->minP > 0.0 || params->repeatPenalty > 0.0);
-    if (wantContextKnobs) {
-        double useTemp = (params->temp >= 0.0) ? params->temp : ctx->temperature;
-        double useTopP = (params->topP > 0.0 && params->topP <= 1.0)
-            ? params->topP
-            : ((ctx->topP > 0.0 && ctx->topP <= 1.0) ? ctx->topP : 0.9);
-        llamaContextUpdateSampler(ctx, useTemp, useTopP,
-                                  params->topK > 0 ? params->topK : ctx->topK,
-                                  params->minP > 0.0 ? params->minP : ctx->minP,
-                                  params->repeatPenalty > 0.0 ? params->repeatPenalty : ctx->repeatPenalty);
+    /* Always push temperature/top_p (+ the optional per-request knobs) into the
+     * context. The streaming entry point in llama_inference.c does NOT update
+     * the sampler itself, so without this a "temperature": 0 stream would keep
+     * sampling at the server's start-up default instead of the requested mode.
+     * llamaContextUpdateSampler() short-circuits when nothing changed. */
+    double useTemp = (params->temp >= 0.0) ? params->temp : ctx->temperature;
+    double useTopP = (params->topP > 0.0 && params->topP <= 1.0)
+        ? params->topP
+        : ((ctx->topP > 0.0 && ctx->topP <= 1.0) ? ctx->topP : 0.9);
+    llamaContextUpdateSampler(ctx, useTemp, useTopP,
+                              params->topK > 0 ? params->topK : ctx->topK,
+                              params->minP > 0.0 ? params->minP : ctx->minP,
+                              params->repeatPenalty > 0.0 ? params->repeatPenalty : ctx->repeatPenalty);
+
+    bool applied = servingApplySamplerOptions(ctx, params);
+    bool wantsChainOnly = (params->haveSeed ||
+                           params->presencePenalty != 0.0 ||
+                           params->frequencyPenalty != 0.0);
+    if (!applied && wantsChainOnly && !s_serveSamplerWarningLogged) {
+        /* The seed/penalty stage needs the llama.cpp C-ABI sampler hooks. The
+         * pure-C engine has no such hook, so those values cannot be honoured;
+         * say so once instead of letting a client believe its seed was used. */
+        s_serveSamplerWarningLogged = true;
+        fprintf(stderr,
+                "[rudy/serve] seed/presence_penalty/frequency_penalty were requested but the "
+                "native sampler backend is unavailable; those values are NOT applied "
+                "(temperature/top_p/top_k/min_p/repeat_penalty still apply)\n");
     }
-    (void)servingApplySamplerOptions(ctx, params);
 }
 
 static bool extractChatMLPrompt(const char* json, char* outPrompt, size_t maxPromptLen) {
@@ -2473,43 +2493,266 @@ static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ct
     free(respJson);
 }
 
-static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* ctx,
-                                     const char* body, const char* modelName) {
-    /* P2-4: the prompt is extracted dynamically (the old fixed 8 KB stack
-       buffer silently truncated long prompts) and the envelope is built
-       by the shared growable builder (no truncation, OOM still answers). */
-    char* promptDyn = jsonExtractStringDyn(body, "prompt");
-    const char* prompt = promptDyn ? promptDyn : "";
+/* OpenAI's `logprobs` field changes the response shape. `"logprobs": null` is
+ * what several SDKs send for "not requested", so only a positive number counts
+ * as a request; this server has no log-probability plumbing and says so instead
+ * of silently returning a response without the requested field. */
+static bool servingRequestsLogprobs(const char* body) {
+    if (!body) return false;
+    const char* p = strstr(body, "\"logprobs\"");
+    if (!p) return false;
+    p += 10;
+    while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (*p == '-' || (*p >= '0' && *p <= '9')) {
+        char* end = NULL;
+        double v = strtod(p, &end);
+        return end != p && v > 0.0;
+    }
+    return false;
+}
 
-    int maxTokens = (int)jsonExtractNumber(body, "max_tokens", 256.0);
-    double temp = jsonExtractNumber(body, "temperature", 0.7);
-    double topP = jsonExtractNumber(body, "top_p", 0.9);
+/* True when the request carries a non-empty `suffix` string (fill-in-the-middle
+ * insertions would need prompt rewriting that this server does not implement). */
+static bool servingHasSuffix(const char* body) {
+    char probe[2];
+    return jsonExtractString(body, "suffix", probe, sizeof(probe)) && probe[0] != '\0';
+}
 
+/* Enforce the OpenAI `stop` contract on a finished non-streaming completion:
+ * truncate at the first stop sequence so it is never returned. The engine also
+ * checks stops per token, but this guarantees the contract for every backend.
+ * Returns true when a sequence matched (finish_reason "stop"). */
+static bool servingTruncateAtStop(char* text, const ServingStopSet* set) {
+    if (!text || !set || set->count == 0) return false;
+    char* cut = NULL;
+    for (int i = 0; i < set->count; i++) {
+        const char* s = set->items[i];
+        if (!s || s[0] == '\0') continue;
+        char* pos = strstr(text, s);
+        if (pos != NULL && (cut == NULL || pos < cut)) cut = pos;
+    }
+    if (cut == NULL) return false;
+    *cut = '\0';
+    return true;
+}
+
+/* Concatenate the prompt (echo) and the generated text into one heap string. */
+static char* servingEchoJoin(const char* prompt, const char* text) {
+    size_t pl = (prompt != NULL) ? strlen(prompt) : 0;
+    size_t tl = (text != NULL) ? strlen(text) : 0;
+    char* out = (char*)malloc(pl + tl + 1);
+    if (!out) return NULL;
+    if (pl > 0) memcpy(out, prompt, pl);
+    if (tl > 0) memcpy(out + pl, text, tl);
+    out[pl + tl] = '\0';
+    return out;
+}
+
+/* Write one `text_completion` SSE chunk. `finishReason == NULL` renders the
+ * null used by every non-final chunk. Returns false when the socket write
+ * failed (the caller then stops streaming; it does not pretend the client got
+ * the rest). */
+static bool completionSendChunk(SocketHandle clientSock, const char* idStr, time_t now,
+                                const char* modelName, const char* text, int index,
+                                const char* finishReason) {
+    JsonBuf b;
+    jbInit(&b);
+    jbAppendStr(&b, "data: {\"id\":");
+    jbAppendJsonString(&b, idStr);
+    jbAppendFmt(&b, ",\"object\":\"text_completion\",\"created\":%lld,\"model\":", (long long)now);
+    jbAppendJsonString(&b, modelName);
+    jbAppendStr(&b, ",\"choices\":[{\"text\":");
+    jbAppendJsonString(&b, text ? text : "");
+    jbAppendFmt(&b, ",\"index\":%d,\"logprobs\":null,\"finish_reason\":", index);
+    if (finishReason != NULL) jbAppendJsonString(&b, finishReason);
+    else jbAppendStr(&b, "null");
+    jbAppendStr(&b, "}]}\n\n");
+    char* chunk = jbFinish(&b);
+    if (!chunk) return false;
+    bool ok = sendAll(clientSock, chunk, (int)strlen(chunk)) > 0;
+    free(chunk);
+    return ok;
+}
+
+typedef struct {
+    SocketHandle clientSock;
+    const char* idStr;
+    time_t now;
+    const char* modelName;
+    ServingStopFilter stopFilter;
+    bool stopHit;
+    bool writeFailed;
+    int piecesSent;
+} CompletionStreamData;
+
+/* Per-token SSE sink for /v1/completions. Mirrors streamServingCallback (the
+ * chat path) minus the think/reasoning split, which has no meaning for a raw
+ * text completion. */
+static bool completionStreamCallback(const char* piece, int pieceLen, void* userData) {
+    CompletionStreamData* data = (CompletionStreamData*)userData;
+    if (strstr(piece, "<|im_end|>") || strstr(piece, "<|endoftext|>") || strstr(piece, "</s>")) {
+        return false;
+    }
+
+    char out[SERVE_MAX_STOP_LEN + 512 + 2];
+    bool hit = false;
+    int n = servingStopFilterFeed(&data->stopFilter, piece, pieceLen, out, (int)sizeof(out) - 1, &hit);
+    if (n > 0) {
+        out[n] = '\0';
+        if (!completionSendChunk(data->clientSock, data->idStr, data->now, data->modelName,
+                                 out, 0, NULL)) {
+            data->writeFailed = true;
+            return false;
+        }
+        data->piecesSent++;
+    }
+    if (hit) {
+        data->stopHit = true;
+        return false;
+    }
+    return true;
+}
+
+/* Streaming /v1/completions: real token-by-token SSE, not one buffered
+ * completion split into chunks. The stop list is enforced by the streaming
+ * filter (the engine's streaming entry point ignores it), and the final
+ * finish_reason distinguishes a stop match from hitting max_tokens. */
+static void handleCompletionsStream(SocketHandle clientSock, ObjLlamaContext* ctx,
+                                    const char* prompt, const char* modelName,
+                                    const ServingGenParams* params) {
     time_t now = time(NULL);
     char idStr[64];
     snprintf(idStr, sizeof(idStr), "cmpl-%lld", (long long)now);
 
-    Value genVal = llamaContextGenerate(ctx, prompt, maxTokens, temp, topP, NULL);
-    const char* generated = "";
-    int genLen = 0;
-    if (IS_STRING(genVal)) {
-        ObjString* s = AS_STRING(genVal);
-        generated = objStringChars(s);
-        genLen = s->length;
+    sendAll(clientSock, SERVE_SSE_HEADERS, (int)strlen(SERVE_SSE_HEADERS));
+
+    if (params->echo && prompt != NULL && prompt[0] != '\0') {
+        if (!completionSendChunk(clientSock, idStr, now, modelName, prompt, 0, NULL)) return;
     }
 
-    int promptTokens = (int)(strlen(prompt) / 4) + 1;
-    int compTokens = (int)(genLen / 4) + 1;
+    CompletionStreamData data;
+    memset(&data, 0, sizeof(data));
+    data.clientSock = clientSock;
+    data.idStr = idStr;
+    data.now = now;
+    data.modelName = modelName;
+    servingStopFilterInit(&data.stopFilter, &params->stops);
 
-    JsonBuf rb; jbInit(&rb);
+    servingApplyRequestSampler(ctx, params);
+    int generated = llamaContextStreamWithCallback(ctx, prompt, params->maxTokens, params->temp,
+                                                   params->topP, NULL, completionStreamCallback, &data);
+    if (data.writeFailed) return; /* client gone: do not fabricate a tail */
+
+    char tail[SERVE_MAX_STOP_LEN + 512 + 2];
+    int tailLen = servingStopFilterFlush(&data.stopFilter, tail, (int)sizeof(tail) - 1);
+    if (tailLen > 0) {
+        tail[tailLen] = '\0';
+        if (!completionSendChunk(clientSock, idStr, now, modelName, tail, 0, NULL)) return;
+        data.piecesSent++;
+    }
+
+    const char* finishReason;
+    if (data.stopHit) finishReason = "stop";
+    else if (generated >= params->maxTokens) finishReason = "length";
+    else finishReason = "stop";
+    if (!completionSendChunk(clientSock, idStr, now, modelName, "", 0, finishReason)) return;
+
+    if (params->includeUsage) {
+        int promptTokens = (int)(strlen(prompt) / 4) + 1;
+        int compTokens = generated > 0 ? generated : 1;
+        JsonBuf b;
+        jbInit(&b);
+        jbAppendStr(&b, "data: {\"id\":");
+        jbAppendJsonString(&b, idStr);
+        jbAppendFmt(&b, ",\"object\":\"text_completion\",\"created\":%lld,\"model\":", (long long)now);
+        jbAppendJsonString(&b, modelName);
+        jbAppendFmt(&b, ",\"choices\":[],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}\n\n",
+                    promptTokens, compTokens, promptTokens + compTokens);
+        char* usageChunk = jbFinish(&b);
+        if (usageChunk) {
+            sendAll(clientSock, usageChunk, (int)strlen(usageChunk));
+            free(usageChunk);
+        }
+    }
+
+    const char* done = "data: [DONE]\n\n";
+    sendAll(clientSock, done, (int)strlen(done));
+
+    char timeBuf[32];
+    getLogTimestamp(timeBuf, sizeof(timeBuf));
+    printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(text_completion stream, %d tokens)\033[0m\n",
+           timeBuf, generated);
+    fflush(stdout);
+}
+
+/* Non-streaming /v1/completions. Every requested choice is generated for real;
+ * `n` is not a duplicated payload. */
+static void handleCompletionsNonStream(SocketHandle clientSock, ObjLlamaContext* ctx,
+                                       const char* prompt, const char* modelName,
+                                       const ServingGenParams* params) {
+    time_t now = time(NULL);
+    char idStr[64];
+    snprintf(idStr, sizeof(idStr), "cmpl-%lld", (long long)now);
+
+    JsonBuf rb;
+    jbInit(&rb);
     jbAppendStr(&rb, "{\"id\":");
     jbAppendJsonString(&rb, idStr);
     jbAppendFmt(&rb, ",\"object\":\"text_completion\",\"created\":%lld,\"model\":", (long long)now);
     jbAppendJsonString(&rb, modelName);
-    jbAppendStr(&rb, ",\"choices\":[{\"text\":");
-    jbAppendJsonString(&rb, generated);
-    jbAppendStr(&rb, ",\"index\":0,\"finish_reason\":\"stop\"}],");
-    jbAppendFmt(&rb, "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
+    jbAppendStr(&rb, ",\"choices\":[");
+
+    int promptTokens = (int)(strlen(prompt) / 4) + 1;
+    int compTokens = 0;
+
+    for (int i = 0; i < params->n; i++) {
+        /* Each choice gets its own seed (base + index) so `n` produces distinct
+         * samples instead of n copies, while an explicit seed stays reproducible. */
+        ServingGenParams choiceParams = *params;
+        if (params->haveSeed) choiceParams.seed = params->seed + (long long)i;
+
+        servingApplyRequestSampler(ctx, &choiceParams);
+        Value stopListVal = servingNewStopList(&params->stops, true);
+        push(stopListVal);
+        int beforeTokens = ctx->totalTokensGenerated;
+        Value genVal = llamaContextGenerate(ctx, prompt, params->maxTokens, params->temp,
+                                            params->topP, AS_LIST(stopListVal));
+        push(genVal); /* keep the string reachable while the heap copy is made */
+        int usedTokens = ctx->totalTokensGenerated - beforeTokens;
+        char* text = servingDupString(IS_STRING(genVal) ? objStringChars(AS_STRING(genVal)) : "");
+        pop(); /* genVal */
+        pop(); /* stopListVal */
+        if (text == NULL) {
+            jbFree(&rb);
+            sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
+                            "out of memory", NULL);
+            return;
+        }
+
+        bool stopHit = servingTruncateAtStop(text, &params->stops);
+        if (params->echo) {
+            char* joined = servingEchoJoin(prompt, text);
+            if (joined != NULL) {
+                free(text);
+                text = joined;
+            }
+        }
+
+        const char* finishReason;
+        if (stopHit) finishReason = "stop";
+        else if (usedTokens >= params->maxTokens) finishReason = "length";
+        else finishReason = "stop";
+
+        if (i > 0) jbAppendStr(&rb, ",");
+        jbAppendStr(&rb, "{\"text\":");
+        jbAppendJsonString(&rb, text);
+        jbAppendFmt(&rb, ",\"index\":%d,\"logprobs\":null,\"finish_reason\":\"%s\"}", i, finishReason);
+
+        compTokens += (usedTokens > 0) ? usedTokens : 1;
+        free(text);
+    }
+
+    jbAppendFmt(&rb, "],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
                 promptTokens, compTokens, promptTokens + compTokens);
 
     char* respJson = jbFinish(&rb);
@@ -2519,7 +2762,56 @@ static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* c
     } else {
         sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error", "out of memory", NULL);
     }
+}
+
+/* /v1/completions entry point. Returns false when the request was answered with
+ * an error envelope, so the router logs the real status instead of a blanket
+ * "200 OK". */
+static bool handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* ctx,
+                                     const char* body, const char* modelName) {
+    ServingGenParams params;
+    servingParseGenParams(body, 256, &params);
+
+    /* Honest refusals: these request shapes change the response contract and
+     * this server cannot honour them. Silently ignoring them would produce a
+     * response that looks successful but is not what was asked for. */
+    if (servingRequestsLogprobs(body)) {
+        sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
+                        "logprobs are not supported by this server; retry without logprobs",
+                        "logprobs");
+        servingFreeStopSet(&params.stops);
+        return false;
+    }
+    if (params.stream && params.n > 1) {
+        sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
+                        "n>1 combined with stream=true is not supported; request one choice per stream",
+                        "n");
+        servingFreeStopSet(&params.stops);
+        return false;
+    }
+    if (servingHasSuffix(body)) {
+        sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
+                        "the suffix (fill-in-the-middle) parameter is not supported by this server",
+                        "suffix");
+        servingFreeStopSet(&params.stops);
+        return false;
+    }
+
+    /* P2-4: the prompt is extracted dynamically (the old fixed 8 KB stack
+       buffer silently truncated long prompts) and the envelope is built
+       by the shared growable builder (no truncation, OOM still answers). */
+    char* promptDyn = jsonExtractStringDyn(body, "prompt");
+    const char* prompt = promptDyn ? promptDyn : "";
+
+    if (params.stream) {
+        handleCompletionsStream(clientSock, ctx, prompt, modelName, &params);
+    } else {
+        handleCompletionsNonStream(clientSock, ctx, prompt, modelName, &params);
+    }
+
     if (promptDyn) free(promptDyn);
+    servingFreeStopSet(&params.stops);
+    return true;
 }
 
 /* B-3: substring search restricted to the header bytes. Headers and body share
@@ -3183,12 +3475,17 @@ static void serveAiConnection(SocketHandle clientSock, HttpWorkerContext* wctx) 
                timeBuf, path, routeAlias, clientIp);
         fflush(stdout);
         serveMutexLock(&s_serveInferenceMutex);
-        handleCompletionsRequest(clientSock, routeCtx, reqBody, routeAlias);
+        bool completionsOk = handleCompletionsRequest(clientSock, routeCtx, reqBody, routeAlias);
         serveMutexUnlock(&s_serveInferenceMutex);
         int64_t tElapsed = getNowMs() - tStart;
         getLogTimestamp(timeBuf, sizeof(timeBuf));
-        printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(text_completion, %lldms)\033[0m\n",
-               timeBuf, (long long)tElapsed);
+        if (completionsOk) {
+            printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(text_completion, %lldms)\033[0m\n",
+                   timeBuf, (long long)tElapsed);
+        } else {
+            printf("\033[90m[%s]\033[0m \033[1;31m<-- 400 Bad Request\033[0m \033[90m(text_completion, %lldms)\033[0m\n",
+                   timeBuf, (long long)tElapsed);
+        }
         fflush(stdout);
     } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/chat/completions") == 0 || strcmp(path, "/chat/completions") == 0)) {
         ObjLlamaContext* routeCtx = ctx;

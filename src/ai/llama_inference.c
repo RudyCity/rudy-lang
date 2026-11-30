@@ -898,6 +898,16 @@ int llamaContextStreamWithCallback(ObjLlamaContext* ctx, const char* prompt, int
                     while (nMatch < minCount && promptTokens[nMatch] == ctx->prevPromptTokens[nMatch]) {
                         nMatch++;
                     }
+                    /* Same full-hit guard as the non-streaming path: always
+                     * re-decode at least the final prompt token. Without it a
+                     * repeated prompt skipped decoding entirely, so the stream
+                     * sampled from logits memory_seq_rm had just invalidated:
+                     * the first repeat produced zero tokens, and later repeats
+                     * continued the previous completion instead of starting a
+                     * fresh one (the KV still held its generated positions). */
+                    if (nMatch >= nPrompt && nPrompt > 0) {
+                        nMatch = nPrompt - 1;
+                    }
                     if (nMatch > 0) {
                         g_llama.memory_seq_rm(mem, -1, (llama_pos)nMatch, -1);
                     } else if (g_llama.memory_clear) {
