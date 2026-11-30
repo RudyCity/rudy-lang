@@ -11,12 +11,14 @@
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/llama_engine.h"
+#include "rudy/ai/llama_driver_internal.h" /* task-6: seeded/penalty sampler chain */
 #include "rudy/ai/ai_rmdl_to_gguf.h"
 #include "rudy/ai/ai_mlx_converter.h"
 #include "rudy/ai/onnx_import.h"
 #include "rudy/stdlib/builtin.h"
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/web/http_server.h"
+#include "rudy/web/http_thread_pool.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
@@ -1185,6 +1187,316 @@ static void escapeJsonString(const char* in, size_t inLen, char* out, size_t out
 
 static bool s_serveNoThink = false;
 
+// =============================================================================
+// Generation parameters: stop sequences, seed and penalties
+//
+// OpenAI's `stop` semantics are "halt as soon as the sequence is produced and
+// do not return it". The pure C engine honours that on the non-streaming path
+// (checkStopTokens() trims the suffix), but its streaming entry point ignores
+// the stop list entirely, so the streaming paths filter in this file instead:
+// a bounded pending buffer withholds any suffix that is still a proper prefix
+// of a stop sequence, emits the rest, and drops the matched stop text.
+// =============================================================================
+
+#define SERVE_MAX_STOP_SEQUENCES 4
+#define SERVE_MAX_STOP_LEN       256
+#define SERVE_MAX_N_CHOICES      8
+
+typedef struct {
+    char* items[SERVE_MAX_STOP_SEQUENCES];
+    int count;
+} ServingStopSet;
+
+typedef struct {
+    int maxTokens;
+    double temp;
+    double topP;
+    bool includeUsage;
+    bool haveSeed;
+    long long seed;
+    double presencePenalty;
+    double frequencyPenalty;
+    ServingStopSet stops;
+} ServingGenParams;
+
+static char* servingDupString(const char* s) {
+    size_t len = strlen(s);
+    char* copy = (char*)malloc(len + 1);
+    if (!copy) return NULL;
+    memcpy(copy, s, len + 1);
+    return copy;
+}
+
+static void servingFreeStopSet(ServingStopSet* set) {
+    if (!set) return;
+    for (int i = 0; i < set->count; i++) {
+        free(set->items[i]);
+        set->items[i] = NULL;
+    }
+    set->count = 0;
+}
+
+/* Parse one JSON string literal. p must point at the opening quote; returns the
+ * position just past the closing quote, or NULL when the literal is malformed. */
+static const char* servingReadJsonString(const char* p, char* out, size_t outCap) {
+    if (!p || *p != '"' || outCap == 0) return NULL;
+    p++;
+    const char* start = p;
+    size_t rawLen = 0;
+    while (*p && *p != '"') {
+        if (*p == '\\' && *(p + 1)) {
+            p += 2;
+            rawLen += 2;
+        } else {
+            p++;
+            rawLen++;
+        }
+    }
+    if (*p != '"') return NULL;
+    unescapeJsonString(start, rawLen, out, outCap);
+    return p + 1;
+}
+
+/* Fill `set` from the request's "stop" value (string or array of up to four
+ * strings). Empty sequences are ignored: an empty stop would match instantly. */
+static bool servingParseStopSequences(const char* body, ServingStopSet* set) {
+    set->count = 0;
+    if (!body) return false;
+    const char* p = strstr(body, "\"stop\"");
+    if (!p) return false;
+    p += 6;
+    while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+
+    char buf[SERVE_MAX_STOP_LEN];
+    if (*p == '"') {
+        const char* next = servingReadJsonString(p, buf, sizeof(buf));
+        if (next && buf[0] != '\0') {
+            char* copy = servingDupString(buf);
+            if (copy) set->items[set->count++] = copy;
+        }
+        return set->count > 0;
+    }
+    if (*p != '[') return false;
+    p++;
+    while (*p && *p != ']' && set->count < SERVE_MAX_STOP_SEQUENCES) {
+        while (*p == ' ' || *p == ',' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (*p == ']' || *p == '\0') break;
+        if (*p != '"') {
+            while (*p && *p != ',' && *p != ']') p++;
+            continue;
+        }
+        const char* next = servingReadJsonString(p, buf, sizeof(buf));
+        if (!next) break;
+        if (buf[0] != '\0') {
+            char* copy = servingDupString(buf);
+            if (copy) set->items[set->count++] = copy;
+        }
+        p = next;
+    }
+    return set->count > 0;
+}
+
+/* Build the ObjList passed to llamaContextGenerate*(). `chatDefaults` adds the
+ * ChatML/EOG markers the chat path already relied on. */
+static Value servingNewStopList(const ServingStopSet* set, bool chatDefaults) {
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+    if (chatDefaults) {
+        listAppend(list, OBJ_VAL(copyString("<|im_end|>", 10)));
+        listAppend(list, OBJ_VAL(copyString("<|endoftext|>", 13)));
+        listAppend(list, OBJ_VAL(copyString("</s>", 4)));
+    }
+    if (set) {
+        for (int i = 0; i < set->count; i++) {
+            listAppend(list, OBJ_VAL(copyString(set->items[i], (int)strlen(set->items[i]))));
+        }
+    }
+    return pop();
+}
+
+/* Streaming stop filter: bounded pending buffer. */
+typedef struct {
+    const ServingStopSet* stops;
+    char pending[SERVE_MAX_STOP_LEN + 512];
+    int pendingLen;
+    bool stopped;
+} ServingStopFilter;
+
+static void servingStopFilterInit(ServingStopFilter* f, const ServingStopSet* set) {
+    memset(f, 0, sizeof(*f));
+    f->stops = set;
+}
+
+/* Longest suffix of pending that is a proper prefix of a stop sequence. */
+static int servingStopSuffixHold(const ServingStopFilter* f) {
+    int best = 0;
+    if (!f->stops) return 0;
+    for (int i = 0; i < f->stops->count; i++) {
+        const char* s = f->stops->items[i];
+        int sl = (int)strlen(s);
+        if (sl <= 1) continue;
+        int maxK = f->pendingLen < sl - 1 ? f->pendingLen : sl - 1;
+        for (int k = maxK; k > best; k--) {
+            if (memcmp(f->pending + f->pendingLen - k, s, (size_t)k) == 0) {
+                best = k;
+                break;
+            }
+        }
+    }
+    return best;
+}
+
+/* Feed one decoded piece. Writes the bytes that are safe to emit into `out` and
+ * returns their count. *stopHit is set when a stop sequence matched; the stop
+ * text itself is never emitted. */
+static int servingStopFilterFeed(ServingStopFilter* f, const char* piece, int pieceLen,
+                                 char* out, int outCap, bool* stopHit) {
+    *stopHit = false;
+    if (!f->stops || f->stops->count == 0) {
+        int n = pieceLen < outCap ? pieceLen : outCap;
+        if (n > 0) memcpy(out, piece, (size_t)n);
+        return n;
+    }
+    int room = (int)sizeof(f->pending) - f->pendingLen - 1;
+    int append = pieceLen < room ? pieceLen : room;
+    if (append > 0) {
+        memcpy(f->pending + f->pendingLen, piece, (size_t)append);
+        f->pendingLen += append;
+        f->pending[f->pendingLen] = '\0';
+    }
+
+    int hitIdx = -1;
+    for (int i = 0; i < f->stops->count; i++) {
+        const char* s = f->stops->items[i];
+        int sl = (int)strlen(s);
+        if (sl == 0 || sl > f->pendingLen) continue;
+        for (int pos = 0; pos + sl <= f->pendingLen; pos++) {
+            if (memcmp(f->pending + pos, s, (size_t)sl) == 0) {
+                if (hitIdx < 0 || pos < hitIdx) hitIdx = pos;
+                break;
+            }
+        }
+    }
+
+    int emit;
+    if (hitIdx >= 0) {
+        emit = hitIdx < outCap ? hitIdx : outCap;
+        if (emit > 0) memcpy(out, f->pending, (size_t)emit);
+        f->pendingLen = 0;
+        f->pending[0] = '\0';
+        f->stopped = true;
+        *stopHit = true;
+        return emit;
+    }
+
+    int hold = servingStopSuffixHold(f);
+    emit = f->pendingLen - hold;
+    if (emit > outCap) emit = outCap;
+    if (emit > 0) memcpy(out, f->pending, (size_t)emit);
+    memmove(f->pending, f->pending + emit, (size_t)(f->pendingLen - emit));
+    f->pendingLen -= emit;
+    f->pending[f->pendingLen] = '\0';
+    return emit;
+}
+
+/* End of stream: emit whatever is still pending (it never completed a stop). */
+static int servingStopFilterFlush(ServingStopFilter* f, char* out, int outCap) {
+    int n = f->pendingLen < outCap ? f->pendingLen : outCap;
+    if (n > 0) memcpy(out, f->pending, (size_t)n);
+    f->pendingLen = 0;
+    f->pending[0] = '\0';
+    return n;
+}
+
+/* Parse the shared sampling/generation parameters. `maxTokensDefault` differs
+ * between the legacy completions (256) and chat (2048) endpoints. */
+static void servingParseGenParams(const char* body, int maxTokensDefault, ServingGenParams* p) {
+    memset(p, 0, sizeof(*p));
+    p->maxTokens = (int)jsonExtractNumber(body, "max_tokens", (double)maxTokensDefault);
+    if (p->maxTokens <= 0) p->maxTokens = maxTokensDefault;
+    p->temp = jsonExtractNumber(body, "temperature", 0.7);
+    p->topP = jsonExtractNumber(body, "top_p", 0.9);
+    p->presencePenalty = jsonExtractNumber(body, "presence_penalty", 0.0);
+    p->frequencyPenalty = jsonExtractNumber(body, "frequency_penalty", 0.0);
+
+    const char* seedKey = body ? strstr(body, "\"seed\"") : NULL;
+    if (seedKey) {
+        const char* q = seedKey + 6;
+        while (*q == ' ' || *q == ':' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+        if (*q == '-' || (*q >= '0' && *q <= '9')) {
+            char* end = NULL;
+            long long seed = strtoll(q, &end, 10);
+            if (end && end != q) {
+                p->haveSeed = true;
+                p->seed = seed;
+            }
+        }
+    }
+
+    if (body && strstr(body, "\"stream_options\"") && strstr(body, "\"include_usage\"")) {
+        const char* pOpt = strstr(body, "\"include_usage\"");
+        if (pOpt) {
+            pOpt += 15;
+            while (*pOpt == ' ' || *pOpt == ':' || *pOpt == '\t') pOpt++;
+            if (strncmp(pOpt, "true", 4) == 0) p->includeUsage = true;
+        }
+    }
+
+    servingParseStopSequences(body, &p->stops);
+}
+
+/* Rebuild the context's sampler chain with an explicit seed and/or OpenAI
+ * presence/frequency penalties. Only possible on the llama.cpp C-ABI backend
+ * (the pure C engine has no sampler hook); returns false when the params were
+ * not applied, and the caller logs that honestly. The chain mirrors the order
+ * used by llamaContextUpdateSampler() so the engine's own update stays a no-op
+ * (identical parameters short-circuit) and does not replace the seeded chain. */
+static bool servingApplySamplerOptions(ObjLlamaContext* ctx, const ServingGenParams* p) {
+    if (!ctx || ctx->isClosed || !ctx->nativeSampler || !p) return false;
+    bool wantPenalties = (p->frequencyPenalty != 0.0 || p->presencePenalty != 0.0);
+    if (!p->haveSeed && !wantPenalties) return false;
+    if (!g_llama.isDllLoaded || g_llama.useBitnetB158Abi || g_llama.useBitnetB158LegacyAbi) return false;
+    if (!g_llama.sampler_chain_init || !g_llama.sampler_chain_add || !g_llama.sampler_free ||
+        !g_llama.sampler_init_dist || !g_llama.sampler_init_top_k ||
+        !g_llama.sampler_init_top_p || !g_llama.sampler_init_temp) {
+        return false;
+    }
+
+    double useTemp = (p->temp >= 0.0) ? p->temp : ctx->temperature;
+    double useTopP = (p->topP > 0.0 && p->topP <= 1.0)
+        ? p->topP
+        : ((ctx->topP > 0.0 && ctx->topP <= 1.0) ? ctx->topP : 0.9);
+
+    llamaContextUpdateSampler(ctx, useTemp, useTopP, ctx->topK, ctx->minP, ctx->repeatPenalty);
+    if (useTemp <= 0.0) return false; /* greedy chain: no RNG and no penalty stage */
+    if (wantPenalties && !g_llama.sampler_init_penalties) return false;
+
+    struct llama_sampler_chain_params sparams = {0};
+    struct llama_sampler* chain = g_llama.sampler_chain_init(sparams);
+    if (!chain) return false;
+
+    g_llama.sampler_chain_add(chain, g_llama.sampler_init_top_k(ctx->topK > 0 ? ctx->topK : 40));
+    g_llama.sampler_chain_add(chain, g_llama.sampler_init_top_p((float)useTopP, 1));
+    if (g_llama.sampler_init_min_p && ctx->minP > 0.0) {
+        g_llama.sampler_chain_add(chain, g_llama.sampler_init_min_p((float)ctx->minP, 1));
+    }
+    g_llama.sampler_chain_add(chain, g_llama.sampler_init_temp((float)useTemp));
+    if (g_llama.sampler_init_penalties && (ctx->repeatPenalty > 1.0 || wantPenalties) && ctx->model) {
+        int nVocab = (int)ctx->model->vocabSize;
+        if (nVocab > 0) {
+            float repeat = (ctx->repeatPenalty > 1.0) ? (float)ctx->repeatPenalty : 1.0f;
+            g_llama.sampler_chain_add(chain, g_llama.sampler_init_penalties(
+                nVocab, 64, repeat, (float)p->frequencyPenalty, (float)p->presencePenalty));
+        }
+    }
+    g_llama.sampler_chain_add(chain, g_llama.sampler_init_dist(
+        p->haveSeed ? (uint32_t)p->seed : (uint32_t)time(NULL)));
+
+    g_llama.sampler_free(ctx->nativeSampler);
+    ctx->nativeSampler = chain;
+    return true;
+}
+
 static bool extractChatMLPrompt(const char* json, char* outPrompt, size_t maxPromptLen) {
     const char* pMsg = strstr(json, "\"messages\"");
     if (!pMsg) return false;
@@ -1625,10 +1937,11 @@ typedef struct {
     const char* idStr;
     time_t now;
     const char* modelName;
+    ServingStopFilter stopFilter;
+    bool stopHit;
 } StreamContextData;
 
 static bool streamServingCallback(const char* piece, int pieceLen, void* userData) {
-    (void)pieceLen;
     StreamContextData* data = (StreamContextData*)userData;
 
     if (strstr(piece, "<|im_end|>") || strstr(piece, "<|endoftext|>") || strstr(piece, "</s>")) {
@@ -1641,13 +1954,33 @@ static bool streamServingCallback(const char* piece, int pieceLen, void* userDat
         data->thinkState->totalContentTokens++;
     }
 
-    return feedStreamThinking(data->thinkState, piece, data->clientSock, data->idStr, data->now, data->modelName);
+    /* The engine's streaming entry point ignores the stop list, so `stop` is
+     * enforced here: hold back partial stop prefixes and drop the match. */
+    char out[SERVE_MAX_STOP_LEN + 512 + 2];
+    bool hit = false;
+    int n = servingStopFilterFeed(&data->stopFilter, piece, pieceLen, out,
+                                  (int)sizeof(out) - 1, &hit);
+    if (n > 0) {
+        out[n] = '\0';
+        if (!feedStreamThinking(data->thinkState, out, data->clientSock, data->idStr,
+                                data->now, data->modelName)) {
+            return false;
+        }
+    }
+    if (hit) {
+        data->stopHit = true;
+        return false;
+    }
+    return true;
 }
 
 static void handleChatCompletionsStream(SocketHandle clientSock, ObjLlamaContext* ctx,
                                         const char* chatml, const char* modelName,
-                                        int maxTokens, double temp, double topP,
-                                        bool includeUsage) {
+                                        const ServingGenParams* params) {
+    int maxTokens = params->maxTokens;
+    double temp = params->temp;
+    double topP = params->topP;
+    bool includeUsage = params->includeUsage;
     int64_t startMs = getNowMs();
     time_t now = time(NULL);
     char idStr[64];
@@ -1679,8 +2012,21 @@ static void handleChatCompletionsStream(SocketHandle clientSock, ObjLlamaContext
     streamData.idStr = idStr;
     streamData.now = now;
     streamData.modelName = modelName;
+    streamData.stopHit = false;
+    servingStopFilterInit(&streamData.stopFilter, &params->stops);
 
+    (void)servingApplySamplerOptions(ctx, params);
     llamaContextStreamWithCallback(ctx, chatml, maxTokens, temp, topP, NULL, streamServingCallback, &streamData);
+
+    /* Emit any tail the stop filter was still holding, then the thinking buffer. */
+    {
+        char tail[SERVE_MAX_STOP_LEN + 512 + 2];
+        int tailLen = servingStopFilterFlush(&streamData.stopFilter, tail, (int)sizeof(tail) - 1);
+        if (tailLen > 0) {
+            tail[tailLen] = '\0';
+            (void)feedStreamThinking(&thinkState, tail, clientSock, idStr, now, modelName);
+        }
+    }
     flushStreamThinking(&thinkState, clientSock, idStr, now, modelName);
 
     char stopChunk[512];
@@ -1736,21 +2082,20 @@ static void handleChatCompletionsStream(SocketHandle clientSock, ObjLlamaContext
 
 static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaContext* ctx,
                                            const char* chatml, const char* modelName,
-                                           int maxTokens, double temp, double topP,
-                                           bool isJsonMode) {
+                                           const ServingGenParams* params, bool isJsonMode) {
+    int maxTokens = params->maxTokens;
+    double temp = params->temp;
+    double topP = params->topP;
     int64_t startMs = getNowMs();
     time_t now = time(NULL);
     char idStr[64];
     snprintf(idStr, sizeof(idStr), "chatcmpl-%lld", (long long)now);
 
-    ObjList* stopTokens = newList();
-    push(OBJ_VAL(stopTokens));
-    listAppend(stopTokens, OBJ_VAL(copyString("<|im_end|>", 10)));
-    listAppend(stopTokens, OBJ_VAL(copyString("<|endoftext|>", 13)));
-    listAppend(stopTokens, OBJ_VAL(copyString("</s>", 4)));
-
-    Value genVal = llamaContextGenerate(ctx, chatml, maxTokens, temp, topP, stopTokens);
-    pop(); // stopTokens
+    Value stopListVal = servingNewStopList(&params->stops, true);
+    push(stopListVal);
+    (void)servingApplySamplerOptions(ctx, params);
+    Value genVal = llamaContextGenerate(ctx, chatml, maxTokens, temp, topP, AS_LIST(stopListVal));
+    pop(); // stop list
     const char* generated = "";
     int genLen = 0;
     if (IS_STRING(genVal)) {
@@ -2162,6 +2507,707 @@ static bool serveEphemeralPathIsRegular(const char* path) {
 #endif
 }
 
+/* Triage 7.2 (worker pool): `rudy serve` handled one connection at a time in
+ * the accept loop, so a single slow client (or one long generation) stalled
+ * every other client. Connections now run on the shared socket pool
+ * (src/web/http_thread_pool.c): the header/body/auth phases of different
+ * clients are concurrent, while inference stays serialised by
+ * s_serveInferenceMutex because g_llama and the serving context are not
+ * thread-safe. */
+#define SERVE_WORKER_COUNT 4
+/* createHttpThreadPool() replaces any queue depth below 128 with 4096, and
+ * this depth matches the listen() backlog. */
+#define SERVE_QUEUE_DEPTH 128
+
+/* Small portable mutex: CRITICAL_SECTION on Win32, pthread_mutex_t on POSIX
+ * (the same split the pool uses, so this file stays portable). */
+typedef struct ServeMutex {
+#ifdef _WIN32
+    CRITICAL_SECTION cs;
+    bool ready;
+#else
+    pthread_mutex_t mutex;
+#endif
+} ServeMutex;
+
+static void serveMutexInit(ServeMutex* mu) {
+#ifdef _WIN32
+    InitializeCriticalSection(&mu->cs);
+    mu->ready = true;
+#else
+    pthread_mutex_init(&mu->mutex, NULL);
+#endif
+}
+
+static void serveMutexDestroy(ServeMutex* mu) {
+#ifdef _WIN32
+    if (mu->ready) {
+        DeleteCriticalSection(&mu->cs);
+        mu->ready = false;
+    }
+#else
+    pthread_mutex_destroy(&mu->mutex);
+#endif
+}
+
+static void serveMutexLock(ServeMutex* mu) {
+#ifdef _WIN32
+    if (mu->ready) EnterCriticalSection(&mu->cs);
+#else
+    pthread_mutex_lock(&mu->mutex);
+#endif
+}
+
+static void serveMutexUnlock(ServeMutex* mu) {
+#ifdef _WIN32
+    if (mu->ready) LeaveCriticalSection(&mu->cs);
+#else
+    pthread_mutex_unlock(&mu->mutex);
+#endif
+}
+
+static ServeMutex s_serveInferenceMutex;
+static ServeMutex s_serveRateMutex;
+
+/* The per-server values runAiHttpServer() used to keep on its own stack;
+ * every pool worker needs them. createHttpThreadPool() stores the pool
+ * itself in HttpWorkerContext.userPtr, so the shared context is this
+ * file-static, filled before the pool starts (one serve instance per
+ * process: s_aiServerRunning/s_activeAiListenSock are process globals). */
+typedef struct ServeAiWorkerConfig {
+    ObjLlamaContext* ctx;
+    char resolvedAlias[128];
+    char backendName[160];
+    time_t serverStartTime;
+} ServeAiWorkerConfig;
+static ServeAiWorkerConfig s_serveWorkerCfg;
+
+/* One connection, handled on a pool worker. Everything below used to be
+ * inlined in runAiHttpServer()'s accept loop; the header budget + 408, the
+ * 16 MiB 413, auth-before-body ordering, rate-limit accounting, routing and
+ * SSE framing are unchanged. */
+static void serveAiConnection(SocketHandle clientSock, HttpWorkerContext* wctx) {
+    /* The pool stores its own pointer in userPtr, so the shared server context
+     * is the file-static struct above. */
+    (void)wctx;
+    ServeAiWorkerConfig* cfg = &s_serveWorkerCfg;
+    ObjLlamaContext* ctx = cfg->ctx;
+    const char* resolvedAlias = cfg->resolvedAlias;
+    const char* backendName = cfg->backendName;
+    time_t serverStartTime = cfg->serverStartTime;
+
+    /* Worker threads serve many connections at once: resolve the peer address
+     * with getpeername()/inet_ntop(); inet_ntoa() returns a shared static
+     * buffer and would race across workers. */
+    char clientIp[64] = "127.0.0.1";
+    {
+        struct sockaddr_in peerAddr;
+        memset(&peerAddr, 0, sizeof(peerAddr));
+#ifdef _WIN32
+        int peerLen = (int)sizeof(peerAddr);
+#else
+        socklen_t peerLen = sizeof(peerAddr);
+#endif
+        if (getpeername(clientSock, (struct sockaddr*)&peerAddr, &peerLen) != 0 ||
+            inet_ntop(AF_INET, &peerAddr.sin_addr, clientIp, sizeof(clientIp)) == NULL) {
+            strncpy(clientIp, "127.0.0.1", sizeof(clientIp) - 1);
+            clientIp[sizeof(clientIp) - 1] = '\0';
+        }
+    }
+
+    /* 60 s read/write timeouts for the connection; the header phase narrows
+       SO_RCVTIMEO to what is left of the 10 s header budget below. */
+#ifdef _WIN32
+    DWORD timeoutMs = 60000;
+    setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+    setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+#else
+    /* P2-4: read/write timeouts on POSIX too (was Windows-only) */
+    struct timeval tvTimeout = { 60, 0 };
+    setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvTimeout, sizeof(tvTimeout));
+    setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tvTimeout, sizeof(tvTimeout));
+#endif
+
+    int rxCap = 524288;
+    char* rxBuf = (char*)malloc(rxCap);
+    if (!rxBuf) {
+        CLOSE_SOCKET(clientSock);
+        return;
+    }
+
+    int bytesRead = 0;
+    /* FIX-06: keep the header terminator as an OFFSET, never as a pointer.
+     * Completing a large body realloc()s rxBuf below; a cached pointer
+     * would then be used by the auth gate to write a NUL into freed
+     * memory. */
+    int hdrEndOff = -1;
+    int headerLen = 0;
+
+    /* Triage 7.2: bound the header phase with an absolute deadline. */
+    int64_t headerDeadlineMs = getNowMs() + SERVE_HEADER_BUDGET_MS;
+    bool headerBudgetExpired = false;
+
+    while (bytesRead < rxCap - 1) {
+        int64_t headerRemainingMs = headerDeadlineMs - getNowMs();
+        if (headerRemainingMs <= 0) {
+            headerBudgetExpired = true;
+            break;
+        }
+        /* Shrink the per-recv timeout to what is left of the header budget;
+           the normal 60 s timeout is restored once the header is in. */
+        #ifdef _WIN32
+        DWORD headerRcvTimeout = (DWORD)headerRemainingMs;
+        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&headerRcvTimeout, sizeof(headerRcvTimeout));
+        #else
+        struct timeval tvHeaderRcv;
+        tvHeaderRcv.tv_sec = (long)(headerRemainingMs / 1000);
+        tvHeaderRcv.tv_usec = (long)((headerRemainingMs % 1000) * 1000);
+        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvHeaderRcv, sizeof(tvHeaderRcv));
+        #endif
+        int n = recv(clientSock, rxBuf + bytesRead, rxCap - 1 - bytesRead, 0);
+        if (n <= 0) {
+            if (getNowMs() >= headerDeadlineMs) headerBudgetExpired = true;
+            break;
+        }
+        bytesRead += n;
+        rxBuf[bytesRead] = '\0';
+
+        const char* sep = strstr(rxBuf, "\r\n\r\n");
+        if (sep) {
+            hdrEndOff = (int)(sep - rxBuf);
+            headerLen = hdrEndOff + 4;
+            break;
+        }
+        sep = strstr(rxBuf, "\n\n");
+        if (sep) {
+            hdrEndOff = (int)(sep - rxBuf);
+            headerLen = hdrEndOff + 2;
+            break;
+        }
+    }
+
+    /* No complete header block within the budget: the partial request is
+       unusable, so answer 408 and drop the connection. Holding the handler
+       longer only stalls every other client. */
+    if (headerBudgetExpired) {
+        char timeBuf[32];
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        printf("\033[90m[%s]\033[0m \033[1;33m--> header phase budget exceeded (%d ms, %d bytes) from %s\033[0m\n",
+               timeBuf, SERVE_HEADER_BUDGET_MS, bytesRead, clientIp);
+        fflush(stdout);
+        /* Triage 7.2: answer with a minimal 408 before closing, through the
+           shared response helper so the framing and the CORS headers match
+           the other error paths. send errors are irrelevant here (the peer
+           may already be gone) and are ignored by sendAll(). */
+        sendAiHttpResponse(clientSock, 408, "Request Timeout", "text/plain", NULL);
+        free(rxBuf);
+        CLOSE_SOCKET(clientSock);
+        return;
+    }
+
+    if (bytesRead <= 0) {
+        free(rxBuf);
+        CLOSE_SOCKET(clientSock);
+        return;
+    }
+
+    /* Header is in: body reads go back to the normal 60 s timeout. */
+    #ifdef _WIN32
+    DWORD bodyTimeoutMs = 60000;
+    setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&bodyTimeoutMs, sizeof(bodyTimeoutMs));
+    #else
+    struct timeval tvBodyTimeout = { 60, 0 };
+    setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvBodyTimeout, sizeof(tvBodyTimeout));
+    #endif
+
+    char method[16] = {0};
+    char path[256] = {0};
+    const char* space1 = strchr(rxBuf, ' ');
+    if (space1) {
+        size_t mLen = (size_t)(space1 - rxBuf);
+        if (mLen >= sizeof(method)) mLen = sizeof(method) - 1;
+        memcpy(method, rxBuf, mLen);
+        method[mLen] = '\0';
+
+        const char* space2 = strchr(space1 + 1, ' ');
+        if (space2) {
+            size_t pLen = (size_t)(space2 - (space1 + 1));
+            if (pLen >= sizeof(path)) pLen = sizeof(path) - 1;
+            memcpy(path, space1 + 1, pLen);
+            path[pLen] = '\0';
+        }
+    }
+
+    /* B-3: rate limiting runs before anything else so every request counts,
+     * including the ones about to be answered with 401/413/429. Sampling
+     * only authenticated traffic made unauthenticated probing free. */
+    if (s_serveRateLimitRpm > 0) {
+        /* The request-history ring is shared between pool workers. */
+        serveMutexLock(&s_serveRateMutex);
+        time_t now = time(NULL);
+        int recentReqs = 0;
+        for (int r = 0; r < s_reqCount; r++) {
+            int idx = (s_reqHead - 1 - r + SERVE_MAX_TRACKED_REQS) % SERVE_MAX_TRACKED_REQS;
+            if (now - s_reqTimestamps[idx] < SERVE_RATE_WINDOW_SECS) {
+                recentReqs++;
+            } else {
+                break;
+            }
+        }
+        bool overLimit = (recentReqs >= s_serveRateLimitRpm);
+        s_reqTimestamps[s_reqHead] = now;
+        s_reqHead = (s_reqHead + 1) % SERVE_MAX_TRACKED_REQS;
+        if (s_reqCount < SERVE_MAX_TRACKED_REQS) s_reqCount++;
+        serveMutexUnlock(&s_serveRateMutex);
+        if (overLimit) {
+            char timeBuf[32];
+            getLogTimestamp(timeBuf, sizeof(timeBuf));
+            printf("\033[90m[%s]\033[0m \033[1;33m--> %s %s 429 Too Many Requests (Rate limit %d req/min exceeded) from %s\033[0m\n",
+                   timeBuf, method, path, s_serveRateLimitRpm, clientIp);
+            fflush(stdout);
+            char errResp[512];
+            snprintf(errResp, sizeof(errResp),
+                "HTTP/1.1 429 Too Many Requests\r\n"
+                "Content-Type: application/json\r\n"
+                "Retry-After: 5\r\n"
+                "Access-Control-Allow-Origin: *\r\n"
+                "Connection: close\r\n\r\n"
+                "{\"error\":{\"message\":\"Rate limit exceeded. Maximum allowed: %d req/min.\",\"type\":\"requests\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}\n",
+                s_serveRateLimitRpm);
+            send(clientSock, errResp, (int)strlen(errResp), RUDY_SOCKET_SEND_FLAGS);
+            free(rxBuf);
+            #ifdef _WIN32
+            shutdown(clientSock, SD_SEND);
+            #else
+            shutdown(clientSock, SHUT_WR);
+            #endif
+            CLOSE_SOCKET(clientSock);
+            return;
+        }
+    }
+
+    if (strcmp(method, "OPTIONS") == 0) {
+        char timeBuf[32];
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        printf("\033[90m[%s]\033[0m \033[36mOPTIONS\033[0m \033[1m%s\033[0m \033[90m-> 204 No Content (CORS preflight) from %s\033[0m\n",
+               timeBuf, path, clientIp);
+        fflush(stdout);
+        handleOptionsRequest(clientSock);
+        free(rxBuf);
+        #ifdef _WIN32
+        shutdown(clientSock, SD_SEND);
+        #else
+        shutdown(clientSock, SHUT_WR);
+        #endif
+        CLOSE_SOCKET(clientSock);
+        return;
+    }
+
+    // Check API key authentication if enabled (SEC-11 & SEC-15)
+    if (s_serveApiKey[0] != '\0') {
+        /* FIX-06: derive the terminator from the CURRENT buffer (it may have
+         * moved during the body read), and NUL-terminate it while scanning
+         * so the credential searches below are bounded by the header and
+         * can never match bytes inside the body. */
+        char* headerEnd = (hdrEndOff >= 0) ? rxBuf + hdrEndOff : NULL;
+        char savedHdrChar = '\0';
+        if (headerEnd) {
+            savedHdrChar = *headerEnd;
+            *headerEnd = '\0';
+        }
+
+        bool authOk = false;
+        const char* authHdr = strstr(rxBuf, "Authorization:");
+        if (!authHdr) authHdr = strstr(rxBuf, "authorization:");
+        if (authHdr) {
+            const char* bearer = strstr(authHdr, "Bearer ");
+            if (!bearer) bearer = strstr(authHdr, "bearer ");
+            if (bearer) {
+                bearer += 7;
+                while (*bearer == ' ') bearer++;
+                const char* eol = strchr(bearer, '\r');
+                if (!eol) eol = strchr(bearer, '\n');
+                size_t tokenLen = eol ? (size_t)(eol - bearer) : strlen(bearer);
+                if (timing_safe_compare(bearer, tokenLen, s_serveApiKey, strlen(s_serveApiKey))) {
+                    authOk = true;
+                }
+            }
+        }
+        if (!authOk) {
+            const char* apiKeyHdr = strstr(rxBuf, "api-key:");
+            if (!apiKeyHdr) apiKeyHdr = strstr(rxBuf, "x-api-key:");
+            if (apiKeyHdr) {
+                const char* colon = strchr(apiKeyHdr, ':');
+                if (colon) {
+                    colon++;
+                    while (*colon == ' ') colon++;
+                    const char* eol = strchr(colon, '\r');
+                    if (!eol) eol = strchr(colon, '\n');
+                    size_t tokenLen = eol ? (size_t)(eol - colon) : strlen(colon);
+                    if (timing_safe_compare(colon, tokenLen, s_serveApiKey, strlen(s_serveApiKey))) {
+                        authOk = true;
+                    }
+                }
+            }
+        }
+
+        if (headerEnd) {
+            *headerEnd = savedHdrChar;
+        }
+
+        if (!authOk) {
+            char timeBuf[32];
+            getLogTimestamp(timeBuf, sizeof(timeBuf));
+            printf("\033[90m[%s]\033[0m \033[1;31m--> %s %s 401 Unauthorized (Invalid API Key) from %s\033[0m\n",
+                   timeBuf, method, path, clientIp);
+            fflush(stdout);
+            const char* errResp =
+                "HTTP/1.1 401 Unauthorized\r\n"
+                "Content-Type: application/json\r\n"
+                "Access-Control-Allow-Origin: *\r\n"
+                "Connection: close\r\n\r\n"
+                "{\"error\":{\"message\":\"Incorrect API key provided or missing Bearer token.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}\n";
+            send(clientSock, errResp, (int)strlen(errResp), RUDY_SOCKET_SEND_FLAGS);
+            free(rxBuf);
+            #ifdef _WIN32
+            shutdown(clientSock, SD_SEND);
+            #else
+            shutdown(clientSock, SHUT_WR);
+            #endif
+            CLOSE_SOCKET(clientSock);
+            return;
+        }
+    }
+
+    /* B-3: the request body is read only after the caller passed
+     * authentication. Up to 16 MiB used to arrive before the API key was
+     * checked, so an unauthenticated client could drive allocation and I/O
+     * on any server started with --api-key. */
+    const char* clHeader = serveFindInHeader(rxBuf, (size_t)headerLen, "Content-Length:");
+    if (!clHeader) clHeader = serveFindInHeader(rxBuf, (size_t)headerLen, "content-length:");
+    long long expectedLen = 0;
+    bool bodyComplete = true;
+    if (clHeader && headerLen > 0) {
+        expectedLen = atoll(clHeader + 15);
+        if (expectedLen > 0) {
+            if (expectedLen > (long long)SERVE_MAX_BODY_BYTES) {
+                char timeBuf413[32];
+                getLogTimestamp(timeBuf413, sizeof(timeBuf413));
+                printf("\033[%s]\033 \033--413\033 \033body %lld bytes > %d MB limit from %s\033\n",
+                       timeBuf413, expectedLen,
+                       (int)(SERVE_MAX_BODY_BYTES / (1024 * 1024)), clientIp);
+                fflush(stdout);
+                sendAiHttpError(clientSock, 413, "Payload Too Large", "invalid_request_error",
+                                "request body exceeds the server limit", "body_size_limit");
+                free(rxBuf);
+                CLOSE_SOCKET(clientSock);
+                return;
+            }
+            long long needed = (long long)headerLen + expectedLen + 1;
+            if (needed > (long long)rxCap) {
+                char* grown = (char*)realloc(rxBuf, (size_t)needed);
+                if (!grown) {
+                    sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
+                                    "out of memory", NULL);
+                    free(rxBuf);
+                    CLOSE_SOCKET(clientSock);
+                    return;
+                }
+                rxBuf = grown;
+                rxCap = (int)needed;
+            }
+            long long currentBodyLen = (long long)(bytesRead - headerLen);
+            while (currentBodyLen < expectedLen && (long long)bytesRead < needed - 1) {
+                int toRead = (int)((needed - 1) - (long long)bytesRead);
+                if (toRead <= 0) break;
+                int more = recv(clientSock, rxBuf + bytesRead, toRead, 0);
+                if (more <= 0) break;
+                bytesRead += more;
+                rxBuf[bytesRead] = '\0';
+                currentBodyLen += more;
+            }
+            if (currentBodyLen < expectedLen) bodyComplete = false;
+        }
+    }
+    if (!bodyComplete) {
+        char timeBuf400[32];
+        getLogTimestamp(timeBuf400, sizeof(timeBuf400));
+        printf("\033[%s]\033 \033--400\033 \033incomplete body (declared %lld bytes) from %s\033\n",
+               timeBuf400, expectedLen, clientIp);
+        fflush(stdout);
+        sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
+                        "incomplete request body", "incomplete_body");
+        free(rxBuf);
+        CLOSE_SOCKET(clientSock);
+        return;
+    }
+
+    /* Re-derive the body pointer from the CURRENT buffer (it may have been
+     * realloc'd above) using the header offset recorded before the read. */
+    const char* reqBody = "";
+    if (hdrEndOff >= 0) {
+        reqBody = rxBuf + hdrEndOff + ((rxBuf[hdrEndOff] == '\r') ? 4 : 2);
+    }
+
+    // Diagnostic health endpoint (authenticated if API key is active)
+    if (strcmp(method, "GET") == 0 && (strcmp(path, "/health") == 0 || strcmp(path, "/v1/health") == 0)) {
+        time_t now = time(NULL);
+        char timeBuf[32];
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (uptime: %llds) from %s\033[0m\n",
+               timeBuf, path, (long long)(now - serverStartTime), clientIp);
+        fflush(stdout);
+        char respJson[512];
+        if (s_serveModelCount > 0) {
+            snprintf(respJson, sizeof(respJson),
+                "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"models\":%d,\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
+                RUDY_VERSION, resolvedAlias, s_serveModelCount, (long long)(now - serverStartTime), backendName);
+        } else {
+            snprintf(respJson, sizeof(respJson),
+                "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
+                RUDY_VERSION, resolvedAlias, (long long)(now - serverStartTime), backendName);
+        }
+        sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+        free(rxBuf);
+        #ifdef _WIN32
+        shutdown(clientSock, SD_SEND);
+        #else
+        shutdown(clientSock, SHUT_WR);
+        #endif
+        CLOSE_SOCKET(clientSock);
+        return;
+    }
+
+    if (strcmp(method, "GET") == 0 && (strcmp(path, "/v1/models") == 0 || strcmp(path, "/models") == 0)) {
+        char timeBuf[32];
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        if (s_serveModelCount > 0) {
+            time_t now = time(NULL);
+            /* P2-4: registry listing via the shared builder (the old
+               hand-estimated cap could silently drop trailing models) */
+            JsonBuf mb; jbInit(&mb);
+            jbAppendStr(&mb, "{\"object\":\"list\",\"data\":[");
+            for (int i = 0; i < s_serveModelCount; i++) {
+                if (i > 0) jbAppendStr(&mb, ",");
+                jbAppendStr(&mb, "{\"id\":");
+                jbAppendJsonString(&mb, s_serveModels[i].id);
+                jbAppendFmt(&mb, ",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}", (long long)now);
+            }
+            jbAppendStr(&mb, "]}");
+            char* respJson = jbFinish(&mb);
+            if (respJson) {
+                printf("\033[%s]\033 \033GET\033 \033%s\033 \033-> 200 OK (%d models) from %s\033\n",
+                       timeBuf, path, s_serveModelCount, clientIp);
+                fflush(stdout);
+                sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+                free(respJson);
+            } else {
+                sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error", "out of memory", NULL);
+            }
+        } else {
+            printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model: %s) from %s\033[0m\n",
+                   timeBuf, path, resolvedAlias, clientIp);
+            fflush(stdout);
+            time_t now = time(NULL);
+            char respJson[1024];
+            snprintf(respJson, sizeof(respJson),
+                "{\"object\":\"list\",\"data\":[{\"id\":\"%s\",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\","
+                "\"permission\":[{\"id\":\"modelperm-1\",\"object\":\"model_permission\",\"created\":%lld,\"allow_create_engine\":false,"
+                "\"allow_sampling\":true,\"allow_logprobs\":true,\"allow_search_indices\":false,\"allow_view\":true,"
+                "\"allow_fine_tuning\":false,\"organization\":\"*\",\"group\":null,\"is_blocking\":false}]}]}",
+                resolvedAlias, (long long)now, (long long)now);
+            sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+        }
+    } else if (strcmp(method, "GET") == 0 &&
+               (strncmp(path, "/v1/models/", 11) == 0 || strncmp(path, "/models/", 8) == 0)) {
+        /* OpenAI-compatible single-model lookup: GET /v1/models/{id}.
+         * Works in registry mode and in the single-model alias mode; an
+         * unknown id gets the standard model_not_found envelope. */
+        char requestPath[256];
+        strncpy(requestPath, path, sizeof(requestPath) - 1);
+        requestPath[sizeof(requestPath) - 1] = '\0';
+        char* qmark = strchr(requestPath, '?');
+        if (qmark) *qmark = '\0';
+
+        const char* modelId = (strncmp(requestPath, "/v1/models/", 11) == 0)
+                                  ? requestPath + 11
+                                  : requestPath + 8;
+        bool known = false;
+        if (modelId[0] != '\0' && modelId[strlen(modelId) - 1] != '/') {
+            if (s_serveModelCount > 0) {
+                for (int i = 0; i < s_serveModelCount; i++) {
+                    if (strcmp(s_serveModels[i].id, modelId) == 0) {
+                        known = true;
+                        break;
+                    }
+                }
+            } else {
+                known = (strcmp(modelId, resolvedAlias) == 0);
+            }
+        }
+
+        char timeBuf[32];
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        if (known) {
+            time_t now = time(NULL);
+            JsonBuf mb; jbInit(&mb);
+            jbAppendStr(&mb, "{\"id\":");
+            jbAppendJsonString(&mb, modelId);
+            jbAppendFmt(&mb, ",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}",
+                        (long long)now);
+            char* respJson = jbFinish(&mb);
+            if (respJson) {
+                printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model lookup) from %s\033[0m\n",
+                       timeBuf, path, clientIp);
+                fflush(stdout);
+                sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+                free(respJson);
+            } else {
+                sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
+                                "out of memory", NULL);
+            }
+        } else {
+            JsonBuf msg; jbInit(&msg);
+            jbAppendStr(&msg, "The model '");
+            jbAppendStr(&msg, modelId);
+            jbAppendStr(&msg, "' does not exist");
+            char* msgText = jbFinish(&msg);
+            printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 404 model_not_found from %s\033[0m\n",
+                   timeBuf, path, clientIp);
+            fflush(stdout);
+            sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
+                            msgText ? msgText : "model not found", "model_not_found");
+            free(msgText);
+        }
+    } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/embeddings") == 0 || strcmp(path, "/embeddings") == 0)) {
+        char timeBuf[32];
+        ObjLlamaContext* routeCtx = ctx;
+        const char* routeAlias = resolvedAlias;
+        if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
+            free(rxBuf);
+            #ifdef _WIN32
+            shutdown(clientSock, SD_SEND);
+            #else
+            shutdown(clientSock, SHUT_WR);
+            #endif
+            CLOSE_SOCKET(clientSock);
+            return;
+        }
+        int64_t tStart = getNowMs();
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
+               timeBuf, path, routeAlias, clientIp);
+        fflush(stdout);
+        serveMutexLock(&s_serveInferenceMutex);
+        handleEmbeddingsRequest(clientSock, routeCtx, reqBody, routeAlias);
+        serveMutexUnlock(&s_serveInferenceMutex);
+        int64_t tElapsed = getNowMs() - tStart;
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(embeddings, %lldms)\033[0m\n",
+               timeBuf, (long long)tElapsed);
+        fflush(stdout);
+    } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/completions") == 0 || strcmp(path, "/completions") == 0)) {
+        char timeBuf[32];
+        ObjLlamaContext* routeCtx = ctx;
+        const char* routeAlias = resolvedAlias;
+        if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
+            free(rxBuf);
+            #ifdef _WIN32
+            shutdown(clientSock, SD_SEND);
+            #else
+            shutdown(clientSock, SHUT_WR);
+            #endif
+            CLOSE_SOCKET(clientSock);
+            return;
+        }
+        int64_t tStart = getNowMs();
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
+               timeBuf, path, routeAlias, clientIp);
+        fflush(stdout);
+        serveMutexLock(&s_serveInferenceMutex);
+        handleCompletionsRequest(clientSock, routeCtx, reqBody, routeAlias);
+        serveMutexUnlock(&s_serveInferenceMutex);
+        int64_t tElapsed = getNowMs() - tStart;
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(text_completion, %lldms)\033[0m\n",
+               timeBuf, (long long)tElapsed);
+        fflush(stdout);
+    } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/chat/completions") == 0 || strcmp(path, "/chat/completions") == 0)) {
+        ObjLlamaContext* routeCtx = ctx;
+        const char* routeAlias = resolvedAlias;
+        if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
+            free(rxBuf);
+            #ifdef _WIN32
+            shutdown(clientSock, SD_SEND);
+            #else
+            shutdown(clientSock, SHUT_WR);
+            #endif
+            CLOSE_SOCKET(clientSock);
+            return;
+        }
+        char* chatml = (char*)malloc(131072);
+        if (chatml) {
+            if (extractChatMLPrompt(reqBody, chatml, 131072)) {
+                bool isStream = jsonExtractBool(reqBody, "stream", false);
+                ServingGenParams genParams;
+                servingParseGenParams(reqBody, 2048, &genParams);
+                int maxTokens = genParams.maxTokens;
+                bool isJsonMode = (reqBody && strstr(reqBody, "\"response_format\"") && strstr(reqBody, "\"json_object\""));
+
+                char timeBuf[32];
+                getLogTimestamp(timeBuf, sizeof(timeBuf));
+                char promptSnippet[256] = {0};
+                extractLastUserPromptSnippet(chatml, promptSnippet, sizeof(promptSnippet));
+
+                printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(stream=%s, model=%s, max_tokens=%d%s) from %s\033[0m\n",
+                       timeBuf, path, isStream ? "true" : "false", routeAlias, maxTokens,
+                       isJsonMode ? ", json_mode" : "", clientIp);
+                if (promptSnippet[0] != '\0') {
+                    printf("                      \033[33m[PROMPT]\033[0m %s\n", promptSnippet);
+                }
+                fflush(stdout);
+
+                /* g_llama and the serving context are shared: serialise the
+                   inference and its response, but not the header/body/auth phases. */
+                serveMutexLock(&s_serveInferenceMutex);
+                if (isStream) {
+                    handleChatCompletionsStream(clientSock, routeCtx, chatml, routeAlias, &genParams);
+                } else {
+                    handleChatCompletionsNonStream(clientSock, routeCtx, chatml, routeAlias, &genParams, isJsonMode);
+                }
+                serveMutexUnlock(&s_serveInferenceMutex);
+                servingFreeStopSet(&genParams.stops);
+            } else {
+                char timeBuf[32];
+                getLogTimestamp(timeBuf, sizeof(timeBuf));
+                printf("\033[90m[%s]\033[0m \033[1;31m--> POST %s 400 Bad Request (Invalid messages payload) from %s\033[0m\n",
+                       timeBuf, path, clientIp);
+                fflush(stdout);
+                sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
+                                "Invalid messages payload", "invalid_messages");
+            }
+            free(chatml);
+        }
+    } else {
+        char timeBuf[32];
+        getLogTimestamp(timeBuf, sizeof(timeBuf));
+        printf("\033[90m[%s]\033[0m \033[1;31m--> %s %s 404 Not Found from %s\033[0m\n",
+               timeBuf, method, path, clientIp);
+        fflush(stdout);
+        sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
+                        "Endpoint not found", NULL);
+    }
+
+    free(rxBuf);
+    #ifdef _WIN32
+    shutdown(clientSock, SD_SEND);
+    #else
+    shutdown(clientSock, SHUT_WR);
+    #endif
+    CLOSE_SOCKET(clientSock);
+}
+
 int runAiHttpServer(const char* modelPath, int port, const char* host, const char* modelName,
                     int nGpuLayers, int nCtx, int nThreads) {
     // A .json positional path (or an explicit --models file) selects the
@@ -2484,6 +3530,50 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
 
     time_t serverStartTime = time(NULL);
 
+
+    /* Every pool worker needs the per-server context that used to live on this
+     * function's stack. */
+    s_serveWorkerCfg.ctx = ctx;
+    strncpy(s_serveWorkerCfg.resolvedAlias, resolvedAlias, sizeof(s_serveWorkerCfg.resolvedAlias) - 1);
+    s_serveWorkerCfg.resolvedAlias[sizeof(s_serveWorkerCfg.resolvedAlias) - 1] = '\0';
+    snprintf(s_serveWorkerCfg.backendName, sizeof(s_serveWorkerCfg.backendName), "%s", backendName);
+    s_serveWorkerCfg.serverStartTime = serverStartTime;
+
+    serveMutexInit(&s_serveInferenceMutex);
+    serveMutexInit(&s_serveRateMutex);
+
+    /* Triage 7.2: the acceptor only accepts and enqueues; a slow client can no
+     * longer stall it. A full queue sheds the connection with 503 instead of
+     * blocking here. */
+#ifdef _WIN32
+    HttpThreadPool* pool = createHttpThreadPool(SERVE_WORKER_COUNT, SERVE_QUEUE_DEPTH,
+                                                serveAiConnection, NULL);
+#else
+    /* Workers inherit this thread's signal mask: block SIGINT while the pool
+     * is created so the shutdown handler always runs on the accepting thread
+     * (a worker must not be the one closing the listening socket). */
+    sigset_t serveIntMask;
+    sigset_t servePrevMask;
+    sigemptyset(&serveIntMask);
+    sigaddset(&serveIntMask, SIGINT);
+    pthread_sigmask(SIG_BLOCK, &serveIntMask, &servePrevMask);
+    HttpThreadPool* pool = createHttpThreadPool(SERVE_WORKER_COUNT, SERVE_QUEUE_DEPTH,
+                                                serveAiConnection, NULL);
+    pthread_sigmask(SIG_SETMASK, &servePrevMask, NULL);
+#endif
+    if (!pool) {
+        fprintf(stderr, "[ERROR] Could not start the connection worker pool.\n");
+        serveMutexDestroy(&s_serveInferenceMutex);
+        serveMutexDestroy(&s_serveRateMutex);
+        if (s_activeAiListenSock == listenSock) {
+            CLOSE_SOCKET(listenSock);
+            s_activeAiListenSock = INVALID_SOCKET;
+        }
+        if (s_ephemeralGguf[0] != '\0') { remove(s_ephemeralGguf); s_ephemeralGguf[0] = '\0'; }
+        if (s_ephemeralRmdl[0] != '\0') { remove(s_ephemeralRmdl); s_ephemeralRmdl[0] = '\0'; }
+        return 1;
+    }
+
     while (s_aiServerRunning) {
         struct sockaddr_in clientAddr;
         #ifdef _WIN32
@@ -2497,604 +3587,34 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             continue;
         }
 
-        char clientIp[64] = "127.0.0.1";
-        char* ipStr = inet_ntoa(clientAddr.sin_addr);
-        if (ipStr) {
-            strncpy(clientIp, ipStr, sizeof(clientIp) - 1);
-            clientIp[sizeof(clientIp) - 1] = '\0';
-        }
-
-        #ifdef _WIN32
-        DWORD timeoutMs = 60000;
-        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
-        setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
-        #else
-        /* P2-4: read/write timeouts on POSIX too (was Windows-only) */
-        struct timeval tvTimeout = { 60, 0 };
-        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvTimeout, sizeof(tvTimeout));
-        setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tvTimeout, sizeof(tvTimeout));
-        #endif
-
-        int rxCap = 524288;
-        char* rxBuf = (char*)malloc(rxCap);
-        if (!rxBuf) {
-            CLOSE_SOCKET(clientSock);
-            continue;
-        }
-
-        int bytesRead = 0;
-        /* FIX-06: keep the header terminator as an OFFSET, never as a pointer.
-         * Completing a large body realloc()s rxBuf below; a cached pointer
-         * would then be used by the auth gate to write a NUL into freed
-         * memory. */
-        int hdrEndOff = -1;
-        int headerLen = 0;
-
-        /* Triage 7.2: bound the header phase with an absolute deadline. */
-        int64_t headerDeadlineMs = getNowMs() + SERVE_HEADER_BUDGET_MS;
-        bool headerBudgetExpired = false;
-
-        while (bytesRead < rxCap - 1) {
-            int64_t headerRemainingMs = headerDeadlineMs - getNowMs();
-            if (headerRemainingMs <= 0) {
-                headerBudgetExpired = true;
-                break;
-            }
-            /* Shrink the per-recv timeout to what is left of the header budget;
-               the normal 60 s timeout is restored once the header is in. */
-            #ifdef _WIN32
-            DWORD headerRcvTimeout = (DWORD)headerRemainingMs;
-            setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&headerRcvTimeout, sizeof(headerRcvTimeout));
-            #else
-            struct timeval tvHeaderRcv;
-            tvHeaderRcv.tv_sec = (long)(headerRemainingMs / 1000);
-            tvHeaderRcv.tv_usec = (long)((headerRemainingMs % 1000) * 1000);
-            setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvHeaderRcv, sizeof(tvHeaderRcv));
-            #endif
-            int n = recv(clientSock, rxBuf + bytesRead, rxCap - 1 - bytesRead, 0);
-            if (n <= 0) {
-                if (getNowMs() >= headerDeadlineMs) headerBudgetExpired = true;
-                break;
-            }
-            bytesRead += n;
-            rxBuf[bytesRead] = '\0';
-
-            const char* sep = strstr(rxBuf, "\r\n\r\n");
-            if (sep) {
-                hdrEndOff = (int)(sep - rxBuf);
-                headerLen = hdrEndOff + 4;
-                break;
-            }
-            sep = strstr(rxBuf, "\n\n");
-            if (sep) {
-                hdrEndOff = (int)(sep - rxBuf);
-                headerLen = hdrEndOff + 2;
-                break;
-            }
-        }
-
-        /* No complete header block within the budget: the partial request is
-           unusable, so answer 408 and drop the connection. Holding the handler
-           longer only stalls every other client. */
-        if (headerBudgetExpired) {
-            char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[1;33m--> header phase budget exceeded (%d ms, %d bytes) from %s\033[0m\n",
-                   timeBuf, SERVE_HEADER_BUDGET_MS, bytesRead, clientIp);
-            fflush(stdout);
-            /* Triage 7.2: answer with a minimal 408 before closing, through the
-               shared response helper so the framing and the CORS headers match
-               the other error paths. send errors are irrelevant here (the peer
-               may already be gone) and are ignored by sendAll(). */
-            sendAiHttpResponse(clientSock, 408, "Request Timeout", "text/plain", NULL);
-            free(rxBuf);
-            CLOSE_SOCKET(clientSock);
-            continue;
-        }
-
-        if (bytesRead <= 0) {
-            free(rxBuf);
-            CLOSE_SOCKET(clientSock);
-            continue;
-        }
-
-        /* Header is in: body reads go back to the normal 60 s timeout. */
-        #ifdef _WIN32
-        DWORD bodyTimeoutMs = 60000;
-        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&bodyTimeoutMs, sizeof(bodyTimeoutMs));
-        #else
-        struct timeval tvBodyTimeout = { 60, 0 };
-        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvBodyTimeout, sizeof(tvBodyTimeout));
-        #endif
-
-        char method[16] = {0};
-        char path[256] = {0};
-        const char* space1 = strchr(rxBuf, ' ');
-        if (space1) {
-            size_t mLen = (size_t)(space1 - rxBuf);
-            if (mLen >= sizeof(method)) mLen = sizeof(method) - 1;
-            memcpy(method, rxBuf, mLen);
-            method[mLen] = '\0';
-
-            const char* space2 = strchr(space1 + 1, ' ');
-            if (space2) {
-                size_t pLen = (size_t)(space2 - (space1 + 1));
-                if (pLen >= sizeof(path)) pLen = sizeof(path) - 1;
-                memcpy(path, space1 + 1, pLen);
-                path[pLen] = '\0';
-            }
-        }
-
-        /* B-3: rate limiting runs before anything else so every request counts,
-         * including the ones about to be answered with 401/413/429. Sampling
-         * only authenticated traffic made unauthenticated probing free. */
-        if (s_serveRateLimitRpm > 0) {
-            time_t now = time(NULL);
-            int recentReqs = 0;
-            for (int r = 0; r < s_reqCount; r++) {
-                int idx = (s_reqHead - 1 - r + SERVE_MAX_TRACKED_REQS) % SERVE_MAX_TRACKED_REQS;
-                if (now - s_reqTimestamps[idx] < SERVE_RATE_WINDOW_SECS) {
-                    recentReqs++;
-                } else {
-                    break;
-                }
-            }
-            bool overLimit = (recentReqs >= s_serveRateLimitRpm);
-            s_reqTimestamps[s_reqHead] = now;
-            s_reqHead = (s_reqHead + 1) % SERVE_MAX_TRACKED_REQS;
-            if (s_reqCount < SERVE_MAX_TRACKED_REQS) s_reqCount++;
-            if (overLimit) {
-                char timeBuf[32];
-                getLogTimestamp(timeBuf, sizeof(timeBuf));
-                printf("\033[90m[%s]\033[0m \033[1;33m--> %s %s 429 Too Many Requests (Rate limit %d req/min exceeded) from %s\033[0m\n",
-                       timeBuf, method, path, s_serveRateLimitRpm, clientIp);
-                fflush(stdout);
-                char errResp[512];
-                snprintf(errResp, sizeof(errResp),
-                    "HTTP/1.1 429 Too Many Requests\r\n"
-                    "Content-Type: application/json\r\n"
-                    "Retry-After: 5\r\n"
-                    "Access-Control-Allow-Origin: *\r\n"
-                    "Connection: close\r\n\r\n"
-                    "{\"error\":{\"message\":\"Rate limit exceeded. Maximum allowed: %d req/min.\",\"type\":\"requests\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}\n",
-                    s_serveRateLimitRpm);
-                send(clientSock, errResp, (int)strlen(errResp), RUDY_SOCKET_SEND_FLAGS);
-                free(rxBuf);
-                #ifdef _WIN32
-                shutdown(clientSock, SD_SEND);
-                #else
-                shutdown(clientSock, SHUT_WR);
-                #endif
-                CLOSE_SOCKET(clientSock);
-                continue;
-            }
-        }
-
-        if (strcmp(method, "OPTIONS") == 0) {
-            char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[36mOPTIONS\033[0m \033[1m%s\033[0m \033[90m-> 204 No Content (CORS preflight) from %s\033[0m\n",
-                   timeBuf, path, clientIp);
-            fflush(stdout);
-            handleOptionsRequest(clientSock);
-            free(rxBuf);
+        if (!httpThreadPoolEnqueue(pool, clientSock)) {
+            /* Bounded queue is full: shed load, never block the acceptor. */
+            const char* busyResp =
+                "HTTP/1.1 503 Service Unavailable\r\n"
+                "Content-Type: text/plain\r\n"
+                "Retry-After: 1\r\n"
+                "Access-Control-Allow-Origin: *\r\n"
+                "Content-Length: 0\r\n"
+                "Connection: close\r\n\r\n";
+            send(clientSock, busyResp, (int)strlen(busyResp), RUDY_SOCKET_SEND_FLAGS);
             #ifdef _WIN32
             shutdown(clientSock, SD_SEND);
             #else
             shutdown(clientSock, SHUT_WR);
             #endif
             CLOSE_SOCKET(clientSock);
-            continue;
         }
-
-        // Check API key authentication if enabled (SEC-11 & SEC-15)
-        if (s_serveApiKey[0] != '\0') {
-            /* FIX-06: derive the terminator from the CURRENT buffer (it may have
-             * moved during the body read), and NUL-terminate it while scanning
-             * so the credential searches below are bounded by the header and
-             * can never match bytes inside the body. */
-            char* headerEnd = (hdrEndOff >= 0) ? rxBuf + hdrEndOff : NULL;
-            char savedHdrChar = '\0';
-            if (headerEnd) {
-                savedHdrChar = *headerEnd;
-                *headerEnd = '\0';
-            }
-
-            bool authOk = false;
-            const char* authHdr = strstr(rxBuf, "Authorization:");
-            if (!authHdr) authHdr = strstr(rxBuf, "authorization:");
-            if (authHdr) {
-                const char* bearer = strstr(authHdr, "Bearer ");
-                if (!bearer) bearer = strstr(authHdr, "bearer ");
-                if (bearer) {
-                    bearer += 7;
-                    while (*bearer == ' ') bearer++;
-                    const char* eol = strchr(bearer, '\r');
-                    if (!eol) eol = strchr(bearer, '\n');
-                    size_t tokenLen = eol ? (size_t)(eol - bearer) : strlen(bearer);
-                    if (timing_safe_compare(bearer, tokenLen, s_serveApiKey, strlen(s_serveApiKey))) {
-                        authOk = true;
-                    }
-                }
-            }
-            if (!authOk) {
-                const char* apiKeyHdr = strstr(rxBuf, "api-key:");
-                if (!apiKeyHdr) apiKeyHdr = strstr(rxBuf, "x-api-key:");
-                if (apiKeyHdr) {
-                    const char* colon = strchr(apiKeyHdr, ':');
-                    if (colon) {
-                        colon++;
-                        while (*colon == ' ') colon++;
-                        const char* eol = strchr(colon, '\r');
-                        if (!eol) eol = strchr(colon, '\n');
-                        size_t tokenLen = eol ? (size_t)(eol - colon) : strlen(colon);
-                        if (timing_safe_compare(colon, tokenLen, s_serveApiKey, strlen(s_serveApiKey))) {
-                            authOk = true;
-                        }
-                    }
-                }
-            }
-
-            if (headerEnd) {
-                *headerEnd = savedHdrChar;
-            }
-
-            if (!authOk) {
-                char timeBuf[32];
-                getLogTimestamp(timeBuf, sizeof(timeBuf));
-                printf("\033[90m[%s]\033[0m \033[1;31m--> %s %s 401 Unauthorized (Invalid API Key) from %s\033[0m\n",
-                       timeBuf, method, path, clientIp);
-                fflush(stdout);
-                const char* errResp =
-                    "HTTP/1.1 401 Unauthorized\r\n"
-                    "Content-Type: application/json\r\n"
-                    "Access-Control-Allow-Origin: *\r\n"
-                    "Connection: close\r\n\r\n"
-                    "{\"error\":{\"message\":\"Incorrect API key provided or missing Bearer token.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}\n";
-                send(clientSock, errResp, (int)strlen(errResp), RUDY_SOCKET_SEND_FLAGS);
-                free(rxBuf);
-                #ifdef _WIN32
-                shutdown(clientSock, SD_SEND);
-                #else
-                shutdown(clientSock, SHUT_WR);
-                #endif
-                CLOSE_SOCKET(clientSock);
-                continue;
-            }
-        }
-
-        /* B-3: the request body is read only after the caller passed
-         * authentication. Up to 16 MiB used to arrive before the API key was
-         * checked, so an unauthenticated client could drive allocation and I/O
-         * on any server started with --api-key. */
-        const char* clHeader = serveFindInHeader(rxBuf, (size_t)headerLen, "Content-Length:");
-        if (!clHeader) clHeader = serveFindInHeader(rxBuf, (size_t)headerLen, "content-length:");
-        long long expectedLen = 0;
-        bool bodyComplete = true;
-        if (clHeader && headerLen > 0) {
-            expectedLen = atoll(clHeader + 15);
-            if (expectedLen > 0) {
-                if (expectedLen > (long long)SERVE_MAX_BODY_BYTES) {
-                    char timeBuf413[32];
-                    getLogTimestamp(timeBuf413, sizeof(timeBuf413));
-                    printf("\033[%s]\033 \033--413\033 \033body %lld bytes > %d MB limit from %s\033\n",
-                           timeBuf413, expectedLen,
-                           (int)(SERVE_MAX_BODY_BYTES / (1024 * 1024)), clientIp);
-                    fflush(stdout);
-                    sendAiHttpError(clientSock, 413, "Payload Too Large", "invalid_request_error",
-                                    "request body exceeds the server limit", "body_size_limit");
-                    free(rxBuf);
-                    CLOSE_SOCKET(clientSock);
-                    continue;
-                }
-                long long needed = (long long)headerLen + expectedLen + 1;
-                if (needed > (long long)rxCap) {
-                    char* grown = (char*)realloc(rxBuf, (size_t)needed);
-                    if (!grown) {
-                        sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
-                                        "out of memory", NULL);
-                        free(rxBuf);
-                        CLOSE_SOCKET(clientSock);
-                        continue;
-                    }
-                    rxBuf = grown;
-                    rxCap = (int)needed;
-                }
-                long long currentBodyLen = (long long)(bytesRead - headerLen);
-                while (currentBodyLen < expectedLen && (long long)bytesRead < needed - 1) {
-                    int toRead = (int)((needed - 1) - (long long)bytesRead);
-                    if (toRead <= 0) break;
-                    int more = recv(clientSock, rxBuf + bytesRead, toRead, 0);
-                    if (more <= 0) break;
-                    bytesRead += more;
-                    rxBuf[bytesRead] = '\0';
-                    currentBodyLen += more;
-                }
-                if (currentBodyLen < expectedLen) bodyComplete = false;
-            }
-        }
-        if (!bodyComplete) {
-            char timeBuf400[32];
-            getLogTimestamp(timeBuf400, sizeof(timeBuf400));
-            printf("\033[%s]\033 \033--400\033 \033incomplete body (declared %lld bytes) from %s\033\n",
-                   timeBuf400, expectedLen, clientIp);
-            fflush(stdout);
-            sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
-                            "incomplete request body", "incomplete_body");
-            free(rxBuf);
-            CLOSE_SOCKET(clientSock);
-            continue;
-        }
-
-        /* Re-derive the body pointer from the CURRENT buffer (it may have been
-         * realloc'd above) using the header offset recorded before the read. */
-        const char* reqBody = "";
-        if (hdrEndOff >= 0) {
-            reqBody = rxBuf + hdrEndOff + ((rxBuf[hdrEndOff] == '\r') ? 4 : 2);
-        }
-
-        // Diagnostic health endpoint (authenticated if API key is active)
-        if (strcmp(method, "GET") == 0 && (strcmp(path, "/health") == 0 || strcmp(path, "/v1/health") == 0)) {
-            time_t now = time(NULL);
-            char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (uptime: %llds) from %s\033[0m\n",
-                   timeBuf, path, (long long)(now - serverStartTime), clientIp);
-            fflush(stdout);
-            char respJson[512];
-            if (s_serveModelCount > 0) {
-                snprintf(respJson, sizeof(respJson),
-                    "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"models\":%d,\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
-                    RUDY_VERSION, resolvedAlias, s_serveModelCount, (long long)(now - serverStartTime), backendName);
-            } else {
-                snprintf(respJson, sizeof(respJson),
-                    "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
-                    RUDY_VERSION, resolvedAlias, (long long)(now - serverStartTime), backendName);
-            }
-            sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
-            free(rxBuf);
-            #ifdef _WIN32
-            shutdown(clientSock, SD_SEND);
-            #else
-            shutdown(clientSock, SHUT_WR);
-            #endif
-            CLOSE_SOCKET(clientSock);
-            continue;
-        }
-
-        if (strcmp(method, "GET") == 0 && (strcmp(path, "/v1/models") == 0 || strcmp(path, "/models") == 0)) {
-            char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            if (s_serveModelCount > 0) {
-                time_t now = time(NULL);
-                /* P2-4: registry listing via the shared builder (the old
-                   hand-estimated cap could silently drop trailing models) */
-                JsonBuf mb; jbInit(&mb);
-                jbAppendStr(&mb, "{\"object\":\"list\",\"data\":[");
-                for (int i = 0; i < s_serveModelCount; i++) {
-                    if (i > 0) jbAppendStr(&mb, ",");
-                    jbAppendStr(&mb, "{\"id\":");
-                    jbAppendJsonString(&mb, s_serveModels[i].id);
-                    jbAppendFmt(&mb, ",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}", (long long)now);
-                }
-                jbAppendStr(&mb, "]}");
-                char* respJson = jbFinish(&mb);
-                if (respJson) {
-                    printf("\033[%s]\033 \033GET\033 \033%s\033 \033-> 200 OK (%d models) from %s\033\n",
-                           timeBuf, path, s_serveModelCount, clientIp);
-                    fflush(stdout);
-                    sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
-                    free(respJson);
-                } else {
-                    sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error", "out of memory", NULL);
-                }
-            } else {
-                printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model: %s) from %s\033[0m\n",
-                       timeBuf, path, resolvedAlias, clientIp);
-                fflush(stdout);
-                time_t now = time(NULL);
-                char respJson[1024];
-                snprintf(respJson, sizeof(respJson),
-                    "{\"object\":\"list\",\"data\":[{\"id\":\"%s\",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\","
-                    "\"permission\":[{\"id\":\"modelperm-1\",\"object\":\"model_permission\",\"created\":%lld,\"allow_create_engine\":false,"
-                    "\"allow_sampling\":true,\"allow_logprobs\":true,\"allow_search_indices\":false,\"allow_view\":true,"
-                    "\"allow_fine_tuning\":false,\"organization\":\"*\",\"group\":null,\"is_blocking\":false}]}]}",
-                    resolvedAlias, (long long)now, (long long)now);
-                sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
-            }
-        } else if (strcmp(method, "GET") == 0 &&
-                   (strncmp(path, "/v1/models/", 11) == 0 || strncmp(path, "/models/", 8) == 0)) {
-            /* OpenAI-compatible single-model lookup: GET /v1/models/{id}.
-             * Works in registry mode and in the single-model alias mode; an
-             * unknown id gets the standard model_not_found envelope. */
-            char requestPath[256];
-            strncpy(requestPath, path, sizeof(requestPath) - 1);
-            requestPath[sizeof(requestPath) - 1] = '\0';
-            char* qmark = strchr(requestPath, '?');
-            if (qmark) *qmark = '\0';
-
-            const char* modelId = (strncmp(requestPath, "/v1/models/", 11) == 0)
-                                      ? requestPath + 11
-                                      : requestPath + 8;
-            bool known = false;
-            if (modelId[0] != '\0' && modelId[strlen(modelId) - 1] != '/') {
-                if (s_serveModelCount > 0) {
-                    for (int i = 0; i < s_serveModelCount; i++) {
-                        if (strcmp(s_serveModels[i].id, modelId) == 0) {
-                            known = true;
-                            break;
-                        }
-                    }
-                } else {
-                    known = (strcmp(modelId, resolvedAlias) == 0);
-                }
-            }
-
-            char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            if (known) {
-                time_t now = time(NULL);
-                JsonBuf mb; jbInit(&mb);
-                jbAppendStr(&mb, "{\"id\":");
-                jbAppendJsonString(&mb, modelId);
-                jbAppendFmt(&mb, ",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}",
-                            (long long)now);
-                char* respJson = jbFinish(&mb);
-                if (respJson) {
-                    printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model lookup) from %s\033[0m\n",
-                           timeBuf, path, clientIp);
-                    fflush(stdout);
-                    sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
-                    free(respJson);
-                } else {
-                    sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
-                                    "out of memory", NULL);
-                }
-            } else {
-                JsonBuf msg; jbInit(&msg);
-                jbAppendStr(&msg, "The model '");
-                jbAppendStr(&msg, modelId);
-                jbAppendStr(&msg, "' does not exist");
-                char* msgText = jbFinish(&msg);
-                printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 404 model_not_found from %s\033[0m\n",
-                       timeBuf, path, clientIp);
-                fflush(stdout);
-                sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
-                                msgText ? msgText : "model not found", "model_not_found");
-                free(msgText);
-            }
-        } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/embeddings") == 0 || strcmp(path, "/embeddings") == 0)) {
-            char timeBuf[32];
-            ObjLlamaContext* routeCtx = ctx;
-            const char* routeAlias = resolvedAlias;
-            if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
-                free(rxBuf);
-                #ifdef _WIN32
-                shutdown(clientSock, SD_SEND);
-                #else
-                shutdown(clientSock, SHUT_WR);
-                #endif
-                CLOSE_SOCKET(clientSock);
-                continue;
-            }
-            int64_t tStart = getNowMs();
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
-                   timeBuf, path, routeAlias, clientIp);
-            fflush(stdout);
-            handleEmbeddingsRequest(clientSock, routeCtx, reqBody, routeAlias);
-            int64_t tElapsed = getNowMs() - tStart;
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(embeddings, %lldms)\033[0m\n",
-                   timeBuf, (long long)tElapsed);
-            fflush(stdout);
-        } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/completions") == 0 || strcmp(path, "/completions") == 0)) {
-            char timeBuf[32];
-            ObjLlamaContext* routeCtx = ctx;
-            const char* routeAlias = resolvedAlias;
-            if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
-                free(rxBuf);
-                #ifdef _WIN32
-                shutdown(clientSock, SD_SEND);
-                #else
-                shutdown(clientSock, SHUT_WR);
-                #endif
-                CLOSE_SOCKET(clientSock);
-                continue;
-            }
-            int64_t tStart = getNowMs();
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
-                   timeBuf, path, routeAlias, clientIp);
-            fflush(stdout);
-            handleCompletionsRequest(clientSock, routeCtx, reqBody, routeAlias);
-            int64_t tElapsed = getNowMs() - tStart;
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(text_completion, %lldms)\033[0m\n",
-                   timeBuf, (long long)tElapsed);
-            fflush(stdout);
-        } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/chat/completions") == 0 || strcmp(path, "/chat/completions") == 0)) {
-            ObjLlamaContext* routeCtx = ctx;
-            const char* routeAlias = resolvedAlias;
-            if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
-                free(rxBuf);
-                #ifdef _WIN32
-                shutdown(clientSock, SD_SEND);
-                #else
-                shutdown(clientSock, SHUT_WR);
-                #endif
-                CLOSE_SOCKET(clientSock);
-                continue;
-            }
-            char* chatml = (char*)malloc(131072);
-            if (chatml) {
-                if (extractChatMLPrompt(reqBody, chatml, 131072)) {
-                    bool isStream = jsonExtractBool(reqBody, "stream", false);
-                    int maxTokens = (int)jsonExtractNumber(reqBody, "max_tokens", 2048.0);
-                    if (maxTokens <= 0) maxTokens = 2048;
-                    double temp = jsonExtractNumber(reqBody, "temperature", 0.7);
-                    double topP = jsonExtractNumber(reqBody, "top_p", 0.9);
-                    bool isJsonMode = (reqBody && strstr(reqBody, "\"response_format\"") && strstr(reqBody, "\"json_object\""));
-                    bool includeUsage = false;
-                    if (reqBody && strstr(reqBody, "\"stream_options\"") && strstr(reqBody, "\"include_usage\"")) {
-                        const char* pOpt = strstr(reqBody, "\"include_usage\"");
-                        if (pOpt) {
-                            pOpt += 15;
-                            while (*pOpt == ' ' || *pOpt == ':' || *pOpt == '\t') pOpt++;
-                            if (strncmp(pOpt, "true", 4) == 0) includeUsage = true;
-                        }
-                    }
-
-                    char timeBuf[32];
-                    getLogTimestamp(timeBuf, sizeof(timeBuf));
-                    char promptSnippet[256] = {0};
-                    extractLastUserPromptSnippet(chatml, promptSnippet, sizeof(promptSnippet));
-
-                    printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(stream=%s, model=%s, max_tokens=%d%s) from %s\033[0m\n",
-                           timeBuf, path, isStream ? "true" : "false", routeAlias, maxTokens,
-                           isJsonMode ? ", json_mode" : "", clientIp);
-                    if (promptSnippet[0] != '\0') {
-                        printf("                      \033[33m[PROMPT]\033[0m %s\n", promptSnippet);
-                    }
-                    fflush(stdout);
-
-                    if (isStream) {
-                        handleChatCompletionsStream(clientSock, routeCtx, chatml, routeAlias, maxTokens, temp, topP, includeUsage);
-                    } else {
-                        handleChatCompletionsNonStream(clientSock, routeCtx, chatml, routeAlias, maxTokens, temp, topP, isJsonMode);
-                    }
-                } else {
-                    char timeBuf[32];
-                    getLogTimestamp(timeBuf, sizeof(timeBuf));
-                    printf("\033[90m[%s]\033[0m \033[1;31m--> POST %s 400 Bad Request (Invalid messages payload) from %s\033[0m\n",
-                           timeBuf, path, clientIp);
-                    fflush(stdout);
-                    sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
-                                    "Invalid messages payload", "invalid_messages");
-                }
-                free(chatml);
-            }
-        } else {
-            char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[1;31m--> %s %s 404 Not Found from %s\033[0m\n",
-                   timeBuf, method, path, clientIp);
-            fflush(stdout);
-            sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
-                            "Endpoint not found", NULL);
-        }
-
-        free(rxBuf);
-        #ifdef _WIN32
-        shutdown(clientSock, SD_SEND);
-        #else
-        shutdown(clientSock, SHUT_WR);
-        #endif
-        CLOSE_SOCKET(clientSock);
     }
 
-    CLOSE_SOCKET(listenSock);
-    s_activeAiListenSock = INVALID_SOCKET;
+    destroyHttpThreadPool(pool);
+    serveMutexDestroy(&s_serveInferenceMutex);
+    serveMutexDestroy(&s_serveRateMutex);
+
+    /* SIGINT may already have closed and cleared the listen socket. */
+    if (s_activeAiListenSock == listenSock) {
+        CLOSE_SOCKET(listenSock);
+        s_activeAiListenSock = INVALID_SOCKET;
+    }
     if (s_ephemeralGguf[0] != '\0') {
         remove(s_ephemeralGguf);
         s_ephemeralGguf[0] = '\0';

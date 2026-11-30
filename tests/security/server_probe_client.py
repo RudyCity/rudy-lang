@@ -7,6 +7,8 @@ pass/fail. Exits non-zero only on an unexpected local failure.
 import socket
 import struct
 import sys
+import threading
+import time
 
 PORT = int(sys.argv[1])
 MODE = sys.argv[2]
@@ -29,6 +31,12 @@ def request(path, headers=None, timeout=10.0):
         chunks.append(b)
     s.close()
     return b"".join(chunks)
+
+
+def timed_request(path, headers=None, timeout=10.0):
+    started = time.monotonic()
+    resp = request(path, headers, timeout)
+    return resp, time.monotonic() - started
 
 
 def status_of(resp):
@@ -72,6 +80,41 @@ elif MODE == "followup":
     resp = request("/big", {"Authorization": "Bearer tok123"})
     print("status_followup=%d" % status_of(resp))
     print("body_bytes=%d" % len(resp))
+elif MODE == "starve":
+    # Worker-pool regression for `rudy serve`: a connection that sends nothing
+    # must not stall another client (the shell driver starts the server).
+    slow = socket.create_connection(("127.0.0.1", PORT), 5)
+    time.sleep(0.3)
+
+    resp, elapsed = timed_request("/health")
+    print("slowloris_status=%d" % status_of(resp))
+    print("slowloris_seconds=%.2f" % elapsed)
+
+    statuses = []
+
+    def hit():
+        r, _ = timed_request("/health")
+        statuses.append(status_of(r))
+
+    threads = [threading.Thread(target=hit) for _ in range(2)]
+    started = time.monotonic()
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    print("concurrent_statuses=%s" % ",".join(str(s) for s in statuses))
+    print("concurrent_seconds=%.2f" % (time.monotonic() - started))
+    slow.close()
+
+    # Hard-reset clients while the server is writing: must not kill it (SIGPIPE).
+    for _ in range(6):
+        s = socket.create_connection(("127.0.0.1", PORT), 5)
+        s.sendall(b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        s.close()
+    time.sleep(0.5)
+    resp, _ = timed_request("/health")
+    print("after_reset_status=%d" % status_of(resp))
 else:
     print("unknown mode", file=sys.stderr)
     sys.exit(2)

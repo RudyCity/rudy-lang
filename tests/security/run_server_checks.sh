@@ -45,9 +45,11 @@ passes=0
 fails=0
 
 cleanup() {
-    if [ -n "${srv_pid:-}" ] && kill -0 "$srv_pid" 2>/dev/null; then
-        kill -9 "$srv_pid" 2>/dev/null
-    fi
+    for pid in ${srv_pid:-} ${serve_pid:-}; do
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill -9 "$pid" 2>/dev/null
+        fi
+    done
     rm -rf "$work"
 }
 trap cleanup EXIT INT TERM
@@ -138,6 +140,66 @@ keylog="$work/serve-key.log"
 rc=$?
 if [ "$rc" -ne 0 ]; then ok "empty --api-key exits non-zero"; else bad "empty --api-key exits non-zero" "rc=$rc"; fi
 if grep -qi 'api-key' "$keylog"; then ok "empty --api-key is explained"; else bad "empty --api-key is explained" "$(head -3 "$keylog" | tr '\n' ' ')"; fi
+
+echo "== serve worker pool (slowloris / concurrency) =="
+serve_port=$((port + 1))
+serve_log="$work/serve.log"
+"$rudy" serve "$fixtures/valid_tiny.gguf" --host 127.0.0.1 --port "$serve_port" --threads 1 >"$serve_log" 2>&1 &
+serve_pid=$!
+serve_up=0
+for _ in $(seq 1 80); do
+    if grep -qi 'Listening On' "$serve_log" 2>/dev/null; then serve_up=1; break; fi
+    if ! kill -0 "$serve_pid" 2>/dev/null; then break; fi
+    sleep 0.25
+done
+if [ "$serve_up" -ne 1 ]; then
+    bad "serve starts for the worker-pool check" "$(head -3 "$serve_log" | tr '\n' ' ')"
+else
+    ok "serve starts for the worker-pool check"
+    sleep 0.3
+    out=$(python3 "$script_dir/server_probe_client.py" "$serve_port" starve 2>&1) || true
+    printf '%s\n' "$out" | sed 's/^/    /'
+    check "a slowloris does not stall another client" "$(val slowloris_status)" "200"
+    secs=$(val slowloris_seconds)
+    if [ -n "$secs" ] && awk "BEGIN{exit !($secs <= 2.0)}"; then
+        ok "starved request served within 2 s ($secs s)"
+    else
+        bad "starved request served within 2 s" "took ${secs:-?} s"
+    fi
+    check "two concurrent requests both complete" "$(val concurrent_statuses)" "200,200"
+    check "server survives a reset mid-response" "$(val after_reset_status)" "200"
+
+    echo "== serve SIGINT shutdown =="
+    kill -INT "$serve_pid" 2>/dev/null
+    shut=0
+    for _ in $(seq 1 40); do
+        if ! kill -0 "$serve_pid" 2>/dev/null; then shut=1; break; fi
+        sleep 0.25
+    done
+    if [ "$shut" -eq 1 ]; then
+        wait "$serve_pid" 2>/dev/null
+        ok "SIGINT terminates the serve process"
+        if python3 - "$serve_port" <<'PYCHK'
+import socket
+import sys
+s = socket.socket()
+s.settimeout(0.5)
+try:
+    s.connect(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(0)
+sys.exit(1)
+PYCHK
+        then
+            ok "listening socket is gone after SIGINT"
+        else
+            bad "listening socket is gone after SIGINT" "port still accepting connections"
+        fi
+    else
+        bad "SIGINT terminates the serve process" "still running after 10 s"
+    fi
+    serve_pid=""
+fi
 
 printf '\n== %d check(s) passed, %d failed ==\n' "$passes" "$fails"
 if [ "$fails" -ne 0 ]; then
