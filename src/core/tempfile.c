@@ -14,6 +14,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -29,7 +30,9 @@
 #include <io.h>
 #include <sys/stat.h>
 #else
+#include <dirent.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -199,6 +202,119 @@ FILE* rudyReserveTempFileBeside(const char* targetPath, const char* tag, const c
     char prefix[600];
     if (!rudyBesideParts(targetPath, tag, dir, sizeof(dir), prefix, sizeof(prefix))) return NULL;
     return rudyReserveTempFile(dir, prefix, suffix, outPath, outCap);
+}
+
+/* ==================================================================== */
+/* Stale beside-temp cleanup                                            */
+/*                                                                      */
+/* A temp file reserved with rudyReserveTempPathBeside() is named       */
+/* "<stem>.<tag>_<pid>_<stamp>_<counter>_<attempt><suffix>" and is      */
+/* removed by the owner on a graceful exit. A hard kill (SIGKILL,       */
+/* TerminateProcess, power loss) cannot run that cleanup, so the file   */
+/* stays next to the model - for the serving bridge that is hundreds of */
+/* megabytes per kill. This helper sweeps the target's directory for    */
+/* files carrying that exact prefix and suffix whose PID is no longer   */
+/* alive and removes them, so the next run reclaims the space. Files    */
+/* owned by a live process (including this one) and anything that is    */
+/* not a plain regular file are never touched.                          */
+/* ==================================================================== */
+
+static bool rudyPidIsAlive(long pid) {
+    if (pid <= 0) return false;
+#ifdef _WIN32
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (h) {
+        CloseHandle(h);
+        return true;
+    }
+    /* Access denied still proves the process exists; only an invalid PID
+     * (ERROR_INVALID_PARAMETER) means it is gone. */
+    return GetLastError() == ERROR_ACCESS_DENIED;
+#else
+    if (kill((pid_t)pid, 0) == 0) return true;
+    return errno == EPERM;
+#endif
+}
+
+static bool rudyNameMatchesCase(const char* name, const char* prefix, size_t prefixLen,
+                                const char* suffix) {
+#ifdef _WIN32
+    if (_strnicmp(name, prefix, prefixLen) != 0) return false;
+    size_t nameLen = strlen(name);
+    size_t suffixLen = suffix ? strlen(suffix) : 0;
+    if (suffixLen == 0) return true;
+    if (nameLen < suffixLen) return false;
+    return _stricmp(name + nameLen - suffixLen, suffix) == 0;
+#else
+    if (strncmp(name, prefix, prefixLen) != 0) return false;
+    size_t nameLen = strlen(name);
+    size_t suffixLen = suffix ? strlen(suffix) : 0;
+    if (suffixLen == 0) return true;
+    if (nameLen < suffixLen) return false;
+    return strcmp(name + nameLen - suffixLen, suffix) == 0;
+#endif
+}
+
+/* The PID field sits between the prefix and the next '_'; anything that does
+ * not parse is left alone (it was not produced by this layout). */
+static long rudyStalePidFromName(const char* name, size_t prefixLen) {
+    const char* p = name + prefixLen;
+    char* end = NULL;
+    long pid = strtol(p, &end, 10);
+    if (end == p || !end || *end != '_' || pid <= 0) return -1;
+    return pid;
+}
+
+int rudyCleanStaleTempBeside(const char* targetPath, const char* tag, const char* suffix) {
+    char dir[3072];
+    char prefix[600];
+    if (!rudyBesideParts(targetPath, tag, dir, sizeof(dir), prefix, sizeof(prefix))) return -1;
+
+    char scanPrefix[640];
+    int written = snprintf(scanPrefix, sizeof(scanPrefix), "%s_", prefix);
+    if (written <= 0 || (size_t)written >= sizeof(scanPrefix)) return -1;
+    size_t prefixLen = (size_t)written;
+
+    int removed = 0;
+#ifdef _WIN32
+    char pattern[3700];
+    written = snprintf(pattern, sizeof(pattern), "%s\\%s*%s", dir, scanPrefix,
+                       suffix ? suffix : "");
+    if (written <= 0 || (size_t)written >= sizeof(pattern)) return -1;
+
+    WIN32_FIND_DATAA fd;
+    HANDLE hFind = FindFirstFileA(pattern, &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        if (!rudyNameMatchesCase(fd.cFileName, scanPrefix, prefixLen, suffix)) continue;
+        long pid = rudyStalePidFromName(fd.cFileName, prefixLen);
+        if (pid <= 0 || rudyPidIsAlive(pid)) continue;
+        char full[4096];
+        int n = snprintf(full, sizeof(full), "%s\\%s", dir, fd.cFileName);
+        if (n <= 0 || (size_t)n >= sizeof(full)) continue;
+        if (remove(full) == 0) removed++;
+    } while (FindNextFileA(hFind, &fd));
+    FindClose(hFind);
+#else
+    DIR* d = opendir(dir);
+    if (!d) return 0;
+    struct dirent* ent = NULL;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        if (!rudyNameMatchesCase(ent->d_name, scanPrefix, prefixLen, suffix)) continue;
+        long pid = rudyStalePidFromName(ent->d_name, prefixLen);
+        if (pid <= 0 || rudyPidIsAlive(pid)) continue;
+        char full[4096];
+        int n = snprintf(full, sizeof(full), "%s/%s", dir, ent->d_name);
+        if (n <= 0 || (size_t)n >= sizeof(full)) continue;
+        struct stat st;
+        if (lstat(full, &st) != 0 || !S_ISREG(st.st_mode) || S_ISLNK(st.st_mode)) continue;
+        if (remove(full) == 0) removed++;
+    }
+    closedir(d);
+#endif
+    return removed;
 }
 
 /* Reopens a reserved path for writing. The security value is that the descriptor

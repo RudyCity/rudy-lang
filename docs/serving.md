@@ -172,6 +172,14 @@ values produced by the server:
 Ctrl-C sets a flag, closes the listen socket and removes any ephemeral
 bridge files (MLX/SafeTensors/ONNX conversions) created at startup.
 
+A hard kill (`SIGKILL`, Windows `TerminateProcess`, power loss) cannot run that
+cleanup, and the serving bridge is hundreds of megabytes per kill. The next
+`rudy serve` therefore sweeps the model's directory for leftover
+`<model>.serve_tmp_<pid>_...{.rmdl,.gguf}` files whose PID is no longer alive
+and removes them before reserving a new bridge. Files owned by a live process
+are kept — a second server on the same model is never disturbed — and only
+plain regular files match; the helper never deletes by pattern alone.
+
 ## Verification
 
 `tools/dev/verify_p2_4_serving.py` starts the freshly built engine with

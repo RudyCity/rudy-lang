@@ -3639,6 +3639,20 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
 
     s_ephemeralGguf[0] = '\0';
     s_ephemeralRmdl[0] = '\0';
+
+    /* A hard kill (SIGKILL / TerminateProcess) cannot run the shutdown cleanup,
+     * and the serving bridge is hundreds of megabytes per kill. Reclaim the
+     * files a dead owner left beside this model before reserving a new name:
+     * rudyCleanStaleTempBeside() keeps every file whose PID is alive, so a
+     * concurrently running server on the same model is never disturbed. */
+    if (!registryMode && modelPath && modelPath[0] != '\0') {
+        int staleGguf = rudyCleanStaleTempBeside(modelPath, "serve_tmp", ".gguf");
+        int staleRmdl = rudyCleanStaleTempBeside(modelPath, "serve_tmp", ".rmdl");
+        if (staleGguf > 0 || staleRmdl > 0) {
+            printf("[*] Reclaimed %d stale ephemeral bridge file(s) beside %s\n",
+                   staleGguf + staleRmdl, modelPath);
+        }
+    }
     ObjLlamaModel* model = NULL;
     if (registryMode) {
         // Registry mode: every entry was eagerly loaded with its own context.

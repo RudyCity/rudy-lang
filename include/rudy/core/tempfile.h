@@ -74,6 +74,18 @@ FILE* rudyOpenReservedForWrite(const char* path);
  * translation is exactly what fopen(path, "w") did. */
 FILE* rudyOpenReservedForText(const char* path);
 
+/* Removes beside-temp files left behind by a process that died without running
+ * its cleanup, and returns how many files it removed (-1 when the target layout
+ * cannot be derived).
+ *
+ * Only files that match the exact "<stem>.<tag>_<pid>_...<suffix>" layout this
+ * module produces are considered. A file whose PID is still alive is kept, so a
+ * concurrently running owner is never disturbed, and anything that is not a
+ * plain regular file (a directory, a symlink, a Windows reparse point) is
+ * skipped. Callers should use it at startup with the same tag/suffix they are
+ * about to reserve; it is a reclamation pass, never a delete-by-pattern. */
+int rudyCleanStaleTempBeside(const char* targetPath, const char* tag, const char* suffix);
+
 #ifdef __cplusplus
 }
 #endif

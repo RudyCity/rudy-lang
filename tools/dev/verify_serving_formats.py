@@ -310,8 +310,34 @@ def main():
 
     print("\n== format: GGUF ==")
     evidence["formats"]["gguf"] = battery("gguf", GGUF, 8943)
+
+    # Stale-bridge reclamation: plant two files a dead owner would leave next to
+    # the RMDL (one per bridge extension) plus one whose PID is this live test
+    # process. The server has to remove the dead ones at startup and keep the
+    # live one, which proves the cleanup checks liveness instead of deleting by
+    # pattern.
+    rmdl_base = os.path.basename(RMDL)
+    dead_pid = 4000000
+    stale_paths = [os.path.join(ARTIFACTS, "%s.serve_tmp_%d_1700000000_1_0%s"
+                                % (rmdl_base, dead_pid, ext))
+                   for ext in (".gguf", ".rmdl")]
+    live_path = os.path.join(ARTIFACTS, "%s.serve_tmp_%d_1700000000_1_0.gguf"
+                             % (rmdl_base, os.getpid()))
+    for path in stale_paths + [live_path]:
+        with open(path, "wb") as f:
+            f.write(b"bridge placeholder")
+
     print("\n== format: RMDL ==")
     evidence["formats"]["rmdl"] = battery("rmdl", RMDL, 8944)
+
+    dead_gone = all(not os.path.exists(p) for p in stale_paths)
+    live_kept = os.path.exists(live_path)
+    record("rmdl stale bridge reclaimed", dead_gone and live_kept,
+           "dead-PID files removed=%s, live-PID file kept=%s" % (dead_gone, live_kept))
+    try:
+        os.remove(live_path)
+    except OSError:
+        pass
 
     g = evidence["formats"]["gguf"]
     r = evidence["formats"]["rmdl"]
