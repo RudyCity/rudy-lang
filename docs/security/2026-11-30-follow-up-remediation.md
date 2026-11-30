@@ -105,8 +105,9 @@ POSIX; side file JSON teks (MLX/index) belum memakai helper.
 
 ## 5. Verifikasi
 
-Dijalankan pada **tree yang sudah di-commit** (HEAD `a1ed43b`), salinan bersih,
-Release + `-DRUDY_WERROR=ON` (gate CI):
+Dijalankan pada tree yang sudah di-commit saat tranche itu selesai (HEAD `a1ed43b`),
+salinan bersih, Release + `-DRUDY_WERROR=ON` (gate CI). Hasil untuk HEAD terakhir
+(`5b5b520`) ada di §6.1a.
 
 | Cek | Hasil |
 |---|---|
@@ -133,17 +134,22 @@ menjalankan init, 360 mutasi fixture parser tanpa crash, SIGPIPE before/after.
 |---|---|
 | `rudyOpenReservedForText()` + side file JSON (MLX, SafeTensors index) | **commit `ffaf341`** |
 | Sanitasi CR/LF pada metadata `;key=value` (cegah injeksi baris lewat `source_path`) | **commit `ffaf341`** |
-| **Worker pool `rudy serve`** (4 worker + antrian 128, inferensi diserialkan mutex, 503 saat antrian penuh, 408/401/413 tetap) | **diterapkan + diverifikasi di working tree**, belum di-commit karena `src/ai/ai_serving.c` juga memuat fitur `task-6` (stop sequence/seed/penalty) yang sedang dikerjakan pemilik repo |
-| Gate server diperluas: starvation slowloris, 2 request konkuren, reset mid-response, SIGINT + socket hilang | **menyatu dengan perubahan pool di working tree** |
+| **Worker pool `rudy serve`** (4 worker + antrian 128, inferensi diserialkan mutex, 503 saat antrian penuh, 408/401/413 tetap) | **commit `5b5b520`** (menyatu dengan fitur `task-6`: stop sequence/seed/penalty yang belum di-commit saat pool mendarat) |
+| Gate server diperluas: starvation slowloris, 2 request konkuren, reset mid-response, SIGINT + socket hilang | **commit `5b5b520`** |
 
-Bukti pool (binary ASan, `tests/security/run_server_checks.sh`): **21/21 PASS** —
-slowloris tidak lagi memblokir klien lain (**0,00 s**, sebelumnya **9,81 s**), dua
-request konkuren selesai, reset mid-response tidak mematikan proses, SIGINT keluar
-dan socket listen hilang. `run_fixtures.sh` tetap 13/13.
+Bukti pool (`tests/security/run_server_checks.sh`): **21/21 PASS** — slowloris tidak
+lagi memblokir klien lain (**0,00 s**, sebelumnya **9,81 s**), dua request konkuren
+selesai, reset mid-response tidak mematikan proses, SIGINT keluar dan socket listen
+hilang. `run_fixtures.sh` tetap 13/13, `p0_regressions.rdy` ALL PASSED.
 
-Catatan: pohon saat ini gagal gate `-Werror` karena fitur `task-6` yang belum selesai
-(`ai_serving.c`: variabel `includeUsage` tak terpakai). Perbaiki itu saat men-commit
-fitur tersebut, lalu jalankan ulang gate.
+### 6.1a Verifikasi terakhir (HEAD `5b5b520`, salinan bersih)
+
+| Cek | Hasil |
+|---|---|
+| Build Release `-DRUDY_WERROR=ON` (`rudy` + `rudy_test`) | **RC=0** |
+| `run_fixtures.sh` | **13/13 PASS** |
+| `run_server_checks.sh` | **21/21 PASS** |
+| `rudy_test` (loopback up) | **264 pass, rc=0** |
 
 ### 6.2 Sisa pekerjaan yang tersisa (dengan analisis)
 
