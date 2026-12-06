@@ -73,6 +73,10 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_SET_ROBUST_LIST 273
 #define SYS_PRLIMIT64       302
 #define SYS_GETRANDOM       318
+#define SYS_STAT            4
+#define SYS_LSTAT           6
+#define SYS_FCNTL           72
+#define SYS_GETDENTS64      217
 #define SYS_RSEQ            334
 
 /* errno values (asm-generic/errno-base.h) and negative-result helper. */
@@ -889,6 +893,181 @@ static void log_unknown(u32 nr)
 /* --------------------------------------------------------------- dispatch */
 
 
+/* --------------------------------------------------------- VFS-lite (v0.3)
+ *
+ * The ramfs is a flat file table.  To let `busybox ls /` work we expose a tiny
+ * synthesised directory tree built from that table:
+ *
+ *   /            -> "apps", "bin"
+ *   /apps, /bin  -> the files whose ramfs path starts with that prefix
+ *
+ * One directory descriptor (DIR_FD) carries the read cursor; a single directory
+ * can be open at a time, which is enough for ls.
+ */
+#define DIR_FD 19
+
+static u64 g_dir_pos;
+static int g_dir_kind;              /* 0 none, 1 root, 2 /apps, 3 /bin */
+
+static int has_slash(const char *s2)
+{
+    while (*s2) {
+        if (*s2 == '/') return 1;
+        s2++;
+    }
+    return 0;
+}
+
+static int dir_kind_of(const char *path)
+{
+    if (path[0] == '/' && path[1] == 0) return 1;
+    if (!strcmp(path, "/apps")) return 2;
+    if (!strcmp(path, "/bin")) return 3;
+    return 0;
+}
+
+static const char *dir_prefix(int kind)
+{
+    return (kind == 2) ? "/apps/" : (kind == 3) ? "/bin/" : "/";
+}
+
+/* Fill out[] with "." , ".." and the real entries; returns the count. */
+static int dir_entries(int kind, const char **out, int max)
+{
+    int n = 0, i;
+    if (max < 2) return 0;
+    out[n++] = ".";
+    out[n++] = "..";
+    if (kind == 1) {
+        if (n < max) out[n++] = "apps";
+        if (n < max) out[n++] = "bin";
+        return n;
+    }
+    for (i = 0; i < ramfs_count() && n < max; i++) {
+        const char *nm = ramfs_name(i);
+        const char *pre = dir_prefix(kind);
+        usize pl = strlen(pre);
+        if (strncmp(nm, pre, pl) == 0 && nm[pl] != 0 && !has_slash(nm + pl))
+            out[n++] = nm + pl;
+    }
+    return n;
+}
+
+static int dir_entry_type(int kind, int idx)
+{
+    if (idx < 2) return 4;          /* DT_DIR */
+    if (kind == 1) return 4;
+    return 8;                       /* DT_REG */
+}
+
+/* Copy a NUL-terminated user path into out; returns 0 or -1. */
+static int path_from_user(u64 ptr, char *out, u64 outsz)
+{
+    u64 len = 0;
+    if (!user_range_ok(ptr, 1)) return -1;
+    while (len < outsz - 1) {
+        char ch;
+        if (copy_from_user(&ch, ptr + len, 1) != 0) return -1;
+        out[len++] = ch;
+        if (ch == 0) return 0;
+    }
+    out[outsz - 1] = 0;
+    return 0;
+}
+
+/* x86-64 struct stat (144 bytes): st_nlink@16, st_mode@24, st_size@48,
+ * st_blksize@56. */
+static int fill_stat(u8 *st, u32 mode, i64 size)
+{
+    i64 blk = 4096;
+    u64 nlink = 1;
+    memset(st, 0, 144);
+    memcpy(st + 16, &nlink, 8);
+    memcpy(st + 24, &mode, 4);
+    memcpy(st + 48, &size, 8);
+    memcpy(st + 56, &blk, 8);
+    return 0;
+}
+
+static u64 dir_open(const char *path)
+{
+    int k = dir_kind_of(path);
+    if (k == 0) return (u64)-1;
+    g_dir_kind = k;
+    g_dir_pos = 0;
+    return DIR_FD;
+}
+
+/* stat/lstat by a kernel string path. */
+static u64 stat_path_kernel(const char *path, u64 st_ptr)
+{
+    u8 st[144];
+    int kind;
+
+    kind = dir_kind_of(path);
+    if (kind != 0) {
+        fill_stat(st, 0x41EDu, 0);          /* S_IFDIR | 0755 */
+        if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+        return 0;
+    }
+    {
+        const u8 *data;
+        u32 len;
+        if (ramfs_lookup(path, &data, &len) != 0) return ERR(ENOENT_);
+        fill_stat(st, 0x81A4u, (i64)len);   /* S_IFREG | 0644 */
+        if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+        return 0;
+    }
+}
+
+/* user-pointer wrapper for stat(4)/lstat(6) */
+static u64 sys_stat_path(u64 path_ptr, u64 st_ptr)
+{
+    char path[RAMFS_MAX_NAME];
+    if (path_from_user(path_ptr, path, sizeof(path)) != 0) return ERR(EFAULT_);
+    return stat_path_kernel(path, st_ptr);
+}
+
+static u64 sys_fstat_dir(u64 st_ptr)
+{
+    u8 st[144];
+    fill_stat(st, 0x41EDu, 0);
+    if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+    return 0;
+}
+
+static u64 sys_getdents64(u64 fd, u64 buf, u64 count)
+{
+    static const char *names[RAMFS_MAX_FILES + 4];
+    int n, i;
+    u64 written = 0;
+
+    if (fd != DIR_FD || g_dir_kind == 0) return ERR(EBADF_);
+    n = dir_entries(g_dir_kind, names, (int)(sizeof(names) / sizeof(names[0])));
+
+    for (i = (int)g_dir_pos; i < n; i++) {
+        usize nl = strlen(names[i]) + 1;
+        u64 reclen = (19 + nl + 7) & ~7ULL;
+        u8 ent[16 + 264];
+        u64 ino = (u64)i + 1;
+        i64 off = (i64)(i + 1);
+        u16 rl = (u16)reclen;
+        u8 type = (u8)dir_entry_type(g_dir_kind, i);
+
+        if (written + reclen > count) break;
+        memset(ent, 0, sizeof(ent));
+        memcpy(ent + 0, &ino, 8);
+        memcpy(ent + 8, &off, 8);
+        memcpy(ent + 16, &rl, 2);
+        ent[18] = type;
+        memcpy(ent + 19, names[i], nl);
+        if (copy_to_user(buf + written, ent, reclen) != 0) return ERR(EFAULT_);
+        written += reclen;
+        g_dir_pos = (u64)(i + 1);
+    }
+    return written;
+}
+
 void syscall_dispatch(Regs *r)
 {
     u64 n = r->rax;
@@ -906,10 +1085,17 @@ void syscall_dispatch(Regs *r)
     case SYS_READ:
         r->rax = sys_read(a1, a2, a3);
         break;
-    case SYS_OPEN:
+    case SYS_OPEN: {
+        char dpath[RAMFS_MAX_NAME];
+        if (path_from_user(a1, dpath, sizeof(dpath)) == 0) {
+            u64 dfd = dir_open(dpath);
+            if (dfd != (u64)-1) { r->rax = dfd; break; }
+        }
         r->rax = sys_open(a1, a2);
         break;
+    }
     case SYS_CLOSE:
+        if (a1 == DIR_FD) { g_dir_kind = 0; r->rax = 0; break; }
         r->rax = sys_close(a1);
         break;
     case SYS_GETPID:
@@ -967,18 +1153,52 @@ void syscall_dispatch(Regs *r)
         break;
 
     /* ---- filesystem ---- */
+    case SYS_STAT:
+    case SYS_LSTAT:
+        r->rax = sys_stat_path(a1, a2);
+        break;
+    case SYS_GETDENTS64:
+        r->rax = sys_getdents64(a1, a2, a3);
+        break;
+    case SYS_FCNTL:
+        r->rax = 0;
+        break;
     case SYS_FSTAT:
+        if (a1 == DIR_FD) { r->rax = sys_fstat_dir(a2); break; }
         r->rax = sys_fstat(a1, a2);
         break;
     case SYS_LSEEK:
+        if (a1 == DIR_FD) { r->rax = (a3 == 0) ? a2 : 0; break; }
         r->rax = sys_lseek(a1, a2, a3);
         break;
-    case SYS_OPENAT:
+    case SYS_OPENAT: {
+        char dpath[RAMFS_MAX_NAME];
+        if (path_from_user(a2, dpath, sizeof(dpath)) == 0) {
+            u64 dfd = dir_open(dpath);
+            if (dfd != (u64)-1) { r->rax = dfd; break; }
+        }
         r->rax = sys_open(a2, a3);
         break;
-    case SYS_NEWFSTATAT:
+    }
+    case SYS_NEWFSTATAT: {
+        char rel[RAMFS_MAX_NAME];
+        char full[RAMFS_MAX_NAME];
+        if (a2 && path_from_user(a2, rel, sizeof(rel)) == 0 &&
+            rel[0] != '/' &&
+            (a1 == DIR_FD || (i64)a1 == -100)) {
+            const char *pre = (a1 == DIR_FD) ? dir_prefix(g_dir_kind) : "/";
+            usize pl = strlen(pre);
+            usize rl = strlen(rel);
+            if (pl + rl + 1 < sizeof(full)) {
+                memcpy(full, pre, pl);
+                memcpy(full + pl, rel, rl + 1);
+                r->rax = stat_path_kernel(full, a3);
+                break;
+            }
+        }
         r->rax = sys_newfstatat(a1, a2, a3, a4);
         break;
+    }
     case SYS_IOCTL:
         r->rax = sys_ioctl(a1, a2, a3);
         break;

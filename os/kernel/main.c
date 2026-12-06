@@ -116,6 +116,12 @@ void kmain(BootInfo *bi)
                         (unsigned)applen);
         }
     }
+    {
+        int ri;
+        kprintf("[ramfs] count=%d\n", ramfs_count());
+        for (ri = 0; ri < ramfs_count(); ri++)
+            kprintf("[ramfs] '%s' len=%u\n", ramfs_name(ri), (unsigned)ramfs_len(ri));
+    }
     net_init();
     kprintf("network     : %s (mac ", net_ready() ? net_ip_str() : "not ready");
     char macbuf[24] = "00:00:00:00:00:00";
@@ -167,6 +173,14 @@ void kmain(BootInfo *bi)
                                    "Hello from Alpine busybox on RudyOS!", NULL};
         code = elf_exec_argv("/bin/busybox", echo_argv, 3);
         kprintf("demo        : busybox echo exit=%d\n", code);
+        {
+            const char *ls_argv[] = {"busybox", "ls", "/", NULL};
+            code = elf_exec_argv("/bin/busybox", ls_argv, 3);
+            kprintf("demo        : busybox ls / exit=%d\n", code);
+            const char *ls2_argv[] = {"busybox", "ls", "/apps", NULL};
+            code = elf_exec_argv("/bin/busybox", ls2_argv, 3);
+            kprintf("demo        : busybox ls /apps exit=%d\n", code);
+        }
     }
     shell_run();
 }

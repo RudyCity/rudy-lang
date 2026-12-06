@@ -12,7 +12,7 @@ syscall exit.
 
 > **Status.** 0.3.0 is the current version: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 16/16 checks). Evidence artifacts are in
+> QEMU (`os/tools/e2e.ps1`, 18/18 checks). Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
 > [`docs/EVIDENCE.md`](docs/EVIDENCE.md). Section 1 records the verified
 > **0.1.0** baseline.
@@ -98,6 +98,16 @@ echo: write error
 [user] fault vec=13 err=0 rip=0x4a21e7 cs=1b -- killing user task
 [user] exited code=141
 demo        : busybox echo exit=0
+demo        : busybox ls / exit=0
+apps
+bin
+demo        : busybox ls /apps exit=0
+capp
+hello
+musl_printf
+musl_ret
+musl_unbuf
+musl_write
 ```
 
 **Fixed (2026-12-06):** the musl stdio loop was caused by a single bug in the
@@ -221,7 +231,7 @@ paging.
 * **Only the U/S bit as a security boundary.** No SMAP/SMEP, no ASLR, no stack
   canaries, no per-segment permissions (NX is not enabled by the bootloader).
 
-Verified 0.2.0 numbers (2026-12-06, QEMU, `os/tools/e2e.ps1` PASS 16/16):
+Verified 0.2.0 numbers (2026-12-06, QEMU, `os/tools/e2e.ps1` PASS 18/18):
 
 * kernel.bin: 47,812 bytes flat binary (94 sectors in the disk image, padded to
   48,128 bytes)

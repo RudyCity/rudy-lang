@@ -29,7 +29,7 @@
 #define ST_DRQ 0x08
 #define ST_ERR 0x01
 
-#define APP_IMAGE_ADDR 0x01000000u
+#define APP_IMAGE_ADDR 0x0C000000u
 
 static int g_app_ready = 0;
 static u32 g_app_len = 0;
@@ -108,3 +108,4 @@ u32 ata_app_image_len(void)
 {
     return g_app_ready ? g_app_len : 0;
 }
+

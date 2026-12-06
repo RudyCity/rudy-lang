@@ -54,7 +54,8 @@ linking, no `mmap`.
 
 v0.3.0 additionally loads and starts a REAL prebuilt Alpine busybox
 1.36.1 (1 MB) from disk in ring 3; its `uname`/`echo` applets print correct
-output **and exit cleanly (status 0)**, and musl-static printf/write/writev
+output **and exit cleanly (status 0)**, `busybox ls /` and `ls /apps` list
+files through a VFS-lite layer, and musl-static printf/write/writev
 probes verify the ABI (writev returns 0x1e = 30). The earlier "write error /
 exit 141" symptom was a syscall return-path bug (post-pop `%ax` segment reload
 clobbering RAX with 0x23); see EVIDENCE.md for the root cause and transcript.

@@ -375,3 +375,20 @@ for 0.2.0+, because half-implemented isolation is worse than none.
   returns and made musl's stdio loop compute negative lengths. The post-pop
   segment reload was removed (DS/ES are already the user selectors before the
   pops); Alpine busybox `uname`/`echo` now exit cleanly (status 0).
+
+
+## 13. v0.3 VFS-lite (for `busybox ls`)
+
+The ramfs is a flat file table with no directory objects. To run real `ls`,
+the syscall layer synthesises a small tree from that table:
+
+* `/` lists `apps` and `bin`; `/apps` and `/bin` list the files whose ramfs
+  path starts with that prefix.
+* `getdents64(217)` fills standard `linux_dirent64` records
+  (`d_ino`, `d_off`, `d_reclen`, `d_type`, `d_name`); the record length is
+  `(19 + namelen + 7) & ~7` — the initial `16 + namelen` version was wrong by
+  the 3 header bytes and truncated the following name.
+* Legacy `stat(4)`/`lstat(6)` and relative `newfstatat` are resolved against the
+  synthetic tree and the file table; a single directory descriptor carries the
+  read cursor (`DIR_FD`), enough for `ls`.
+* `fcntl` returns 0, `lseek` on the dir fd returns the requested offset.

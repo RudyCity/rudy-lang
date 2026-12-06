@@ -35,7 +35,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
   [PASS] GET /api/status -> JSON with ok:true
   [PASS] evidence: desktop.png captured via HMP screendump
   [PASS] evidence: boot-serial.log copied
-  PASS 16    SKIP 0    FAIL 0
+  PASS 18    SKIP 0    FAIL 0
   RESULT: PASS
 ```
 # v0.3 — a real static Linux binary from disk (busybox)
@@ -137,7 +137,31 @@ demo        : busybox echo exit=0
 ```
 
 The real Alpine busybox `uname -a` and `echo` applets now **run and exit
-cleanly (status 0) in ring 3**. The Linux-vs-RudyOS comparison below is kept as
+cleanly (status 0) in ring 3**.
+
+The same build also runs **`busybox ls /` and `busybox ls /apps`** cleanly
+(status 0) through a small VFS layer added for this milestone:
+
+```
+demo        : busybox ls / exit=0
+apps
+bin
+demo        : busybox ls /apps exit=0
+capp
+hello
+musl_printf
+musl_ret
+musl_unbuf
+musl_write
+```
+
+Implementation: `getdents64(217)`, legacy `stat(4)`/`lstat(6)` and relative
+`newfstatat` resolution over a synthetic directory tree built from the flat
+ramfs (`/` -> apps, bin; `/apps` and `/bin` -> their files), with a single
+directory descriptor carrying the read cursor. The first dirent layout bug was
+an off-by-3 `d_reclen` (16 instead of 19 bytes of header), which truncated the
+next name and made `lstat("/apps/hello")` fail; the correct
+`(19 + namelen + 7) & ~7` layout fixed it. The Linux-vs-RudyOS comparison below is kept as
 the diagnostic trail that led to the fix.
 
 Artifacts: [`boot-serial.log`](boot-serial.log), [`desktop.png`](desktop.png),
@@ -277,9 +301,9 @@ bottom bar     bright=  1242/ 46080   2.70%
 
 ```
 053672EA61F236890AB2037E9B179EFC92C2C1B00FAA2AE24FF66EA92616B6CD  api-status.json
-B295DFEA3D5808D586B4B7CA4DCA62D0DA00A9E44524D010260F4171CACDA2C5  boot-serial.log
+7BC11E2B7248397E11689479E6C2A907005D4DFA78BAF21A870DB64B84AA6ADE  boot-serial.log
 33FFB51F35992F7F75E33DCE7D2B17504D73741AD0C374156CCD18B0060456A2  dashboard.html
-E8BF9AED2367B236BB8596C1B01A9ED27AA765A590F7D4B693327436097F0BFB  desktop.png
+A567995B08F8E47F84C771956EFCC235C6455220AB8F4723DAE5FEA6F5A3F36C  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 

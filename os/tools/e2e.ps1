@@ -191,6 +191,8 @@ try {
         '[user] exited code=0',
         'demo        : /apps/hello exit=0',
         'Hello from Alpine busybox on RudyOS!',
+        'demo        : busybox ls / exit=0',
+        'demo        : busybox ls /apps exit=0',
         'demo        : busybox uname exit=0',
         'demo        : busybox echo exit=0'
     )
