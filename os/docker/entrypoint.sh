@@ -8,6 +8,8 @@
 #   RUDYOS_DISPLAY      none | vnc         (none: headless serial only;
 #                                           vnc: also serve the 1920x1080 desktop)
 #   RUDYOS_VNC_DISPLAY  VNC display number, port 5900+N (0)
+#   RUDYOS_MONITOR_PORT HMP monitor port on container loopback (5599); used by
+#                       os/tools/e2e-docker.sh to capture evidence screenshots
 set -eu
 
 port="${RUDYOS_HTTP_PORT:-8090}"
@@ -15,6 +17,7 @@ mem="${RUDYOS_MEMORY_MB:-256}"
 accel="${RUDYOS_ACCEL:-auto}"
 display="${RUDYOS_DISPLAY:-none}"
 vnc_display="${RUDYOS_VNC_DISPLAY:-0}"
+monitor_port="${RUDYOS_MONITOR_PORT:-5599}"
 
 accel_flag=""
 cpu_flag=""
@@ -66,6 +69,6 @@ exec qemu-system-x86_64 $accel_flag $cpu_flag \
     -vga std \
     $display_flag \
     -serial stdio \
-    -monitor none \
+    -monitor "telnet:127.0.0.1:${monitor_port},server,nowait" \
     -netdev "user,id=n0,hostfwd=tcp:0.0.0.0:${port}-10.0.2.15:80" \
     -device e1000,netdev=n0

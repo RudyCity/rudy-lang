@@ -202,6 +202,38 @@ else
         'image built without the pinned busybox'
 fi
 
+# ------------------------------------------------------------------ screenshot
+# QEMU serves its HMP monitor on container loopback (RUDYOS_MONITOR_PORT, 5599).
+# Ask for a screendump, pull the PPM out, then convert it with the same tool the
+# Windows harness uses (os/tools/screenshot.py) so both paths leave PNG evidence.
+monitor_port="${RUDYOS_MONITOR_PORT:-5599}"
+if docker exec "$NAME" sh -c \
+        "printf 'screendump /tmp/desktop.ppm\n' | nc -w 2 127.0.0.1 ${monitor_port}" \
+        >/dev/null 2>&1; then
+    sleep 2
+    if docker cp "$NAME:/tmp/desktop.ppm" "$EVIDENCE_DIR/desktop.ppm" >/dev/null 2>&1 \
+        && [ -s "$EVIDENCE_DIR/desktop.ppm" ]; then
+        check PASS 'screenshot: HMP screendump captured (desktop.ppm)'
+        if command -v python3 >/dev/null 2>&1; then
+            if python3 "$OS_DIR/tools/screenshot.py" --ppm-to-png \
+                    "$EVIDENCE_DIR/desktop.ppm" "$EVIDENCE_DIR/desktop.png" >/dev/null 2>&1 \
+                && [ -s "$EVIDENCE_DIR/desktop.png" ]; then
+                check PASS 'screenshot: desktop.png written'
+            else
+                check FAIL 'screenshot: desktop.png written' 'ppm-to-png conversion failed'
+            fi
+        else
+            check SKIP 'screenshot: desktop.png written' 'python3 not available'
+        fi
+    else
+        check FAIL 'screenshot: HMP screendump captured (desktop.ppm)' 'docker cp failed'
+        check SKIP 'screenshot: desktop.png written' 'no PPM to convert'
+    fi
+else
+    check FAIL 'screenshot: HMP screendump captured (desktop.ppm)' 'monitor command failed'
+    check SKIP 'screenshot: desktop.png written' 'no PPM to convert'
+fi
+
 # ------------------------------------------------------------------- healthcheck
 health_deadline=$((SECONDS + 120))
 health=unknown

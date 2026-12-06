@@ -17,13 +17,15 @@ OBJCOPY=${OBJCOPY:-objcopy}
 # checkouts (CI and the Docker build stage) have no interpreter built, so fall
 # back to Python there instead of failing the build.
 RUDY=${RUDY:-$(cd "$OS_DIR/.." && pwd)/build-wsl-gcc/rudy}
-if [ -x "$RUDY" ]; then
+# An interpreter from another distro can exist but fail to start (glibc
+# mismatch); probe it instead of trusting the file bit.
+if [ -x "$RUDY" ] && "$RUDY" --version >/dev/null 2>&1; then
   EMIT_BLOB=("$RUDY" "$OS_DIR/tools/emit_blob.rdy")
   IMAGE_TOOL=("$RUDY" "$OS_DIR/tools/image.rdy")
 elif command -v python3 >/dev/null 2>&1 && [ -f "$OS_DIR/tools/emit_blob.py" ]; then
   EMIT_BLOB=(python3 "$OS_DIR/tools/emit_blob.py")
   IMAGE_TOOL=(python3 "$OS_DIR/tools/image.py")
-  echo "build.sh: rudy not found at $RUDY; using the Python tool implementations" >&2
+  echo "build.sh: rudy interpreter unusable at $RUDY; using the Python tool implementations" >&2
 else
   echo "build.sh: error: no tool runner (need \$RUDY or python3 + tools/*.py)" >&2
   exit 1

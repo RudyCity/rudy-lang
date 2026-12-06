@@ -300,7 +300,8 @@ docker compose -f os/docker/docker-compose.yml up --build
 ```
 
 Headless verification runs on Linux and in CI (`.github/workflows/os-boot.yml`),
-and checks the same serial/HTTP contracts as `e2e.ps1` (minus the screenshot):
+and checks the same serial/HTTP contracts as `e2e.ps1`, including the HMP
+screenshot evidence (`os/build/evidence/desktop.png`):
 
 ```bash
 bash os/tools/e2e-linux.sh      # build + boot + serial/ring-3/HTTP checks

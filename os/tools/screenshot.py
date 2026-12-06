@@ -2,6 +2,7 @@
 """Grab a QEMU VGA screenshot through the HMP monitor and convert PPM to PNG.
 
 Usage: python screenshot.py <monitor_port> <out.png> [device]
+       python screenshot.py --ppm-to-png <in.ppm> <out.png>
 Requires QEMU started with: -monitor telnet:127.0.0.1:<port>,server,nowait
 """
 import os
@@ -83,6 +84,10 @@ def ppm_to_png(ppm_path: str, png_path: str) -> None:
 
 
 def main() -> int:
+    if len(sys.argv) >= 4 and sys.argv[1] == "--ppm-to-png":
+        ppm_to_png(sys.argv[2], sys.argv[3])
+        print(f"wrote {sys.argv[3]} ({os.path.getsize(sys.argv[3])} bytes)")
+        return 0
     port = int(sys.argv[1])
     out = sys.argv[2]
     device = sys.argv[3] if len(sys.argv) > 3 else None

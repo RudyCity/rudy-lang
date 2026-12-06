@@ -23,6 +23,7 @@ QEMU_LOG="$BUILD_DIR/qemu.log"
 EVIDENCE_DIR="$BUILD_DIR/evidence"
 
 PORT=8090
+MONITOR_PORT=5599
 TIMEOUT=120
 DO_BUILD=1
 ACCEL=auto
@@ -119,7 +120,7 @@ qemu_args=(
     -boot c
     -vga std
     -serial "file:$SERIAL_LOG"
-    -monitor none
+    -monitor "telnet:127.0.0.1:${MONITOR_PORT},server,nowait"
     -display none
     -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:${PORT}-10.0.2.15:80"
     -device e1000,netdev=n0
@@ -262,6 +263,22 @@ if http_fetch "http://127.0.0.1:${PORT}/api/status" "$API_JSON" "$EVIDENCE_DIR/a
     fi
 else
     check FAIL 'GET /api/status -> JSON ok:true' 'no response'
+fi
+
+# ------------------------------------------------------------------ screenshot
+# Same HMP screendump path as e2e.ps1; writes evidence/desktop.png (and .ppm).
+if command -v python3 >/dev/null 2>&1; then
+    if python3 "$OS_DIR/tools/screenshot.py" "$MONITOR_PORT" \
+            "$EVIDENCE_DIR/desktop.png" >/dev/null 2>&1 \
+        && [ -s "$EVIDENCE_DIR/desktop.png" ]; then
+        check PASS 'screenshot: desktop.png captured via HMP screendump'
+    else
+        check FAIL 'screenshot: desktop.png captured via HMP screendump' \
+            'screenshot.py failed'
+    fi
+else
+    check SKIP 'screenshot: desktop.png captured via HMP screendump' \
+        'python3 not available'
 fi
 
 # ---------------------------------------------------------------------- evidence

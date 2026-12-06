@@ -65,7 +65,8 @@ RUN chmod 0755 /usr/local/bin/rudyos
 
 ENV RUDYOS_HTTP_PORT=8090 \
     RUDYOS_MEMORY_MB=256 \
-    RUDYOS_DISPLAY=none
+    RUDYOS_DISPLAY=none \
+    RUDYOS_MONITOR_PORT=5599
 EXPOSE 8090 5900
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=90s --retries=6 \

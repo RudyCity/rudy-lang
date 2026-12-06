@@ -46,11 +46,11 @@ RUDY=${RUDY:-$REPO_ROOT/build-wsl-gcc/rudy}
 
 # Prefer the Rudy implementation of the blob emitter; clean checkouts (CI,
 # Docker build stage) have no interpreter, so fall back to the Python one.
-if [ -x "$RUDY" ]; then
+if [ -x "$RUDY" ] && "$RUDY" --version >/dev/null 2>&1; then
     EMIT_BLOB=("$RUDY" "$SCRIPT_DIR/emit_blob.rdy")
 elif command -v "$PYTHON" >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/emit_blob.py" ]; then
     EMIT_BLOB=("$PYTHON" "$SCRIPT_DIR/emit_blob.py")
-    echo "build_user: rudy not found at $RUDY; using the Python tool implementation" >&2
+    echo "build_user: rudy interpreter unusable at $RUDY; using the Python tool implementation" >&2
 else
     echo "build_user: error: no tool runner (need \$RUDY or python3 + emit_blob.py)" >&2
     exit 1
