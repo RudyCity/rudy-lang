@@ -111,8 +111,13 @@ A ptrace ground-truth run against real busybox on Linux (see
 for `busybox echo` is only `execve`, `arch_prctl(SET_FS)`, `mmap(anon RW)`,
 `write`, `exit_group` — all implemented here — so the defect is in the stdio
 buffer/write path, not in missing syscalls. Per-launch heap/mmap reset,
-`MAP_FIXED` guard-page support and absurd-length rejection were tried and did
-not fix it; byte-level stdio/iovec comparison is the next step.
+`MAP_FIXED` guard-page support, per-launch heap/mmap reset and absurd-length
+rejection were tried and did not fix it. Kernel instrumentation shows the
+syscall returns are correct (37 and 2) and the user RSP is stable; Linux does the
+same job in a single `write(37)`, while RudyOS gets a tail `write(2)` plus a
+negative-length loop, so the corruption is in the userspace stdio buffer
+bookkeeping, not in the syscall entry/return path. Next step: dump the
+`FILE`/iovec state at flush time.
 
 ## 3. 0.2.0 — ring 3 + static Linux ELF
 
