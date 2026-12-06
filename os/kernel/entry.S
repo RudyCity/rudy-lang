@@ -5,8 +5,11 @@
 .global __bss_end
 
 kentry:
-    /* rdi = boot info pointer */
-    movq $0x90000, %rsp
+    /* Kernel stack. 0x90000 used to be safe, but .bss now reaches ~0x8F000
+     * (task slots, e1000 buffers, ramfs state) and an overflow into .bss shows
+     * up as a mystery #GP. 0x300000 is clear of the ramfs arena (1 MiB), the
+     * v0.4 task-stack arena (2 MiB) and the user image (4 MiB). */
+    movq $0x300000, %rsp
     xorq %rbp, %rbp
     movq %rdi, %rbx
 

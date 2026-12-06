@@ -75,6 +75,10 @@ for src in "$OS_DIR"/kernel/*.c; do
 done
 $CC -m64 -ffreestanding -fno-pie -fno-pic -mno-red-zone -c "$OS_DIR/kernel/entry.S" -o "$BUILD/entry.o"
 $CC -m64 -ffreestanding -fno-pie -fno-pic -mno-red-zone -c "$OS_DIR/kernel/isr.S" -o "$BUILD/isr.o"
+if [ -f "$OS_DIR/kernel/sched.S" ]; then
+  $CC -m64 -ffreestanding -fno-pie -fno-pic -mno-red-zone -c "$OS_DIR/kernel/sched.S" -o "$BUILD/task_switch.o"
+  OBJS+=("$BUILD/task_switch.o")
+fi
 if [ -f "$OS_DIR/kernel/user.S" ]; then
   $CC -m64 -ffreestanding -fno-pie -fno-pic -mno-red-zone -c "$OS_DIR/kernel/user.S" -o "$BUILD/user.o"
   OBJS+=("$BUILD/user.o")

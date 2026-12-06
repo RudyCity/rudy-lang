@@ -1,6 +1,7 @@
 /* Kernel entry point and boot reporting. */
 #include "rudyos.h"
 #include "ramfs.h"
+#include "task.h"
 
 extern const unsigned char hello_elf[] __attribute__((weak));
 extern const unsigned int hello_elf_len __attribute__((weak));
@@ -88,6 +89,8 @@ void kmain(BootInfo *bi)
     kprintf("interrupts  : enabled (PIT 100Hz)\n");
     tss_init();
     syscall_init();
+    task_init();
+    (void)task_selftest();
     ramfs_init();
     if (&hello_elf_len != 0 && hello_elf_len > 0) {
         if (ramfs_add("/apps/hello", hello_elf, (u32)hello_elf_len) == 0)

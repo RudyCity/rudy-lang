@@ -38,5 +38,14 @@ SECTIONS
         __ramfs_arena_end = .;
     }
 
+    /* v0.4: per-task 16 KiB kernel stacks. NOLOAD keeps 128 KiB of zeroes out
+     * of the flat kernel binary; task_init() clears the arena at boot. */
+    . = 0x200000;
+    .task_stacks (NOLOAD) : {
+        __task_stacks_start = .;
+        *(.task_stacks)
+        __task_stacks_end = .;
+    }
+
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
 }
