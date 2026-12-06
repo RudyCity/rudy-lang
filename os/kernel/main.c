@@ -1,0 +1,138 @@
+/* Kernel entry point and boot reporting. */
+#include "rudyos.h"
+#include "ramfs.h"
+
+extern const unsigned char hello_elf[] __attribute__((weak));
+extern const unsigned int hello_elf_len __attribute__((weak));
+extern const unsigned char capp_elf[] __attribute__((weak));
+extern const unsigned int capp_elf_len __attribute__((weak));
+
+static BootInfo g_bi;
+static u64 g_mem_total = 0;
+static u64 g_mem_usable = 0;
+
+u64 mem_total_bytes(void) { return g_mem_total; }
+u64 mem_usable_bytes(void) { return g_mem_usable; }
+
+void panic(const char *msg)
+{
+    kprintf("\n*** KERNEL PANIC: %s ***\n", msg);
+    __asm__ volatile("cli");
+    for (;;) __asm__ volatile("hlt");
+}
+
+static void scan_memory(const BootInfo *bi)
+{
+    const E820Entry *e = (const E820Entry *)(usize)bi->e820_addr;
+    u32 i;
+    for (i = 0; i < bi->e820_count; i++) {
+        if (e[i].type != E820_USABLE) continue;
+        u64 end = e[i].base + e[i].length;
+        if (end > g_mem_total) g_mem_total = end;
+        g_mem_usable += e[i].length;
+    }
+}
+
+static void banner(const BootInfo *bi)
+{
+    kprintf("\n");
+    kprintf("  ____            _    ___  ____  \n");
+    kprintf(" |  _ \\ _   _  __| |  / _ \\/ ___| \n");
+    kprintf(" | |_) | | | |/ _` | | | | \\___ \\ \n");
+    kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
+    kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
+    kprintf("\n");
+    kprintf("RudyOS 0.3.0 (from-scratch x86_64 kernel)\n");
+    kprintf("build: %s %s\n", __DATE__, __TIME__);
+    kprintf("----------------------------------------\n");
+    kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
+            (unsigned)bi->fb_width, (unsigned)bi->fb_height,
+            (unsigned)bi->fb_bpp, (unsigned)bi->fb_pitch, (void *)(usize)bi->fb_addr);
+    kprintf("font        : %p (%u rows)\n", (void *)(usize)bi->font_addr, (unsigned)bi->font_rows);
+    kprintf("memory      : %u MB total, %u MB usable\n",
+            (unsigned)(g_mem_total / (1024 * 1024)),
+            (unsigned)(g_mem_usable / (1024 * 1024)));
+    kprintf("boot drive  : 0x%x  kernel: %u sectors\n",
+            (unsigned)bi->boot_drive, (unsigned)bi->kernel_sectors);
+    kprintf("----------------------------------------\n");
+}
+
+void kmain(BootInfo *bi)
+{
+    serial_init();
+    serial_puts("\nRudyOS: kernel entered in long mode\n");
+
+    if (!bi || bi->magic != 0x5255444F) panic("bad boot info magic");
+    memcpy(&g_bi, bi, sizeof(g_bi));
+
+    gfx_init(&g_bi);
+    console_init();
+    gdt_init();
+    idt_init();
+    pic_init();
+    timer_init(100);
+    kbd_init();
+
+    scan_memory(&g_bi);
+    banner(&g_bi);
+
+    interrupts_enable();
+    kprintf("interrupts  : enabled (PIT 100Hz)\n");
+    tss_init();
+    syscall_init();
+    ramfs_init();
+    if (&hello_elf_len != 0 && hello_elf_len > 0) {
+        if (ramfs_add("/apps/hello", hello_elf, (u32)hello_elf_len) == 0)
+            kprintf("userland    : ring 3 + int 0x80 syscalls (/apps/hello, %u bytes)\n",
+                    (unsigned)hello_elf_len);
+    } else {
+        kprintf("userland    : ring 3 + int 0x80 syscalls (no bundled apps)\n");
+    }
+    if (&capp_elf_len != 0 && capp_elf_len > 0)
+        ramfs_add("/apps/capp", capp_elf, (u32)capp_elf_len);
+
+    /* v0.3: load real static Linux binaries from the raw disk via ATA PIO. */
+    {
+        u32 applen = ata_load_app_image();
+        if (applen > 0) {
+            if (ramfs_add_external("/bin/busybox", ata_app_image(), applen) == 0)
+                kprintf("apps        : /bin/busybox (%u bytes from disk)\n",
+                        (unsigned)applen);
+        }
+    }
+    net_init();
+    kprintf("network     : %s (mac ", net_ready() ? net_ip_str() : "not ready");
+    char macbuf[24] = "00:00:00:00:00:00";
+    net_mac_str(macbuf);
+    kprintf("%s)\n", macbuf);
+    mouse_init();
+    kprintf("mouse       : %s\n", mouse_ready() ? "PS/2 detected" : "absent");
+    gui_init();
+    kprintf("desktop     : framebuffer UI online\n");
+
+    /* Boot demo: run the bundled static Linux ELFs in ring 3 so the serial
+     * log and the desktop console prove user mode works without a keyboard. */
+    if (&hello_elf_len != 0 && hello_elf_len > 0) {
+        int code = elf_exec("/apps/hello");
+        kprintf("demo        : /apps/hello exit=%d\n", code);
+    }
+    if (&capp_elf_len != 0 && capp_elf_len > 0) {
+        int code = elf_exec("/apps/capp");
+        kprintf("demo        : /apps/capp exit=%d\n", code);
+    }
+
+    /* v0.3 demo: a real prebuilt static musl busybox (Alpine 1.36.1) running
+     * in ring 3, loaded from the raw disk. */
+    if (ata_app_image_len() > 0) {
+        /* v0.3: a real prebuilt static musl busybox (Alpine 1.36.1) loaded
+         * from the raw disk via ATA PIO, executed in ring 3. */
+        const char *uname_argv[] = {"busybox", "uname", "-a", NULL};
+        int code = elf_exec_argv("/bin/busybox", uname_argv, 3);
+        kprintf("demo        : busybox uname exit=%d\n", code);
+        const char *echo_argv[] = {"busybox", "echo",
+                                   "Hello from Alpine busybox on RudyOS!", NULL};
+        code = elf_exec_argv("/bin/busybox", echo_argv, 3);
+        kprintf("demo        : busybox echo exit=%d\n", code);
+    }
+    shell_run();
+}

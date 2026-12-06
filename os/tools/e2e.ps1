@@ -1,0 +1,304 @@
+# os/tools/e2e.ps1 -- RudyOS end-to-end verification harness (Windows, PowerShell 5.1).
+#
+# Builds the image, boots it in QEMU, checks the serial boot markers (including
+# the auto-run ring-3 demo of /apps/hello), verifies the kernel HTTP server, and
+# stages evidence under os/docs/evidence/. The VM is always stopped (launcher +
+# qemu-system-x86_64), even on failure.
+#
+# The kernel auto-runs its demo binaries at boot, so this harness never injects
+# keyboard input and never modifies kernel sources, build scripts or EVIDENCE.md.
+#
+# Usage (from any working directory):
+#   powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
+#
+# Exit codes:
+#   0  every required check passed
+#   1  a required check failed
+#   2  precondition failure (QEMU, curl, or the build/boot scripts are missing)
+
+$ErrorActionPreference = 'Continue'
+
+$script:passCount = 0
+$script:skipCount = 0
+$script:failCount = 0
+$script:launcherPid = 0
+
+# --------------------------------------------------------------- reporting
+function Write-Check {
+    param([string]$Status, [string]$Name, [string]$Detail)
+    switch ($Status) {
+        'PASS' { $script:passCount++ }
+        'SKIP' { $script:skipCount++ }
+        'FAIL' { $script:failCount++ }
+    }
+    $line = '[{0}] {1}' -f $Status, $Name
+    if ($Detail -and $Detail.Length -gt 0) { $line = $line + ' -- ' + $Detail }
+    Write-Host $line
+}
+
+# ------------------------------------------------------------------- paths
+$osDir       = Split-Path -Parent $PSScriptRoot
+$repo        = Split-Path -Parent $osDir
+$buildDir    = Join-Path $osDir 'build'
+$evidenceDir = Join-Path $osDir 'docs\evidence'
+$serialLog   = Join-Path $buildDir 'serial.log'
+$qemuExe     = Join-Path $repo 'build\qemu-win64\qemu-system-x86_64.exe'
+$rebuildPs1  = Join-Path $osDir 'tools\rebuild.ps1'
+$bootPs1     = Join-Path $osDir 'tools\boot.ps1'
+$shotPy      = Join-Path $osDir 'tools\screenshot.py'
+$httpPort    = 8090
+$monitorPort = 5599
+
+# ------------------------------------------------------------------ helpers
+function Get-SerialText {
+    if (-not (Test-Path -LiteralPath $serialLog)) { return '' }
+    try {
+        $raw = Get-Content -LiteralPath $serialLog -Raw -ErrorAction Stop
+    } catch {
+        return ''
+    }
+    if ($null -eq $raw) { return '' }
+    return [string]$raw
+}
+
+function Test-MarkerSet {
+    param([string[]]$Markers, [string]$Text)
+    foreach ($marker in $Markers) {
+        if ($Text.IndexOf($marker, [System.StringComparison]::Ordinal) -lt 0) {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Wait-ForMarkers {
+    param([string[]]$Markers, [int]$TimeoutSec)
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        $text = Get-SerialText
+        if (Test-MarkerSet -Markers $Markers -Text $text) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
+function Invoke-Curl {
+    param([string]$Url, [string]$OutFile, [string]$HeadersFile, [int]$Attempts)
+    if (-not $Attempts) { $Attempts = 1 }
+    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        $curlArgs = @('-sS', '--max-time', '15')
+        if ($HeadersFile) { $curlArgs += @('-D', $HeadersFile) }
+        if ($OutFile) { $curlArgs += @('-o', $OutFile) } else { $curlArgs += @('-o', 'NUL') }
+        $curlArgs += $Url
+        & curl.exe @curlArgs
+        if ($LASTEXITCODE -eq 0) { return 0 }
+        if ($attempt -lt $Attempts) { Start-Sleep -Milliseconds 500 }
+    }
+    return 1
+}
+
+function Stop-Vm {
+    if ($script:launcherPid -gt 0) {
+        try { $null = & taskkill.exe /PID $script:launcherPid /T /F 2>&1 } catch { }
+    }
+    Get-Process -Name 'qemu-system-x86_64' -ErrorAction SilentlyContinue |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+    Get-Process -Name 'qemu-system-x86_64' -ErrorAction SilentlyContinue |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
+# ----------------------------------------------------------- preconditions
+Write-Host '== RudyOS e2e: preconditions'
+Write-Host ('   os dir : ' + $osDir)
+Write-Host ('   image  : ' + (Join-Path $buildDir 'rudyos.img'))
+
+if (-not (Test-Path -LiteralPath $qemuExe)) {
+    Write-Host ('[FAIL] precondition: QEMU not found at ' + $qemuExe)
+    exit 2
+}
+if (-not (Test-Path -LiteralPath $rebuildPs1)) {
+    Write-Host ('[FAIL] precondition: missing ' + $rebuildPs1)
+    exit 2
+}
+if (-not (Test-Path -LiteralPath $bootPs1)) {
+    Write-Host ('[FAIL] precondition: missing ' + $bootPs1)
+    exit 2
+}
+$curlCmd = Get-Command curl.exe -ErrorAction SilentlyContinue
+if (-not $curlCmd) {
+    Write-Host '[FAIL] precondition: curl.exe not on PATH (Windows 10+ ships it)'
+    exit 2
+}
+
+# Kill a stale VM: it locks the disk image and the monitor/HTTP ports.
+Get-Process -Name 'qemu-system-x86_64' -ErrorAction SilentlyContinue |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 600
+if (Test-Path -LiteralPath $serialLog) {
+    Remove-Item -LiteralPath $serialLog -Force -ErrorAction SilentlyContinue
+}
+if (-not (Test-Path -LiteralPath $evidenceDir)) {
+    $null = New-Item -ItemType Directory -Path $evidenceDir -Force
+}
+
+# ------------------------------------------------------------------- build
+Write-Host ''
+Write-Host '== build'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $rebuildPs1
+if ($LASTEXITCODE -ne 0) {
+    Write-Check 'FAIL' 'build (os/tools/rebuild.ps1)' ('exit code ' + $LASTEXITCODE)
+    Write-Host 'RESULT: FAIL'
+    exit 1
+}
+Write-Check 'PASS' 'build (os/tools/rebuild.ps1)'
+
+$exitCode = 0
+try {
+    # ----------------------------------------------------------------- boot
+    Write-Host ''
+    Write-Host '== boot'
+    $bootArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $bootPs1 + '" -Port ' + $httpPort
+    $launcher = Start-Process -FilePath 'powershell.exe' -ArgumentList $bootArgs -PassThru -WindowStyle Hidden
+    $script:launcherPid = $launcher.Id
+    Write-Host ('   qemu launcher pid ' + $script:launcherPid + '; waiting for boot markers (up to 30 s)')
+
+    $bootMarkers = @(
+        'ring 3 + int 0x80',
+        'network     : 10.0.2.15',
+        'desktop     : framebuffer UI online'
+    )
+    $bootFound = Wait-ForMarkers -Markers $bootMarkers -TimeoutSec 30
+    $serialText = Get-SerialText
+    foreach ($marker in $bootMarkers) {
+        if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+            Write-Check 'PASS' ('boot marker: ' + $marker)
+        } else {
+            Write-Check 'FAIL' ('boot marker: ' + $marker) 'not seen in os/build/serial.log'
+        }
+    }
+    if (-not $bootFound) {
+        Write-Host '   boot markers incomplete; continuing with HTTP checks for diagnostics'
+    }
+
+    # --------------------------------------------------------- ring-3 demo
+    # The kernel auto-runs /apps/hello (and /apps/capp) at boot, so no keyboard
+    # injection is needed.
+    Write-Host ''
+    Write-Host '== ring-3 demo (auto-run at boot)'
+    $ringMarkers = @(
+        '[user] exec /apps/hello',
+        '[user] exited code=0',
+        'demo        : /apps/hello exit=0',
+        'Hello from Alpine busybox on RudyOS!'
+    )
+    $null = Wait-ForMarkers -Markers $ringMarkers -TimeoutSec 30
+    $serialText = Get-SerialText
+    foreach ($marker in $ringMarkers) {
+        if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+            Write-Check 'PASS' ('ring-3 marker: ' + $marker)
+        } else {
+            Write-Check 'FAIL' ('ring-3 marker: ' + $marker) 'boot demo marker missing from serial log'
+        }
+    }
+
+    # ----------------------------------------------------------------- HTTP
+    Write-Host ''
+    Write-Host '== HTTP'
+    $rootUrl      = 'http://127.0.0.1:' + $httpPort + '/'
+    $apiUrl       = 'http://127.0.0.1:' + $httpPort + '/api/status'
+    $headersPath  = Join-Path $evidenceDir 'http-headers.txt'
+    $dashboardPath = Join-Path $evidenceDir 'dashboard.html'
+    $apiPath      = Join-Path $evidenceDir 'api-status.json'
+
+    $rootExit = Invoke-Curl -Url $rootUrl -OutFile $dashboardPath -HeadersFile $headersPath -Attempts 10
+    $headerText = ''
+    if (Test-Path -LiteralPath $headersPath) {
+        try { $headerText = [string](Get-Content -LiteralPath $headersPath -Raw -ErrorAction Stop) } catch { $headerText = '' }
+    }
+    if ($rootExit -eq 0 -and $headerText -match '(?m)^HTTP/1\.[01] 200') {
+        Write-Check 'PASS' 'GET / -> HTTP 200'
+    } else {
+        Write-Check 'FAIL' 'GET / -> HTTP 200' ('curl exit ' + $rootExit)
+    }
+    if ($headerText -match '(?im)^Content-Length:\s*\d+\s*$') {
+        Write-Check 'PASS' 'GET / -> Content-Length header'
+    } else {
+        Write-Check 'FAIL' 'GET / -> Content-Length header' 'header missing from http-headers.txt'
+    }
+    if ((Test-Path -LiteralPath $dashboardPath) -and ((Get-Item -LiteralPath $dashboardPath).Length -gt 0) -and (Test-Path -LiteralPath $headersPath)) {
+        Write-Check 'PASS' 'evidence: dashboard.html + http-headers.txt saved'
+    } else {
+        Write-Check 'FAIL' 'evidence: dashboard.html + http-headers.txt saved' ('in ' + $evidenceDir)
+    }
+
+    $apiExit = Invoke-Curl -Url $apiUrl -OutFile $apiPath -HeadersFile '' -Attempts 10
+    $apiOk = $false
+    if ($apiExit -eq 0 -and (Test-Path -LiteralPath $apiPath) -and ((Get-Item -LiteralPath $apiPath).Length -gt 0)) {
+        try {
+            $apiObj = ConvertFrom-Json ([string](Get-Content -LiteralPath $apiPath -Raw -ErrorAction Stop))
+            if (($null -ne $apiObj) -and ($apiObj.ok -eq $true)) { $apiOk = $true }
+        } catch {
+            $apiOk = $false
+        }
+    }
+    if ($apiOk) {
+        Write-Check 'PASS' 'GET /api/status -> JSON with ok:true'
+    } else {
+        Write-Check 'FAIL' 'GET /api/status -> JSON with ok:true' ('curl exit ' + $apiExit + '; see api-status.json')
+    }
+
+    # ----------------------------------------------------------- screenshot
+    Write-Host ''
+    Write-Host '== screenshot'
+    $desktopPng = Join-Path $evidenceDir 'desktop.png'
+    $pythonCmd = Get-Command python.exe -ErrorAction SilentlyContinue
+    if (-not $pythonCmd) { $pythonCmd = Get-Command python -ErrorAction SilentlyContinue }
+    $shotExit = 1
+    if ($pythonCmd) {
+        $pythonPath = $pythonCmd.Path
+        if (-not $pythonPath) { $pythonPath = $pythonCmd.Source }
+        & $pythonPath $shotPy $monitorPort $desktopPng
+        $shotExit = $LASTEXITCODE
+    } else {
+        Write-Host '   python not found on PATH; cannot capture the framebuffer'
+    }
+    $ppmPath = Join-Path $evidenceDir 'desktop.ppm'
+    if (Test-Path -LiteralPath $ppmPath) { Remove-Item -LiteralPath $ppmPath -Force -ErrorAction SilentlyContinue }
+    if ($shotExit -eq 0 -and (Test-Path -LiteralPath $desktopPng) -and ((Get-Item -LiteralPath $desktopPng).Length -gt 100)) {
+        Write-Check 'PASS' 'evidence: desktop.png captured via HMP screendump'
+    } else {
+        Write-Check 'FAIL' 'evidence: desktop.png captured via HMP screendump' ('screenshot exit ' + $shotExit)
+    }
+
+    # --------------------------------------------------------- serial copy
+    Write-Host ''
+    Write-Host '== evidence: serial log'
+    Start-Sleep -Milliseconds 500
+    $serialCopy = Join-Path $evidenceDir 'boot-serial.log'
+    if (Test-Path -LiteralPath $serialLog) {
+        try {
+            Copy-Item -LiteralPath $serialLog -Destination $serialCopy -Force -ErrorAction Stop
+            Write-Check 'PASS' 'evidence: boot-serial.log copied from os/build/serial.log'
+        } catch {
+            Write-Check 'FAIL' 'evidence: boot-serial.log copied from os/build/serial.log' $_.Exception.Message
+        }
+    } else {
+        Write-Check 'FAIL' 'evidence: boot-serial.log copied from os/build/serial.log' 'serial log missing'
+    }
+} catch {
+    Write-Check 'FAIL' 'harness' $_.Exception.Message
+} finally {
+    Stop-Vm
+}
+
+Write-Host ''
+Write-Host '================ RudyOS e2e summary ================'
+Write-Host ('PASS {0}    SKIP {1}    FAIL {2}' -f $script:passCount, $script:skipCount, $script:failCount)
+if ($script:failCount -gt 0) {
+    $exitCode = 1
+    Write-Host 'RESULT: FAIL'
+} else {
+    Write-Host 'RESULT: PASS'
+}
+exit $exitCode

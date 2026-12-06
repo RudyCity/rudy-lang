@@ -1,0 +1,6 @@
+build/
+*.img
+*.ppm
+*.pcap
+*.o
+*.elf

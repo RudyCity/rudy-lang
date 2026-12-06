@@ -1,0 +1,1061 @@
+/* Linux-style int 0x80 / SYSCALL dispatch for ring-3 programs.
+ *
+ * x86-64 Linux syscall ABI: rax = number, rdi/rsi/rdx/r10/r8/r9 = arguments,
+ * result in rax (a negative errno on failure). Both the legacy int 0x80 gate
+ * (kernel/idt.c -> isr128 -> syscall_dispatch) and the native SYSCALL path
+ * (kernel/syscall_entry.S) hand the same `struct Regs` to syscall_dispatch().
+ *
+ * Numbers follow arch/x86/entry/syscalls/syscall_64.tbl; only the subset a
+ * static musl binary (Alpine busybox 1.36.1) needs to reach main() is
+ * implemented. The kernel identity-maps physical RAM, so every user pointer is
+ * validated before it is dereferenced and no code path panics on bad input.
+ *
+ * Memory windows handed to ring 3 (all mapped by user_map()):
+ *   0x00400000 .. 0x08000000  ELF image (elf.c) + user stack at 0x07F00000
+ *   0x01000000 .. 0x02000000  brk heap
+ *   0x02000000 .. 0x04000000  anonymous mmap window
+ * Everything stays below USER_IMAGE_LIMIT (0x08000000), far below the 256 MiB
+ * of RAM QEMU provides, so no kernel fault can be caused by a user address.
+ */
+#include "rudyos.h"
+#include "ramfs.h"
+
+extern u64 g_user_kernel_rsp;
+extern u64 g_user_kernel_rip;
+extern volatile u64 g_user_exit_code;
+
+static u64 g_syscalls = 0;
+
+/* Saved by syscall_entry.S on SYSCALL (user stack pointer). */
+u64 g_user_entry_rsp;
+
+u64 syscall_count(void) { return g_syscalls; }
+
+/* ------------------------------------------------- x86-64 syscall numbers */
+
+#define SYS_FSTAT           5
+#define SYS_LSEEK           8
+#define SYS_MPROTECT        10
+#define SYS_MUNMAP          11
+#define SYS_RT_SIGACTION    13
+#define SYS_RT_SIGPROCMASK  14
+#define SYS_RT_SIGRETURN    15
+#define SYS_IOCTL           16
+#define SYS_READV           19
+#define SYS_WRITEV          20
+#define SYS_SCHED_YIELD     24
+#define SYS_NANOSLEEP       35
+#define SYS_KILL            62
+#define SYS_UNAME           63
+#define SYS_GETCWD          79
+#define SYS_GETTIMEOFDAY    96
+#define SYS_GETRLIMIT       97
+#define SYS_GETUID          102
+#define SYS_GETGID          104
+#define SYS_SETUID          105
+#define SYS_SETGID          106
+#define SYS_GETEUID         107
+#define SYS_GETEGID         108
+#define SYS_GETPPID         110
+#define SYS_SETREUID        113
+#define SYS_SETREGID        114
+#define SYS_SETGROUPS       116
+#define SYS_SETRESUID       117
+#define SYS_SETRESGID       119
+#define SYS_SIGALTSTACK     131
+#define SYS_ARCH_PRCTL      158
+#define SYS_GETTID          186
+#define SYS_SET_TID_ADDRESS 218
+#define SYS_CLOCK_GETTIME   228
+#define SYS_EXIT_GROUP      231
+#define SYS_OPENAT          257
+#define SYS_NEWFSTATAT      262
+#define SYS_SET_ROBUST_LIST 273
+#define SYS_PRLIMIT64       302
+#define SYS_GETRANDOM       318
+#define SYS_RSEQ            334
+
+/* errno values (asm-generic/errno-base.h) and negative-result helper. */
+#define EPERM_   1
+#define ENOENT_  2
+#define EIO_     5
+#define EBADF_   9
+#define ENOMEM_  12
+#define EFAULT_  14
+#define EINVAL_  22
+#define ENOTTY_  25
+#define ESPIPE_  29
+#define ERANGE_  34
+#define ENOSYS_  38
+
+#define ERR(e) ((u64)(i64)(-(i64)(e)))
+
+/* ------------------------------------------------------------ user memory */
+
+/* Hard upper bound for any user pointer the kernel dereferences.
+ *
+ * USER_LIMIT is 0x80000000 (2 GiB), but the identity map only has real RAM in
+ * the first 256 MiB; touching an address above that from ring 0 would fault
+ * the kernel. Every user region we create (image, stack, brk heap, mmap
+ * window) lives below USER_IMAGE_LIMIT (0x08000000), so use that as the cap. */
+#define USER_SAFE_LIMIT USER_IMAGE_LIMIT
+
+static int user_range_ok(u64 addr, u64 len)
+{
+    if (addr < USER_BASE) return 0;
+    if (addr + len < addr) return 0;
+    if (addr + len > USER_SAFE_LIMIT) return 0;
+    return 1;
+}
+
+static int copy_from_user(void *dst, u64 src, u64 len)
+{
+    if (len == 0) return 0;
+    if (!user_range_ok(src, len)) return -1;
+    memcpy(dst, (const void *)(usize)src, (usize)len);
+    return 0;
+}
+
+static int copy_to_user(u64 dst, const void *src, u64 len)
+{
+    if (len == 0) return 0;
+    if (!user_range_ok(dst, len)) return -1;
+    memcpy((void *)(usize)dst, src, (usize)len);
+    return 0;
+}
+
+static int user_write_u64(u64 dst, u64 val)
+{
+    return copy_to_user(dst, &val, sizeof(val));
+}
+
+static const u8 g_zeros[64];
+
+static int user_zero(u64 dst, u64 len)
+{
+    while (len != 0) {
+        u64 n = (len > sizeof(g_zeros)) ? (u64)sizeof(g_zeros) : len;
+        if (copy_to_user(dst, g_zeros, n) != 0) return -1;
+        dst += n;
+        len -= n;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------- CPU helpers */
+
+static inline u64 rdmsr_u64(u32 msr)
+{
+    u32 lo, hi;
+    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr));
+    return ((u64)hi << 32) | lo;
+}
+
+static inline void wrmsr_u64(u32 msr, u64 val)
+{
+    __asm__ volatile("wrmsr" :: "c"(msr), "a"((u32)val), "d"((u32)(val >> 32)));
+}
+
+/* --------------------------------------------------------- file descriptors
+ *
+ * ramfs descriptors are 0-based, which collides with the stdin/stdout/stderr
+ * numbering the Linux ABI reserves for 0/1/2. The syscall layer therefore
+ * renumbers them: user fd 3 is ramfs fd 0, user fd 18 is ramfs fd 15. With the
+ * path remembered at open() time, seek/read are served straight from the ramfs
+ * arena (ramfs itself has no seek), so lseek() is exact instead of best-effort.
+ */
+#define RAMFS_FD_BASE RAMFS_FD_BASE_VAL
+#define RAMFS_FD_BASE_VAL 3
+
+static char g_fd_path[RAMFS_MAX_FDS][RAMFS_MAX_NAME];
+static u64  g_fd_pos[RAMFS_MAX_FDS];
+static int  g_fd_tracked[RAMFS_MAX_FDS];
+
+/* -------------------------------------------------------------- sys_write */
+
+static u64 sys_write(u64 fd, u64 buf, u64 count)
+{
+    char tmp[513];
+
+    if (count == 0) return 0;
+    if (count > 0x100000ULL) return (u64)-22;  /* absurd length: refuse */
+    if (fd == 1 || fd == 2) {
+        if (count > sizeof(tmp) - 1) count = sizeof(tmp) - 1;
+        if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
+        tmp[count] = 0;
+        kprintf("%s", tmp);
+        return count;
+    }
+    if (fd >= RAMFS_FD_BASE) {
+        int rf = (int)(fd - RAMFS_FD_BASE);
+        if (rf >= RAMFS_MAX_FDS) return ERR(EBADF_);
+        if (count > 512) count = 512;
+        if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
+        return (u64)(i64)ramfs_write(rf, tmp, (u32)count);
+    }
+    return ERR(EBADF_);
+}
+
+/* --------------------------------------------------------------- sys_read */
+
+static u64 sys_read(u64 fd, u64 buf, u64 count)
+{
+    char tmp[512];
+
+    if (count == 0) return 0;
+    if (count > 0x100000ULL) return (u64)-22;  /* absurd length: refuse */
+    if (fd == 0) return 0;          /* no user keyboard input yet */
+    if (fd >= RAMFS_FD_BASE) {
+        int rf = (int)(fd - RAMFS_FD_BASE);
+        if (rf >= RAMFS_MAX_FDS) return ERR(EBADF_);
+
+        if (g_fd_tracked[rf]) {
+            const u8 *data = NULL;
+            u32 len = 0;
+            u64 pos = g_fd_pos[rf];
+            u64 take;
+
+            if (ramfs_lookup(g_fd_path[rf], &data, &len) != 0 || !data)
+                return ERR(EBADF_);
+            if (pos >= (u64)len) return 0;
+            take = (u64)len - pos;
+            if (take > count) take = count;
+            if (copy_to_user(buf, data + (usize)pos, take) != 0)
+                return ERR(EFAULT_);
+            g_fd_pos[rf] = pos + take;
+            return take;
+        }
+
+        /* Descriptor opened outside the syscall layer: use ramfs_read(). */
+        if (!user_range_ok(buf, count)) return ERR(EFAULT_);
+        if (count > sizeof(tmp)) count = sizeof(tmp);
+        {
+            int n = ramfs_read(rf, tmp, (u32)count);
+            if (n <= 0) return (u64)(i64)n;
+            memcpy((void *)(usize)buf, tmp, (usize)n);
+            return (u64)n;
+        }
+    }
+    return ERR(EBADF_);
+}
+
+/* ----------------------------------------------------------- sys_open/openat */
+
+static u64 sys_open(u64 path_ptr, u64 flags)
+{
+    char path[RAMFS_MAX_NAME];
+    u64 len = 0;
+    int rf;
+
+    (void)flags;
+    if (!user_range_ok(path_ptr, 1)) return ERR(EFAULT_);
+    while (len < sizeof(path) - 1) {
+        char c;
+        if (copy_from_user(&c, path_ptr + len, 1) != 0) return ERR(EFAULT_);
+        path[len++] = c;
+        if (c == 0) break;
+    }
+    path[sizeof(path) - 1] = 0;
+
+    rf = ramfs_open(path, 0);
+    if (rf < 0) return (u64)(i64)rf;
+    if (rf < RAMFS_MAX_FDS) {
+        u64 i;
+        for (i = 0; i < sizeof(g_fd_path[rf]); i++) {
+            g_fd_path[rf][i] = path[i];
+            if (path[i] == 0) break;
+        }
+        g_fd_path[rf][sizeof(g_fd_path[rf]) - 1] = 0;
+        g_fd_pos[rf] = 0;
+        g_fd_tracked[rf] = 1;
+    }
+    return (u64)rf + RAMFS_FD_BASE;
+}
+
+/* -------------------------------------------------------------- sys_close */
+
+static u64 sys_close(u64 fd)
+{
+    int rf, r;
+
+    if (fd < RAMFS_FD_BASE) return 0;     /* the 0/1/2 stdio slots are virtual */
+    rf = (int)(fd - RAMFS_FD_BASE);
+    if (rf >= RAMFS_MAX_FDS) return ERR(EBADF_);
+    r = ramfs_close(rf);
+    if (r == 0) {
+        g_fd_pos[rf] = 0;
+        g_fd_tracked[rf] = 0;
+        g_fd_path[rf][0] = 0;
+    }
+    return (u64)(i64)r;
+}
+
+/* --------------------------------------------------------------- sys_lseek */
+
+static u64 sys_lseek(u64 fd, u64 off, u64 whence)
+{
+    i64 offset = (i64)off;
+    i64 base, target;
+    int rf, size;
+
+    if (fd < RAMFS_FD_BASE) return ERR(ESPIPE_);
+    rf = (int)(fd - RAMFS_FD_BASE);
+    if (rf >= RAMFS_MAX_FDS) return ERR(EBADF_);
+    size = ramfs_size(rf);
+    if (size < 0) return ERR(EBADF_);
+    if (!g_fd_tracked[rf]) return ERR(ESPIPE_);
+
+    switch (whence) {
+    case 0: base = 0; break;                      /* SEEK_SET */
+    case 1: base = (i64)g_fd_pos[rf]; break;      /* SEEK_CUR */
+    case 2: base = (i64)size; break;              /* SEEK_END */
+    default: return ERR(EINVAL_);
+    }
+
+    /* target = base + offset, without overflowing i64 and with the result
+     * kept inside [0, size] (ramfs files are read-only, so seeking past EOF
+     * buys nothing). */
+    if (offset > 0 && offset > (i64)size - base) return ERR(EINVAL_);
+    if (offset < 0 && offset < -base) return ERR(EINVAL_);
+    target = base + offset;
+    if (target < 0 || target > (i64)size) return ERR(EINVAL_);
+
+    g_fd_pos[rf] = (u64)target;
+    return (u64)target;
+}
+
+/* --------------------------------------------------------------- sys_fstat */
+
+/* x86-64 Linux `struct stat` (144 bytes), which is what musl passes through:
+ *   0 st_dev, 8 st_ino, 16 st_nlink, 24 st_mode, 28 st_uid, 32 st_gid,
+ *   36 pad, 40 st_rdev, 48 st_size, 56 st_blksize, 64 st_blocks,
+ *   72..120 atime/mtime/ctime + nsec, 120..144 reserved. */
+typedef struct {
+    u64 st_dev;
+    u64 st_ino;
+    u64 st_nlink;
+    u32 st_mode;
+    u32 st_uid;
+    u32 st_gid;
+    u32 pad0;
+    u64 st_rdev;
+    i64 st_size;
+    i64 st_blksize;
+    i64 st_blocks;
+    u64 st_atime;
+    u64 st_atime_nsec;
+    u64 st_mtime;
+    u64 st_mtime_nsec;
+    u64 st_ctime;
+    u64 st_ctime_nsec;
+    i64 unused0;
+    i64 unused1;
+    i64 unused2;
+} __attribute__((packed)) KernelStat;
+
+_Static_assert(sizeof(KernelStat) == 144, "Linux x86-64 struct stat is 144 bytes");
+
+#define S_IFCHR_ 0x2000u
+#define S_IFDIR_ 0x4000u
+#define S_IFREG_ 0x8000u
+
+static void stat_fill(KernelStat *st)
+{
+    memset(st, 0, sizeof(*st));
+    st->st_nlink = 1;
+    st->st_blksize = 4096;
+}
+
+static int stat_fd(KernelStat *st, u64 fd)
+{
+    if (fd > 2) {
+        int rf, sz;
+
+        if (fd < RAMFS_FD_BASE) return -EBADF_;
+        rf = (int)(fd - RAMFS_FD_BASE);
+        if (rf >= RAMFS_MAX_FDS) return -EBADF_;
+        sz = ramfs_size(rf);
+        if (sz < 0) return -EBADF_;
+        stat_fill(st);
+        st->st_ino = (u64)rf + 10;
+        st->st_mode = S_IFREG_ | 0444u;
+        st->st_size = (i64)sz;
+        st->st_blocks = ((i64)sz + 511) / 512;
+        return 0;
+    }
+    stat_fill(st);
+    st->st_ino = fd + 1;
+    st->st_mode = S_IFCHR_ | 0600u;
+    return 0;
+}
+
+static u64 sys_fstat(u64 fd, u64 st_u)
+{
+    KernelStat st;
+    int rc;
+
+    if (!user_range_ok(st_u, sizeof(st))) return ERR(EFAULT_);
+    rc = stat_fd(&st, fd);
+    if (rc < 0) return (u64)(i64)rc;
+    if (copy_to_user(st_u, &st, sizeof(st)) != 0) return ERR(EFAULT_);
+    return 0;
+}
+
+/* ----------------------------------------------------------- sys_newfstatat */
+
+#define AT_EMPTY_PATH_ 0x1000u
+
+static u64 sys_newfstatat(u64 dirfd, u64 path_u, u64 st_u, u64 flags)
+{
+    KernelStat st;
+    char c0, c1;
+
+    if (!user_range_ok(st_u, sizeof(st))) return ERR(EFAULT_);
+    if (!user_range_ok(path_u, 1)) return ERR(EFAULT_);
+    if (copy_from_user(&c0, path_u, 1) != 0) return ERR(EFAULT_);
+
+    if (c0 == 0) {
+        int rc;
+        if ((flags & AT_EMPTY_PATH_) == 0) return ERR(ENOENT_);
+        rc = stat_fd(&st, dirfd);
+        if (rc < 0) return (u64)(i64)rc;
+        if (copy_to_user(st_u, &st, sizeof(st)) != 0) return ERR(EFAULT_);
+        return 0;
+    }
+
+    /* ramfs is flat and has no directories except the synthetic root. */
+    if (c0 == '/' && user_range_ok(path_u, 2) &&
+        copy_from_user(&c1, path_u + 1, 1) == 0 && c1 == 0) {
+        stat_fill(&st);
+        st.st_ino = 1;
+        st.st_nlink = 2;
+        st.st_mode = S_IFDIR_ | 0755u;
+        st.st_size = 0;
+        if (copy_to_user(st_u, &st, sizeof(st)) != 0) return ERR(EFAULT_);
+        return 0;
+    }
+    if (!user_range_ok(path_u, 2)) return ERR(EFAULT_);
+    return ERR(ENOENT_);
+}
+
+/* ------------------------------------------------------------ sys_clock_gettime */
+
+static u64 sys_clock_gettime(u64 clk, u64 ts_u)
+{
+    u64 ms;
+
+    /* CLOCK_REALTIME(0), MONOTONIC(1), PROCESS_CPUTIME(2), THREAD_CPUTIME(3):
+     * RudyOS has one process, one thread and no RTC epoch, so all four read
+     * the same monotonic millisecond counter. */
+    if (clk > 3) return ERR(EINVAL_);
+    if (ts_u == 0) return ERR(EFAULT_);
+    if (!user_range_ok(ts_u, 16)) return ERR(EFAULT_);
+
+    ms = timer_ms();
+    if (user_write_u64(ts_u, ms / 1000u) != 0) return ERR(EFAULT_);
+    if (user_write_u64(ts_u + 8, (ms % 1000u) * 1000000u) != 0)
+        return ERR(EFAULT_);
+    return 0;
+}
+
+static u64 sys_gettimeofday(u64 tv_u, u64 tz_u)
+{
+    u64 ms;
+
+    if (tv_u != 0) {
+        if (!user_range_ok(tv_u, 16)) return ERR(EFAULT_);
+        ms = timer_ms();
+        if (user_write_u64(tv_u, ms / 1000u) != 0) return ERR(EFAULT_);
+        if (user_write_u64(tv_u + 8, (ms % 1000u) * 1000u) != 0)
+            return ERR(EFAULT_);
+    }
+    if (tz_u != 0) {
+        /* The kernel never reports a timezone; musl accepts a zeroed one. */
+        if (user_zero(tz_u, 8) != 0) return ERR(EFAULT_);
+    }
+    return 0;
+}
+
+/* ---------------------------------------------------------------- sys_uname */
+
+#define UTS_FIELD_LEN 65
+
+static u64 sys_uname(u64 buf_u)
+{
+    static char uts[6 * UTS_FIELD_LEN];
+    static const struct { u32 field; const char *text; } fields[] = {
+        { 0, "Linux" },
+        { 1, "rudyos" },
+        { 2, "0.3.0" },
+        { 3, "RudyOS 0.3.0" },
+        { 4, "x86_64" }
+    };
+    u32 i;
+
+    if (!user_range_ok(buf_u, sizeof(uts))) return ERR(EFAULT_);
+    memset(uts, 0, sizeof(uts));
+    for (i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        const char *s = fields[i].text;
+        char *dst = uts + (usize)fields[i].field * UTS_FIELD_LEN;
+        while (*s && (usize)(dst - (uts + (usize)fields[i].field * UTS_FIELD_LEN))
+                      < UTS_FIELD_LEN - 1)
+            *dst++ = *s++;
+    }
+    if (copy_to_user(buf_u, uts, sizeof(uts)) != 0) return ERR(EFAULT_);
+    return 0;
+}
+
+/* ------------------------------------------------------------- sys_getrandom */
+
+static u64 g_rng_state;
+
+static u64 rng_next(void)
+{
+    u64 x = g_rng_state;
+    if (x == 0) {
+        /* Seed once from the PIT tick counter; ticks keep changing while the
+         * kernel runs, so two processes would not share a stream. */
+        x = timer_ticks() ^ (timer_ms() << 17) ^ 0x9E3779B97F4A7C15ULL;
+        if (x == 0) x = 1;
+    }
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    g_rng_state = x;
+    return x;
+}
+
+static u64 sys_getrandom(u64 buf_u, u64 len, u64 flags)
+{
+    u8 tmp[256];
+    u64 n, i, packed = 0;
+    int have = 0;
+
+    (void)flags;
+    if (len == 0) return 0;
+    n = (len > sizeof(tmp)) ? (u64)sizeof(tmp) : len;
+    for (i = 0; i < n; i++) {
+        if (!have) {
+            packed = rng_next();
+            have = 8;
+        }
+        tmp[i] = (u8)(packed & 0xFFu);
+        packed >>= 8;
+        have--;
+    }
+    if (copy_to_user(buf_u, tmp, n) != 0) return ERR(EFAULT_);
+    return n;
+}
+
+/* ------------------------------------------------------------- sys_arch_prctl */
+
+#define ARCH_SET_FS_ 0x1002u
+#define ARCH_GET_FS_ 0x1003u
+#define MSR_FS_BASE  0xC0000100u
+
+static u64 sys_arch_prctl(u64 code, u64 addr)
+{
+    switch (code) {
+    case ARCH_SET_FS_:
+        /* The kernel never uses %fs (no per-CPU data, no TLS), so the user's
+         * FS base can live in the MSR across syscalls and interrupts. */
+        wrmsr_u64(MSR_FS_BASE, addr);
+        return 0;
+    case ARCH_GET_FS_:
+        if (!user_range_ok(addr, 8)) return ERR(EFAULT_);
+        if (copy_to_user(addr, &(u64){ rdmsr_u64(MSR_FS_BASE) }, 8) != 0)
+            return ERR(EFAULT_);
+        return 0;
+    default:
+        return ERR(EINVAL_);
+    }
+}
+
+/* --------------------------------------------------------------- sys_mmap */
+
+#define BRK_BASE_   0x00600000ULL
+#define BRK_LIMIT_  0x01000000ULL
+#define MMAP_BASE_  0x01000000ULL
+#define MMAP_LIMIT_ 0x04000000ULL
+
+#define MAP_FIXED_  0x10u
+#define MMAP_SLOTS  32
+
+static u64 g_brk;
+static u64 g_mmap_next = MMAP_BASE_;
+static u64 g_user_first_ms;
+static u64 g_map_addr[MMAP_SLOTS];
+static u64 g_map_len[MMAP_SLOTS];
+static u8  g_map_used[MMAP_SLOTS];
+
+/* Called by elf_launch() before every ring-3 entry: a fresh user process gets a
+ * fresh heap, a fresh mmap window and a fresh watchdog budget. */
+void syscall_user_begin(void)
+{
+    int i;
+    g_brk = 0;
+    g_mmap_next = MMAP_BASE_;
+    g_user_first_ms = 0;
+    for (i = 0; i < MMAP_SLOTS; i++) {
+        g_map_used[i] = 0;
+        g_map_addr[i] = 0;
+        g_map_len[i] = 0;
+    }
+}
+
+static u64 page_align(u64 v)
+{
+    if (v > ~0ULL - 0xFFFu) return 0;
+    return (v + 0xFFFu) & ~0xFFFu;
+}
+
+static u64 sys_brk(u64 req)
+{
+    if (g_brk == 0) g_brk = BRK_BASE_;
+    if (req == 0) return g_brk;
+    if (req < BRK_BASE_ || req > BRK_LIMIT_) return g_brk;
+
+    if (req > g_brk) {
+        /* user_map() rounds the range out to whole 2 MiB pages. */
+        if (user_map(g_brk, req - g_brk, 1) != 0) return g_brk;
+    }
+    g_brk = req;                        /* shrinking just moves the break */
+    return g_brk;
+}
+
+static u64 sys_mmap(u64 addr, u64 len, u64 prot, u64 flags, u64 fd, u64 off)
+{
+    u64 rlen, base;
+    int i;
+
+    (void)prot;
+    (void)fd;                           /* every mapping is anonymous */
+    (void)off;
+    if (len == 0) return ERR(EINVAL_);
+    rlen = page_align(len);
+    if (rlen == 0 || rlen > MMAP_LIMIT_ - MMAP_BASE_) return ERR(ENOMEM_);
+
+    if (flags & MAP_FIXED_) {
+        /* musl maps a PROT_NONE guard page exactly at the brk base.  Accept any
+         * page-aligned address inside the managed user window (heap + mmap),
+         * map it and remember it.  Addresses that would overlap the loaded ELF
+         * image (below 0x00600000) or leave the window are rejected. */
+        if (addr & 0xFFFu) return ERR(EINVAL_);
+        if (addr < 0x00600000ULL || addr >= MMAP_LIMIT_ ||
+            rlen > MMAP_LIMIT_ - addr)
+            return ERR(ENOMEM_);
+        if (user_map(addr, rlen, 1) != 0) return ERR(ENOMEM_);
+        for (i = 0; i < MMAP_SLOTS; i++) {
+            if (!g_map_used[i]) {
+                g_map_used[i] = 1;
+                g_map_addr[i] = addr;
+                g_map_len[i] = rlen;
+                break;
+            }
+        }
+        return addr;
+    }
+
+    if (g_mmap_next > MMAP_LIMIT_ || rlen > MMAP_LIMIT_ - g_mmap_next)
+        return ERR(ENOMEM_);
+    base = g_mmap_next;
+    if (user_map(base, rlen, 1) != 0) return ERR(ENOMEM_);
+    g_mmap_next += rlen;
+
+    for (i = 0; i < MMAP_SLOTS; i++) {
+        if (!g_map_used[i]) {
+            g_map_used[i] = 1;
+            g_map_addr[i] = base;
+            g_map_len[i] = rlen;
+            break;
+        }
+    }
+    return base;
+}
+
+static u64 sys_munmap(u64 addr, u64 len)
+{
+    int i;
+
+    (void)len;
+    for (i = 0; i < MMAP_SLOTS; i++) {
+        if (g_map_used[i] && addr >= g_map_addr[i] &&
+            addr - g_map_addr[i] < g_map_len[i])
+            g_map_used[i] = 0;
+    }
+    /* Pages stay user-accessible: two small mappings can share one 2 MiB
+     * page, so clearing U/S here could revoke a live neighbour. */
+    return 0;
+}
+
+static u64 sys_mprotect(u64 addr, u64 len, u64 prot)
+{
+    (void)prot;
+    if (len == 0) return 0;
+    if (!user_range_ok(addr, len)) return ERR(EINVAL_);
+    return 0;
+}
+
+/* --------------------------------------------------------- sigaction family */
+
+static u64 sys_rt_sigaction(u64 sig, u64 act, u64 oldact, u64 setsize)
+{
+    (void)sig;
+    (void)act;
+    (void)setsize;
+    if (oldact != 0) {
+        /* struct kernel_sigaction is 32 bytes; report "no handler". */
+        if (user_zero(oldact, 32) != 0) return ERR(EFAULT_);
+    }
+    return 0;
+}
+
+static u64 sys_rt_sigprocmask(u64 how, u64 set, u64 oldset, u64 setsize)
+{
+    u64 n = setsize;
+
+    (void)how;
+    (void)set;
+    if (oldset != 0) {
+        if (n == 0 || n > 8) n = 8;     /* sigset_t is 8 bytes on x86-64 */
+        if (user_zero(oldset, n) != 0) return ERR(EFAULT_);
+    }
+    return 0;
+}
+
+static u64 sys_sigaltstack(u64 ss, u64 old_ss)
+{
+    (void)ss;
+    if (old_ss != 0) {
+        if (user_zero(old_ss, 24) != 0) return ERR(EFAULT_); /* stack_t */
+    }
+    return 0;
+}
+
+/* ----------------------------------------------------------- readv / writev */
+
+#define IOV_MAX_ 1024u
+
+static u64 sys_writev(u64 fd, u64 iov_u, u64 cnt)
+{
+    u64 i, total = 0;
+
+    if (cnt > IOV_MAX_) return ERR(EINVAL_);
+    if (cnt != 0 && !user_range_ok(iov_u, cnt * 16)) return ERR(EFAULT_);
+
+    for (i = 0; i < cnt; i++) {
+        u64 base, len, done = 0;
+
+        if (copy_from_user(&base, iov_u + i * 16, 8) != 0)
+            return ERR(EFAULT_);
+        if (copy_from_user(&len, iov_u + i * 16 + 8, 8) != 0)
+            return ERR(EFAULT_);
+        while (done < len) {
+            u64 chunk = len - done;
+            u64 r;
+            if (chunk > 512) chunk = 512;
+            r = sys_write(fd, base + done, chunk);
+            if ((i64)r < 0) return (total == 0) ? r : total;
+            if (r == 0) break;
+            total += r;
+            done += r;
+        }
+    }
+    return total;
+}
+
+static u64 sys_readv(u64 fd, u64 iov_u, u64 cnt)
+{
+    u64 i, total = 0;
+
+    if (cnt > IOV_MAX_) return ERR(EINVAL_);
+    if (cnt != 0 && !user_range_ok(iov_u, cnt * 16)) return ERR(EFAULT_);
+
+    for (i = 0; i < cnt; i++) {
+        u64 base, len, done = 0;
+
+        if (copy_from_user(&base, iov_u + i * 16, 8) != 0)
+            return ERR(EFAULT_);
+        if (copy_from_user(&len, iov_u + i * 16 + 8, 8) != 0)
+            return ERR(EFAULT_);
+        while (done < len) {
+            u64 r = sys_read(fd, base + done, len - done);
+            if ((i64)r < 0) return (total == 0) ? r : total;
+            if (r == 0) break;
+            total += r;
+            done += r;
+        }
+    }
+    return total;
+}
+
+/* -------------------------------------------------------------- misc simple */
+
+static u64 sys_getcwd(u64 buf_u, u64 size)
+{
+    char cwd[2];
+
+    if (buf_u == 0) return ERR(EFAULT_);
+    if (size < 2) return ERR(ERANGE_);
+    if (!user_range_ok(buf_u, 2)) return ERR(EFAULT_);
+    cwd[0] = '/';
+    cwd[1] = 0;
+    if (copy_to_user(buf_u, cwd, 2) != 0) return ERR(EFAULT_);
+    /* The Linux kernel returns the path length including the NUL (2 for "/");
+     * musl's getcwd() only checks for a negative result and returns its own
+     * buffer, so 1 is an accepted success value here. */
+    return 1;
+}
+
+static u64 sys_ioctl(u64 fd, u64 req, u64 arg)
+{
+    (void)fd;
+    (void)req;
+    (void)arg;
+    /* No terminal driver: TCGETS and friends are "not a tty". */
+    return ERR(ENOTTY_);
+}
+
+static u64 sys_getrlimit(u64 res, u64 rl_u)
+{
+    u64 cur, max;
+
+    if (!user_range_ok(rl_u, 16)) return ERR(EFAULT_);
+    if (res == 7) {                     /* RLIMIT_NOFILE */
+        cur = 1024; max = 1024;
+    } else if (res == 3) {              /* RLIMIT_STACK */
+        cur = 8u * 1024u * 1024u; max = ~0ULL;
+    } else {
+        cur = ~0ULL; max = ~0ULL;
+    }
+    if (user_write_u64(rl_u, cur) != 0) return ERR(EFAULT_);
+    if (user_write_u64(rl_u + 8, max) != 0) return ERR(EFAULT_);
+    return 0;
+}
+
+static u64 sys_prlimit64(u64 pid, u64 res, u64 newp, u64 oldp)
+{
+    (void)pid;
+    /* RudyOS has no resource accounting and cannot lower limits. */
+    if (newp != 0) return ERR(EINVAL_);
+    if (oldp != 0) return sys_getrlimit(res, oldp);
+    return 0;
+}
+
+static u64 sys_nanosleep(u64 req_u, u64 rem_u)
+{
+    u64 sec, nsec, ms;
+
+    if (req_u == 0 || !user_range_ok(req_u, 16)) return ERR(EFAULT_);
+    if (copy_from_user(&sec, req_u, 8) != 0) return ERR(EFAULT_);
+    if (copy_from_user(&nsec, req_u + 8, 8) != 0) return ERR(EFAULT_);
+    if (nsec > 999999999ULL) return ERR(EINVAL_);
+
+    if (sec > 1000000ULL) ms = 1000000ULL * 1000ULL;   /* -O2 may fold */
+    else ms = sec * 1000ULL + nsec / 1000000ULL;
+    if (ms > 1000ULL) ms = 1000ULL;                   /* bounded to 1 s */
+    if (ms != 0) {
+        /* The syscall gates enter with IF cleared; timer_sleep_ms() waits on
+         * the PIT interrupt, so interrupts must be enabled for the nap. */
+        __asm__ volatile("sti");
+        timer_sleep_ms(ms);
+        __asm__ volatile("cli");
+    }
+    if (rem_u != 0) {
+        if (user_zero(rem_u, 16) != 0) return ERR(EFAULT_);
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------- unknown log */
+
+#define UNKNOWN_LOG_SLOTS 8
+
+static u32 g_unknown_nr[UNKNOWN_LOG_SLOTS];
+static int g_unknown_count;
+
+static void log_unknown(u32 nr)
+{
+    int i;
+
+    for (i = 0; i < g_unknown_count; i++) {
+        if (g_unknown_nr[i] == nr) return;
+    }
+    if (g_unknown_count >= UNKNOWN_LOG_SLOTS) return;   /* table full: silent */
+    g_unknown_nr[g_unknown_count++] = nr;
+    kprintf("[user] unknown syscall %d\n", (int)nr);
+}
+
+/* --------------------------------------------------------------- dispatch */
+
+
+void syscall_dispatch(Regs *r)
+{
+    u64 n = r->rax;
+    u64 a1 = r->rdi, a2 = r->rsi, a3 = r->rdx;
+    u64 a4 = r->r10, a5 = r->r8, a6 = r->r9;
+
+    g_syscalls++;
+
+
+    switch (n) {
+    /* ---- original RudyOS v0.2 set ---- */
+    case SYS_WRITE:
+        r->rax = sys_write(a1, a2, a3);
+        break;
+    case SYS_READ:
+        r->rax = sys_read(a1, a2, a3);
+        break;
+    case SYS_OPEN:
+        r->rax = sys_open(a1, a2);
+        break;
+    case SYS_CLOSE:
+        r->rax = sys_close(a1);
+        break;
+    case SYS_GETPID:
+        r->rax = 1;
+        break;
+    case SYS_EXIT:
+    case SYS_EXIT_GROUP:
+        g_user_exit_code = a1 & 0xFF;
+        user_return(g_user_kernel_rsp, g_user_kernel_rip, g_user_exit_code);
+        break;
+
+    /* ---- process / TLS ---- */
+    case SYS_ARCH_PRCTL:
+        r->rax = sys_arch_prctl(a1, a2);
+        break;
+    case SYS_SET_TID_ADDRESS:
+        r->rax = 1;
+        break;
+    case SYS_SET_ROBUST_LIST:
+        r->rax = 0;
+        break;
+    case SYS_RSEQ:
+        r->rax = ERR(ENOSYS_);
+        break;
+    case SYS_GETTID:
+    case SYS_GETPPID:
+        r->rax = 1;
+        break;
+    case SYS_GETUID:
+    case SYS_GETEUID:
+    case SYS_GETGID:
+    case SYS_GETEGID:
+    case SYS_SETUID:
+    case SYS_SETGID:
+    case SYS_SETREUID:
+    case SYS_SETREGID:
+    case SYS_SETGROUPS:
+    case SYS_SETRESUID:
+    case SYS_SETRESGID:
+        r->rax = 0;
+        break;
+
+    /* ---- memory ---- */
+    case SYS_BRK:
+        r->rax = sys_brk(a1);
+        break;
+    case SYS_MMAP:
+        r->rax = sys_mmap(a1, a2, a3, a4, a5, a6);
+        break;
+    case SYS_MUNMAP:
+        r->rax = sys_munmap(a1, a2);
+        break;
+    case SYS_MPROTECT:
+        r->rax = sys_mprotect(a1, a2, a3);
+        break;
+
+    /* ---- filesystem ---- */
+    case SYS_FSTAT:
+        r->rax = sys_fstat(a1, a2);
+        break;
+    case SYS_LSEEK:
+        r->rax = sys_lseek(a1, a2, a3);
+        break;
+    case SYS_OPENAT:
+        r->rax = sys_open(a2, a3);
+        break;
+    case SYS_NEWFSTATAT:
+        r->rax = sys_newfstatat(a1, a2, a3, a4);
+        break;
+    case SYS_IOCTL:
+        r->rax = sys_ioctl(a1, a2, a3);
+        break;
+    case SYS_GETCWD:
+        r->rax = sys_getcwd(a1, a2);
+        break;
+    case SYS_READV:
+        r->rax = sys_readv(a1, a2, a3);
+        break;
+    case SYS_WRITEV:
+        r->rax = sys_writev(a1, a2, a3);
+        break;
+
+    /* ---- signals (no delivery yet) ---- */
+    case SYS_RT_SIGACTION:
+        r->rax = sys_rt_sigaction(a1, a2, a3, a4);
+        break;
+    case SYS_RT_SIGPROCMASK:
+        r->rax = sys_rt_sigprocmask(a1, a2, a3, a4);
+        break;
+    case SYS_RT_SIGRETURN:
+        r->rax = 0;
+        break;
+    case SYS_SIGALTSTACK:
+        r->rax = sys_sigaltstack(a1, a2);
+        break;
+
+    /* ---- time / randomness / limits ---- */
+    case SYS_CLOCK_GETTIME:
+        r->rax = sys_clock_gettime(a1, a2);
+        break;
+    case SYS_GETTIMEOFDAY:
+        r->rax = sys_gettimeofday(a1, a2);
+        break;
+    case SYS_GETRANDOM:
+        r->rax = sys_getrandom(a1, a2, a3);
+        break;
+    case SYS_GETRLIMIT:
+        r->rax = sys_getrlimit(a1, a2);
+        break;
+    case SYS_PRLIMIT64:
+        r->rax = sys_prlimit64(a1, a2, a3, a4);
+        break;
+    case SYS_UNAME:
+        r->rax = sys_uname(a1);
+        break;
+    case SYS_NANOSLEEP:
+        r->rax = sys_nanosleep(a1, a2);
+        break;
+
+    /* ---- trivial success ---- */
+    case SYS_KILL:
+    case SYS_SCHED_YIELD:
+        r->rax = 0;
+        break;
+
+    default:
+        log_unknown((u32)n);
+        r->rax = ERR(ENOSYS_);
+        break;
+    }
+}
+
+void syscall_init(void)
+{
+    extern void isr128(void);
+    extern void syscall_entry(void);
+
+    /* int 0x80 remains available (works for the demo binaries too). */
+    idt_set_gate(0x80, (void *)isr128, 3);
+
+    /* Enable the x86-64 `syscall` instruction, as used by every real Linux
+     * static binary: EFER.SCE, STAR (kernel CS/SS), LSTAR (entry point) and
+     * FMASK (clear IF+DF during entry). */
+    u64 efer = rdmsr_u64(0xC0000080);
+    wrmsr_u64(0xC0000080, efer | 1);
+    wrmsr_u64(0xC0000081, (u64)0x08 << 32);           /* SYSCALL CS=0x08, SS=0x10 */
+    wrmsr_u64(0xC0000082, (u64)(usize)syscall_entry); /* LSTAR */
+    wrmsr_u64(0xC0000084, 0x600);                     /* FMASK: IF | DF */
+}
