@@ -84,8 +84,7 @@ syscall_entry:
     popq %r15
     addq $16, %rsp                 /* drop vec + err */
 
-    movw $0x23, %ax
-    movw %ax, %ds
-    movw %ax, %es
+    /* DS/ES are already the user selectors (set before the pops); setting
+     * them again here via %ax would clobber the syscall return in RAX. */
     iretq
 .size syscall_entry, . - syscall_entry

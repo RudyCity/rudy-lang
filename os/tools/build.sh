@@ -69,6 +69,15 @@ if [ -f "$OS_DIR/tools/build_user.sh" ] && [ -f "$OS_DIR/user/hello.S" ]; then
   fi
 fi
 
+# musl-static ABI probes (optional: built by tools/build_musltest.sh)
+for probe in printf write unbuf ret; do
+  elf="$BUILD/musl_$probe.elf"
+  [ -f "$elf" ] || continue
+  python3 "$OS_DIR/tools/emit_blob.py" "$elf" "$BUILD/musl_${probe}_blob.c" "musl_$probe" >/dev/null
+  $CC "${KCFLAGS[@]}" -c "$BUILD/musl_${probe}_blob.c" -o "$BUILD/musl_${probe}_blob.o"
+  EXTRA_OBJS+=("$BUILD/musl_${probe}_blob.o")
+done
+
 $LD -T "$OS_DIR/kernel/linker.ld" -o "$BUILD/kernel.elf" \
     "$BUILD/entry.o" "$BUILD/isr.o" "${OBJS[@]}" "${EXTRA_OBJS[@]}"
 $OBJCOPY -O binary "$BUILD/kernel.elf" "$BUILD/kernel.bin"

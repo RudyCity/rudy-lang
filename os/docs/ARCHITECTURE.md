@@ -369,6 +369,9 @@ for 0.2.0+, because half-implemented isolation is worse than none.
 * **Fault containment**: `isr_handler` checks `CS & 3`; a fault from ring 3 is
   reported and the task is terminated with `128 + vector` instead of panicking.
   Kernel shell, GUI and HTTP server continue.
-* **Known gap**: musl stdio's write/writev continuation after the first write
-  produces invalid lengths (busybox prints `echo: write error` and faults). The
-  applet output is correct but clean exit is not achieved yet.
+* **Fixed ABI bug (v0.3)**: `syscall_entry.S` used to reload the user data
+  selector into `%ax` after `popq %rax`, so every SYSCALL return value was
+  clobbered with 0x23 (35). That corrupted `getpid`, `write` and `writev`
+  returns and made musl's stdio loop compute negative lengths. The post-pop
+  segment reload was removed (DS/ES are already the user selectors before the
+  pops); Alpine busybox `uname`/`echo` now exit cleanly (status 0).

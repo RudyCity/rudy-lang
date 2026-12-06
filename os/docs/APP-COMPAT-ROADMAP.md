@@ -54,8 +54,10 @@ linking, no `mmap`.
 
 v0.3.0 additionally loads and starts a REAL prebuilt Alpine busybox
 1.36.1 (1 MB) from disk in ring 3; its `uname`/`echo` applets print correct
-output, but a musl-stdio write/writev continuation bug still prevents a clean
-applet exit (killed by the kernel, exit 141) — see EVIDENCE.md.
+output **and exit cleanly (status 0)**, and musl-static printf/write/writev
+probes verify the ABI (writev returns 0x1e = 30). The earlier "write error /
+exit 141" symptom was a syscall return-path bug (post-pop `%ax` segment reload
+clobbering RAX with 0x23); see EVIDENCE.md for the root cause and transcript.
 Verified on 2026-12-06 in QEMU: `[user] exec /apps/hello entry=0x400000`,
 `Hello from a static Linux ELF on RudyOS!`, `pid: 35`, `[user] exited code=0`,
 `demo        : /apps/hello exit=0`, and the same sequence for `/apps/capp`

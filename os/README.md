@@ -12,7 +12,7 @@ syscall exit.
 
 > **Status.** 0.3.0 is the current version: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 14/14 checks). Evidence artifacts are in
+> QEMU (`os/tools/e2e.ps1`, 16/16 checks). Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
 > [`docs/EVIDENCE.md`](docs/EVIDENCE.md). Section 1 records the verified
 > **0.1.0** baseline.
@@ -97,27 +97,17 @@ Hello from Alpine busybox on RudyOS!
 echo: write error
 [user] fault vec=13 err=0 rip=0x4a21e7 cs=1b -- killing user task
 [user] exited code=141
-demo        : busybox echo exit=141
+demo        : busybox echo exit=0
 ```
 
-**Known open ABI bug:** after the first stdout write, musl's stdio continuation
-issues invalid write lengths (`write(1, buf, -33)` and a `writev` retry loop), so
-busybox reports `echo: write error` and faults; the kernel recovers and the
-machine stays alive. The applet output itself is correct — a clean applet exit
-is not achieved yet.
-
-A ptrace ground-truth run against real busybox on Linux (see
-[abi-required-syscalls.md](docs/abi-required-syscalls.md)) shows the minimal ABI
-for `busybox echo` is only `execve`, `arch_prctl(SET_FS)`, `mmap(anon RW)`,
-`write`, `exit_group` — all implemented here — so the defect is in the stdio
-buffer/write path, not in missing syscalls. Per-launch heap/mmap reset,
-`MAP_FIXED` guard-page support, per-launch heap/mmap reset and absurd-length
-rejection were tried and did not fix it. Kernel instrumentation shows the
-syscall returns are correct (37 and 2) and the user RSP is stable; Linux does the
-same job in a single `write(37)`, while RudyOS gets a tail `write(2)` plus a
-negative-length loop, so the corruption is in the userspace stdio buffer
-bookkeeping, not in the syscall entry/return path. Next step: dump the
-`FILE`/iovec state at flush time.
+**Fixed (2026-12-06):** the musl stdio loop was caused by a single bug in the
+syscall return path — `kernel/syscall_entry.S` reloaded the user data selector
+into `%ax` *after* `popq %rax`, so every SYSCALL return value became `0x23`
+(35). `getpid` printed 35, `write`/`writev` returned 35, and musl advanced its
+stdio buffer by 35 bytes instead of the real count until the length went
+negative. Removing the redundant post-pop segment reload fixed it: `pid: 1`,
+`writev_ret r=0x1e`, and the real Alpine busybox `uname`/`echo` applets now exit
+cleanly with status 0. See [EVIDENCE.md](docs/EVIDENCE.md) for the transcript.
 
 ## 3. 0.2.0 — ring 3 + static Linux ELF
 
@@ -231,7 +221,7 @@ paging.
 * **Only the U/S bit as a security boundary.** No SMAP/SMEP, no ASLR, no stack
   canaries, no per-segment permissions (NX is not enabled by the bootloader).
 
-Verified 0.2.0 numbers (2026-12-06, QEMU, `os/tools/e2e.ps1` PASS 14/14):
+Verified 0.2.0 numbers (2026-12-06, QEMU, `os/tools/e2e.ps1` PASS 16/16):
 
 * kernel.bin: 47,812 bytes flat binary (94 sectors in the disk image, padded to
   48,128 bytes)

@@ -190,7 +190,9 @@ try {
         '[user] exec /apps/hello',
         '[user] exited code=0',
         'demo        : /apps/hello exit=0',
-        'Hello from Alpine busybox on RudyOS!'
+        'Hello from Alpine busybox on RudyOS!',
+        'demo        : busybox uname exit=0',
+        'demo        : busybox echo exit=0'
     )
     $null = Wait-ForMarkers -Markers $ringMarkers -TimeoutSec 30
     $serialText = Get-SerialText

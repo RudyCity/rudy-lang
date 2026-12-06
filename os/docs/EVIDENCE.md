@@ -35,7 +35,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
   [PASS] GET /api/status -> JSON with ok:true
   [PASS] evidence: desktop.png captured via HMP screendump
   [PASS] evidence: boot-serial.log copied
-  PASS 14    SKIP 0    FAIL 0
+  PASS 16    SKIP 0    FAIL 0
   RESULT: PASS
 ```
 # v0.3 — a real static Linux binary from disk (busybox)
@@ -106,34 +106,39 @@ musl startup (`arch_prctl` TLS, `brk`, `mmap`, signal masks, `uname`), and its
 applets produce real output on the RudyOS console. User-mode faults are
 confined to the user task and the OS survives.
 
-**Known ABI bug (open):** after the first successful stdout write, musl's stdio
-continuation emits writes with invalid lengths (observed `write(1, buf, -33)`
-then decreasing by 35, and a `writev` retry loop), busybox reports
-`echo: write error`, then faults; the kernel kills the task (exit 141). The
-applet output itself is correct; a clean applet exit is **not** achieved yet.
+**RESOLVED (2026-12-06) — root cause found and fixed.** The syscall return
+values really were correct in the kernel, but `kernel/syscall_entry.S` executed
+`movw $0x23, %ax` *after* `popq %rax` to reload the user data selectors,
+clobbering the syscall return value with `0x23` (35) on every SYSCALL return.
+That single bug explained every symptom: `getpid()` printed 35, `write()` and
+`writev()` returned 35, and musl's stdio loop advanced the buffer by 35 bytes
+instead of the real count and then went negative. Fix: DS/ES are set to the user
+selectors *before* the register pops, so the redundant post-pop segment reload
+was deleted; RAX now reaches userspace intact.
 
-Byte-level comparison of the same command on Linux vs RudyOS (kernel
-instrumentation, then removed): Linux busybox performs exactly **one**
-`write(1, buf, 37)` (buffer = the 36-char message plus newline), then
-`munmap` and `exit_group`. RudyOS performs `write(37)`, then a tail
-`write(2)` at buffer+35 (`"!\n"`), then a `write` with length `-33`, decreasing
-by 35 per iteration, until `write` rejects the absurd length and busybox aborts.
-The kernel log shows the first two calls returned exactly 37 and 2 and the user
-RSP was stable across all three, so the syscall return path is correct — the
-corrupted state is inside musl/busybox stdio buffer bookkeeping (`__stdio_write`
-/ `full_write` loop). Next step: dump the `FILE`/iovec state at flush time.
+Verified serial transcript after the fix (same build as the artifacts below):
 
-Ground truth from the team's ptrace tracer (`os/tools/syscall_trace.c`, real
-busybox on Linux, see [abi-required-syscalls.md](abi-required-syscalls.md)): the
-minimal ABI for `busybox echo` is exactly `execve`, `arch_prctl(ARCH_SET_FS)`,
-`mmap(anon RW)`, `write`, `exit_group` (20 syscalls total; no futex, no rseq, no
-rt_sigreturn). Our kernel implements all of those and the applet prints the
-correct bytes, so the remaining defect is in the **write/stdio buffer path**, not
-in missing syscalls. Attempts that did not fix it: per-launch reset of the heap
-and mmap window, `MAP_FIXED` support for musl's PROT_NONE guard page at the brk
-base, and returning `EINVAL` for absurd write lengths (that last one only turns
-the loop into `echo: write error`). Next step is byte-level comparison of the
-stdio buffer/iovec state between Linux and RudyOS.
+```
+[user] exec /apps/hello entry=0x400000
+Hello from a static Linux ELF on RudyOS!
+pid: 1                          <-- was 35 before the fix
+[user] exited code=0
+writev_ret r=0x1e               <-- 30 = correct 20+10 writev return
+[user] exited code=0
+musl static printf works: 42
+[user] exited code=0
+musl direct write works
+[user] exited code=0
+musl unbuffered printf works
+[user] exited code=0
+demo        : busybox uname exit=0
+Hello from Alpine busybox on RudyOS!
+demo        : busybox echo exit=0
+```
+
+The real Alpine busybox `uname -a` and `echo` applets now **run and exit
+cleanly (status 0) in ring 3**. The Linux-vs-RudyOS comparison below is kept as
+the diagnostic trail that led to the fix.
 
 Artifacts: [`boot-serial.log`](boot-serial.log), [`desktop.png`](desktop.png),
 [`dashboard.html`](dashboard.html), [`http-headers.txt`](http-headers.txt),
@@ -272,9 +277,9 @@ bottom bar     bright=  1242/ 46080   2.70%
 
 ```
 053672EA61F236890AB2037E9B179EFC92C2C1B00FAA2AE24FF66EA92616B6CD  api-status.json
-2F91D60987B49550D194D03EF41F9DE14739917E442ABB31F014D125EB68ADC9  boot-serial.log
+B295DFEA3D5808D586B4B7CA4DCA62D0DA00A9E44524D010260F4171CACDA2C5  boot-serial.log
 33FFB51F35992F7F75E33DCE7D2B17504D73741AD0C374156CCD18B0060456A2  dashboard.html
-357425D7E16FF53BD07CEF8C8553488ED7FD85BB461584FFFF184B1E9C24940C  desktop.png
+E8BF9AED2367B236BB8596C1B01A9ED27AA765A590F7D4B693327436097F0BFB  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 

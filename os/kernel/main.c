@@ -5,6 +5,14 @@
 extern const unsigned char hello_elf[] __attribute__((weak));
 extern const unsigned int hello_elf_len __attribute__((weak));
 extern const unsigned char capp_elf[] __attribute__((weak));
+extern const unsigned char musl_printf_elf[] __attribute__((weak));
+extern const unsigned int musl_printf_elf_len __attribute__((weak));
+extern const unsigned char musl_write_elf[] __attribute__((weak));
+extern const unsigned int musl_write_elf_len __attribute__((weak));
+extern const unsigned char musl_ret_elf[] __attribute__((weak));
+extern const unsigned int musl_ret_elf_len __attribute__((weak));
+extern const unsigned char musl_unbuf_elf[] __attribute__((weak));
+extern const unsigned int musl_unbuf_elf_len __attribute__((weak));
 extern const unsigned int capp_elf_len __attribute__((weak));
 
 static BootInfo g_bi;
@@ -90,6 +98,14 @@ void kmain(BootInfo *bi)
     }
     if (&capp_elf_len != 0 && capp_elf_len > 0)
         ramfs_add("/apps/capp", capp_elf, (u32)capp_elf_len);
+    if (&musl_ret_elf_len != 0 && musl_ret_elf_len > 0)
+        ramfs_add("/apps/musl_ret", musl_ret_elf, (u32)musl_ret_elf_len);
+    if (&musl_printf_elf_len != 0 && musl_printf_elf_len > 0)
+        ramfs_add("/apps/musl_printf", musl_printf_elf, (u32)musl_printf_elf_len);
+    if (&musl_write_elf_len != 0 && musl_write_elf_len > 0)
+        ramfs_add("/apps/musl_write", musl_write_elf, (u32)musl_write_elf_len);
+    if (&musl_unbuf_elf_len != 0 && musl_unbuf_elf_len > 0)
+        ramfs_add("/apps/musl_unbuf", musl_unbuf_elf, (u32)musl_unbuf_elf_len);
 
     /* v0.3: load real static Linux binaries from the raw disk via ATA PIO. */
     {
@@ -123,6 +139,24 @@ void kmain(BootInfo *bi)
 
     /* v0.3 demo: a real prebuilt static musl busybox (Alpine 1.36.1) running
      * in ring 3, loaded from the raw disk. */
+    if (&musl_ret_elf_len != 0 && musl_ret_elf_len > 0)
+        ramfs_add("/apps/musl_ret", musl_ret_elf, (u32)musl_ret_elf_len);
+    if (&musl_ret_elf_len != 0 && musl_ret_elf_len > 0) {
+        int code = elf_exec("/apps/musl_ret");
+        kprintf("demo        : musl_ret exit=%d\n", code);
+    }
+    if (&musl_printf_elf_len != 0 && musl_printf_elf_len > 0) {
+        int code = elf_exec("/apps/musl_printf");
+        kprintf("demo        : musl_printf exit=%d\n", code);
+    }
+    if (&musl_write_elf_len != 0 && musl_write_elf_len > 0) {
+        int code = elf_exec("/apps/musl_write");
+        kprintf("demo        : musl_write exit=%d\n", code);
+    }
+    if (&musl_unbuf_elf_len != 0 && musl_unbuf_elf_len > 0) {
+        int code = elf_exec("/apps/musl_unbuf");
+        kprintf("demo        : musl_unbuf exit=%d\n", code);
+    }
     if (ata_app_image_len() > 0) {
         /* v0.3: a real prebuilt static musl busybox (Alpine 1.36.1) loaded
          * from the raw disk via ATA PIO, executed in ring 3. */
