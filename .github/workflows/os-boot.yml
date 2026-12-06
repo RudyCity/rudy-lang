@@ -57,6 +57,11 @@ jobs:
       - name: Build, boot and probe
         run: bash os/tools/e2e-linux.sh --timeout 180
 
+      # Same source + same SOURCE_DATE_EPOCH must produce the same bytes; this
+      # guards against reintroducing __DATE__/__TIME__ (or any other) drift.
+      - name: Verify reproducible build (two builds, same bytes)
+        run: bash os/tools/verify-repro.sh
+
       - name: Upload boot evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -85,6 +90,10 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Compute SOURCE_DATE_EPOCH
+        id: epoch
+        run: echo "value=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
+
       - name: Build container image (GitHub Actions layer cache)
         uses: docker/build-push-action@v6
         with:
@@ -92,6 +101,8 @@ jobs:
           file: os/docker/Dockerfile
           tags: rudyos:e2e
           load: true
+          build-args: |
+            SOURCE_DATE_EPOCH=${{ steps.epoch.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

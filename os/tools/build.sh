@@ -8,6 +8,19 @@ BUILD="$OS_DIR/build"
 INCLUDE="$OS_DIR/include"
 mkdir -p "$BUILD"
 
+# Reproducible builds: the kernel banner embeds __DATE__/__TIME__, which would
+# otherwise make every build unique. GCC honours SOURCE_DATE_EPOCH for those
+# macros, so pin it to the current commit time (or 0 for source drops without
+# git metadata). Same source + same epoch => bit-identical image.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+  SOURCE_DATE_EPOCH="$(git -C "$(cd "$OS_DIR/.." && pwd)" log -1 --format=%ct 2>/dev/null || true)"
+fi
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+  echo "build.sh: warning: no SOURCE_DATE_EPOCH and no git metadata; using 0" >&2
+  SOURCE_DATE_EPOCH=0
+fi
+export SOURCE_DATE_EPOCH
+
 CC=${CC:-gcc}
 LD=${LD:-ld}
 AS=${AS:-as}
@@ -143,6 +156,22 @@ echo "== [4/4] disk image"
   --kernel "$BUILD/kernel.bin" \
   "${APP_ARGS[@]}" \
   --out "$BUILD/rudyos.img"
+
+# Build manifest: lets anyone verify the bits they booted. The container image
+# publishes the same file as /rudyos.checksums.txt.
+BUSYBOX_EMBEDDED=no
+if [ -f "$BUILD/busybox" ]; then BUSYBOX_EMBEDDED=yes; fi
+{
+  echo "# RudyOS build manifest"
+  echo "source_date_epoch: $SOURCE_DATE_EPOCH"
+  echo "busybox_app: $BUSYBOX_EMBEDDED"
+  for f in stage1.bin stage2.bin kernel.bin rudyos.img; do
+    [ -f "$BUILD/$f" ] || continue
+    echo "$(sha256sum "$BUILD/$f" | cut -d' ' -f1)  $f"
+  done
+} > "$BUILD/checksums.txt"
+echo "== checksums"
+cat "$BUILD/checksums.txt"
 
 echo
 echo "build ok: $BUILD/rudyos.img"

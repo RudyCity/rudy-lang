@@ -288,6 +288,12 @@ if [ -f "$SERIAL_LOG" ]; then
 else
     check FAIL 'evidence: boot-serial.log saved' 'serial log missing'
 fi
+if [ -f "$BUILD_DIR/checksums.txt" ]; then
+    cp -f "$BUILD_DIR/checksums.txt" "$EVIDENCE_DIR/checksums.txt"
+    check PASS 'evidence: checksums.txt saved'
+else
+    check FAIL 'evidence: checksums.txt saved' 'build manifest missing'
+fi
 
 # ----------------------------------------------------------------------- summary
 echo

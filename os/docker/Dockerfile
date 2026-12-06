@@ -45,7 +45,14 @@ RUN if [ "$FETCH_BUSYBOX" = "1" ]; then bash /src/os/tools/fetch_busybox.sh; fi
 # ELFs) are produced by Rudy programs in os/tools/. This stage has no Rudy
 # interpreter built, so build.sh uses its byte-identical POSIX shell twins
 # (os/tools/image.sh, os/tools/emit_blob.sh); no Python is required.
-RUN bash /src/os/tools/build.sh
+#
+# Pin the kernel's __DATE__/__TIME__ so the same source builds to the same
+# bytes. Declared here (not at the top of the stage) so a new commit time only
+# invalidates this step, not the apt layers above it. Pass the commit time from
+# the caller:
+#   docker build --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) ...
+ARG SOURCE_DATE_EPOCH=0
+RUN SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" bash /src/os/tools/build.sh
 
 # ---------------------------------------------------------------------------
 # Runtime stage: QEMU + the finished image.
@@ -64,6 +71,7 @@ LABEL org.opencontainers.image.title="RudyOS" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 COPY --from=builder /src/os/build/rudyos.img /rudyos.img
+COPY --from=builder /src/os/build/checksums.txt /rudyos.checksums.txt
 COPY docker/entrypoint.sh /usr/local/bin/rudyos
 RUN chmod 0755 /usr/local/bin/rudyos
 

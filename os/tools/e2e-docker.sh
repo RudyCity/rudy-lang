@@ -85,8 +85,10 @@ cleanup
 
 # ------------------------------------------------------------------------- build
 if [ "$DO_BUILD" -eq 1 ]; then
-    echo "== docker build -t $TAG"
-    docker build -f "$OS_DIR/docker/Dockerfile" -t "$TAG" "$OS_DIR"
+    epoch="${SOURCE_DATE_EPOCH:-$(git -C "$(cd "$OS_DIR/.." && pwd)" log -1 --format=%ct 2>/dev/null || echo 0)}"
+    echo "== docker build -t $TAG (SOURCE_DATE_EPOCH=$epoch)"
+    docker build -f "$OS_DIR/docker/Dockerfile" -t "$TAG" \
+        --build-arg "SOURCE_DATE_EPOCH=$epoch" "$OS_DIR"
 else
     echo "== docker build skipped (--no-build), image: $TAG"
     if ! docker image inspect "$TAG" >/dev/null 2>&1; then
@@ -200,6 +202,24 @@ if serial_has 'apps        : /bin/busybox'; then
 else
     check SKIP 'busybox demo (/bin/busybox from raw disk)' \
         'image built without the pinned busybox'
+fi
+
+# ---------------------------------------------------------------- build manifest
+# The runtime image ships /rudyos.checksums.txt (written by the build stage);
+# verify the image that actually booted matches the manifest it carries.
+if docker cp "$NAME:/rudyos.checksums.txt" "$EVIDENCE_DIR/checksums.txt" >/dev/null 2>&1 \
+    && [ -s "$EVIDENCE_DIR/checksums.txt" ]; then
+    check PASS 'manifest: /rudyos.checksums.txt copied'
+    manifest_sha="$(awk '$2 == "rudyos.img" { print $1 }' "$EVIDENCE_DIR/checksums.txt")"
+    live_sha="$(docker exec "$NAME" sha256sum /rudyos.img 2>/dev/null | cut -d' ' -f1)"
+    if [ -n "$manifest_sha" ] && [ "$manifest_sha" = "$live_sha" ]; then
+        check PASS "manifest: image sha256 matches ($live_sha)"
+    else
+        check FAIL 'manifest: image sha256 matches' \
+            "manifest=${manifest_sha:-missing} live=${live_sha:-missing}"
+    fi
+else
+    check FAIL 'manifest: /rudyos.checksums.txt copied' 'missing from image'
 fi
 
 # ------------------------------------------------------------------ screenshot

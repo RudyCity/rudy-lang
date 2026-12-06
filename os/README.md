@@ -310,6 +310,20 @@ bash os/tools/e2e-linux.sh      # build + boot + serial/ring-3/HTTP checks
 bash os/tools/e2e-docker.sh     # build the image + boot it + Docker HEALTHCHECK
 ```
 
+Builds are reproducible: `build.sh` pins `SOURCE_DATE_EPOCH` to the commit time,
+so the same source produces the same `kernel.bin` and `rudyos.img` bytes, and
+every build writes `os/build/checksums.txt`. Verify it yourself with:
+
+```bash
+bash os/tools/verify-repro.sh   # builds twice and compares the hashes
+```
+
+The container image carries that manifest as `/rudyos.checksums.txt`, and
+`e2e-docker.sh` re-hashes `/rudyos.img` inside the running container to prove the
+booted bytes match what the build recorded. Reproducibility is per toolchain:
+the image pins Debian bookworm GCC inside the build stage, so verify with that
+same environment (the Docker build) when comparing hashes across machines.
+
 The build is a plain GCC/ld/objcopy pipeline with a custom linker script — no
 CMake, no external SDK:
 
