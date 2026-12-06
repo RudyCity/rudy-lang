@@ -9,6 +9,7 @@
 #
 # Usage:
 #   bash os/tools/e2e-docker.sh [--no-build] [--tag NAME] [--port N] [--timeout S]
+#                                [--hardened]
 #
 # Exit codes: 0 = all checks passed, 1 = a check failed, 2 = precondition failed.
 set -euo pipefail
@@ -22,6 +23,7 @@ TAG="${IMAGE_TAG:-rudyos:e2e}"
 NAME="${CONTAINER_NAME:-rudyos-e2e}"
 PORT=8090
 TIMEOUT=240
+HARDENED=0
 DO_BUILD=1
 
 while [ "$#" -gt 0 ]; do
@@ -30,6 +32,7 @@ while [ "$#" -gt 0 ]; do
         --tag) TAG="$2"; shift ;;
         --port) PORT="$2"; shift ;;
         --timeout) TIMEOUT="$2"; shift ;;
+        --hardened) HARDENED=1 ;;
         -h|--help)
             sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
@@ -100,6 +103,11 @@ fi
 # --------------------------------------------------------------------------- run
 echo '== docker run'
 run_args=(-d --name "$NAME" -p "127.0.0.1:${PORT}:8090")
+if [ "$HARDENED" -eq 1 ]; then
+    # The image already runs as uid 1001; make the root filesystem read-only and
+    # give QEMU's screendump the only writable path it needs.
+    run_args+=(--read-only --tmpfs /tmp:rw,size=64m)
+fi
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
     run_args+=(--device=/dev/kvm)
     check PASS 'host: /dev/kvm is exposed to the container'
@@ -113,6 +121,17 @@ if ! docker run "${run_args[@]}" "$TAG" >/dev/null; then
     exit 1
 fi
 check PASS 'docker run: container started (QEMU boots /rudyos.img)'
+if [ "$HARDENED" -eq 1 ]; then
+    check PASS 'hardened: read-only rootfs + 64m tmpfs'
+    uid="$(docker exec "$NAME" id -u 2>/dev/null | tr -d '\r')" || uid=""
+    if [ "$uid" = '1001' ]; then
+        check PASS 'hardened: runs as unprivileged uid 1001'
+    else
+        check FAIL 'hardened: runs as unprivileged uid 1001' "uid=${uid:-unknown}"
+    fi
+else
+    check SKIP 'hardened: read-only rootfs + 64m tmpfs' 'pass --hardened to enable'
+fi
 
 # ------------------------------------------------------------------------- HTTP
 http_fetch() {
@@ -227,30 +246,42 @@ fi
 # Ask for a screendump, pull the PPM out, then convert it with the same tool the
 # Windows harness uses (os/tools/screenshot.py) so both paths leave PNG evidence.
 monitor_port="${RUDYOS_MONITOR_PORT:-5599}"
-if docker exec "$NAME" sh -c \
-        "printf 'screendump /tmp/desktop.ppm\n' | nc -w 2 127.0.0.1 ${monitor_port}" \
-        >/dev/null 2>&1; then
-    sleep 2
-    if docker cp "$NAME:/tmp/desktop.ppm" "$EVIDENCE_DIR/desktop.ppm" >/dev/null 2>&1 \
-        && [ -s "$EVIDENCE_DIR/desktop.ppm" ]; then
-        check PASS 'screenshot: HMP screendump captured (desktop.ppm)'
-        if command -v python3 >/dev/null 2>&1; then
-            if python3 "$OS_DIR/tools/screenshot.py" --ppm-to-png \
-                    "$EVIDENCE_DIR/desktop.ppm" "$EVIDENCE_DIR/desktop.png" >/dev/null 2>&1 \
-                && [ -s "$EVIDENCE_DIR/desktop.png" ]; then
-                check PASS 'screenshot: desktop.png written'
-            else
-                check FAIL 'screenshot: desktop.png written' 'ppm-to-png conversion failed'
-            fi
+docker exec "$NAME" sh -c \
+    "printf 'screendump /tmp/desktop.ppm\n' | nc -w 2 127.0.0.1 ${monitor_port}" \
+    >/dev/null 2>&1 || true
+
+# QEMU writes the ~6 MB PPM asynchronously; wait until its size stops growing.
+prev=""
+i=0
+while [ "$i" -lt 30 ]; do
+    size="$(docker exec "$NAME" stat -c %s /tmp/desktop.ppm 2>/dev/null || echo 0)"
+    size="${size:-0}"
+    if [ "$size" -gt 1000 ] && [ "$size" = "$prev" ]; then
+        break
+    fi
+    prev="$size"
+    i=$((i + 1))
+    sleep 0.5
+done
+
+# `docker cp` cannot see tmpfs mounts, so stream the PPM through exec instead
+# (works for both the default container and the --read-only + tmpfs variant).
+if docker exec "$NAME" cat /tmp/desktop.ppm > "$EVIDENCE_DIR/desktop.ppm" 2>/dev/null \
+    && [ -s "$EVIDENCE_DIR/desktop.ppm" ]; then
+    check PASS 'screenshot: HMP screendump captured (desktop.ppm)'
+    if command -v python3 >/dev/null 2>&1; then
+        if python3 "$OS_DIR/tools/screenshot.py" --ppm-to-png \
+                "$EVIDENCE_DIR/desktop.ppm" "$EVIDENCE_DIR/desktop.png" >/dev/null 2>&1 \
+            && [ -s "$EVIDENCE_DIR/desktop.png" ]; then
+            check PASS 'screenshot: desktop.png written'
         else
-            check SKIP 'screenshot: desktop.png written' 'python3 not available'
+            check FAIL 'screenshot: desktop.png written' 'ppm-to-png conversion failed'
         fi
     else
-        check FAIL 'screenshot: HMP screendump captured (desktop.ppm)' 'docker cp failed'
-        check SKIP 'screenshot: desktop.png written' 'no PPM to convert'
+        check SKIP 'screenshot: desktop.png written' 'python3 not available'
     fi
 else
-    check FAIL 'screenshot: HMP screendump captured (desktop.ppm)' 'monitor command failed'
+    check FAIL 'screenshot: HMP screendump captured (desktop.ppm)' 'docker cp failed'
     check SKIP 'screenshot: desktop.png written' 'no PPM to convert'
 fi
 

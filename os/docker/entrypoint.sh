@@ -61,10 +61,12 @@ esac
 
 echo "rudyos: booting /rudyos.img mem=${mem}MB http=${port} display=${display} ${accel_flag} ${cpu_flag}" >&2
 
+# snapshot=on keeps the 0444 image read-only (so it also works on a --read-only
+# rootfs) and sends any guest writes to a throwaway overlay in $TMPDIR (/tmp).
 # shellcheck disable=SC2086  # $accel_flag / $cpu_flag / $display_flag are flag lists
 exec qemu-system-x86_64 $accel_flag $cpu_flag \
     -m "$mem" \
-    -drive file=/rudyos.img,format=raw,if=ide,index=0 \
+    -drive file=/rudyos.img,format=raw,if=ide,index=0,snapshot=on \
     -boot c \
     -vga std \
     $display_flag \

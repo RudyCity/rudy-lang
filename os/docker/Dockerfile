@@ -64,7 +64,14 @@ RUN SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" bash /src/os/tools/build.sh
 # ---------------------------------------------------------------------------
 FROM alpine:${ALPINE_RELEASE}
 
-RUN apk add --no-cache qemu-system-x86_64 curl
+RUN apk add --no-cache qemu-system-x86_64 curl \
+    && addgroup -S -g 1001 rudyos \
+    && adduser -S -D -H -u 1001 -G rudyos rudyos
+
+# QEMU creates its snapshot overlay under /var/tmp regardless of TMPDIR, so
+# point that path at /tmp; a --read-only container then only needs a writable
+# /tmp tmpfs (see os/docker/docker-compose.yml and e2e-docker.sh --hardened).
+RUN rm -rf /var/tmp && ln -s /tmp /var/tmp
 
 LABEL org.opencontainers.image.title="RudyOS" \
       org.opencontainers.image.description="From-scratch x86_64 kernel booted in QEMU; HTTP dashboard on :8090" \
@@ -73,13 +80,21 @@ LABEL org.opencontainers.image.title="RudyOS" \
 COPY --from=builder /src/os/build/rudyos.img /rudyos.img
 COPY --from=builder /src/os/build/checksums.txt /rudyos.checksums.txt
 COPY docker/entrypoint.sh /usr/local/bin/rudyos
-RUN chmod 0755 /usr/local/bin/rudyos
+RUN chmod 0444 /rudyos.img /rudyos.checksums.txt \
+    && chmod 0755 /usr/local/bin/rudyos
 
 ENV RUDYOS_HTTP_PORT=8090 \
     RUDYOS_MEMORY_MB=256 \
     RUDYOS_DISPLAY=none \
-    RUDYOS_MONITOR_PORT=5599
+    RUDYOS_MONITOR_PORT=5599 \
+    HOME=/tmp \
+    TMPDIR=/tmp
 EXPOSE 8090 5900
+
+# Unprivileged runtime: the disk image and manifest are 0444, QEMU never writes
+# the image back, and /tmp only needs to be writable for a harness screendump.
+# With --device=/dev/kvm add --group-add <gid of /dev/kvm> (often 107 \`kvm\`).
+USER rudyos
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=90s --retries=6 \
     CMD curl -fsS "http://127.0.0.1:${RUDYOS_HTTP_PORT}/api/status" >/dev/null || exit 1

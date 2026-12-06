@@ -23,6 +23,13 @@ services:
     environment:
       RUDYOS_MEMORY_MB: "256"
       RUDYOS_DISPLAY: "none"
+    # The image runs as uid 1001; keep the root filesystem read-only and give
+    # QEMU's screendump the only writable path it needs.
+    read_only: true
+    tmpfs:
+      - /tmp
     # devices:
     #   - /dev/kvm:/dev/kvm
+    # group_add:
+    #   - "107"   # gid of /dev/kvm inside the container (usually kvm)
     restart: unless-stopped

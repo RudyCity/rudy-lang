@@ -1,0 +1,162 @@
+name: RudyOS image release
+
+# Publishes the bootable image as release assets on `os-v*` tags:
+#   rudyos-<tag>.img              the raw 2 MiB disk image (BIOS/QEMU boot)
+#   rudyos-<tag>.img.sha256       `sha256sum -c` file for that exact asset
+#   rudyos-<tag>.build-manifest.txt  provenance: SOURCE_DATE_EPOCH + all hashes
+#
+# The image is rebuilt on a clean runner with SOURCE_DATE_EPOCH pinned to the
+# tag commit, so the published sha256 can be reproduced later. This workflow is
+# separate from release.yml (which ships the RudyLang binaries) so neither
+# pipeline can break the other.
+#
+# Optional GHCR push: set the repository variable RUDYOS_PUBLISH_GHCR=true and
+# the same image is also pushed to ghcr.io/<repo>/rudyos:<tag>. Off by default
+# because private packages require an authenticated pull.
+
+on:
+  push:
+    tags:
+      - 'os-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to attach the image to (e.g. os-v0.3.0)'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: os-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build + verify image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      epoch: ${{ steps.meta.outputs.epoch }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve tag and timestamp
+        id: meta
+        run: |
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            tag="${INPUT_TAG}"
+          else
+            tag="${REF_NAME}"
+          fi
+          case "$tag" in
+            os-v*) ;;
+            *) echo "::error::expected an os-v* tag, got '${tag}'"; exit 1 ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+
+      - name: Install build + boot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc binutils python3 qemu-system-x86 seabios curl ca-certificates
+
+      - name: Fetch pinned Alpine busybox
+        run: bash os/tools/fetch_busybox.sh
+
+      - name: Build twice and verify reproducibility
+        env:
+          SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
+        run: bash os/tools/verify-repro.sh
+
+      - name: Smoke boot the built image
+        run: bash os/tools/e2e-linux.sh --no-build --timeout 180
+
+      - name: Package release assets
+        env:
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p release-assets
+          img="release-assets/rudyos-${TAG_NAME#os-}.img"
+          cp os/build/rudyos.img "$img"
+          cp os/build/checksums.txt "release-assets/rudyos-${TAG_NAME#os-}.build-manifest.txt"
+          ( cd release-assets && sha256sum "$(basename "$img")" > "$(basename "$img").sha256" )
+          ls -l release-assets
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: rudyos-image
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attach assets to the release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rudyos-image
+          path: release-assets
+
+      - name: Create or update the release and upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.build.outputs.tag }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* \
+              --title "RudyOS ${TAG_NAME#os-}" \
+              --notes "Bootable RudyOS disk image (BIOS/QEMU). Verify the download with sha256sum -c on the attached .img.sha256 file; the build manifest records the pinned SOURCE_DATE_EPOCH and every artifact hash."
+          fi
+
+  ghcr:
+    name: Push container image to GHCR (opt-in)
+    needs: [build, publish]
+    if: vars.RUDYOS_PUBLISH_GHCR == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: os
+          file: os/docker/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/rudyos:${{ needs.build.outputs.tag }}
+            ghcr.io/${{ github.repository }}/rudyos:latest
+          build-args: |
+            SOURCE_DATE_EPOCH=${{ needs.build.outputs.epoch }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
