@@ -41,19 +41,16 @@ READELF=${READELF:-readelf}
 OBJDUMP=${OBJDUMP:-objdump}
 OBJCOPY=${OBJCOPY:-objcopy}
 CC=${CC:-gcc}
-PYTHON=${PYTHON:-python3}
 RUDY=${RUDY:-$REPO_ROOT/build-wsl-gcc/rudy}
 
-# Prefer the Rudy implementation of the blob emitter; clean checkouts (CI,
-# Docker build stage) have no interpreter, so fall back to the Python one.
+# Prefer the Rudy implementation of the blob emitter. Clean checkouts (CI, the
+# Docker builder stage) have no interpreter yet; the POSIX shell bootstrap tool
+# emits the same bytes and keeps Python out of the pipeline entirely.
 if [ -x "$RUDY" ] && "$RUDY" --version >/dev/null 2>&1; then
     EMIT_BLOB=("$RUDY" "$SCRIPT_DIR/emit_blob.rdy")
-elif command -v "$PYTHON" >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/emit_blob.py" ]; then
-    EMIT_BLOB=("$PYTHON" "$SCRIPT_DIR/emit_blob.py")
-    echo "build_user: rudy interpreter unusable at $RUDY; using the Python tool implementation" >&2
 else
-    echo "build_user: error: no tool runner (need \$RUDY or python3 + emit_blob.py)" >&2
-    exit 1
+    EMIT_BLOB=(sh "$SCRIPT_DIR/emit_blob.sh")
+    echo "build_user: note: no usable Rudy interpreter at $RUDY; using the POSIX bootstrap tool" >&2
 fi
 
 TEXT_BASE=0x400000

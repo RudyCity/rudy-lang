@@ -12,23 +12,21 @@ CC=${CC:-gcc}
 LD=${LD:-ld}
 AS=${AS:-as}
 OBJCOPY=${OBJCOPY:-objcopy}
-# The image assembler and blob emitter have a Rudy implementation (preferred,
-# tools/*.rdy) and a Python reference implementation (tools/*.py).  Clean
-# checkouts (CI and the Docker build stage) have no interpreter built, so fall
-# back to Python there instead of failing the build.
+# The image assembler and blob emitter are Rudy programs (tools/*.rdy), run by
+# the interpreter built from this repository (build-wsl-gcc/rudy) or supplied
+# via $RUDY.  Clean checkouts without an interpreter (CI, the Docker builder
+# stage) fall back to the POSIX shell bootstrap tools (tools/*.sh), which emit
+# exactly the same bytes.  No Python is involved on either path.
 RUDY=${RUDY:-$(cd "$OS_DIR/.." && pwd)/build-wsl-gcc/rudy}
 # An interpreter from another distro can exist but fail to start (glibc
 # mismatch); probe it instead of trusting the file bit.
 if [ -x "$RUDY" ] && "$RUDY" --version >/dev/null 2>&1; then
   EMIT_BLOB=("$RUDY" "$OS_DIR/tools/emit_blob.rdy")
   IMAGE_TOOL=("$RUDY" "$OS_DIR/tools/image.rdy")
-elif command -v python3 >/dev/null 2>&1 && [ -f "$OS_DIR/tools/emit_blob.py" ]; then
-  EMIT_BLOB=(python3 "$OS_DIR/tools/emit_blob.py")
-  IMAGE_TOOL=(python3 "$OS_DIR/tools/image.py")
-  echo "build.sh: rudy interpreter unusable at $RUDY; using the Python tool implementations" >&2
 else
-  echo "build.sh: error: no tool runner (need \$RUDY or python3 + tools/*.py)" >&2
-  exit 1
+  EMIT_BLOB=(sh "$OS_DIR/tools/emit_blob.sh")
+  IMAGE_TOOL=(sh "$OS_DIR/tools/image.sh")
+  echo "build.sh: note: no usable Rudy interpreter at $RUDY; using the POSIX bootstrap tools" >&2
 fi
 
 KCFLAGS=(-m64 -ffreestanding -fno-pie -fno-pic -mno-red-zone -mcmodel=small

@@ -1,0 +1,96 @@
+#!/bin/sh
+# Assemble the RudyOS raw disk image.
+#
+# The canonical implementation is os/tools/image.rdy, executed by the Rudy
+# interpreter built from this repository.  This POSIX shell version is a
+# bootstrap fallback for clean checkouts (CI, the Docker builder stage) where
+# no interpreter has been compiled yet.  Both implementations produce a
+# byte-identical image.
+#
+# Layout:
+#   LBA 0        boot stage 1 (512 bytes)
+#   LBA 1..      boot stage 2 (padded to sector)
+#   LBA 64..     kernel flat binary (padded to sector)
+#   LBA 2048..   optional app image (a real static Linux binary, e.g. busybox)
+set -eu
+
+SECTOR=512
+KERNEL_LBA=64
+APP_LBA=2048
+MIB=1048576
+
+die() {
+    echo "image.sh: error: $*" >&2
+    exit 1
+}
+
+# pad_len <size> <unit> -> padded size
+pad_len() {
+    rem=$(( $1 % $2 ))
+    if [ "$rem" -eq 0 ]; then echo "$1"; else echo $(( $1 + $2 - rem )); fi
+}
+
+stage1=
+stage2=
+kernel=
+app=
+out=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --stage1) stage1=$2; shift 2 ;;
+        --stage2) stage2=$2; shift 2 ;;
+        --kernel) kernel=$2; shift 2 ;;
+        --app) app=$2; shift 2 ;;
+        --out) out=$2; shift 2 ;;
+        *) die "unknown argument: $1" ;;
+    esac
+done
+
+[ -n "$stage1" ] && [ -n "$stage2" ] && [ -n "$kernel" ] && [ -n "$out" ] \
+    || die "usage: image.sh --stage1 S --stage2 S --kernel K [--app A] --out IMG"
+for f in "$stage1" "$stage2" "$kernel"; do
+    [ -f "$f" ] || die "missing input file: $f"
+done
+[ -z "$app" ] || [ -f "$app" ] || die "missing app image: $app"
+
+s1_size=$(stat -c %s "$stage1")
+[ "$s1_size" -eq "$SECTOR" ] || die "stage1 must be $SECTOR bytes, got $s1_size"
+sig=$(od -An -v -tx1 -j 510 -N 2 "$stage1" | tr -d ' \n')
+[ "$sig" = "55aa" ] || die "stage1 is missing the 0x55AA boot signature"
+
+s2_size=$(pad_len "$(stat -c %s "$stage2")" "$SECTOR")
+k_size=$(pad_len "$(stat -c %s "$kernel")" "$SECTOR")
+
+head_size=$(( SECTOR + s2_size ))
+[ "$head_size" -le $(( KERNEL_LBA * SECTOR )) ] \
+    || die "stage1 + stage2 exceed the kernel LBA offset"
+
+total=$(( KERNEL_LBA * SECTOR + k_size ))
+width=0
+if [ -n "$app" ]; then
+    a_size=$(pad_len "$(stat -c %s "$app")" "$SECTOR")
+    [ "$a_size" -le $(( 0x10000000 - APP_LBA * SECTOR )) ] \
+        || die "app image too large for the 28-bit LBA window"
+    total=$(( APP_LBA * SECTOR + a_size ))
+    width=$a_size
+fi
+# keep the image at a multiple of 1 MiB
+total=$(pad_len "$total" "$MIB")
+
+parent=$(dirname "$out")
+[ "$parent" = "." ] || mkdir -p "$parent"
+
+# A fresh file of the final size; sparse holes read back as zeroes.
+: > "$out"
+truncate -s "$total" "$out"
+
+dd if="$stage1" of="$out" bs=512 seek=0 conv=notrunc status=none
+dd if="$stage2" of="$out" bs=512 seek=1 conv=notrunc status=none
+dd if="$kernel" of="$out" bs=512 seek="$KERNEL_LBA" conv=notrunc status=none
+if [ -n "$app" ]; then
+    dd if="$app" of="$out" bs=512 seek="$APP_LBA" conv=notrunc status=none
+fi
+
+extra=
+[ -z "$app" ] || extra=", app $width bytes @ LBA $APP_LBA"
+echo "   rudyos.img: $total bytes, kernel $k_size bytes @ LBA $KERNEL_LBA$extra"

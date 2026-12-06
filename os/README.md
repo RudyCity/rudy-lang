@@ -327,9 +327,18 @@ os/user/hello.S         raw-syscall assembly demo, statically linked at 0x400000
 os/user/capp.c          same contract in C (no libc)
 os/tools/build.sh       two-pass build (kernel → stage2 → stage1 → image)
 os/tools/build_user.sh  builds and natively sanity-checks the demo ELF64 binaries
-os/tools/image.py       raw disk image assembler
+os/tools/image.rdy      raw disk image assembler, written in Rudy
+os/tools/emit_blob.rdy  binary → deterministic C array, written in Rudy
+os/tools/image.sh       POSIX bootstrap twin of image.rdy (no interpreter needed)
+os/tools/emit_blob.sh   POSIX bootstrap twin of emit_blob.rdy
 os/tools/e2e.ps1        end-to-end build/boot/HTTP/evidence harness (Windows)
 ```
+
+The build's two generated artifacts — the disk image and the C blobs for the
+demo ELFs — are produced by Rudy programs. `build.sh` runs them with the Rudy
+interpreter built from this repository (`build-wsl-gcc/rudy`, or `$RUDY`); on a
+clean checkout without one it falls back to the POSIX shell twins, which emit
+exactly the same bytes. Nothing in the pipeline needs Python.
 
 Kernel constraints: flat binary linked at `0x10000`, maximum 448 KB
 (stage 2 loads it below the EBDA). The 0.1.0 image is **32 KB**; the 0.2.0
@@ -378,7 +387,8 @@ os/
 │   └── ...          console, serial, gdt, idt, pic, timer, keyboard, mouse,
 │                     pci, string, shell, io
 ├── user/            hello.S, capp.c, mini_libc.h, user.ld      (0.2.0 demos)
-├── tools/           build.sh, build_user.sh, image.py, rebuild.ps1, boot.ps1,
+├── tools/           build.sh, build_user.sh, image.rdy, emit_blob.rdy,
+│                    image.sh, emit_blob.sh, rebuild.ps1, boot.ps1,
 │                    e2e.ps1, e2e-linux.sh, e2e-docker.sh, fetch_busybox.sh,
 │                    screenshot.py, regionqa.py, pcapdump.py
 ├── docker/          Dockerfile (build stage), entrypoint.sh (QEMU boot stage),

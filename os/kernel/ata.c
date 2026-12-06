@@ -1,7 +1,8 @@
 /* Minimal ATA PIO driver: loads the app image (real static Linux binaries)
  * from the raw disk into a fixed identity-mapped buffer at APP_IMAGE_ADDR.
  *
- * The disk layout is produced by tools/image.py:
+ * The disk layout is produced by tools/image.rdy (Rudy), with a byte-identical
+ * POSIX bootstrap fallback in tools/image.sh:
  *   LBA 0        boot stage 1
  *   LBA 1..      boot stage 2
  *   LBA 64..     kernel
