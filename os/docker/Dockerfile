@@ -28,7 +28,7 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        gcc binutils python3 curl ca-certificates \
+        gcc binutils curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
@@ -41,6 +41,10 @@ RUN mkdir -p /src/os/build
 ARG FETCH_BUSYBOX=1
 RUN if [ "$FETCH_BUSYBOX" = "1" ]; then bash /src/os/tools/fetch_busybox.sh; fi
 
+# The two generated artifacts (the disk image and the C blobs for the demo
+# ELFs) are produced by Rudy programs in os/tools/. This stage has no Rudy
+# interpreter built, so build.sh uses its byte-identical POSIX shell twins
+# (os/tools/image.sh, os/tools/emit_blob.sh); no Python is required.
 RUN bash /src/os/tools/build.sh
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,8 @@ of the framebuffer the kernel drew. Nothing is mocked.
 | Build environment | WSL2 Ubuntu 24.04 |
 | Compiler | `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0` |
 | Linker / assembler | GNU ld 2.42, GNU as 2.42 |
-| Python (host) | Python 3.14 (image assembly, evidence capture) |
+| Image/blob tools | Rudy interpreter (`build-wsl-gcc/rudy`), `os/tools/image.rdy` + `emit_blob.rdy`; POSIX shell twins for clean checkouts |
+| Screenshot (host, optional) | Python 3.14 + `os/tools/screenshot.py` (PPM→PNG only; not part of the build) |
 | VM | 256 MB RAM, raw IDE disk, `-vga std`, e1000 NIC, hostfwd 8090→guest:80 |
 
 ## End-to-end harness

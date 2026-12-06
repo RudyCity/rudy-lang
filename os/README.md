@@ -248,7 +248,9 @@ Requirements:
 
 * Windows with WSL2 (Ubuntu) + `gcc`, `binutils`, `as` (used as the cross toolchain)
 * QEMU for Windows (x86_64) — placed in `build/qemu-win64/`
-* Python 3 on the Windows side for image assembly and evidence capture
+* The Rudy interpreter for the build tools — `cmake -B build-wsl-gcc . && cmake
+  --build build-wsl-gcc -j --target rudy`; without it `build.sh` falls back to
+  the POSIX shell twins of the two image tools (no Python needed either way)
 
 ```powershell
 # from the repository root
