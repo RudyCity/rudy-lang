@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+# os/tools/e2e-linux.sh -- headless RudyOS end-to-end verification (Linux/CI).
+#
+# The PowerShell twin is os/tools/e2e.ps1 (Windows + QEMU bundle + evidence
+# capture). This one builds the disk image, boots it in QEMU with no display,
+# asserts the serial boot markers, the ring-3 demos and the kernel HTTP server,
+# then copies the evidence into os/build/evidence/.
+#
+# Usage:
+#   bash os/tools/e2e-linux.sh [--no-build] [--port N] [--timeout S]
+#                              [--accel auto|kvm|tcg] [--image PATH]
+#
+# Environment: QEMU=/path/to/qemu-system-x86_64 to override the binary.
+#
+# Exit codes: 0 = all checks passed, 1 = a check failed, 2 = precondition failed.
+set -euo pipefail
+
+OS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD_DIR="$OS_DIR/build"
+IMAGE="$BUILD_DIR/rudyos.img"
+SERIAL_LOG="$BUILD_DIR/serial.log"
+QEMU_LOG="$BUILD_DIR/qemu.log"
+EVIDENCE_DIR="$BUILD_DIR/evidence"
+
+PORT=8090
+TIMEOUT=120
+DO_BUILD=1
+ACCEL=auto
+QEMU_BIN="${QEMU:-qemu-system-x86_64}"
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --no-build) DO_BUILD=0 ;;
+        --port) PORT="$2"; shift ;;
+        --timeout) TIMEOUT="$2"; shift ;;
+        --accel) ACCEL="$2"; shift ;;
+        --image) IMAGE="$2"; shift ;;
+        -h|--help)
+            sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "e2e-linux: unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+pass=0
+fail=0
+skip=0
+
+check() {
+    local status="$1" name="$2" detail="${3:-}"
+    case "$status" in
+        PASS) pass=$((pass + 1)) ;;
+        SKIP) skip=$((skip + 1)) ;;
+        FAIL) fail=$((fail + 1)) ;;
+        *) echo "e2e-linux: bad status $status" >&2; exit 2 ;;
+    esac
+    if [ -n "$detail" ]; then
+        printf '[%s] %s -- %s\n' "$status" "$name" "$detail"
+    else
+        printf '[%s] %s\n' "$status" "$name"
+    fi
+}
+
+marker_present() { grep -aqF -- "$1" "$SERIAL_LOG" 2>/dev/null; }
+
+wait_marker() {
+    local marker="$1"
+    local deadline=$((SECONDS + TIMEOUT))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        marker_present "$marker" && return 0
+        if [ -n "${QEMU_PID:-}" ] && ! kill -0 "$QEMU_PID" 2>/dev/null; then
+            return 1
+        fi
+        sleep 0.3
+    done
+    return 1
+}
+
+# ------------------------------------------------------------------ preconditions
+if ! command -v "$QEMU_BIN" >/dev/null 2>&1 && [ ! -x "$QEMU_BIN" ]; then
+    echo "e2e-linux: QEMU not found: $QEMU_BIN (set QEMU=/path/to/qemu-system-x86_64)" >&2
+    exit 2
+fi
+if ! command -v curl >/dev/null 2>&1; then
+    echo "e2e-linux: curl is required for the HTTP checks" >&2
+    exit 2
+fi
+if [ "$DO_BUILD" -eq 1 ] && [ ! -f "$OS_DIR/tools/build.sh" ]; then
+    echo "e2e-linux: missing $OS_DIR/tools/build.sh" >&2
+    exit 2
+fi
+
+mkdir -p "$EVIDENCE_DIR"
+
+# ------------------------------------------------------------------------- build
+if [ "$DO_BUILD" -eq 1 ]; then
+    echo '== build'
+    bash "$OS_DIR/tools/build.sh"
+else
+    if [ ! -f "$IMAGE" ]; then
+        echo "e2e-linux: $IMAGE is missing; run without --no-build first" >&2
+        exit 2
+    fi
+    echo "== build skipped (--no-build), image: $IMAGE"
+fi
+
+# -------------------------------------------------------------------------- boot
+echo '== boot'
+rm -f "$SERIAL_LOG" "$QEMU_LOG"
+
+qemu_args=(
+    -m 256
+    -drive "file=$IMAGE,format=raw,if=ide,index=0"
+    -boot c
+    -vga std
+    -serial "file:$SERIAL_LOG"
+    -monitor none
+    -display none
+    -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:${PORT}-10.0.2.15:80"
+    -device e1000,netdev=n0
+)
+
+case "$ACCEL" in
+    auto)
+        if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            qemu_args+=(-accel kvm -cpu host)
+        else
+            qemu_args+=(-accel tcg)
+        fi
+        ;;
+    kvm) qemu_args+=(-accel kvm -cpu host) ;;
+    tcg) qemu_args+=(-accel tcg) ;;
+    *)
+        echo "e2e-linux: bad --accel value: $ACCEL" >&2
+        exit 2
+        ;;
+esac
+
+"$QEMU_BIN" "${qemu_args[@]}" >"$QEMU_LOG" 2>&1 &
+QEMU_PID=$!
+
+cleanup() {
+    if [ -n "${QEMU_PID:-}" ] && kill -0 "$QEMU_PID" 2>/dev/null; then
+        kill "$QEMU_PID" 2>/dev/null || true
+        wait "$QEMU_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+# The shell prompt is printed after every auto-run demo, so it is the "boot and
+# demos finished" marker.
+if ! wait_marker 'rudyos>'; then
+    check FAIL 'boot: reached the shell prompt (rudyos>)' "no prompt within ${TIMEOUT}s"
+    if [ -s "$QEMU_LOG" ]; then
+        echo '   --- qemu.log (tail) ---'
+        tail -n 15 "$QEMU_LOG" | sed 's/^/   /'
+    fi
+else
+    check PASS 'boot: reached the shell prompt (rudyos>)'
+fi
+
+boot_markers=(
+    'RudyOS 0.3.0 (from-scratch x86_64 kernel)'
+    'ring 3 + int 0x80'
+    'network     : 10.0.2.15'
+    'desktop     : framebuffer UI online'
+)
+for m in "${boot_markers[@]}"; do
+    if marker_present "$m"; then
+        check PASS "boot marker: $m"
+    else
+        check FAIL "boot marker: $m" 'not in os/build/serial.log'
+    fi
+done
+
+# ------------------------------------------------------- ring-3 demos (always)
+ring3_markers=(
+    '[user] exec /apps/hello'
+    'Hello from a static Linux ELF on RudyOS!'
+    'demo        : /apps/hello exit=0'
+    '[user] exec /apps/capp'
+    'C app on RudyOS: static ELF, no libc.'
+    'demo        : /apps/capp exit=0'
+)
+for m in "${ring3_markers[@]}"; do
+    if marker_present "$m"; then
+        check PASS "ring-3 marker: $m"
+    else
+        check FAIL "ring-3 marker: $m" 'not in os/build/serial.log'
+    fi
+done
+
+# --------------------------------------------- real Linux binary from raw disk
+if marker_present 'apps        : /bin/busybox'; then
+    busybox_markers=(
+        'Linux rudyos 0.3.0 RudyOS 0.3.0 x86_64 Linux'
+        'demo        : busybox uname exit=0'
+        'Hello from Alpine busybox on RudyOS!'
+        'demo        : busybox echo exit=0'
+        'demo        : busybox ls / exit=0'
+        'demo        : busybox ls /apps exit=0'
+    )
+    for m in "${busybox_markers[@]}"; do
+        if marker_present "$m"; then
+            check PASS "busybox marker: $m"
+        else
+            check FAIL "busybox marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'busybox demo (/bin/busybox from raw disk)' \
+        'image built without os/build/busybox'
+fi
+
+# -------------------------------------------------------------------------- HTTP
+echo '== HTTP'
+DESKTOP_HTML="$EVIDENCE_DIR/dashboard.html"
+HTTP_HEADERS="$EVIDENCE_DIR/http-headers.txt"
+API_JSON="$EVIDENCE_DIR/api-status.json"
+
+http_fetch() {
+    local url="$1" out="$2" hdr="$3"
+    local deadline=$((SECONDS + TIMEOUT))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        if curl -sS --max-time 5 -D "$hdr" -o "$out" "$url" 2>/dev/null \
+            && grep -Eq '^HTTP/1\.[01] 200' "$hdr"; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+if http_fetch "http://127.0.0.1:${PORT}/" "$DESKTOP_HTML" "$HTTP_HEADERS"; then
+    check PASS 'GET / -> HTTP 200'
+    if grep -Eqi '^Content-Length:[[:space:]]*[0-9]+' "$HTTP_HEADERS"; then
+        check PASS 'GET / -> Content-Length header'
+    else
+        check FAIL 'GET / -> Content-Length header' 'missing from http-headers.txt'
+    fi
+    if [ -s "$DESKTOP_HTML" ] && grep -q 'RudyOS Dashboard' "$DESKTOP_HTML"; then
+        check PASS 'GET / -> dashboard body'
+    else
+        check FAIL 'GET / -> dashboard body' 'dashboard.html empty or unexpected'
+    fi
+else
+    check FAIL 'GET / -> HTTP 200' "curl failed for up to ${TIMEOUT}s on port ${PORT}"
+    check FAIL 'GET / -> Content-Length header' 'no response'
+    check FAIL 'GET / -> dashboard body' 'no response'
+fi
+
+if http_fetch "http://127.0.0.1:${PORT}/api/status" "$API_JSON" "$EVIDENCE_DIR/api-headers.txt"; then
+    if grep -q '"ok":true' "$API_JSON"; then
+        check PASS 'GET /api/status -> JSON ok:true'
+    else
+        check FAIL 'GET /api/status -> JSON ok:true' "$(head -c 200 "$API_JSON" 2>/dev/null)"
+    fi
+else
+    check FAIL 'GET /api/status -> JSON ok:true' 'no response'
+fi
+
+# ---------------------------------------------------------------------- evidence
+if [ -f "$SERIAL_LOG" ]; then
+    cp -f "$SERIAL_LOG" "$EVIDENCE_DIR/boot-serial.log"
+    check PASS 'evidence: boot-serial.log saved'
+else
+    check FAIL 'evidence: boot-serial.log saved' 'serial log missing'
+fi
+
+# ----------------------------------------------------------------------- summary
+echo
+echo '================ RudyOS e2e (linux) summary ================'
+printf 'PASS %d    SKIP %d    FAIL %d\n' "$pass" "$skip" "$fail"
+if [ "$fail" -gt 0 ]; then
+    echo 'RESULT: FAIL'
+    exit 1
+fi
+echo 'RESULT: PASS'
+exit 0

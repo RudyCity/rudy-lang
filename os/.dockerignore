@@ -1,0 +1,11 @@
+# Build context for os/docker/Dockerfile (docker build -f os/docker/Dockerfile os).
+#
+# os/build/ is generated. Shipping it would copy stale *.o / *.elf probes from
+# local experiments into the image build and inflate the kernel (the optional
+# musl_*.elf ABI probes are linked in by os/tools/build.sh when present). The
+# image build recreates build/ and fetches the pinned busybox itself.
+build/
+
+# Host-side evidence captures are not inputs to the image build.
+docs/evidence/*.png
+docs/evidence/*.ppm

@@ -1,0 +1,110 @@
+name: RudyOS boot
+
+# Proves the from-scratch OS under os/ still builds and boots. The first job
+# compiles the disk image with GCC/binutils, boots it headless in QEMU and probes
+# the kernel HTTP server. The second job repeats the same contract for the
+# container image in os/docker/: the build stage compiles the image, the runtime
+# stage boots it, and the Docker HEALTHCHECK must go healthy.
+#
+# Both jobs are Windows-independent on purpose: os/tools/e2e.ps1 stays the
+# richer Windows harness (screenshot + evidence staging), while e2e-linux.sh and
+# e2e-docker.sh are the CI path.
+
+on:
+  push:
+    branches: [master, main, 'release/**']
+    paths:
+      - 'os/**'
+      - '.github/workflows/os-boot.yml'
+  pull_request:
+    paths:
+      - 'os/**'
+      - '.github/workflows/os-boot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: os-boot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Bare-metal path: build the image from source, boot it in QEMU, check HTTP.
+  # ---------------------------------------------------------------------------
+  qemu-boot:
+    name: Build image + headless QEMU boot
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build + QEMU dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc binutils python3 qemu-system-x86 seabios curl ca-certificates
+
+      # The 0.3.0 disk layout needs the pinned musl-static busybox at LBA 2048.
+      # Without it the build still succeeds and the harness reports the busybox
+      # demo as SKIP instead of failing the job.
+      - name: Fetch pinned Alpine busybox (optional)
+        continue-on-error: true
+        run: bash os/tools/fetch_busybox.sh
+
+      - name: Build, boot and probe
+        run: bash os/tools/e2e-linux.sh --timeout 180
+
+      - name: Upload boot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rudyos-boot-evidence
+          path: |
+            os/build/serial.log
+            os/build/qemu.log
+            os/build/evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Container path: os/docker/Dockerfile builds the image, then boots it.
+  # ---------------------------------------------------------------------------
+  docker-boot:
+    name: Docker image boots and serves HTTP
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Layer caching keeps the apt/apk work out of every run (the repo runs a
+      # quota-optimised CI, so a cold 5-minute image build each time is avoidable).
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build container image (GitHub Actions layer cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: os
+          file: os/docker/Dockerfile
+          tags: rudyos:e2e
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Boot the image and probe it
+        run: bash os/tools/e2e-docker.sh --no-build --tag rudyos:e2e --timeout 300
+
+      - name: Upload container evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rudyos-docker-evidence
+          path: |
+            os/build/docker-serial.log
+            os/build/evidence/
+          if-no-files-found: warn
+          retention-days: 14

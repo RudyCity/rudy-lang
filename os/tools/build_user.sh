@@ -42,6 +42,19 @@ OBJDUMP=${OBJDUMP:-objdump}
 OBJCOPY=${OBJCOPY:-objcopy}
 CC=${CC:-gcc}
 PYTHON=${PYTHON:-python3}
+RUDY=${RUDY:-$REPO_ROOT/build-wsl-gcc/rudy}
+
+# Prefer the Rudy implementation of the blob emitter; clean checkouts (CI,
+# Docker build stage) have no interpreter, so fall back to the Python one.
+if [ -x "$RUDY" ]; then
+    EMIT_BLOB=("$RUDY" "$SCRIPT_DIR/emit_blob.rdy")
+elif command -v "$PYTHON" >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/emit_blob.py" ]; then
+    EMIT_BLOB=("$PYTHON" "$SCRIPT_DIR/emit_blob.py")
+    echo "build_user: rudy not found at $RUDY; using the Python tool implementation" >&2
+else
+    echo "build_user: error: no tool runner (need \$RUDY or python3 + emit_blob.py)" >&2
+    exit 1
+fi
 
 TEXT_BASE=0x400000
 TEXT_BASE_DEC=$((TEXT_BASE))
@@ -52,7 +65,6 @@ fail() {
     exit 1
 }
 
-mkdir -p "$BUILD_DIR"
 [ -f "$LDSCRIPT" ] || fail "missing linker script $LDSCRIPT"
 
 # ---------------------------------------------------------------------------
@@ -154,7 +166,7 @@ run_native() {
 # emit_blob <elf> <out.c> <prefix>
 # ---------------------------------------------------------------------------
 emit_blob() {
-    "$PYTHON" "$SCRIPT_DIR/emit_blob.py" "$1" "$2" "$3"
+    "${EMIT_BLOB[@]}" "$1" "$2" "$3"
 }
 
 echo "== [1/6] assemble os/user/hello.S"

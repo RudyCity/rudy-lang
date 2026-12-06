@@ -28,7 +28,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0 `kernel.bin`: 57,996 bytes (114 sectors) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0 `kernel.bin`: 59,948 bytes (118 sectors) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |
@@ -81,8 +81,8 @@ produce real output on the RudyOS console. A watchdog bounds user execution to
 3 seconds, and a ring-3 fault now kills only the user task; the kernel shell,
 the framebuffer desktop and the HTTP dashboard survive.
 
-Disk layout (2 MiB image): boot sector, stage 2, kernel at LBA 64 (57,996 bytes
-= 114 sectors), busybox at LBA 2048 (2,004 sectors).
+Disk layout (2 MiB image): boot sector, stage 2, kernel at LBA 64 (59,948 bytes
+= 118 sectors), busybox at LBA 2048 (2,004 sectors).
 
 Verified serial output in QEMU:
 
@@ -267,6 +267,46 @@ Or directly inside WSL:
 wsl -d Ubuntu bash /mnt/g/project/rudy-lang/os/tools/build.sh
 ```
 
+### Docker and CI
+
+`os/docker/Dockerfile` builds the same disk image from source in a build stage
+and boots it with QEMU in the runtime stage — the container is a real RudyOS VM,
+not a userspace app:
+
+```bash
+docker build -f os/docker/Dockerfile -t rudyos os
+docker run --rm -p 8090:8090 rudyos
+curl http://127.0.0.1:8090/api/status
+```
+
+The build stage downloads and checksum-verifies the pinned Alpine busybox via
+`os/tools/fetch_busybox.sh`; `--build-arg FETCH_BUSYBOX=0` yields a kernel-only
+image. Add `--device=/dev/kvm` to `docker run` for hardware acceleration —
+without it QEMU falls back to TCG (same image, slower boot).
+
+The runtime stage is Alpine (85 MB image; QEMU 9 ships its own SeaBIOS blobs).
+The framebuffer desktop is headless by default; to watch the 1920×1080 UI over
+VNC:
+
+```bash
+docker run --rm -p 8090:8090 -p 5900:5900 -e RUDYOS_DISPLAY=vnc rudyos
+# then point any VNC viewer at 127.0.0.1:5900
+```
+
+Or use Compose for the same stack:
+
+```bash
+docker compose -f os/docker/docker-compose.yml up --build
+```
+
+Headless verification runs on Linux and in CI (`.github/workflows/os-boot.yml`),
+and checks the same serial/HTTP contracts as `e2e.ps1` (minus the screenshot):
+
+```bash
+bash os/tools/e2e-linux.sh      # build + boot + serial/ring-3/HTTP checks
+bash os/tools/e2e-docker.sh     # build the image + boot it + Docker HEALTHCHECK
+```
+
 The build is a plain GCC/ld/objcopy pipeline with a custom linker script — no
 CMake, no external SDK:
 
@@ -338,7 +378,10 @@ os/
 │                     pci, string, shell, io
 ├── user/            hello.S, capp.c, mini_libc.h, user.ld      (0.2.0 demos)
 ├── tools/           build.sh, build_user.sh, image.py, rebuild.ps1, boot.ps1,
-│                    e2e.ps1, screenshot.py, regionqa.py, pcapdump.py
+│                    e2e.ps1, e2e-linux.sh, e2e-docker.sh, fetch_busybox.sh,
+│                    screenshot.py, regionqa.py, pcapdump.py
+├── docker/          Dockerfile (build stage), entrypoint.sh (QEMU boot stage),
+│                    docker-compose.yml
 └── docs/            ARCHITECTURE.md, APP-COMPAT-ROADMAP.md, EVIDENCE.md,
                      evidence/
 ```

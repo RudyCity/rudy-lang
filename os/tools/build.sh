@@ -12,6 +12,22 @@ CC=${CC:-gcc}
 LD=${LD:-ld}
 AS=${AS:-as}
 OBJCOPY=${OBJCOPY:-objcopy}
+# The image assembler and blob emitter have a Rudy implementation (preferred,
+# tools/*.rdy) and a Python reference implementation (tools/*.py).  Clean
+# checkouts (CI and the Docker build stage) have no interpreter built, so fall
+# back to Python there instead of failing the build.
+RUDY=${RUDY:-$(cd "$OS_DIR/.." && pwd)/build-wsl-gcc/rudy}
+if [ -x "$RUDY" ]; then
+  EMIT_BLOB=("$RUDY" "$OS_DIR/tools/emit_blob.rdy")
+  IMAGE_TOOL=("$RUDY" "$OS_DIR/tools/image.rdy")
+elif command -v python3 >/dev/null 2>&1 && [ -f "$OS_DIR/tools/emit_blob.py" ]; then
+  EMIT_BLOB=(python3 "$OS_DIR/tools/emit_blob.py")
+  IMAGE_TOOL=(python3 "$OS_DIR/tools/image.py")
+  echo "build.sh: rudy not found at $RUDY; using the Python tool implementations" >&2
+else
+  echo "build.sh: error: no tool runner (need \$RUDY or python3 + tools/*.py)" >&2
+  exit 1
+fi
 
 KCFLAGS=(-m64 -ffreestanding -fno-pie -fno-pic -mno-red-zone -mcmodel=small
          -fno-stack-protector -fno-builtin -fno-asynchronous-unwind-tables
@@ -60,7 +76,7 @@ EXTRA_OBJS=()
 if [ -f "$OS_DIR/tools/build_user.sh" ] && [ -f "$OS_DIR/user/hello.S" ]; then
   echo "== [1b/4] userland demos"
   bash "$OS_DIR/tools/build_user.sh"
-  python3 "$OS_DIR/tools/emit_blob.py" "$BUILD/hello.elf" "$BUILD/user_blob.c"
+  "${EMIT_BLOB[@]}" "$BUILD/hello.elf" "$BUILD/user_blob.c"
   $CC "${KCFLAGS[@]}" -c "$BUILD/user_blob.c" -o "$BUILD/user_blob.o"
   EXTRA_OBJS+=("$BUILD/user_blob.o")
   if [ -f "$BUILD/capp_blob.c" ]; then
@@ -73,7 +89,7 @@ fi
 for probe in printf write unbuf ret; do
   elf="$BUILD/musl_$probe.elf"
   [ -f "$elf" ] || continue
-  python3 "$OS_DIR/tools/emit_blob.py" "$elf" "$BUILD/musl_${probe}_blob.c" "musl_$probe" >/dev/null
+  "${EMIT_BLOB[@]}" "$elf" "$BUILD/musl_${probe}_blob.c" "musl_$probe" >/dev/null
   $CC "${KCFLAGS[@]}" -c "$BUILD/musl_${probe}_blob.c" -o "$BUILD/musl_${probe}_blob.o"
   EXTRA_OBJS+=("$BUILD/musl_${probe}_blob.o")
 done
@@ -121,7 +137,7 @@ fi
 echo "   stage1.bin: $S1SIZE bytes"
 
 echo "== [4/4] disk image"
-python3 "$OS_DIR/tools/image.py" \
+"${IMAGE_TOOL[@]}" \
   --stage1 "$BUILD/stage1.bin" \
   --stage2 "$BUILD/stage2.bin" \
   --kernel "$BUILD/kernel.bin" \

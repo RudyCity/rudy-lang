@@ -1,0 +1,28 @@
+# One-command RudyOS container.
+#
+#   docker compose -f os/docker/docker-compose.yml up --build
+#   curl http://127.0.0.1:8090/api/status
+#
+# Hardware acceleration: on a Linux host with /dev/kvm, uncomment the devices
+# section. Without it QEMU falls back to TCG (identical image, slower boot).
+name: rudyos
+
+services:
+  rudyos:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        # 0 builds a kernel-only image (no /bin/busybox demo, no download).
+        FETCH_BUSYBOX: "1"
+    image: rudyos:local
+    ports:
+      - "8090:8090"
+      # Uncomment together with the devices entry for the framebuffer desktop:
+      # - "5900:5900"
+    environment:
+      RUDYOS_MEMORY_MB: "256"
+      RUDYOS_DISPLAY: "none"
+    # devices:
+    #   - /dev/kvm:/dev/kvm
+    restart: unless-stopped

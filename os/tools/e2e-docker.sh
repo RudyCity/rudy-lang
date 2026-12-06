@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# os/tools/e2e-docker.sh -- build the RudyOS container image and prove that it
+# really boots and serves the kernel HTTP dashboard through the published port.
+#
+# This is the container-level counterpart of os/tools/e2e-linux.sh: the image
+# itself is the artifact under test (build stage compiles the disk image, runtime
+# stage boots it with QEMU). It also waits for the Docker HEALTHCHECK to go
+# healthy, which validates the image end to end.
+#
+# Usage:
+#   bash os/tools/e2e-docker.sh [--no-build] [--tag NAME] [--port N] [--timeout S]
+#
+# Exit codes: 0 = all checks passed, 1 = a check failed, 2 = precondition failed.
+set -euo pipefail
+
+OS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD_DIR="$OS_DIR/build"
+EVIDENCE_DIR="$BUILD_DIR/evidence"
+DOCKER_LOG="$BUILD_DIR/docker-serial.log"
+
+TAG="${IMAGE_TAG:-rudyos:e2e}"
+NAME="${CONTAINER_NAME:-rudyos-e2e}"
+PORT=8090
+TIMEOUT=240
+DO_BUILD=1
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --no-build) DO_BUILD=0 ;;
+        --tag) TAG="$2"; shift ;;
+        --port) PORT="$2"; shift ;;
+        --timeout) TIMEOUT="$2"; shift ;;
+        -h|--help)
+            sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "e2e-docker: unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+pass=0
+fail=0
+skip=0
+
+check() {
+    local status="$1" name="$2" detail="${3:-}"
+    case "$status" in
+        PASS) pass=$((pass + 1)) ;;
+        SKIP) skip=$((skip + 1)) ;;
+        FAIL) fail=$((fail + 1)) ;;
+        *) echo "e2e-docker: bad status $status" >&2; exit 2 ;;
+    esac
+    if [ -n "$detail" ]; then
+        printf '[%s] %s -- %s\n' "$status" "$name" "$detail"
+    else
+        printf '[%s] %s\n' "$status" "$name"
+    fi
+}
+
+cleanup() {
+    docker rm -f "$NAME" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+# ------------------------------------------------------------------ preconditions
+if ! command -v docker >/dev/null 2>&1; then
+    echo 'e2e-docker: docker CLI not found' >&2
+    exit 2
+fi
+if ! docker info >/dev/null 2>&1; then
+    echo 'e2e-docker: the Docker daemon is not reachable (start Docker Desktop / dockerd)' >&2
+    exit 2
+fi
+if ! command -v curl >/dev/null 2>&1; then
+    echo 'e2e-docker: curl is required for the HTTP checks' >&2
+    exit 2
+fi
+
+mkdir -p "$EVIDENCE_DIR"
+cleanup
+
+# ------------------------------------------------------------------------- build
+if [ "$DO_BUILD" -eq 1 ]; then
+    echo "== docker build -t $TAG"
+    docker build -f "$OS_DIR/docker/Dockerfile" -t "$TAG" "$OS_DIR"
+else
+    echo "== docker build skipped (--no-build), image: $TAG"
+    if ! docker image inspect "$TAG" >/dev/null 2>&1; then
+        echo "e2e-docker: image $TAG not found; run without --no-build first" >&2
+        exit 2
+    fi
+fi
+
+# --------------------------------------------------------------------------- run
+echo '== docker run'
+run_args=(-d --name "$NAME" -p "127.0.0.1:${PORT}:8090")
+if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+    run_args+=(--device=/dev/kvm)
+    check PASS 'host: /dev/kvm is exposed to the container'
+else
+    check SKIP 'host: /dev/kvm is exposed to the container' 'boot will use TCG'
+fi
+
+if ! docker run "${run_args[@]}" "$TAG" >/dev/null; then
+    check FAIL 'docker run' 'container failed to start'
+    echo 'RESULT: FAIL'
+    exit 1
+fi
+check PASS 'docker run: container started (QEMU boots /rudyos.img)'
+
+# ------------------------------------------------------------------------- HTTP
+http_fetch() {
+    local url="$1" out="$2" hdr="$3"
+    local deadline=$((SECONDS + TIMEOUT))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        if curl -sS --max-time 5 -D "$hdr" -o "$out" "$url" 2>/dev/null \
+            && grep -Eq '^HTTP/1\.[01] 200' "$hdr"; then
+            return 0
+        fi
+        sleep 2
+    done
+    return 1
+}
+
+if http_fetch "http://127.0.0.1:${PORT}/" "$EVIDENCE_DIR/dashboard.html" "$EVIDENCE_DIR/http-headers.txt"; then
+    check PASS 'GET / -> HTTP 200 through the published port'
+    if grep -Eqi '^Content-Length:[[:space:]]*[0-9]+' "$EVIDENCE_DIR/http-headers.txt"; then
+        check PASS 'GET / -> Content-Length header'
+    else
+        check FAIL 'GET / -> Content-Length header' 'missing from http-headers.txt'
+    fi
+    if grep -q 'RudyOS Dashboard' "$EVIDENCE_DIR/dashboard.html"; then
+        check PASS 'GET / -> dashboard body'
+    else
+        check FAIL 'GET / -> dashboard body' 'dashboard.html empty or unexpected'
+    fi
+else
+    check FAIL 'GET / -> HTTP 200 through the published port' \
+        "no response within ${TIMEOUT}s on port ${PORT}"
+    check FAIL 'GET / -> Content-Length header' 'no response'
+    check FAIL 'GET / -> dashboard body' 'no response'
+fi
+
+if http_fetch "http://127.0.0.1:${PORT}/api/status" "$EVIDENCE_DIR/api-status.json" "$EVIDENCE_DIR/api-headers.txt"; then
+    if grep -q '"ok":true' "$EVIDENCE_DIR/api-status.json"; then
+        check PASS 'GET /api/status -> JSON ok:true'
+    else
+        check FAIL 'GET /api/status -> JSON ok:true' \
+            "$(head -c 200 "$EVIDENCE_DIR/api-status.json" 2>/dev/null)"
+    fi
+else
+    check FAIL 'GET /api/status -> JSON ok:true' 'no response'
+fi
+
+if docker logs "$NAME" >"$DOCKER_LOG" 2>&1; then
+    check PASS 'docker logs captured'
+else
+    check FAIL 'docker logs captured' 'docker logs failed'
+fi
+
+# ------------------------------------------------------------- serial markers
+serial_has() { grep -aqF -- "$1" "$DOCKER_LOG" 2>/dev/null; }
+
+markers=(
+    'RudyOS 0.3.0 (from-scratch x86_64 kernel)'
+    'ring 3 + int 0x80'
+    'network     : 10.0.2.15'
+    'desktop     : framebuffer UI online'
+    'demo        : /apps/hello exit=0'
+    'demo        : /apps/capp exit=0'
+)
+for m in "${markers[@]}"; do
+    if serial_has "$m"; then
+        check PASS "serial marker: $m"
+    else
+        check FAIL "serial marker: $m" 'not in docker logs'
+    fi
+done
+
+# A kernel-only build (--build-arg FETCH_BUSYBOX=0) legitimately lacks the
+# /bin/busybox demo; only assert it when the image reported loading it.
+if serial_has 'apps        : /bin/busybox'; then
+    busybox_markers=(
+        'Linux rudyos 0.3.0 RudyOS 0.3.0 x86_64 Linux'
+        'demo        : busybox uname exit=0'
+        'Hello from Alpine busybox on RudyOS!'
+        'demo        : busybox echo exit=0'
+    )
+    for m in "${busybox_markers[@]}"; do
+        if serial_has "$m"; then
+            check PASS "busybox marker: $m"
+        else
+            check FAIL "busybox marker: $m" 'not in docker logs'
+        fi
+    done
+else
+    check SKIP 'busybox demo (/bin/busybox from raw disk)' \
+        'image built without the pinned busybox'
+fi
+
+# ------------------------------------------------------------------- healthcheck
+health_deadline=$((SECONDS + 120))
+health=unknown
+while [ "$SECONDS" -lt "$health_deadline" ]; do
+    health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$NAME" 2>/dev/null || echo none)"
+    if [ "$health" = 'healthy' ]; then
+        break
+    fi
+    sleep 3
+done
+if [ "$health" = 'healthy' ]; then
+    check PASS 'HEALTHCHECK: container reports healthy'
+else
+    check FAIL 'HEALTHCHECK: container reports healthy' "status=$health"
+fi
+
+# ----------------------------------------------------------------------- summary
+echo
+echo '================ RudyOS e2e (docker) summary ================'
+printf 'PASS %d    SKIP %d    FAIL %d\n' "$pass" "$skip" "$fail"
+if [ "$fail" -gt 0 ]; then
+    echo 'RESULT: FAIL'
+    exit 1
+fi
+echo 'RESULT: PASS'
+exit 0

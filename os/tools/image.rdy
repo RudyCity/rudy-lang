@@ -1,0 +1,113 @@
+#!/usr/bin/env rudy
+"""Assemble the RudyOS raw disk image.
+
+Layout:
+  LBA 0        boot stage 1 (512 bytes)
+  LBA 1..      boot stage 2 (padded to sector)
+  LBA 64..     kernel flat binary (padded to sector)
+  LBA 2048..   optional app image (a real static Linux binary, e.g. busybox)
+
+Written in Rudy and executed by the build driver, so the disk image is
+produced by the same language the OS is named after.  readFileBytes() /
+writeFileBytes() move bytes untouched; no transcoding, no host helper.
+"""
+import sys
+import os
+
+KERNEL_LBA = 64
+APP_LBA = 2048
+SECTOR = 512
+MIB = 1024 * 1024
+
+
+def die(msg):
+    print("image.rdy: error: " + msg)
+    sys.exit(1)
+
+
+def pad(buf, unit):
+    rem = len(buf) % unit
+    if rem != 0:
+        buf.extend(bytes(unit - rem))
+    return buf
+
+
+def main():
+    argv = sys.argv
+    stage1_path = None
+    stage2_path = None
+    kernel_path = None
+    app_path = None
+    out_path = None
+
+    i = 1
+    while i < len(argv):
+        key = argv[i]
+        if i + 1 >= len(argv):
+            die("missing value for " + key)
+        val = argv[i + 1]
+        if key == "--stage1":
+            stage1_path = val
+        elif key == "--stage2":
+            stage2_path = val
+        elif key == "--kernel":
+            kernel_path = val
+        elif key == "--app":
+            app_path = val
+        elif key == "--out":
+            out_path = val
+        else:
+            die("unknown argument: " + key)
+        i += 2
+
+    if stage1_path is None or stage2_path is None or kernel_path is None or out_path is None:
+        die("usage: image.rdy --stage1 S --stage2 S --kernel K [--app A] --out IMG")
+
+    stage1 = bytearray(readFileBytes(stage1_path))
+    stage2 = bytearray(readFileBytes(stage2_path))
+    kernel = bytearray(readFileBytes(kernel_path))
+
+    if len(stage1) != SECTOR:
+        die("stage1 must be " + str(SECTOR) + " bytes, got " + str(len(stage1)))
+    if stage1[SECTOR - 2] != 0x55 or stage1[SECTOR - 1] != 0xAA:
+        die("stage1 is missing the 0x55AA boot signature")
+
+    pad(stage2, SECTOR)
+    pad(kernel, SECTOR)
+
+    head = bytearray()
+    head.extend(stage1)
+    head.extend(stage2)
+    if len(head) > KERNEL_LBA * SECTOR:
+        die("stage1 + stage2 exceed the kernel LBA offset")
+    pad(head, KERNEL_LBA * SECTOR)
+
+    image = bytearray()
+    image.extend(head)
+    image.extend(kernel)
+
+    width = 0
+    if app_path is not None:
+        app = pad(bytearray(readFileBytes(app_path)), SECTOR)
+        if len(app) > 0x10000000 - APP_LBA * SECTOR:
+            die("app image too large for the 28-bit LBA window")
+        pad(image, APP_LBA * SECTOR)
+        image.extend(app)
+        width = len(app)
+
+    pad(image, MIB)
+
+    parent = os.path.dirname(out_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    writeFileBytes(out_path, image)
+
+    extra = ""
+    if app_path is not None:
+        extra = ", app " + str(width) + " bytes @ LBA " + str(APP_LBA)
+    print("   rudyos.img: " + str(len(image)) + " bytes, kernel " + str(len(kernel)) +
+          " bytes @ LBA " + str(KERNEL_LBA) + extra)
+    return 0
+
+
+sys.exit(main())
