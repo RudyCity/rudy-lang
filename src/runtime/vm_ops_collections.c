@@ -289,6 +289,24 @@ bool vmExecuteGetIndex(void) {
             runtimeError("Record index must be an integer.");
             return false;
         }
+    } else if (IS_BYTES(receiver) || IS_BYTEARRAY(receiver)) {
+        int64_t length = IS_BYTES(receiver) ? (int64_t)AS_BYTES(receiver)->length
+                                            : (int64_t)AS_BYTEARRAY(receiver)->count;
+        if (!IS_INT(indexVal)) {
+            runtimeError("Byte sequence index must be an integer.");
+            return false;
+        }
+        int64_t index = AS_INT(indexVal);
+        if (index < 0) index += length;
+        if (index < 0 || index >= length) {
+            runtimeError("Byte sequence index out of range.");
+            return false;
+        }
+        uint8_t byteValue = IS_BYTES(receiver) ? AS_BYTES(receiver)->bytes[index]
+                                              : AS_BYTEARRAY(receiver)->bytes[index];
+        vm.stackTop -= 2;
+        push(INT_VAL((int64_t)byteValue));
+        return true;
     } else if (IS_STRING(receiver)) {
         ObjString* str = AS_STRING(receiver);
         if (!IS_INT(indexVal)) {
@@ -434,6 +452,31 @@ bool vmExecuteSetIndex(void) {
         }
         list->items.values[index] = value;
         gcWriteBarrier((Obj*)list, value);
+        vm.stackTop -= 3;
+        push(value);
+        return true;
+    } else if (IS_BYTEARRAY(receiver)) {
+        ObjByteArray* ba = AS_BYTEARRAY(receiver);
+        if (!IS_INT(indexVal)) {
+            runtimeError("bytearray index must be an integer.");
+            return false;
+        }
+        int64_t index = AS_INT(indexVal);
+        if (index < 0) index += ba->count;
+        if (index < 0 || index >= ba->count) {
+            runtimeError("bytearray assignment index out of range.");
+            return false;
+        }
+        if (!IS_NUMBER(value)) {
+            runtimeError("bytearray items must be integers.");
+            return false;
+        }
+        int64_t n = IS_INT(value) ? AS_INT(value) : (int64_t)AS_NUMBER(value);
+        if (n < 0 || n > 255) {
+            runtimeError("bytearray item must be in range(0, 256).");
+            return false;
+        }
+        ba->bytes[index] = (uint8_t)n;
         vm.stackTop -= 3;
         push(value);
         return true;

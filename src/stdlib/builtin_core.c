@@ -872,6 +872,113 @@ static Value builtinAppendFile(int argCount, Value* args) {
     return BOOL_VAL(true);
 }
 
+/* Byte-exact file I/O.
+ *
+ * readFile()/writeFile() route text through the codepoint layer, which is
+ * right for source code and documents but lossy for arbitrary binary data
+ * (a valid UTF-8 byte triple collapses into one codepoint, and non-ASCII
+ * bytes are re-encoded on write).  These natives move the bytes untouched so
+ * disk images, ELF blobs, archives and firmware can be produced by Rudy
+ * itself instead of an external host script. */
+static Value builtinReadFileBytes(int argCount, Value* args) {
+    if (argCount != 1 || !IS_STRING(args[0])) {
+        runtimeError("readFileBytes() takes 1 string argument.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    FILE* file = fopen(path, "rb");
+    if (file == NULL) {
+        runtimeError("Could not open file '%s'.", path);
+        return NONE_VAL;
+    }
+    if (fseek(file, 0L, SEEK_END) != 0) {
+        fclose(file);
+        runtimeError("Could not seek file '%s'.", path);
+        return NONE_VAL;
+    }
+    long sizeSigned = ftell(file);
+    rewind(file);
+    if (sizeSigned <= 0) {
+        fclose(file);
+        return OBJ_VAL(allocateBytes(NULL, 0));
+    }
+    size_t size = (size_t)sizeSigned;
+    /* malloc, not ALLOCATE: this staging buffer is not a GC object and must
+     * stay valid across the allocation inside allocateBytes(). */
+    uint8_t* buffer = (uint8_t*)malloc(size);
+    if (buffer == NULL) {
+        fclose(file);
+        runtimeError("Out of memory reading '%s'.", path);
+        return NONE_VAL;
+    }
+    size_t got = fread(buffer, 1, size, file);
+    fclose(file);
+    ObjBytes* out = allocateBytes(buffer, (int)got);
+    free(buffer);
+    return OBJ_VAL(out);
+}
+
+static Value builtinWriteFileBytes(int argCount, Value* args) {
+    if (argCount != 2 || !IS_STRING(args[0])) {
+        runtimeError("writeFileBytes() takes a path and a bytes-like value.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    Value src = args[1];
+    uint8_t* scratch = NULL;
+    int length = 0;
+    const uint8_t* data = NULL;
+
+    if (IS_BYTES(src)) {
+        ObjBytes* b = AS_BYTES(src);
+        data = b->bytes;
+        length = b->length;
+    } else if (IS_BYTEARRAY(src)) {
+        ObjByteArray* b = AS_BYTEARRAY(src);
+        data = b->bytes;
+        length = b->count;
+    } else if (IS_STRING(src)) {
+        /* Raw string bytes: a multi-byte codepoint is written as its
+         * existing UTF-8 encoding, which is exactly what is stored. */
+        ObjString* s = AS_STRING(src);
+        data = (const uint8_t*)objStringChars(s);
+        length = s->length;
+    } else if (IS_LIST(src)) {
+        ObjList* list = AS_LIST(src);
+        length = list->items.count;
+        if (length > 0) {
+            scratch = (uint8_t*)malloc((size_t)length);
+            if (scratch == NULL) {
+                runtimeError("Out of memory building the byte buffer.");
+                return NONE_VAL;
+            }
+            for (int i = 0; i < length; i++) {
+                Value v = list->items.values[i];
+                int64_t n = IS_INT(v) ? AS_INT(v) : (int64_t)AS_NUMBER(v);
+                if (n < 0) n = 0;
+                if (n > 255) n = 255;
+                scratch[i] = (uint8_t)n;
+            }
+            data = scratch;
+        }
+    } else {
+        runtimeError("writeFileBytes() expects bytes, bytearray, string or list of ints.");
+        return NONE_VAL;
+    }
+
+    FILE* file = fopen(path, "wb");
+    if (file == NULL) {
+        if (scratch != NULL) free(scratch);
+        runtimeError("Could not open file '%s' for writing.", path);
+        return NONE_VAL;
+    }
+    setvbuf(file, NULL, _IOFBF, 65536);
+    size_t written = (length > 0) ? fwrite(data, 1, (size_t)length, file) : 0;
+    fclose(file);
+    if (scratch != NULL) free(scratch);
+    return INT_VAL((int64_t)written);
+}
+
 static Value builtinExit(int argCount, Value* args) {
     int code = 0;
     if (argCount >= 1 && IS_INT(args[0])) code = (int)AS_INT(args[0]);
@@ -2010,6 +2117,8 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "readFile", builtinReadFile, 1);
     defineNativeInTable(&vm.globals, "writeFile", builtinWriteFile, 2);
     defineNativeInTable(&vm.globals, "appendFile", builtinAppendFile, 2);
+    defineNativeInTable(&vm.globals, "readFileBytes", builtinReadFileBytes, 1);
+    defineNativeInTable(&vm.globals, "writeFileBytes", builtinWriteFileBytes, 2);
     defineNativeInTable(&vm.globals, "next", builtinNext, -1);
     defineNativeInTable(&vm.globals, "exit", builtinExit, -1);
     defineNativeInTable(&vm.globals, "list", builtinList, -1);

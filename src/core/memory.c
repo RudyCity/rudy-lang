@@ -256,6 +256,11 @@ static void blackenObject(Obj* object) {
         case OBJ_BYTEARRAY:
         case OBJ_COMPLEX:
         case OBJ_BIGINT:
+            /* Leaf objects: their payload is raw bytes/scalars, never GC
+             * objects. Falling through to the string case here used to read
+             * ObjString::isCons out of a different layout, which sometimes
+             * looked "true" and dereferenced garbage as cons children. */
+            break;
         case OBJ_STRING: {
             /* KI-3 (P1-7 full): cons cells own two child strings. */
             ObjString* cons = (ObjString*)object;

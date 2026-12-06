@@ -24,6 +24,24 @@ static bool utf8BytesValid(const uint8_t* s, int len) {
     return true;
 }
 
+/* Grow a bytearray's backing store. The caller keeps the receiver rooted on
+ * the VM stack so a GC triggered inside ALLOCATE cannot collect it. */
+static void byteArrayEnsure(ObjByteArray* ba, int needed) {
+    if (needed <= ba->capacity) return;
+    int newCap = ba->capacity < 16 ? 16 : ba->capacity;
+    while (newCap < needed) {
+        if (newCap > 1073741823) { newCap = needed; break; }
+        newCap *= 2;
+    }
+    uint8_t* nb = ALLOCATE(uint8_t, newCap);
+    if (ba->count > 0 && ba->bytes != NULL) {
+        memcpy(nb, ba->bytes, (size_t)ba->count);
+    }
+    if (ba->bytes != NULL) FREE_ARRAY(uint8_t, ba->bytes, ba->capacity);
+    ba->bytes = nb;
+    ba->capacity = newCap;
+}
+
 bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args, Value* outResult) {
     const char* methodName = objStringChars(name);
 
@@ -61,6 +79,99 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 return false;
             }
             *outResult = OBJ_VAL(copyString((const char*)bytes->bytes, bytes->length));
+            return true;
+        }
+        return false;
+    }
+    if (IS_BYTEARRAY(receiver)) {
+        ObjByteArray* ba = AS_BYTEARRAY(receiver);
+        if (strcmp(methodName, "len") == 0 || strcmp(methodName, "length") == 0) {
+            *outResult = INT_VAL(ba->count);
+            return true;
+        }
+        if (strcmp(methodName, "to_bytes") == 0 || strcmp(methodName, "copy") == 0) {
+            *outResult = OBJ_VAL(allocateBytes(ba->bytes, ba->count));
+            return true;
+        }
+        if (strcmp(methodName, "append") == 0) {
+            if (argCount != 1 || !IS_NUMBER(args[0])) {
+                runtimeError("bytearray.append() takes 1 integer argument.");
+                return false;
+            }
+            int64_t n = IS_INT(args[0]) ? AS_INT(args[0]) : (int64_t)AS_NUMBER(args[0]);
+            if (n < 0 || n > 255) {
+                runtimeError("bytearray.append() item must be in range(0, 256).");
+                return false;
+            }
+            byteArrayEnsure(ba, ba->count + 1);
+            ba->bytes[ba->count++] = (uint8_t)n;
+            *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "extend") == 0) {
+            if (argCount != 1) {
+                runtimeError("bytearray.extend() takes 1 argument.");
+                return false;
+            }
+            Value src = args[0];
+            int count = 0;
+            const uint8_t* bytes = NULL;
+            if (IS_BYTES(src)) {
+                count = AS_BYTES(src)->length;
+                bytes = AS_BYTES(src)->bytes;
+            } else if (IS_BYTEARRAY(src)) {
+                count = AS_BYTEARRAY(src)->count;
+                bytes = AS_BYTEARRAY(src)->bytes;
+            } else if (IS_STRING(src)) {
+                ObjString* s = AS_STRING(src);
+                count = s->length;
+                bytes = (const uint8_t*)objStringChars(s);
+            }
+            if (bytes != NULL && count > 0) {
+                byteArrayEnsure(ba, ba->count + count);
+                memcpy(ba->bytes + ba->count, bytes, (size_t)count);
+                ba->count += count;
+                *outResult = NONE_VAL;
+                return true;
+            }
+            if (IS_LIST(src)) {
+                ObjList* list = AS_LIST(src);
+                byteArrayEnsure(ba, ba->count + list->items.count);
+                for (int i = 0; i < list->items.count; i++) {
+                    Value v = list->items.values[i];
+                    int64_t n = IS_NUMBER(v) ? (IS_INT(v) ? AS_INT(v) : (int64_t)AS_NUMBER(v)) : 0;
+                    if (n < 0) n = 0;
+                    if (n > 255) n = 255;
+                    ba->bytes[ba->count++] = (uint8_t)n;
+                }
+                *outResult = NONE_VAL;
+                return true;
+            }
+            if (count == 0 && bytes != NULL) {
+                *outResult = NONE_VAL;
+                return true;
+            }
+            runtimeError("bytearray.extend() expects bytes, bytearray, string or list.");
+            return false;
+        }
+        if (strcmp(methodName, "decode") == 0) {
+            const char* codec = "utf-8";
+            if (argCount >= 1) {
+                if (!IS_STRING(args[0])) {
+                    runtimeError("bytearray.decode() codec must be a string.");
+                    return false;
+                }
+                codec = AS_CSTRING(args[0]);
+            }
+            if (strcmp(codec, "utf-8") != 0 && strcmp(codec, "utf8") != 0) {
+                runtimeError("bytearray.decode() unsupported codec '%s' (only 'utf-8').", codec);
+                return false;
+            }
+            if (ba->count > 0 && !utf8BytesValid(ba->bytes, ba->count)) {
+                runtimeError("bytearray.decode(): invalid utf-8 byte sequence.");
+                return false;
+            }
+            *outResult = OBJ_VAL(copyString((const char*)ba->bytes, ba->count));
             return true;
         }
         return false;
