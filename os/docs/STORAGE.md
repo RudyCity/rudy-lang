@@ -1,0 +1,62 @@
+# RudyOS storage — current state and next steps
+
+## What exists (verified 2026-12-07)
+
+- **ATA PIO block device** (`kernel/ata.c`): 28-bit LBA reads over the primary
+  channel, used for the busybox app image (LBA 2048) and now for an ext2 volume.
+- **Read-only ext2 driver** (`kernel/ext2.c`, host test `os/tests/ext2_test.c`
+  with 179 assertions): superblock/geometry validation, inode table, path
+  lookup, direct + single + double indirect reads, linear directory scan.
+  Deliberately freestanding: no allocation, one static block buffer, so a single
+  filesystem is mounted at a time and calls must not nest.
+- **A real ext2 volume in the disk image**: `os/tools/build.sh` creates a 1 MiB
+  ext2 filesystem with `mke2fs -t ext2 -b 1024 -I 128 -O
+  ^has_journal,^resize_inode,^dir_index -U 00000000-... -d os/build/ext2root` and
+  `image.rdy`/`image.sh` place it at LBA 4096. The kernel mounts it at boot and
+  the boot demo prints the geometry, root entries, `/hello.txt` and
+  `/docs/readme.txt` contents (asserted by `e2e.ps1`/`e2e-linux.sh`).
+- **Linear scan only**: the volume is created with `^dir_index`, symlinks are not
+  followed, extents/triple-indirect are unsupported.
+
+Disk layout of the 3 MiB image:
+
+```
+LBA 0        stage 1 (512 B)
+LBA 1..      stage 2 (1,112 B padded)
+LBA 64..     kernel flat binary (340,996 B = 667 sectors)
+LBA 2048..   busybox app image (2,004 sectors)
+LBA 4096..   ext2 volume (2,048 sectors = 1 MiB)
+```
+
+## Wiring ext2 into the VFS (next step)
+
+The boot demo reads files directly through `ext2_lookup`/`ext2_read_file`. The
+next step is to make the syscall layer serve paths from it:
+
+1. Add a backing-store discriminator to the fd table: `FD_RAMFS` today; add
+   `FD_EXT2` storing `{ inode, offset }` and serve `read`/`lseek`/`fstat`
+   through `ext2_read_file`/`ext2_file_size`.
+2. `open`/`stat`/`execve`/`getdents64` first ask ext2 (real directories:
+   `/bin`, `/etc`, `/docs`) and fall back to the synthetic ramfs layer. This
+   replaces the `/bin/<applet>` kernel alias with real files and gives
+   `busybox ls /` real directory output.
+3. `execve` loads the ELF blob from the ext2 fd instead of the ramfs arena; that
+   removes the 1 MB ATA preload hack and lets an arbitrary number of programs
+   live on disk.
+
+## Writable storage (after ext2 read-only)
+
+Honest scope: ext2 write support is a substantial subsystem (block allocation,
+bitmaps, inode/directory updates, journaling or explicit ordering, crash
+consistency). Two smaller, real steps first:
+
+1. **ATA write primitive** plus a scratch region: prove sector write → read back
+   across a reboot on an image that is not rebuilt (persistence), which is the
+   foundation for any filesystem writer.
+2. **Tiny writable filesystem** (e.g. a log-structured append-only blob store
+   or FAT12-style cluster table) for `/tmp` and `/var/log`, then connect it to
+   the VFS write paths (`create`, `write`, `unlink`).
+
+Only after that should ext2 writing (or an ext2 overlay via a write-back block
+cache) be attempted; claiming ext2 read-write before those tests would be
+dishonest.

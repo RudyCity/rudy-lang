@@ -41,13 +41,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
   [PASS] ring-3 marker: hi
   [PASS] ring-3 marker: demo        : busybox sh chain exit=0
   [PASS] ring-3 marker: chain-ok
+  [PASS] ext2 marker: ext2        : mounted at LBA 4096
+  [PASS] ext2 marker: Hello from the ext2 volume on RudyOS!
+  [PASS] ext2 marker: /docs/readme.txt
   [PASS] GET / -> HTTP 200
   [PASS] GET / -> Content-Length header
   [PASS] evidence: dashboard.html + http-headers.txt saved
   [PASS] GET /api/status -> JSON with ok:true
   [PASS] evidence: desktop.png captured via HMP screendump
   [PASS] evidence: boot-serial.log copied from os/build/serial.log
-  PASS 22    SKIP 0    FAIL 0
+  PASS 25    SKIP 0    FAIL 0
   RESULT: PASS
 ```
 
@@ -94,6 +97,36 @@ What this milestone does **not** prove: preemption of CPU-bound user tasks (the
 scheduler is cooperative), SIGCHLD delivery (signal handlers are still stubs),
 a writable filesystem, `/proc` beyond `self/exe`, or any Windows/Android app.
 
+# v0.4 storage — real ext2 volume read from disk (new)
+
+Verified 2026-12-07 with `os/tools/e2e.ps1` (PASS 25 / SKIP 0 / FAIL 0).
+
+The build now writes a 1 MiB ext2 volume (`mke2fs -t ext2 -b 1024 -I 128 -O
+^has_journal,^resize_inode,^dir_index -d os/build/ext2root`, deterministic UUID
+and timestamps) and appends it to the disk image at LBA 4096. The kernel mounts
+it through the ATA PIO sector reader and reads real on-disk metadata, directory
+entries and file contents — no ramfs shortcut involved:
+
+```
+ext2        : mounted at LBA 4096: 1024 blocks x 1024 bytes, 128 inodes
+[ext2] entry: lost+found
+[ext2] entry: docs
+[ext2] entry: hello.txt
+ext2        : /hello.txt 38 bytes: Hello from the ext2 volume on RudyOS!
+ext2        : /docs/readme.txt: RudyOS ext2 rootfs - docs/readme.txt
+ext2        : 3 root entries readable (read-only)
+```
+
+Disk layout is now **3 MiB**: boot sector, stage 2, kernel at LBA 64 (340,996
+bytes = 667 sectors, padded to 341,504), busybox at LBA 2048 (2,004 sectors),
+ext2 volume at LBA 4096 (2,048 sectors = 1 MiB). `kernel.bin` stays under the
+448 KiB boot limit.
+
+What this does **not** prove yet: ext2 is mounted read-only. There is no write
+path, no file creation/deletion, no journal replay, no FAT, and `/bin/<applet>`
+names are still kernel aliases rather than files on the ext2 volume. The driver
+also scans directories linearly (`^dir_index`), does not follow symlinks and has
+no triple-indirect/extents support — see `docs/STORAGE.md` for the next steps.
 # v0.3 — a real static Linux binary from disk (busybox)
 
 ## What was added
@@ -373,7 +406,7 @@ bottom bar     bright=  1243/ 46080   2.70%
 
 ```
 802381C4FBF3066A4215225F41EE9BF2FE11C82094A3A8DCA3BE7C1B0A417976  api-status.json
-58C59C30B3687C478FFD8E88FBDB595639BA01AA0A6488DE3C80F5A5F9F3DFC6  boot-serial.log
+D8B784ECB10C0F83DB4A976348F419C76B732E7E484F720161DE3261984F7480  boot-serial.log
 87198EFF1616E046126C46E5718BDD4C7DBD9CA1C6257E692EF63A7DE29FEEA9  dashboard.html
 43DFA19D2E0BAA5ED09918937BEA9B3E423952E14E70ADF7300DC63AFE0C448D  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt

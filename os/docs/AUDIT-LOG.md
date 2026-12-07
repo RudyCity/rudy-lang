@@ -17,14 +17,15 @@ v0.4 process-model work merges, since it changes the kernel size.
 | Claim | Measured value | Command |
 |---|---|---|
 | Kernel size, v0.3.0 WSL build (GCC 13.3.0) | 321,692 bytes = 629 sectors, padded to 322,048 | `wsl -e bash -lc 'cd /mnt/g/project/rudy-lang && stat -c %s os/build/kernel.bin'` after a WSL build; the sector count is also in `os/docs/evidence/boot-serial.log` (`kernel: 629 sectors`) |
-| Kernel size, v0.4 WSL build (GCC 13.3.0) | 340,132 bytes = 665 sectors, padded to 340,480 | same stat after the v0.4 M4/M5 build (commit `bae3779`); sector count ceil(340132/512) |
+| Kernel size, v0.4 WSL build (GCC 13.3.0) | 340,996 bytes = 667 sectors, padded to 341,504 | same `stat` after the ext2-volume build (2026-12-07); sector count `ceil(340996/512)` |
 | Kernel size, Docker build stage (Debian GCC 12.2.0) | 321,484 bytes = 628 sectors | same `stat` on the 2026-12-07 05:38 artifact; `readelf -p .comment os/build/console.o` → `GCC: (Debian 12.2.0-14+deb12u1) 12.2.0`; `os/build/checksums.txt` → `source_date_epoch: 0` |
-| Disk image | 2,097,152 bytes (2 MiB) | `stat -c %s os/build/rudyos.img` |
+| Disk image (v0.4 + ext2) | 3,145,728 bytes (3 MiB) | `stat -c %s os/build/rudyos.img`; layout: kernel LBA 64, busybox LBA 2048, ext2 LBA 4096 |
+| ext2 volume | 1,048,576 bytes (2,048 sectors = 1,024 x 1 KiB blocks, 128 inodes) | `stat -c %s os/build/ext2.img`; geometry printed at boot: `ext2 : mounted at LBA 4096: 1024 blocks x 1024 bytes, 128 inodes` |
 | Boot stages | stage1 512 bytes, stage2 1,112 bytes | `stat -c %s os/build/stage1.bin os/build/stage2.bin` |
 | Demo blobs | `hello.elf` 4,560 bytes, `capp.elf` 4,688 bytes | `stat -c %s os/build/hello.elf os/build/capp.elf` |
 | Busybox payload | 1,025,960 bytes, 2,004 sectors, SHA-256 `6d4ae568…632a4c` | `stat -c %s os/build/busybox`; `sha256sum os/build/busybox` |
 | Busybox ramfs entry | 1,026,048 bytes (sector-padded) | `os/docs/evidence/boot-serial.log`: `/bin/busybox len=1026048` |
-| `e2e.ps1` check count (v0.4) | 22 | counted in `os/tools/e2e.ps1`: 1 build + 3 boot markers + 12 ring-3 markers (including the pipeline exit status, the `hi` bytes through the pipe, the chain exit status and `chain-ok`) + 3 HTTP + 1 `/api/status` + 1 screenshot + 1 serial copy |
+| `e2e.ps1` check count (v0.4 + ext2) | 25 | counted in `os/tools/e2e.ps1`: 1 build + 3 boot markers + 3 ext2 markers + 12 ring-3 markers + 3 HTTP + 1 `/api/status` + 1 screenshot + 1 serial copy |
 | Evidence artifact hashes | see `EVIDENCE.md`; `boot-serial.log` was the only changed row | `sha256sum os/docs/evidence/*` |
 | Desktop bright-pixel regions | see `EVIDENCE.md` §Desktop | `python os/tools/regionqa.py os/docs/evidence/desktop.png` (Python 3.14) |
 | Toolchain versions | QEMU 11.1.93, WSL Ubuntu 24.04.1, GCC 13.3.0, ld/as 2.42, host Python 3.14.0 | `qemu-system-x86_64.exe --version`; `head -3 /etc/os-release`; `gcc --version`; `ld --version`; `as --version`; `python --version` |

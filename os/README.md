@@ -13,7 +13,8 @@ syscall exit.
 
 > **Status.** 0.3.0 is the current version: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 22/22 checks, including a busybox shell pipeline).
+> QEMU (`os/tools/e2e.ps1`, 25/25 checks, including a busybox shell pipeline
+> and a real ext2 volume read from disk).
 > Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
 > [`docs/EVIDENCE.md`](docs/EVIDENCE.md). Section 1 records the verified
@@ -34,7 +35,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 340,132 B (665 sectors, padded to 340,480) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 340,996 B (667 sectors, padded to 341,504) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |
@@ -91,8 +92,9 @@ produce real output on the RudyOS console. A watchdog bounds user execution to
 3 seconds, and a ring-3 fault now kills only the user task; the kernel shell,
 the framebuffer desktop and the HTTP dashboard survive.
 
-Disk layout (2 MiB image): boot sector, stage 2, kernel at LBA 64 (340,132
-bytes = 665 sectors, padded to 340,480), busybox at LBA 2048 (2,004 sectors).
+Disk layout (3 MiB image): boot sector, stage 2, kernel at LBA 64 (340,996
+bytes = 667 sectors, padded to 341,504), busybox at LBA 2048 (2,004 sectors),
+ext2 volume at LBA 4096 (2,048 sectors = 1 MiB).
 
 Verified serial output in QEMU:
 
@@ -456,7 +458,8 @@ os/
 ├── docker/          Dockerfile (build stage), entrypoint.sh (QEMU boot stage),
 │                    docker-compose.yml
 └── docs/            ARCHITECTURE.md, APP-COMPAT-ROADMAP.md, EVIDENCE.md,
-                     V0.4-PLAN.md, AUDIT-LOG.md, and per-topic notes; evidence/
+                     V0.4-PLAN.md, STORAGE.md, AUDIT-LOG.md, and per-topic notes;
+                     evidence/
 ```
 
 ---
@@ -492,7 +495,7 @@ the same numbers and defer to this table when they disagree.
 | 0.2.0 | ring 3, `int 0x80` + `syscall`, static ELF64 loader, read-only ramfs | done, verified in QEMU |
 | 0.3.0 | ATA PIO disk loading of a real static Linux binary (Alpine busybox), VFS-lite for `ls`, syscall return-path fix | done, verified in QEMU |
 | v0.4 | **process model**: scheduler (M2 scaffolding landed), one address space per task (own CR3), `fork`/`execve`/`wait4`, pipes + `dup2` | **in progress — not done** |
-| v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working | planned |
+| v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working; writable storage (read-only ext2 volume already in v0.4) | planned |
 | v0.6 | KVM guest (real Windows and Linux VMs inside RudyOS) | planned |
 | v0.7 | Android VM image on the same hypervisor | planned |
 | v0.8 | (optional) Wine port on the Linux ABI | optional |
@@ -528,7 +531,10 @@ pipeline-ok                    (busybox sh -c 'echo hi | cat')
 chain-ok                       (busybox sh -c 'uname -s && echo chain-ok')
 ```
 
-and `os/tools/e2e.ps1` asserts both with 22/22 checks. Known limits, still real:
+and `os/tools/e2e.ps1` asserts both. The image also contains a 1 MiB ext2
+volume at LBA 4096 that the kernel mounts and reads (`/hello.txt`,
+`/docs/readme.txt`) — see [`docs/STORAGE.md`](docs/STORAGE.md). e2e asserts
+25/25 checks. Known limits, still real:
 the scheduler does not preempt a CPU-bound user task, SIGCHLD is not delivered
 (signal handlers remain stubs), there is no writable filesystem, and
 `/bin/<applet>` names are kernel aliases of `/bin/busybox` rather than files.
