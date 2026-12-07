@@ -499,7 +499,7 @@ the same numbers and defer to this table when they disagree.
 | 0.3.0 | ATA PIO disk loading of a real static Linux binary (Alpine busybox), VFS-lite for `ls`, syscall return-path fix | done, verified in QEMU |
 | v0.4 | **process model**: round-robin scheduler, one address space per task (own CR3), `fork`/`execve`/`wait4`, pipes + `dup2`; read-only ext2 volume | done, verified in QEMU |
 | v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working; writable storage | **in progress — signals delivered (S1)** |
-| v0.6 | hypervisor: H0 CPUID probe + AMD SVM VMRUN/VMMCALL round trip + emulated UART (`0x3F8`) verified; real guests (Intel VMX, EPT/NPT, ACPI, more devices) not built | **in progress** |
+| v0.6 | hypervisor: H0 CPUID probe + AMD SVM VMRUN/VMMCALL + emulated UART (`0x3F8`) verified; NPT (H3) implemented but QEMU TCG exits NPF; Intel VMX, ACPI, more devices not built | **in progress** |
 | v0.7 | Android VM image on the same hypervisor | **blocked on v0.6** — guest contract, image intake rules and acceptance gates in [`docs/V0.7-PLAN.md`](docs/V0.7-PLAN.md) |
 | v0.8 | (optional) Wine port on the Linux ABI | optional |
 | v1.0 | production shape: UEFI, SMP, network hardening, TLS termination, package/service model, image signing | planned |

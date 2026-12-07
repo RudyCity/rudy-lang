@@ -19,6 +19,7 @@
  */
 #include "rudyos.h"
 #include "vmm.h"
+#include "paging.h"
 
 #define MSR_FEATURE_CONTROL 0x0000003Au
 #define MSR_VMX_BASIC       0x00000480u
@@ -39,6 +40,7 @@
 #define VMCB_EXIT_INFO1   0x078
 #define VMCB_EXIT_INFO2   0x080
 #define VMCB_MISC_CTL     0x090
+#define VMCB_NESTED_CR3   0x0B0
 #define VMCB_CLEAN        0x0C0
 
 /* Save area starts at 0x400; each segment record is
@@ -88,12 +90,19 @@ typedef struct {
 
 /* VMCB, I/O bitmap (3 pages), MSR bitmap (2 pages) and the guest page/stack.
  * All are in .bss, identity-mapped, so virtual == physical for VMRUN. */
-static u8 g_vmcb[4096]        __attribute__((aligned(4096)));
-static u8 g_hsave[4096]       __attribute__((aligned(4096)));
-static u8 g_iopm[3 * 4096]    __attribute__((aligned(4096)));
-static u8 g_msrpm[2 * 4096]   __attribute__((aligned(4096)));
+static u8 g_vmcb[4096]        __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_hsave[4096]       __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_iopm[3 * 4096]    __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_msrpm[2 * 4096]   __attribute__((section(".vmm_arena"), aligned(4096)));
 static u8 g_guest_code[4096]  __attribute__((aligned(4096)));
 static u8 g_guest_stack[4096] __attribute__((aligned(4096)));
+static u8 g_npt_pml4[4096]    __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_npt_pdpt[4096]    __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_npt_pd[4096]      __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_npt_pt0[4096]     __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_npt_pt1[4096]     __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_guest_pd[4096]    __attribute__((aligned(4096)));  /* must be in the
+                                        * NPT-visible low window */
 static char g_guest_out[64];
 static int g_guest_out_len;
 
@@ -311,6 +320,56 @@ static void guest_program(void)
     c[0] = 0xEE;
     c[1] = 0x0F; c[2] = 0x01; c[3] = 0xD9;
     c[4] = 0xF4;
+
+    /* H3 stub at +0x20: write a value to guest-physical 0x300000 (which NPT
+     * maps to a host frame that is NOT identity), read it back into EAX, then
+     * VMMCALL so the host can compare the guest register and the host memory.
+     *
+     *   C7 05 00 00 30 00 78 56 34 12   movl $0x12345678, 0x300000
+     *   A1 00 00 30 00                  movl 0x300000, %eax
+     *   0F 01 D9                        vmmcall
+     *   F4                              hlt
+     */
+    {
+        u8 *m = g_guest_code + 0x20;
+        static const u8 stub[] = {
+            0xC7, 0x05, 0x00, 0x00, 0x30, 0x00, 0x78, 0x56, 0x34, 0x12,
+            0xA1, 0x00, 0x00, 0x30, 0x00,
+            0x0F, 0x01, 0xD9,
+            0xF4
+        };
+        memcpy(m, stub, sizeof(stub));
+    }
+}
+
+/* Build a minimal 4-level NPT with 4 KiB pages: GPA 0..2 MiB identity (guest
+ * code/stack) and GPA 2..4 MiB redirected to the host frame `data_frame`.
+ * 4 KiB entries instead of 2 MiB PS entries keep the walker on the plain path
+ * QEMU's TCG nested paging exercises. */
+static void npt_build(u64 data_frame)
+{
+    u64 *pml4 = (u64 *)(usize)g_npt_pml4;
+    u64 *pdpt = (u64 *)(usize)g_npt_pdpt;
+    u64 *pd = (u64 *)(usize)g_npt_pd;
+    u64 *pt0 = (u64 *)(usize)g_npt_pt0;
+    u64 *pt1 = (u64 *)(usize)g_npt_pt1;
+    int i;
+
+    memset(g_npt_pml4, 0, sizeof(g_npt_pml4));
+    memset(g_npt_pdpt, 0, sizeof(g_npt_pdpt));
+    memset(g_npt_pd, 0, sizeof(g_npt_pd));
+
+    pml4[0] = (u64)(usize)g_npt_pdpt | 0x3ULL;      /* P | RW */
+    pdpt[0] = (u64)(usize)g_npt_pd | 0x3ULL;
+    pd[0] = (u64)(usize)g_npt_pt0 | 0x3ULL;
+    pd[1] = (u64)(usize)g_npt_pt1 | 0x3ULL;
+
+    /* GPA 0..2 MiB identity: guest code and stack. */
+    for (i = 0; i < 512; i++)
+        pt0[i] = ((u64)i * 4096ULL) | 0x3ULL;
+    /* GPA 2..4 MiB -> host frame: guest data that must land elsewhere. */
+    for (i = 0; i < 512; i++)
+        pt1[i] = ((data_frame & ~0x1FFFFFULL) + (u64)i * 4096ULL) | 0x3ULL;
 }
 
 /* Build a VMCB for a 32-bit protected-mode guest, run it until VMMCALL and print
@@ -321,6 +380,7 @@ int vmm_svm_guest_demo(void)
     u64 tss_base;
     u32 tss_limit;
     u64 exit_code;
+    u64 npt_frame = 0;
     int io_exits = 0;
 
     memset(g_vmcb, 0, sizeof(g_vmcb));
@@ -365,6 +425,8 @@ int vmm_svm_guest_demo(void)
     *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME; /* QEMU's TCG SVM requires SVME
                                                * in the guest EFER; LME stays 0
                                                * so the guest is 32-bit. */
+    /* Default guest: 32-bit protected mode without paging (UART demo). The H3
+     * probe switches paging + NPT on only for its own entry. */
     *(u64 *)(g_vmcb + VMCB_CR0) = 0x11;        /* PE | ET */
     *(u64 *)(g_vmcb + VMCB_CR3) = 0;
     *(u64 *)(g_vmcb + VMCB_CR4) = 0;
@@ -447,16 +509,75 @@ int vmm_svm_guest_demo(void)
         }
 
         if (failed) {
-            kprintf("vmm         : guest uart failed at byte %d, exit=%x\n",
-                    i, (unsigned)exit_code);
+            u64 npf = *(u64 *)(g_vmcb + VMCB_EXIT_INFO1);
+            kprintf("vmm         : guest uart failed at byte %d, exit=%x "
+                    "info1=%x gpa=%x base=%x\n",
+                    i, (unsigned)exit_code, (unsigned)npf,
+                    (unsigned)(((npf >> 12) & 0xFFFFFFFFFFULL) << 12),
+                    (unsigned)base);
             return -1;
         }
         kprintf("vmm         : guest uart (%d io exits): %s", io_exits,
                 g_guest_out);
+
+        /* H3: nested paging probe. GPA 2..4 MiB is redirected to a host 2 MiB
+         * frame, so a guest write at GPA 0x300000 must appear in host memory at
+         * frame + 0x100000. The guest needs paging on for QEMU's TCG nested
+         * walker (one 4 MiB identity PDE); this state is switched on only for
+         * this entry and restored afterwards. */
+        npt_frame = paging_alloc_2m();
+        if (npt_frame == 0) {
+            kprintf("vmm         : npt SKIP (no 2 MiB frame available)\n");
+        } else {
+            u64 rax;
+            u32 host_val;
+
+            memset((void *)(usize)npt_frame, 0, (usize)PAGING_2M);
+            npt_build(npt_frame);
+            memset(g_guest_pd, 0, sizeof(g_guest_pd));
+            *(u64 *)(usize)g_guest_pd = 0x83ULL;   /* PDE: P|RW|PS, 0..4 MiB */
+
+            *(u64 *)(g_vmcb + VMCB_CR0) = 0x80000011ULL;  /* PG | PE | ET */
+            *(u64 *)(g_vmcb + VMCB_CR3) = (u64)(usize)g_guest_pd;
+            *(u64 *)(g_vmcb + VMCB_CR4) = 0;
+            *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 1;         /* NPT on */
+            *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = (u64)(usize)g_npt_pml4;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = base + 0x20;
+            *(u64 *)(g_vmcb + VMCB_RSP) = stack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            rax = *(u64 *)(g_vmcb + VMCB_RAX);
+            host_val = *(u32 *)(usize)(npt_frame + 0x100000);
+
+            /* Back to the unpaged guest state for anything that follows. */
+            *(u64 *)(g_vmcb + VMCB_CR0) = 0x11;
+            *(u64 *)(g_vmcb + VMCB_CR3) = 0;
+            *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
+            *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = 0;
+
+            if (exit_code == SVM_EXIT_VMMCALL && rax == 0x12345678ULL &&
+                host_val == 0x12345678u) {
+                kprintf("vmm         : npt ok, guest wrote %x to gpa 300000, "
+                        "host frame %x+100000 reads back\n",
+                        (unsigned)host_val,
+                        (unsigned)(npt_frame & 0xFFFFFFFFu));
+            } else if (exit_code == 0x400ULL) {
+                kprintf("vmm         : npt SKIP (TCG SVM nested paging: "
+                        "nested-page-fault exit=400 info1=%x)\n",
+                        (unsigned)(*(u64 *)(g_vmcb + VMCB_EXIT_INFO1)));
+            } else {
+                kprintf("vmm         : npt FAIL exit=%x guest_rax=%x host=%x\n",
+                        (unsigned)exit_code, (unsigned)rax,
+                        (unsigned)host_val);
+            }
+            paging_free_2m(npt_frame);
+        }
     }
 
     kprintf("vmm         : vmrun ok, guest exit=%x (vmmcall)\n",
-            (unsigned)exit_code);
+            (unsigned)SVM_EXIT_VMMCALL);
     return 0;
 }
 

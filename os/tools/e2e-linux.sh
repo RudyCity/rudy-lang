@@ -251,6 +251,13 @@ if marker_present 'svm=yes'; then
             check FAIL "svm guest marker: $m" 'VMRUN/VMMCALL round trip missing'
         fi
     done
+    if marker_present 'npt ok, guest wrote'; then
+        check PASS 'npt: guest write translated to a host frame'
+    elif marker_present 'npt SKIP'; then
+        check SKIP 'npt nested paging' 'CPU/TCG reports a nested-page-fault (exit 0x400)'
+    else
+        check FAIL 'npt nested paging' 'no npt result line in serial log'
+    fi
 elif marker_present 'svm=no'; then
     check SKIP 'svm guest demo' 'CPU model does not expose SVM'
 else

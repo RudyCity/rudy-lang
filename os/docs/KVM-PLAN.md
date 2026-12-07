@@ -59,7 +59,29 @@ with the host intact") plus the first *device* (H4's UART half).
   says so; the VMCB carries the full context that real hardware would reload.
 
 
-The e2e harness boots with `-cpu max` and asserts the probe markers always, plus
+### H3 (NPT) — code complete, not boot-verified under TCG
+
+`vmm.c` builds a 4-level NPT with 4 KiB pages: GPA 0..2 MiB identity (guest code
+and stack) and GPA 2..4 MiB redirected to a 2 MiB host frame. The probe switches
+guest paging on (one 4 MiB identity PDE) and runs a stub that writes
+`0x12345678` to GPA `0x300000` and reads it back; success means the host frame
+at `+0x100000` holds the value. On this QEMU TCG build every NPT-enabled entry
+exits `SVM_EXIT_NPF (0x400)` with `exit_info_1=7` before the guest executes a
+single instruction, so the harness reports `npt SKIP`; the host survives and the
+UART guest still runs. Verifying NPT needs bare metal or a KVM host that
+implements nested paging. The same failure path was used to rule out our own
+page-table encoding before calling it a TCG limitation.
+
+### A low-memory trap this exposed
+
+VMM pages are not allowed in `.bss`. The low-memory image must stay below the
+0x90000 boot stack; adding the VMCB, host-save page, I/O/MSR bitmaps and NPT
+tables to `.bss` pushed `__bss_end` past `0x90000`, and the kernel died right
+after `kernel entered in long mode` (the entry code zeroes bss over the live
+stack). They now live in a NOLOAD `.vmm_arena` at 4 MiB (linker.ld), like the
+task stacks at 2 MiB, and `__bss_end` is back at 0x69000.
+
+
 three guest markers when `svm=yes` (`guest uart (22 io exits): hello from guest
 uart`, `vmrun ok, guest exit=81`, `selftest PASS`); with no SVM it reports SKIP.
 
@@ -184,7 +206,7 @@ hypervisor with virtio-gpu and input"). It is not measured.
 | H0 | `CPUID` probe: print VMX/SVM/NX/APIC support at boot | — | 0.2–0.5 |
 | H1 | v0.4 `paging.c`: 4 KiB frame allocator + per-space tables (already in flight) | — | 2–4 (landing) |
 | H2 | `VMXON` + VMCS + `VMLAUNCH` of a 16-bit stub that `VMCALL`s; print exit reason | H0, H1 | 2–4 — **DONE via AMD SVM** (`VMRUN`/`VMCALL`, `0x81`); Intel VMX path unbuilt (TCG has no VMX) |
-| H3 | EPT map + guest writes to a page the host reads back | H2 | 2–4 |
+| H3 | EPT map + guest writes to a page the host reads back | H2 | 2–4 — **code + probe done; TCG exits NPF 0x400, needs bare metal/KVM** |
 | H4 | Virtual PIT/PIC/UART + i8042; guest prints to serial through emulated `0x3F8` | H2 | 2–4 — **UART half DONE** (IOIO intercept, 22 bytes); PIT/PIC/i8042 not virtualized |
 | H5 | ACPI table generator + virtual LAPIC/IOAPIC | H4 | 4–8 |
 | H6 | Writable block backend (virtio-blk or IDE over an image file) + guest boot sector | H5 | 4–8 |

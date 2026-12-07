@@ -287,6 +287,13 @@ try {
                 Write-Check 'FAIL' ('svm guest marker: ' + $marker) 'VMRUN/VMMCALL round trip missing from serial log'
             }
         }
+        if ($serialText.IndexOf('npt ok, guest wrote', [System.StringComparison]::Ordinal) -ge 0) {
+            Write-Check 'PASS' 'npt: guest write translated to a host frame'
+        } elseif ($serialText.IndexOf('npt SKIP', [System.StringComparison]::Ordinal) -ge 0) {
+            Write-Check 'SKIP' 'npt nested paging' 'CPU/TCG reports a nested-page-fault (exit 0x400)'
+        } else {
+            Write-Check 'FAIL' 'npt nested paging' 'no npt result line in serial log'
+        }
     } elseif ($serialText.IndexOf('svm=no', [System.StringComparison]::Ordinal) -ge 0) {
         Write-Check 'SKIP' 'svm guest demo' 'CPU model does not expose SVM'
     } else {

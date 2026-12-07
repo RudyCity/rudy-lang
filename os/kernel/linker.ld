@@ -41,10 +41,27 @@ SECTIONS
     /* v0.4: per-task 16 KiB kernel stacks. NOLOAD keeps 128 KiB of zeroes out
      * of the flat kernel binary; task_init() clears the arena at boot. */
     . = 0x200000;
+    .kernel_data (NOLOAD) : {
+        __kernel_data_start = .;
+        *(.kernel_data)
+        __kernel_data_end = .;
+    }
+
+    . = 0x230000;
     .task_stacks (NOLOAD) : {
         __task_stacks_start = .;
         *(.task_stacks)
         __task_stacks_end = .;
+    }
+
+    /* v0.6: VMM pages (VMCB, host-save page, I/O and MSR bitmaps, NPT tables).
+     * NOLOAD keeps them out of both the flat binary and .bss: low-memory .bss
+     * must stay below the 0x90000 boot stack. vmm.c clears them at use. */
+    . = 0x400000;
+    .vmm_arena (NOLOAD) : {
+        __vmm_arena_start = .;
+        *(.vmm_arena)
+        __vmm_arena_end = .;
     }
 
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }

@@ -144,9 +144,18 @@ that writes to an emulated UART:
 vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
 vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
 vmm         : guest uart (22 io exits): hello from guest uart
+vmm         : npt SKIP (TCG SVM nested paging: nested-page-fault exit=400 info1=7)
 vmm         : vmrun ok, guest exit=81 (vmmcall)
 vmm         : selftest PASS (svm vmrun/vmmcall round trip)
 ```
+
+The NPT probe builds a 4-level table that redirects GPA 2..4 MiB to a 2 MiB host
+frame and a guest stub that writes `0x12345678` to GPA `0x300000`. On this QEMU
+TCG build the NPT-enabled entry exits `SVM_EXIT_NPF (0x400)` before executing, so
+H3 is reported as SKIP (host survives, UART guest keeps working); verifying NPT
+needs bare metal or a KVM host. This run was measured on an isolated worktree at
+commit `35e0a71` plus the H3 files, because the main tree was mid-refactor in the
+parallel v0.7 work at the time.
 
 The five v0.6 checks (2 probe + 3 SVM) pass in the e2e harness. A full-tree run at
 the time of this commit reports 37 PASS / 5 FAIL: all five failures are unrelated
