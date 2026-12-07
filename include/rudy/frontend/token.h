@@ -1,4 +1,4 @@
-﻿#ifndef RUDY_TOKEN_H
+#ifndef RUDY_TOKEN_H
 #define RUDY_TOKEN_H
 
 #include "rudy/common.h"
@@ -54,7 +54,8 @@ typedef enum {
     TOKEN_ELLIPSIS,           // ...
     TOKEN_ERROR,
     TOKEN_EOF,
-    TOKEN_COMMENT  // `# ... \n` (v7.7.0; emitted only when lexer.emitComments is true)
+    TOKEN_COMMENT,  // `# ... \n` (v7.7.0; emitted only when lexer.emitComments is true)
+    TOKEN_SOFT_NEWLINE // newline inside () [] {} (emitted only in formatter mode)
 } TokenType;
 
 typedef struct {

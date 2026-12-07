@@ -54,13 +54,22 @@ The formatter enforces the following style:
 * **One space around binary operators.** `a+b` becomes `a + b`. Same
   for `=`, `==`, `<`, `>`, `<=`, `>=`, `!=`, `and`, `or`, `+`, `-`,
   `*`, `/`, `%`, `**`, `+=`, `-=`, `*=`, `/=`, `%=`, `@`.
+* **Unary operators hug their operand.** `- 1` becomes `-1`; `* args`
+  becomes `*args`. Keyword/default arguments stay tight too:
+  `f(x=1)`, `def g(y=2)`, `runtime(text=True)`.
 * **One space after commas.** `f(a,b,c)` becomes `f(a, b, c)`.
 * **No trailing whitespace.**
 * **Tight punctuation.** `print(x)`, `a.b`, `a[0]`, `def f():`,
   `[1, 2, 3]`, `{"key": "value"}` — the punctuation hugs the
   surrounding tokens, with no extra spaces.
+* **Blank lines are preserved** (leading/trailing ones are removed, and a
+  run of blank lines is capped at two) so paragraph breaks between
+  definitions survive a format run.
+* **Continuation lines inside `(...)`, `[...]` and `{...}` are preserved**
+  at their original column instead of being joined into one long line.
 * **No blank line at end of file.** The output ends with a single
   `\n`.
+* **UTF-8 BOM is preserved** if the input had one.
 * **100-character soft cap.** Lines longer than 100 characters are
   left as-is. Future versions may add line-wrapping.
 
@@ -78,15 +87,15 @@ def f(x):
     return x + 1  # trailing comment on the same line
 ```
 
-Trailing comments on a code line are also preserved. The
-formatter always inserts exactly one space between the previous
-token and the `#`, so the surrounding code remains
-single-spaced even if the source had extra spaces:
+Trailing comments on a code line are also preserved. The formatter keeps
+the author's gap before the `#` (minimum one space; the usual two-space
+PEP8 alignment is preserved), so aligned comments stay aligned while the
+code itself remains single-spaced:
 
 | Source | Formatted |
 |--------|-----------|
-| `x=1  # foo` | `x = 1 # foo` |
-| `def g(x):  # docstring-ish`<br>`    return x` | `def g(x): # docstring-ish`<br>`    return x` |
+| `x=1  # foo` | `x = 1  # foo` |
+| `def g(x):  # docstring-ish`<br>`    return x` | `def g(x):  # docstring-ish`<br>`    return x` |
 
 **Idempotence.** Running the formatter on a file that already
 contains comments is a no-op for the comment text:

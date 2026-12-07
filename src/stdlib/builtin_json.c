@@ -483,13 +483,46 @@ static Value jsonParseValue(JsonParser* p) {
 }
 
 Value jsonLoads(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) {
-        runtimeError("json.loads() requires 1 string argument.");
+    if (argc < 1 || (!IS_STRING(args[0]) && !IS_BYTES(args[0]) && !IS_BYTEARRAY(args[0]))) {
+        runtimeError("json.loads() requires 1 string/bytes argument.");
         return NONE_VAL;
     }
-    ObjString* str = AS_STRING(args[0]);
-    JsonParser parser = { .src = objStringChars(str), .pos = 0, .len = str->length };
-    return jsonParseValue(&parser);
+    /* CPython accepts bytes-like input. The parser uses strncmp() lookahead, so
+       copy the buffer into a NUL-terminated scratch string rather than pointing
+       it at a bytes object (whose backing store has no terminator). */
+    JsonParser parser;
+    char* scratch = NULL;
+    if (IS_STRING(args[0])) {
+        ObjString* str = AS_STRING(args[0]);
+        parser.src = objStringChars(str);
+        parser.pos = 0;
+        parser.len = str->length;
+    } else {
+        const uint8_t* raw = NULL;
+        int rawLen = 0;
+        if (IS_BYTES(args[0])) {
+            ObjBytes* b = AS_BYTES(args[0]);
+            raw = b->bytes;
+            rawLen = b->length;
+        } else {
+            ObjByteArray* b = AS_BYTEARRAY(args[0]);
+            raw = b->bytes;
+            rawLen = b->count;
+        }
+        scratch = (char*)malloc((size_t)rawLen + 1);
+        if (scratch == NULL) {
+            runtimeError("json.loads() cannot allocate a parse buffer.");
+            return NONE_VAL;
+        }
+        if (rawLen > 0) memcpy(scratch, raw, (size_t)rawLen);
+        scratch[rawLen] = '\0';
+        parser.src = scratch;
+        parser.pos = 0;
+        parser.len = rawLen;
+    }
+    Value result = jsonParseValue(&parser);
+    free(scratch);
+    return result;
 }
 
 

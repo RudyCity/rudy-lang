@@ -1436,6 +1436,48 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             return false;
         }
 
+        if (strcmp(methodName, "setdefault") == 0) {
+            if (argCount < 1) {
+                runtimeError("setdefault() requires at least 1 argument (key).");
+                return false;
+            }
+            Value existing;
+            if (dictGet(dict, args[0], &existing)) {
+                *outResult = existing;
+                return true;
+            }
+            Value value = (argCount >= 2) ? args[1] : NONE_VAL;
+            dictSet(dict, args[0], value);
+            *outResult = value;
+            return true;
+        }
+
+        if (strcmp(methodName, "popitem") == 0) {
+            if (dict->count == 0) {
+                runtimeError("KeyError: popitem(): dictionary is empty.");
+                return false;
+            }
+            /* Insertion-order dictionaries: the last live entry is the most
+               recently inserted one (CPython LIFO since 3.7). */
+            int chosen = -1;
+            for (int i = 0; i < dict->capacity; i++) {
+                if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) chosen = i;
+            }
+            if (chosen < 0) {
+                runtimeError("KeyError: popitem(): dictionary is empty.");
+                return false;
+            }
+            ObjTuple* pair = newTuple(2);
+            push(OBJ_VAL(pair));
+            pair->items.values[0] = dict->entries[chosen].key;
+            pair->items.values[1] = dict->entries[chosen].value;
+            Value key = dict->entries[chosen].key;
+            dictDelete(dict, key);
+            pop();
+            *outResult = OBJ_VAL(pair);
+            return true;
+        }
+
         if (strcmp(methodName, "count") == 0) {
             Value dataVal;
             if (dictGet(dict, OBJ_VAL(copyString("data", 4)), &dataVal) && IS_DICT(dataVal)) {
@@ -1593,10 +1635,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             } else {
                 for (int i = 0; i < dict->capacity; i++) {
                     if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
-                        ObjList* pair = newList();
+                        ObjTuple* pair = newTuple(2);
                         push(OBJ_VAL(pair));
-                        listAppend(pair, dict->entries[i].key);
-                        listAppend(pair, dict->entries[i].value);
+                        pair->items.values[0] = dict->entries[i].key;
+                        pair->items.values[1] = dict->entries[i].value;
                         listAppend(list, OBJ_VAL(pair));
                         pop(); // pair
                     }
@@ -1923,6 +1965,66 @@ bool callSetMethod(Value receiver, const char* methodName, int argCount, Value* 
         pop();
         *outResult = OBJ_VAL(res);
         return true;
+    } else if (strcmp(methodName, "copy") == 0) {
+        ObjSet* res = newSet();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < set->capacity; i++) {
+            if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                setSet(res, set->entries[i].key);
+            }
+        }
+        pop();
+        *outResult = OBJ_VAL(res);
+        return true;
+    } else if (strcmp(methodName, "symmetric_difference") == 0) {
+        if (argCount >= 1 && IS_SET(args[0])) {
+            ObjSet* other = AS_SET(args[0]);
+            ObjSet* res = newSet();
+            push(OBJ_VAL(res));
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone &&
+                    !setGet(other, set->entries[i].key)) {
+                    setSet(res, set->entries[i].key);
+                }
+            }
+            for (int i = 0; i < other->capacity; i++) {
+                if (other->entries[i].isOccupied && !other->entries[i].isTombstone &&
+                    !setGet(set, other->entries[i].key)) {
+                    setSet(res, other->entries[i].key);
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+    } else if (strcmp(methodName, "issubset") == 0) {
+        if (argCount >= 1 && IS_SET(args[0])) {
+            ObjSet* other = AS_SET(args[0]);
+            bool subset = true;
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone &&
+                    !setGet(other, set->entries[i].key)) {
+                    subset = false;
+                    break;
+                }
+            }
+            *outResult = BOOL_VAL(subset);
+            return true;
+        }
+    } else if (strcmp(methodName, "issuperset") == 0) {
+        if (argCount >= 1 && IS_SET(args[0])) {
+            ObjSet* other = AS_SET(args[0]);
+            bool superset = true;
+            for (int i = 0; i < other->capacity; i++) {
+                if (other->entries[i].isOccupied && !other->entries[i].isTombstone &&
+                    !setGet(set, other->entries[i].key)) {
+                    superset = false;
+                    break;
+                }
+            }
+            *outResult = BOOL_VAL(superset);
+            return true;
+        }
     }
     return false;
 }

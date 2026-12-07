@@ -90,11 +90,64 @@ static bool rudyStringCasefold(ObjString* s, Value* out) {
     return true;
 }
 
+typedef enum {
+    ENC_ERROR_STRICT,
+    ENC_ERROR_IGNORE,
+    ENC_ERROR_REPLACE
+} EncodeErrorMode;
+
+static bool parseEncodeErrorMode(Value v, EncodeErrorMode* mode) {
+    *mode = ENC_ERROR_STRICT;
+    if (IS_NONE(v)) return true;
+    if (!IS_STRING(v)) {
+        runtimeError("str.encode() errors must be a string.");
+        return false;
+    }
+    const char* name = AS_CSTRING(v);
+    if (strcmp(name, "strict") == 0) *mode = ENC_ERROR_STRICT;
+    else if (strcmp(name, "ignore") == 0) *mode = ENC_ERROR_IGNORE;
+    else if (strcmp(name, "replace") == 0) *mode = ENC_ERROR_REPLACE;
+    else {
+        runtimeError("str.encode(): unknown error handler '%s' (strict, ignore, replace).", name);
+        return false;
+    }
+    return true;
+}
+
+/* Decode the UTF-8 codepoint starting at s[*pos] and advance *pos by its byte
+ * span. Used by the ascii/latin-1 encoders to work per codepoint. */
+static uint32_t utf8CodepointStep(const char* s, int length, int* pos) {
+    int span = rudyUtf8Span(s + *pos, length - *pos);
+    if (span < 1) span = 1;
+    unsigned char b0 = (unsigned char)s[*pos];
+    uint32_t cp;
+    if (span == 1) cp = b0;
+    else if (span == 2) cp = (uint32_t)((b0 & 0x1F) << 6) | ((unsigned char)s[*pos + 1] & 0x3F);
+    else if (span == 3) cp = ((uint32_t)(b0 & 0x0F) << 12) |
+                             ((uint32_t)((unsigned char)s[*pos + 1] & 0x3F) << 6) |
+                             ((unsigned char)s[*pos + 2] & 0x3F);
+    else cp = ((uint32_t)(b0 & 0x07) << 18) |
+              ((uint32_t)((unsigned char)s[*pos + 1] & 0x3F) << 12) |
+              ((uint32_t)((unsigned char)s[*pos + 2] & 0x3F) << 6) |
+              ((unsigned char)s[*pos + 3] & 0x3F);
+    *pos += span;
+    return cp;
+}
+
 bool callStringMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_STRING(receiver)) {
         ObjString* str = AS_STRING(receiver);
 
         if (strcmp(methodName, "len") == 0 || strcmp(methodName, "length") == 0) {
+            /* Codepoint count, matching len(s) and s[i] (Python 3 semantics).
+               For the byte size use bytes_len()/len_bytes(). */
+            *outResult = INT_VAL(rudyUtf8Count(objStringChars(str), str->length));
+            return true;
+        }
+
+        /* Byte length of the stored UTF-8 buffer. `len(str)` counts codepoints
+         * (Python semantics); this is the size binary file I/O sees. */
+        if (strcmp(methodName, "bytes_len") == 0 || strcmp(methodName, "byte_length") == 0) {
             *outResult = INT_VAL(str->length);
             return true;
         }
@@ -142,12 +195,69 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 }
                 codec = AS_CSTRING(args[0]);
             }
-            if (strcmp(codec, "utf-8") != 0 && strcmp(codec, "utf8") != 0) {
-                runtimeError("str.encode() unsupported codec '%s' (only 'utf-8').", codec);
-                return false;
+            EncodeErrorMode mode = ENC_ERROR_STRICT;
+            if (argCount >= 2 && !parseEncodeErrorMode(args[1], &mode)) return false;
+
+            if (strcmp(codec, "utf-8") == 0 || strcmp(codec, "utf8") == 0) {
+                /* Every Rudy string is stored as UTF-8, so this never fails. */
+                *outResult = OBJ_VAL(allocateBytes((const uint8_t*)objStringChars(str), str->length));
+                return true;
             }
-            *outResult = OBJ_VAL(allocateBytes((const uint8_t*)objStringChars(str), str->length));
-            return true;
+            if (strcmp(codec, "ascii") == 0 || strcmp(codec, "us-ascii") == 0) {
+                uint8_t* buffer = (uint8_t*)malloc(str->length > 0 ? (size_t)str->length : 1);
+                if (buffer == NULL) {
+                    runtimeError("Out of memory in str.encode().");
+                    return false;
+                }
+                int used = 0;
+                int pos = 0;
+                while (pos < str->length) {
+                    uint32_t cp = utf8CodepointStep(objStringChars(str), str->length, &pos);
+                    if (cp < 0x80) {
+                        buffer[used++] = (uint8_t)cp;
+                    } else if (mode == ENC_ERROR_IGNORE) {
+                        continue;
+                    } else if (mode == ENC_ERROR_REPLACE) {
+                        buffer[used++] = '?';
+                    } else {
+                        free(buffer);
+                        runtimeError("UnicodeEncodeError: 'ascii' codec can't encode character U+%04X.", (unsigned)cp);
+                        return false;
+                    }
+                }
+                *outResult = OBJ_VAL(allocateBytes(buffer, used));
+                free(buffer);
+                return true;
+            }
+            if (strcmp(codec, "latin-1") == 0 || strcmp(codec, "latin1") == 0 ||
+                strcmp(codec, "iso-8859-1") == 0 || strcmp(codec, "iso8859-1") == 0) {
+                uint8_t* buffer = (uint8_t*)malloc(str->length > 0 ? (size_t)str->length : 1);
+                if (buffer == NULL) {
+                    runtimeError("Out of memory in str.encode().");
+                    return false;
+                }
+                int used = 0;
+                int pos = 0;
+                while (pos < str->length) {
+                    uint32_t cp = utf8CodepointStep(objStringChars(str), str->length, &pos);
+                    if (cp <= 0xFF) {
+                        buffer[used++] = (uint8_t)cp;
+                    } else if (mode == ENC_ERROR_IGNORE) {
+                        continue;
+                    } else if (mode == ENC_ERROR_REPLACE) {
+                        buffer[used++] = '?';
+                    } else {
+                        free(buffer);
+                        runtimeError("UnicodeEncodeError: 'latin-1' codec can't encode character U+%04X.", (unsigned)cp);
+                        return false;
+                    }
+                }
+                *outResult = OBJ_VAL(allocateBytes(buffer, used));
+                free(buffer);
+                return true;
+            }
+            runtimeError("str.encode() unsupported codec '%s' (utf-8, ascii, latin-1).", codec);
+            return false;
         }
         /* KI-24 note: str.decode() stays a compatibility no-op returning the
            receiver (pre-existing behavior); real decoding lives on bytes. */
@@ -477,16 +587,111 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "center") == 0) {
             int width = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : str->length;
             char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? objStringChars(AS_STRING(args[1]))[0] : ' ';
-            if (width <= str->length) { *outResult = receiver; return true; }
-            int padTotal = width - str->length;
-            int padLeft = padTotal / 2;
+            int charLen = (int)rudyUtf8Count(objStringChars(str), str->length);
+            if (width <= charLen) { *outResult = receiver; return true; }
+            int padTotal = width - charLen;
+            /* CPython puts the odd extra on the left when both width and the
+               padding amount are odd: "ab".center(5, "-") == "--ab-". */
+            int padLeft = padTotal / 2 + ((padTotal & width) & 1);
             int padRight = padTotal - padLeft;
-            char* buffer = ALLOCATE(char, width + 1);
+            char* buffer = ALLOCATE(char, str->length + padTotal + 1);
             memset(buffer, fill, padLeft);
             memcpy(buffer + padLeft, objStringChars(str), str->length);
             memset(buffer + padLeft + str->length, fill, padRight);
-            buffer[width] = '\0';
-            *outResult = OBJ_VAL(takeString(buffer, width));
+            buffer[str->length + padTotal] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, str->length + padTotal));
+            return true;
+        }
+
+        if (strcmp(methodName, "title") == 0) {
+            char* buffer = ALLOCATE(char, str->length + 1);
+            bool atWordStart = true;
+            for (int i = 0; i < str->length; i++) {
+                char c = objStringChars(str)[i];
+                if (isalpha((unsigned char)c)) {
+                    buffer[i] = atWordStart ? (char)toupper((unsigned char)c)
+                                            : (char)tolower((unsigned char)c);
+                    atWordStart = false;
+                } else {
+                    buffer[i] = c;
+                    atWordStart = true;
+                }
+            }
+            buffer[str->length] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, str->length));
+            return true;
+        }
+
+        if (strcmp(methodName, "isascii") == 0) {
+            for (int i = 0; i < str->length; i++) {
+                if ((unsigned char)objStringChars(str)[i] >= 0x80) {
+                    *outResult = BOOL_VAL(false);
+                    return true;
+                }
+            }
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "splitlines") == 0) {
+            ObjList* lines = newList();
+            push(OBJ_VAL(lines));
+            int start = 0;
+            int i = 0;
+            while (i < str->length) {
+                char c = objStringChars(str)[i];
+                if (c == '\n' || c == '\r' || c == '\v' || c == '\f' ||
+                    c == '\x1c' || c == '\x1d' || c == '\x1e') {
+                    listAppend(lines, OBJ_VAL(copyString(objStringChars(str) + start, i - start)));
+                    if (c == '\r' && i + 1 < str->length && objStringChars(str)[i + 1] == '\n') i++;
+                    i++;
+                    start = i;
+                } else {
+                    i++;
+                }
+            }
+            if (start < str->length) {
+                listAppend(lines, OBJ_VAL(copyString(objStringChars(str) + start, str->length - start)));
+            }
+            pop();
+            *outResult = OBJ_VAL(lines);
+            return true;
+        }
+
+        if (strcmp(methodName, "expandtabs") == 0) {
+            int tabsize = 8;
+            if (argCount >= 1 && IS_INT(args[0])) tabsize = (int)AS_INT(args[0]);
+            if (tabsize <= 0) tabsize = 1;
+            size_t capacity = (size_t)str->length + 16;
+            char* buffer = (char*)malloc(capacity);
+            if (buffer == NULL) { runtimeError("Out of memory in expandtabs()."); return false; }
+            size_t used = 0;
+            int column = 0;
+            for (int i = 0; i < str->length; i++) {
+                char c = objStringChars(str)[i];
+                if (c == '\t') {
+                    int spaces = tabsize - (column % tabsize);
+                    while ((size_t)used + (size_t)spaces + 1 > capacity) capacity *= 2;
+                    char* grown = (char*)realloc(buffer, capacity);
+                    if (grown == NULL) { free(buffer); runtimeError("Out of memory in expandtabs()."); return false; }
+                    buffer = grown;
+                    memset(buffer + used, ' ', (size_t)spaces);
+                    used += (size_t)spaces;
+                    column += spaces;
+                } else {
+                    if (used + 2 > capacity) {
+                        capacity *= 2;
+                        char* grown = (char*)realloc(buffer, capacity);
+                        if (grown == NULL) { free(buffer); runtimeError("Out of memory in expandtabs()."); return false; }
+                        buffer = grown;
+                    }
+                    buffer[used++] = c;
+                    column++;
+                }
+            }
+            buffer[used] = '\0';
+            *outResult = OBJ_VAL(copyString(buffer, (int)used));
+            free(buffer);
             return true;
         }
 
@@ -528,32 +733,51 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
-        if (strcmp(methodName, "partition") == 0) {
+        if (strcmp(methodName, "partition") == 0 || strcmp(methodName, "rpartition") == 0) {
             if (argCount < 1 || !IS_STRING(args[0])) {
-                runtimeError("partition() requires a separator string.");
+                runtimeError("%s() requires a separator string.", methodName);
                 return false;
             }
             ObjString* sep = AS_STRING(args[0]);
-            ObjList* res = newList();
+            const char* hay = objStringChars(str);
+            int hit = -1;
+            if (sep->length > 0 && str->length >= sep->length) {
+                if (methodName[0] == 'r') {
+                    for (int i = str->length - sep->length; i >= 0; i--) {
+                        if (memcmp(hay + i, objStringChars(sep), (size_t)sep->length) == 0) { hit = i; break; }
+                    }
+                } else {
+                    const char* found = strstr(hay, objStringChars(sep));
+                    if (found != NULL) hit = (int)(found - hay);
+                }
+            }
+            ObjTuple* res = newTuple(3);
             push(OBJ_VAL(res));
-            const char* found = (sep->length > 0) ? strstr(objStringChars(str), objStringChars(sep)) : NULL;
-            if (found != NULL) {
-                int prefixLen = (int)(found - objStringChars(str));
-                listAppend(res, OBJ_VAL(copyString(objStringChars(str), prefixLen)));
-                listAppend(res, args[0]);
-                int suffixOffset = prefixLen + sep->length;
-                listAppend(res, OBJ_VAL(copyString(objStringChars(str) + suffixOffset, str->length - suffixOffset)));
+            if (hit >= 0) {
+                res->items.values[0] = OBJ_VAL(copyString(hay, hit));
+                res->items.values[1] = args[0];
+                res->items.values[2] = OBJ_VAL(copyString(hay + hit + sep->length,
+                                                          str->length - hit - sep->length));
+            } else if (methodName[0] == 'r') {
+                res->items.values[0] = OBJ_VAL(copyString("", 0));
+                res->items.values[1] = OBJ_VAL(copyString("", 0));
+                res->items.values[2] = receiver;
             } else {
-                listAppend(res, receiver);
-                listAppend(res, OBJ_VAL(copyString("", 0)));
-                listAppend(res, OBJ_VAL(copyString("", 0)));
+                res->items.values[0] = receiver;
+                res->items.values[1] = OBJ_VAL(copyString("", 0));
+                res->items.values[2] = OBJ_VAL(copyString("", 0));
             }
             pop();
             *outResult = OBJ_VAL(res);
             return true;
         }
 
-        if (strcmp(methodName, "format") == 0) {
+        if (strcmp(methodName, "format") == 0 || strcmp(methodName, "format_map") == 0) {
+            if (strcmp(methodName, "format_map") == 0 &&
+                (argCount != 1 || !IS_DICT(args[0]))) {
+                runtimeError("format_map() requires a mapping argument.");
+                return false;
+            }
             int cap = str->length * 2 + 64;
             char* out = ALLOCATE(char, cap);
             int outLen = 0;
@@ -572,51 +796,83 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                         continue;
                     }
                     i++;
-                    int targetArg = -1;
-                    char keyBuf[64];
-                    bool isNamed = false;
-                    if (i < str->length && isdigit((unsigned char)objStringChars(str)[i])) {
-                        targetArg = 0;
-                        while (i < str->length && isdigit((unsigned char)objStringChars(str)[i])) {
-                            targetArg = targetArg * 10 + (objStringChars(str)[i] - '0');
-                            i++;
+                    int nameStart = i;
+                    while (i < str->length && objStringChars(str)[i] != '}' &&
+                           objStringChars(str)[i] != ':' && objStringChars(str)[i] != '!') i++;
+                    int nameLen = i - nameStart;
+                    char conversion = 0;
+                    if (i < str->length && objStringChars(str)[i] == '!') {
+                        i++;
+                        if (i < str->length) conversion = objStringChars(str)[i++];
+                    }
+                    char specBuf[160];
+                    int specLen = 0;
+                    if (i < str->length && objStringChars(str)[i] == ':') {
+                        i++;
+                        while (i < str->length && objStringChars(str)[i] != '}' && specLen < 159) {
+                            specBuf[specLen++] = objStringChars(str)[i++];
                         }
-                    } else if (i < str->length && objStringChars(str)[i] == '}') {
+                    }
+                    specBuf[specLen] = '\0';
+                    if (i < str->length && objStringChars(str)[i] == '}') i++;
+
+                    bool isNamed = false;
+                    int targetArg = -1;
+                    if (nameLen == 0) {
                         targetArg = argIdx++;
                     } else {
-                        int klen = 0;
-                        while (i < str->length && objStringChars(str)[i] != '}' && klen < 63) {
-                            keyBuf[klen++] = objStringChars(str)[i++];
+                        bool allDigits = true;
+                        targetArg = 0;
+                        for (int k = 0; k < nameLen; k++) {
+                            char c = objStringChars(str)[nameStart + k];
+                            if (!isdigit((unsigned char)c)) { allDigits = false; break; }
+                            targetArg = targetArg * 10 + (c - '0');
                         }
-                        keyBuf[klen] = '\0';
-                        isNamed = true;
+                        if (!allDigits) isNamed = true;
                     }
-
-                    while (i < str->length && objStringChars(str)[i] != '}') i++;
-                    if (i < str->length && objStringChars(str)[i] == '}') i++;
 
                     Value v = NONE_VAL;
                     if (isNamed) {
+                        ObjString* keyStr = copyString(objStringChars(str) + nameStart, nameLen);
                         for (int a = 0; a < argCount; a++) {
-                            if (IS_DICT(args[a])) {
-                                if (dictGetByCString(AS_DICT(args[a]), keyBuf, &v)) {
-                                    break;
-                                }
+                            if (IS_DICT(args[a]) && dictGet(AS_DICT(args[a]), OBJ_VAL(keyStr), &v)) {
+                                break;
                             }
                         }
                     } else if (targetArg >= 0 && targetArg < argCount) {
                         v = args[targetArg];
                     }
 
+                    Value textVal = v;
+                    if (conversion == 'r' || conversion == 'a') {
+                        Value reprFn;
+                        if (tableGet(&vm.globals, copyString("repr", 4), &reprFn) && IS_NATIVE(reprFn)) {
+                            Value one = v;
+                            textVal = AS_NATIVE(reprFn)->function(1, &one);
+                            if (vm.exceptionRaised) return false;
+                        }
+                        if (conversion == 'a' && IS_STRING(textVal)) {
+                            char* escaped = asciiEscapeAlloc(AS_CSTRING(textVal));
+                            if (escaped != NULL) {
+                                textVal = OBJ_VAL(copyString(escaped, (int)strlen(escaped)));
+                                free(escaped);
+                            }
+                        }
+                    }
+                    if (specLen > 0) {
+                        textVal = formatValueWithSpec(textVal, specBuf);
+                        if (vm.exceptionRaised) return false;
+                    }
+
                     const char* sPtr = "";
                     int sLen = 0;
                     char* dynStr = NULL;
-                    if (IS_STRING(v)) {
-                        ObjString* os = AS_STRING(v);
+                    if (IS_STRING(textVal)) {
+                        ObjString* os = AS_STRING(textVal);
                         sPtr = objStringChars(os);
                         sLen = os->length;
                     } else {
-                        dynStr = valueToStringAlloc(v);
+                        dynStr = valueToStringAlloc(textVal);
                         if (dynStr) {
                             sPtr = dynStr;
                             sLen = (int)strlen(dynStr);

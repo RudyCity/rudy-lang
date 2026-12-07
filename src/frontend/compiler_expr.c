@@ -862,34 +862,85 @@ void fstring(bool canAssign) {
             int exprLen = i - exprStart;
             if (i < contentLen && content[i] == '}') i++; // skip '}'
 
+            /* Split the field into expression / conversion / format spec.
+               Track brackets and quotes so `x[1:2]` and dict literals are not
+               mistaken for a format-spec colon. */
+            int specColon = -1;
+            int convBang = -1;
+            {
+                int depth = 0;
+                bool inStr = false;
+                char quote = 0;
+                for (int k = 0; k < exprLen; k++) {
+                    char c = content[exprStart + k];
+                    if (inStr) {
+                        if (c == '\\' && k + 1 < exprLen) { k++; continue; }
+                        if (c == quote) inStr = false;
+                        continue;
+                    }
+                    if (c == '"' || c == '\'') { inStr = true; quote = c; continue; }
+                    if (c == '(' || c == '[' || c == '{') { depth++; continue; }
+                    if (c == ')' || c == ']' || c == '}') { if (depth > 0) depth--; continue; }
+                    if (depth != 0) continue;
+                    if (c == ':' && specColon < 0) specColon = k;
+                    else if (c == '!' && k + 1 < exprLen && content[exprStart + k + 1] != '=' &&
+                             convBang < 0) convBang = k;
+                }
+            }
+            int fieldEnd = exprLen;
+            if (convBang >= 0 && (specColon < 0 || convBang < specColon)) fieldEnd = convBang;
+            else if (specColon >= 0) fieldEnd = specColon;
+            char conversion = 0;
+            if (convBang >= 0 && (specColon < 0 || convBang < specColon) && convBang + 1 < exprLen) {
+                conversion = content[exprStart + convBang + 1];
+            }
+            int specStart = -1;
+            int specLen = 0;
+            if (specColon >= 0 && (convBang < 0 || specColon > convBang)) {
+                specStart = specColon + 1;
+                specLen = exprLen - specStart;
+            }
+
             /* PEP 498 debug fields: f'{name=}' preserves spelling and uses
                repr(value) by default. The closing '=' is not Python
                expression syntax. Keep whitespace after '=' in the prefix. */
-            int last = exprLen;
+            int last = fieldEnd;
             while (last > 0 && (content[exprStart + last - 1] == ' ' ||
                                 content[exprStart + last - 1] == '\t')) --last;
             bool debug = last > 1 && content[exprStart + last - 1] == '=' &&
                          content[exprStart + last - 2] != '=' &&
                          content[exprStart + last - 2] != '!' &&
                          content[exprStart + last - 2] != '<' &&
-                         content[exprStart + last - 2] != '>' &&
-                         content[exprStart + last - 2] != ':';
-            int evalLen = debug ? last - 1 : exprLen;
+                         content[exprStart + last - 2] != '>';
+            int evalLen = debug ? last - 1 : fieldEnd;
             if (debug) {
-                emitConstant(OBJ_VAL(copyString(content + exprStart, exprLen)));
+                emitConstant(OBJ_VAL(copyString(content + exprStart, last)));
                 partCount++;
                 if (partCount > 1) emitByte(OP_ADD);
             }
-            char* exprStr = ALLOCATE(char, exprLen + 1);
+            char* exprStr = ALLOCATE(char, evalLen + 1);
             memcpy(exprStr, content + exprStart, evalLen);
             exprStr[evalLen] = '\0';
 
-            /* Debug fields use repr by default, ordinary fields use str. */
-            Token strTok = debug
+            /* Debug fields and !r use repr; !s (and ordinary fields) use str.
+               With a format spec the raw value goes straight to format() when
+               no conversion was requested: f"{x:.2f}" must format the number,
+               not str(x). */
+            bool useRepr = (debug && specLen == 0) || conversion == 'r' || conversion == 'a';
+            bool applyConversion = (specLen == 0) || conversion != 0;
+            Token strTok = useRepr
                 ? (Token){.start = "repr", .length = 4}
                 : (Token){.start = "str", .length = 3};
-            int strConst = identifierConstant(&strTok);
-            emitConstOp(OP_GET_GLOBAL, OP_GET_GLOBAL_16, strConst);
+
+            if (specLen > 0) {
+                Token fmtTok = {.start = "format", .length = 6};
+                int fmtConst = identifierConstant(&fmtTok);
+                emitConstOp(OP_GET_GLOBAL, OP_GET_GLOBAL_16, fmtConst);
+            }
+            if (applyConversion) {
+                int strConst = identifierConstant(&strTok);
+                emitConstOp(OP_GET_GLOBAL, OP_GET_GLOBAL_16, strConst);
+            }
 
             // Compile the expression in a sub-compiler context
             Lexer savedLexer = lexer;
@@ -905,10 +956,14 @@ void fstring(bool canAssign) {
             parser.previous = savedPrev;
             parser.current = savedCurr;
 
-            // Call str(expr) -> returns string value
-            emitBytes(OP_CALL, 1);
+            // str(expr) / repr(expr) when needed, then format(value, spec)
+            if (applyConversion) emitBytes(OP_CALL, 1);
+            if (specLen > 0) {
+                emitConstant(OBJ_VAL(copyString(content + exprStart + specStart, specLen)));
+                emitBytes(OP_CALL, 2);
+            }
 
-            FREE_ARRAY(char, exprStr, exprLen + 1);
+            FREE_ARRAY(char, exprStr, evalLen + 1);
 
             partCount++;
             if (partCount > 1) {
@@ -984,42 +1039,50 @@ void fstring(bool canAssign) {
  * Patterns (flat chains only):
  *   =  form: [GET_LOCAL k] P1 (ADD Pk)* ADD     (trailingAdd = true)
  *   += form: [GET_LOCAL k] P1 (ADD Pk)*         (trailingAdd = false)
- * A delimiter ADD is told apart from a nested ADD by simulating the
- * expression stack depth: delimiters run at depth exactly 2. Parts allow
- * only a whitelist of simple instructions; anything unknown aborts the
- * fusion and the original bytecode is kept (zero semantic risk). On
- * success the GET and the delimiter ADDs are deleted and chunk->count is
- * left at the position where OP_CONCAT_LOCAL (slot, count) must be
- * emitted. Returns the source slot k, or -1 (keep unfused bytecode). */
-static int concatPartOpSize(uint8_t op, int* delta) {
+ *
+ * The chain base is the value read from local k. Every instruction inside a
+ * part is checked for how many stack values it POPS: an instruction may only
+ * touch values pushed since the part began (depth counts values above the
+ * base). That guard is what separates a real concat chain from arithmetic that
+ * merely ends in "+": in `a * b + c` the MULTIPLY pops the base as well, so
+ * the expression is not fused and the unfused bytecode (which is the only
+ * correct one -- OP_CONCAT_LOCAL falls back to OP_ADD, but the *parts* would
+ * be wrong) is kept. A delimiter ADD is one that runs with exactly one value
+ * above the base; a nested ADD inside a part runs with two or more.
+ *
+ * Parts allow only a whitelist of simple instructions; anything unknown
+ * aborts the fusion and the original bytecode is kept (zero semantic risk).
+ * On success the GET and the delimiter ADDs are deleted and chunk->count is
+ * left at the position where OP_CONCAT_LOCAL (slot, count) must be emitted.
+ * Returns the source slot k, or -1 (keep unfused bytecode). */
+static int concatPartOpInfo(uint8_t op, int* pops, int* pushes) {
+    *pops = 0;
+    *pushes = 1;
     switch (op) {
-        case OP_CONSTANT:        *delta = 1; return 2;
-        case OP_CONSTANT_16:     *delta = 1; return 3;
-        case OP_NONE:            *delta = 1; return 1;
-        case OP_UNBOUND:         *delta = 1; return 1;
-        case OP_TRUE:            *delta = 1; return 1;
-        case OP_FALSE:           *delta = 1; return 1;
-        case OP_GET_LOCAL:       *delta = 1; return 2;
+        case OP_CONSTANT:        return 2;
+        case OP_CONSTANT_16:     return 3;
+        case OP_NONE: case OP_UNBOUND: case OP_TRUE: case OP_FALSE:
+                                 return 1;
+        case OP_GET_LOCAL:       return 2;
         case OP_GET_LOCAL_0: case OP_GET_LOCAL_1: case OP_GET_LOCAL_2:
         case OP_GET_LOCAL_3: case OP_GET_LOCAL_4: case OP_GET_LOCAL_5:
         case OP_GET_LOCAL_6: case OP_GET_LOCAL_7:
-                                 *delta = 1; return 1;
-        case OP_GET_GLOBAL:      *delta = 1; return 2;
-        case OP_GET_GLOBAL_16:   *delta = 1; return 3;
-        case OP_GET_GLOBAL_SLOT: *delta = 1; return 2;
-        case OP_GET_UPVALUE:     *delta = 1; return 2;
-        case OP_DUP:             *delta = 1; return 1;
-        case OP_NEGATE:          *delta = 0; return 1;
-        case OP_NOT:             *delta = 0; return 1;
-        case OP_SWAP:            *delta = 0; return 1;
-        case OP_CALL_0:          *delta = 0; return 1;
-        case OP_CALL:            *delta = -1000; return 2; /* delta = -argc */
-        case OP_CALL_1:          *delta = -1; return 1;
-        case OP_CALL_2:          *delta = -2; return 1;
-        case OP_CALL_3:          *delta = -3; return 1;
+                                 return 1;
+        case OP_GET_GLOBAL:      return 2;
+        case OP_GET_GLOBAL_16:   return 3;
+        case OP_GET_GLOBAL_SLOT: return 2;
+        case OP_GET_UPVALUE:     return 2;
+        case OP_DUP:             return 1;
+        case OP_NEGATE: case OP_NOT: case OP_BIT_NOT:
+                                 *pops = 1; *pushes = 1; return 1;
+        case OP_SWAP:            *pops = 2; *pushes = 2; return 1;
+        case OP_CALL_0:          *pops = 1; *pushes = 1; return 1;
+        case OP_CALL_1:          *pops = 2; *pushes = 1; return 1;
+        case OP_CALL_2:          *pops = 3; *pushes = 1; return 1;
+        case OP_CALL_3:          *pops = 4; *pushes = 1; return 1;
+        /* OP_CALL's argc is read from the instruction stream by the caller. */
+        case OP_CALL:            *pops = 1; *pushes = 1; return 2;
         case OP_BIT_OR: case OP_BIT_XOR: case OP_SHIFT_LEFT: case OP_SHIFT_RIGHT:
-                                 *delta = -1; return 1;
-        case OP_BIT_NOT:         *delta = 0; return 1;
         case OP_SUBTRACT: case OP_MULTIPLY: case OP_DIVIDE:
         case OP_FLOOR_DIVIDE: case OP_MODULO: case OP_POWER:
         case OP_BIT_AND:
@@ -1027,7 +1090,7 @@ static int concatPartOpSize(uint8_t op, int* delta) {
         case OP_LESS: case OP_LESS_EQUAL:
         case OP_GREATER: case OP_GREATER_EQUAL:
         case OP_IN:
-                                 *delta = -1; return 1;
+                                 *pops = 2; *pushes = 1; return 1;
         default:                 return -1;
     }
 }
@@ -1045,35 +1108,44 @@ static int tryFuseConcatChain(Chunk* chunk, int start, bool trailingAdd, int* ou
 
     int addPos[256];
     int delims = 0;
-    int depth = 1; /* the chain's left operand */
+    int depth = 0; /* values pushed since the chain base */
     for (;;) {
         int partStart = i;
         while (i < chunk->count) {
             uint8_t op = code[i];
             if (op == OP_ADD) {
-                if (depth == 2) break;                            /* delimiter */
-                if (depth > 2) { depth -= 1; i += 1; continue; }  /* nested */
-                return -1;                                        /* underflow */
+                if (depth == 1) break;                  /* top-level delimiter */
+                if (depth >= 2) {                       /* nested ADD in a part */
+                    depth -= 1;
+                    i += 1;
+                    continue;
+                }
+                return -1;                              /* would consume the base */
             }
-            int delta = 0;
-            int sz = concatPartOpSize(op, &delta);
+            int pops = 0, pushes = 1;
+            int sz = concatPartOpInfo(op, &pops, &pushes);
             if (sz < 0 || i + sz > chunk->count) return -1;
-            if (delta == -1000) delta = -((int)code[i + 1]);      /* OP_CALL: -argc */
-            depth += delta;
-            if (depth < 1 || depth > 64) return -1;
+            if (op == OP_CALL) {
+                pops = (int)code[i + 1] + 1; /* callee + argc args */
+            }
+            /* Popping the base means this is arithmetic on the chain's value,
+               not a concat part: `a * b + c` must stay unfused. */
+            if (pops > depth) return -1;
+            depth += pushes - pops;
+            if (depth < 0 || depth > 64) return -1;
             i += sz;
         }
         if (i == partStart) return -1;            /* empty part */
         if (i >= chunk->count) {
             if (!trailingAdd) {
-                if (depth != 2) return -1;        /* must end as left+part */
+                if (depth != 1) return -1;        /* must end as base+part */
                 break;                            /* += form: clean end */
             }
             return -1;                            /* = form missing final ADD */
         }
         addPos[delims++] = i;                     /* delimiter ADD */
         i += 1;
-        depth = 1;
+        depth = 0;
         if (delims >= 256) return -1;
         if (i >= chunk->count) {
             if (trailingAdd) break;               /* = form: final ADD done */

@@ -1,5 +1,7 @@
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/polyglot/python_bridge.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/utf8.h"
 
 Value pop(void) {
     vm.stackTop--;
@@ -682,10 +684,59 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
             }
             strict = isTruthy(e->value);
         }
-        if (!callValue(OBJ_VAL(nat), posArgCount)) return false;
-        if (!vm.exceptionRaised && IS_ITERATOR(peek(0))) {
-            AS_ITERATOR(peek(0))->ordinal = strict ? 1 : 0;
+        if (strict) {
+            /* For fixed-size sources the mismatch can be detected here, where
+               a raised exception binds correctly in surrounding try/except. */
+            int64_t knownLen = -1;
+            bool allKnown = true;
+            for (int i = 0; i < posArgCount; i++) {
+                Value src = vm.stackTop[-posArgCount + i];
+                int64_t len = -1;
+                if (IS_LIST(src)) len = AS_LIST(src)->items.count;
+                else if (IS_TUPLE(src)) len = AS_TUPLE(src)->items.count;
+                else if (IS_STRING(src)) len = rudyUtf8Count(objStringChars(AS_STRING(src)), AS_STRING(src)->length);
+                else if (IS_BYTES(src)) len = AS_BYTES(src)->length;
+                else if (IS_BYTEARRAY(src)) len = AS_BYTEARRAY(src)->count;
+                else if (IS_DICT(src)) len = AS_DICT(src)->count;
+                else if (IS_SET(src)) len = AS_SET(src)->count;
+                else { allKnown = false; break; }
+                if (knownLen < 0) knownLen = len;
+                else if (len != knownLen) {
+                    runtimeError("ValueError: zip() argument %d is %s than argument 1",
+                                 i + 1, len < knownLen ? "shorter" : "longer");
+                    return false;
+                }
+            }
+            (void)allKnown;
         }
+        builtinZipSetStrictNext(strict);
+        return callValue(OBJ_VAL(nat), posArgCount);
+    }
+
+    if (strcmp(fnName, "min") == 0 || strcmp(fnName, "max") == 0) {
+        bool wantMax = strcmp(fnName, "max") == 0;
+        if (posArgCount != 1) {
+            runtimeError("TypeError: %s() with keyword arguments requires exactly one iterable.", fnName);
+            return false;
+        }
+        Value iterable = vm.stackTop[-1];
+        Value keyFn = NONE_VAL;
+        Value defaultValue = NONE_VAL;
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied || entry->isTombstone || !IS_STRING(entry->key)) continue;
+            const char* name = AS_CSTRING(entry->key);
+            if (strcmp(name, "key") == 0) keyFn = entry->value;
+            else if (strcmp(name, "default") == 0) defaultValue = entry->value;
+            else {
+                runtimeError("TypeError: %s() got an unexpected keyword argument '%s'.", fnName, name);
+                return false;
+            }
+        }
+        Value result = builtinExtremeWithKey(iterable, keyFn, defaultValue, wantMax);
+        if (vm.exceptionRaised) return false;
+        vm.stackTop -= posArgCount;
+        push(result);
         return true;
     }
 

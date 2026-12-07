@@ -261,6 +261,10 @@ static void blackenObject(Obj* object) {
              * ObjString::isCons out of a different layout, which sometimes
              * looked "true" and dereferenced garbage as cons children. */
             break;
+        case OBJ_MEMORYVIEW:
+            /* The view owns a reference to its underlying bytes/bytearray. */
+            markValue(((ObjMemoryView*)object)->source);
+            break;
         case OBJ_STRING: {
             /* KI-3 (P1-7 full): cons cells own two child strings. */
             ObjString* cons = (ObjString*)object;
@@ -320,6 +324,7 @@ static void blackenObject(Obj* object) {
         }
         case OBJ_DICT: {
             ObjDict* dict = (ObjDict*)object;
+            markValue(dict->defaultFactory);
             for (int i = 0; i < dict->capacity; i++) {
                 if (dict->entries[i].isOccupied) {
                     markValue(dict->entries[i].key);
@@ -737,6 +742,10 @@ static void freeObject(Obj* object) {
                 FREE_ARRAY(uint8_t, ba->bytes, ba->capacity);
             }
             FREE(ObjByteArray, object);
+            break;
+        }
+        case OBJ_MEMORYVIEW: {
+            FREE(ObjMemoryView, object);
             break;
         }
         case OBJ_COMPLEX: {
@@ -1200,7 +1209,7 @@ void freeObjects(void) {
         int prevType = (int)object->type;
         void* prevPtr = (void*)object;
         freeObject(object);
-        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_LAZY_MODULE)) {
+        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_MEMORYVIEW)) {
             printf("CORRUPTED immediately after freeing obj %p (type %d)! next=%p (type %d)\n",
                    prevPtr, prevType, (void*)next, (int)next->type);
             fflush(stdout);
@@ -1225,7 +1234,7 @@ void validateObjects(const char* label) {
     Obj* o = vm.objects;
     int count = 0;
     while (o) {
-        if ((int)o->type < 0 || (int)o->type > (int)OBJ_LAZY_MODULE) {
+        if ((int)o->type < 0 || (int)o->type > (int)OBJ_MEMORYVIEW) {
             printf("HEAP CORRUPTED at [%s]! obj=%p idx=%d type=%d next=%p\n",
                    label, (void*)o, count, (int)o->type, (void*)o->next);
             fflush(stdout);

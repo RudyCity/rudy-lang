@@ -250,6 +250,18 @@ bool vmExecuteGetIndex(void) {
             push(result);
             return true;
         }
+        /* collections.defaultdict: missing keys are created through the
+           stored factory (if any). */
+        if (!IS_NONE(dict->defaultFactory)) {
+            Value made = callRudyFunction(dict->defaultFactory, 0, NULL);
+            if (vm.exceptionRaised) return false;
+            push(made); /* root across dictSet allocation */
+            dictSet(dict, indexVal, made);
+            pop();
+            vm.stackTop -= 2;
+            push(made);
+            return true;
+        }
         if (IS_INT(indexVal)) {
             int64_t targetIdx = AS_INT(indexVal);
             int currentIdx = 0;
@@ -289,6 +301,16 @@ bool vmExecuteGetIndex(void) {
             runtimeError("Record index must be an integer.");
             return false;
         }
+    } else if (IS_MEMORYVIEW(receiver)) {
+        if (!IS_INT(indexVal)) {
+            runtimeError("memoryview index must be an integer.");
+            return false;
+        }
+        Value element = NONE_VAL;
+        if (!memoryViewElementRead(receiver, AS_INT(indexVal), &element)) return false;
+        vm.stackTop -= 2;
+        push(element);
+        return true;
     } else if (IS_BYTES(receiver) || IS_BYTEARRAY(receiver)) {
         int64_t length = IS_BYTES(receiver) ? (int64_t)AS_BYTES(receiver)->length
                                             : (int64_t)AS_BYTEARRAY(receiver)->count;
@@ -480,6 +502,15 @@ bool vmExecuteSetIndex(void) {
         vm.stackTop -= 3;
         push(value);
         return true;
+    } else if (IS_MEMORYVIEW(receiver)) {
+        if (!IS_INT(indexVal)) {
+            runtimeError("memoryview index must be an integer.");
+            return false;
+        }
+        if (!memoryViewElementWrite(receiver, AS_INT(indexVal), value)) return false;
+        vm.stackTop -= 3;
+        push(value);
+        return true;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
         if (dict->isFrozen) {
@@ -659,6 +690,110 @@ bool vmExecuteSlice(void) {
         output[used] = '\0';
         ObjString* result = copyString(output, used);
         free(offsets); free(output);
+        push(OBJ_VAL(result));
+        return true;
+    } else if (IS_MEMORYVIEW(receiver)) {
+        /* A memoryview slice is another view over the same source; the
+           element stride carries step slices (mv[::2]) without copying. */
+        ObjMemoryView* mv = AS_MEMORYVIEW(receiver);
+        if (mv->released) {
+            runtimeError("ValueError: operation forbidden on released memoryview object.");
+            return false;
+        }
+        int64_t count = mv->nbytes / mv->itemsize;
+        int64_t step = pythonSequenceIndex(stepVal, &indexStep) ? indexStep : 1;
+        if (step == 0) {
+            runtimeError("ValueError: slice step cannot be zero");
+            return false;
+        }
+        int64_t start = hasStart ? indexStart : (step > 0 ? 0 : count - 1);
+        int64_t stop = hasStop ? indexStop : (step > 0 ? count : -1);
+        if (start < 0 && hasStart) start += count;
+        if (stop < 0 && hasStop) stop += count;
+        if (step > 0) {
+            if (start < 0) start = 0;
+            if (start > count) start = count;
+            if (stop < 0) stop = 0;
+            if (stop > count) stop = count;
+        } else {
+            if (start < -1) start = -1;
+            if (start >= count) start = count - 1;
+            if (stop < -1) stop = -1;
+            if (stop >= count) stop = count - 1;
+        }
+        int64_t elems = 0;
+        for (int64_t i = start; step > 0 ? i < stop : i > stop;) {
+            if (i >= 0 && i < count) elems++;
+            if (step > 0 && i > INT64_MAX - step) break;
+            if (step < 0 && i < INT64_MIN - step) break;
+            i += step;
+        }
+        gcProtectTemp(receiver);
+        ObjMemoryView* result;
+        if (elems <= 0) {
+            result = allocateMemoryView(mv->source, mv->start, 0, mv->format);
+            result->stride = mv->stride;
+        } else {
+            result = allocateMemoryView(mv->source, mv->start + start * mv->stride,
+                                        elems * mv->itemsize, mv->format);
+            result->stride = mv->stride * step;
+        }
+        result->readonly = mv->readonly;
+        gcPopTemps(1);
+        push(OBJ_VAL(result));
+        return true;
+    } else if (IS_BYTES(receiver) || IS_BYTEARRAY(receiver)) {
+        const uint8_t* src = IS_BYTES(receiver) ? AS_BYTES(receiver)->bytes
+                                               : AS_BYTEARRAY(receiver)->bytes;
+        int64_t len = IS_BYTES(receiver) ? (int64_t)AS_BYTES(receiver)->length
+                                         : (int64_t)AS_BYTEARRAY(receiver)->count;
+        int64_t step = pythonSequenceIndex(stepVal, &indexStep) ? indexStep : 1;
+        if (step == 0) { runtimeError("ValueError: slice step cannot be zero"); return false; }
+        int64_t start = hasStart ? indexStart : (step > 0 ? 0 : len - 1);
+        int64_t stop = hasStop ? indexStop : (step > 0 ? len : -1);
+        if (start < 0 && hasStart) start += len;
+        if (stop < 0 && hasStop) stop += len;
+        if (step > 0) {
+            if (start < 0) start = 0;
+            if (start > len) start = len;
+            if (stop < 0) stop = 0;
+            if (stop > len) stop = len;
+        } else {
+            if (start < -1) start = -1;
+            if (start >= len) start = len - 1;
+            if (stop < -1) stop = -1;
+            if (stop >= len) stop = len - 1;
+        }
+        int64_t count = 0;
+        for (int64_t i = start; step > 0 ? i < stop : i > stop;) {
+            if (i >= 0 && i < len) ++count;
+            if (step > 0 && i > INT64_MAX - step) break;
+            if (step < 0 && i < INT64_MIN - step) break;
+            i += step;
+        }
+        uint8_t* buffer = (uint8_t*)malloc((size_t)(count > 0 ? count : 1));
+        if (buffer == NULL) {
+            runtimeError("Out of memory while slicing bytes.");
+            return false;
+        }
+        int64_t n = 0;
+        for (int64_t i = start; step > 0 ? i < stop : i > stop;) {
+            if (i >= 0 && i < len) buffer[n++] = src[i];
+            if (step > 0 && i > INT64_MAX - step) break;
+            if (step < 0 && i < INT64_MIN - step) break;
+            i += step;
+        }
+        ObjBytes* result;
+        if (IS_BYTEARRAY(receiver)) {
+            ObjByteArray* ba = allocateByteArray((int)n);
+            ba->count = (int)n;
+            if (n > 0) memcpy(ba->bytes, buffer, (size_t)n);
+            free(buffer);
+            push(OBJ_VAL(ba));
+            return true;
+        }
+        result = allocateBytes(buffer, (int)n);
+        free(buffer);
         push(OBJ_VAL(result));
         return true;
     }
@@ -874,6 +1009,37 @@ bool vmExecuteIn(void) {
         ObjString* haystack = AS_STRING(container);
         ObjString* needle = AS_STRING(elem);
         push(BOOL_VAL(strstr(objStringChars(haystack), objStringChars(needle)) != NULL));
+        return true;
+    } else if (IS_BYTES(container) || IS_BYTEARRAY(container)) {
+        /* Byte containment: `b"ab" in b"abc"`. The needle must be bytes-like
+           (an int would be a TypeError in CPython as well). */
+        const uint8_t* hay = IS_BYTES(container) ? AS_BYTES(container)->bytes
+                                                : AS_BYTEARRAY(container)->bytes;
+        int hayLen = IS_BYTES(container) ? AS_BYTES(container)->length
+                                         : AS_BYTEARRAY(container)->count;
+        const uint8_t* needle = NULL;
+        int needleLen = 0;
+        if (IS_BYTES(elem)) {
+            needle = AS_BYTES(elem)->bytes;
+            needleLen = AS_BYTES(elem)->length;
+        } else if (IS_BYTEARRAY(elem)) {
+            needle = AS_BYTEARRAY(elem)->bytes;
+            needleLen = AS_BYTEARRAY(elem)->count;
+        }
+        if (needle == NULL && needleLen == 0) needle = (const uint8_t*)"";
+        if (needle == NULL) {
+            runtimeError("TypeError: a bytes-like object is required, not '%s'.",
+                         IS_STRING(elem) ? "str" : (IS_INT(elem) ? "int" : "object"));
+            return false;
+        }
+        bool found = false;
+        if (needleLen == 0) found = true;
+        else if (needleLen <= hayLen) {
+            for (int i = 0; i + needleLen <= hayLen; i++) {
+                if (memcmp(hay + i, needle, (size_t)needleLen) == 0) { found = true; break; }
+            }
+        }
+        push(BOOL_VAL(found));
         return true;
     } else if (IS_INSTANCE(container)) {
         ObjInstance* inst = AS_INSTANCE(container);

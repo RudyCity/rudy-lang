@@ -214,14 +214,25 @@ static Value structPackNative(int argCount, Value* args) {
         }
 
         if (type == 's') {
-            if (argIdx >= argCount || !IS_STRING(args[argIdx])) {
+            if (argIdx >= argCount || !(IS_STRING(args[argIdx]) || IS_BYTES(args[argIdx]))) {
                 free(buf);
                 runtimeError("struct.pack: expected string/bytes argument at index %d", argIdx);
                 return NONE_VAL;
             }
-            ObjString* s = AS_STRING(args[argIdx++]);
-            int copyLen = s->length < count ? s->length : count;
-            memcpy(buf + offset, objStringChars(s), (size_t)copyLen);
+            const char* raw = NULL;
+            int rawLen = 0;
+            if (IS_STRING(args[argIdx])) {
+                ObjString* s = AS_STRING(args[argIdx]);
+                raw = objStringChars(s);
+                rawLen = s->length;
+            } else {
+                ObjBytes* b = AS_BYTES(args[argIdx]);
+                raw = (const char*)b->bytes;
+                rawLen = b->length;
+            }
+            argIdx++;
+            int copyLen = rawLen < count ? rawLen : count;
+            memcpy(buf + offset, raw, (size_t)copyLen);
             offset += count;
             continue;
         }
@@ -312,18 +323,37 @@ static Value structPackNative(int argCount, Value* args) {
         }
     }
 
-    return OBJ_VAL(takeString(buf, totalBytes));
+    /* Python struct.pack() returns bytes; writing them to a binary file (or
+       feeding struct.unpack) is byte-exact. */
+    {
+        ObjBytes* packed = allocateBytes((const uint8_t*)buf, totalBytes);
+        free(buf);
+        return OBJ_VAL(packed);
+    }
 }
 
 static Value structUnpackNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+    if (argCount < 2 || !IS_STRING(args[0]) ||
+        !(IS_STRING(args[1]) || IS_BYTES(args[1]) || IS_BYTEARRAY(args[1]))) {
         runtimeError("unpack() requires a format string and a bytes/string buffer.");
         return NONE_VAL;
     }
     const char* fmt = objStringChars(AS_STRING(args[0]));
-    ObjString* bufStr = AS_STRING(args[1]);
-    const unsigned char* buf = (const unsigned char*)objStringChars(bufStr);
-    int bufLen = bufStr->length;
+    const unsigned char* buf = NULL;
+    int bufLen = 0;
+    if (IS_STRING(args[1])) {
+        ObjString* bufStr = AS_STRING(args[1]);
+        buf = (const unsigned char*)objStringChars(bufStr);
+        bufLen = bufStr->length;
+    } else if (IS_BYTES(args[1])) {
+        ObjBytes* b = AS_BYTES(args[1]);
+        buf = (const unsigned char*)b->bytes;
+        bufLen = b->length;
+    } else {
+        ObjByteArray* b = AS_BYTEARRAY(args[1]);
+        buf = (const unsigned char*)b->bytes;
+        bufLen = b->count;
+    }
 
     bool isLittle = true;
     StructFmtItem items[256];
@@ -350,8 +380,9 @@ static Value structUnpackNative(int argCount, Value* args) {
         }
 
         if (type == 's') {
-            ObjString* s = copyString((const char*)buf + offset, count);
-            listAppend(list, OBJ_VAL(s));
+            /* CPython's struct returns a bytes object for 's', not a str. */
+            Value chunk = OBJ_VAL(allocateBytes(buf + offset, count));
+            listAppend(list, chunk);
             offset += count;
             continue;
         }

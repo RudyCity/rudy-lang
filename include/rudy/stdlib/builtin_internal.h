@@ -136,6 +136,17 @@ void registerBuiltinTraceback(void);
 
 // Method dispatchers
 bool callStringMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool callBytesMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool callMemoryViewMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+Value memoryViewCreate(Value source);
+bool memoryViewCopyBytes(Value receiver, uint8_t* dest);
+bool memoryViewElementRead(Value receiver, int64_t index, Value* out);
+bool memoryViewElementWrite(Value receiver, int64_t index, Value value);
+Value formatValueWithSpec(Value value, const char* spec);
+char* asciiEscapeAlloc(const char* text);
+void builtinZipSetStrictNext(bool strict);
+Value builtinExtremeWithKey(Value iterable, Value keyFn, Value defaultValue, bool wantMax);
+bool callBuiltinTypeMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callListMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callSetMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);

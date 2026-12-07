@@ -15,8 +15,8 @@
  *   - Normalizes whitespace around operators and commas.
  *   - Replaces tabs with 4 spaces at the start of lines.
  *   - Removes trailing whitespace.
- *   - Trims multiple consecutive blank lines to at most one.
- *   - Emits one blank line between top-level definitions.
+ *   - Preserves blank lines (capped at two) and in-bracket line breaks at
+ *     their original column.
  *
  * What this does NOT do (yet):
  *   - Line-wrapping (long lines are left as-is).
@@ -154,16 +154,49 @@ static bool isAssignmentLike(TokenType t) {
 
 /* === State === */
 
+#define FMT_MAX_BLANK_LINES 2
+#define FMT_DELIM_MAX 64
+
 typedef struct {
     OutBuf out;
     bool atLineStart;       /* true at the start of a line, before any non-space */
     int indentLevel;        /* 0 = top level */
-    int pendingBlankLines;  /* number of blank lines we want to emit */
+    int pendingBlankLines;  /* blank lines seen but not emitted yet */
     bool lastWasNewline;    /* true if we just emitted a newline */
     int parenDepth;         /* for tracking parens across lines */
+    char delimStack[FMT_DELIM_MAX]; /* enclosing ( [ { for colon/dict context */
+    int delimTop;
+    bool tightNext;         /* previous token was a unary prefix: hug the next */
+    bool prevUnary;
+    bool continuationNext;  /* next line is a preserved in-bracket continuation */
+    int bomLen;             /* UTF-8 BOM bytes already written (0 or 3) */
     Token prev;             /* the previously emitted token */
     bool hasPrev;           /* is prev set? */
 } FmtState;
+
+/* Tokens that can end an expression, i.e. after which `(`/`[` is a call or a
+ * subscript (hug) rather than a grouping/list literal (space). */
+static bool isValueEndingToken(TokenType t) {
+    switch (t) {
+        case TOKEN_IDENTIFIER:
+        case TOKEN_INT:
+        case TOKEN_FLOAT:
+        case TOKEN_IMAGINARY:
+        case TOKEN_STRING:
+        case TOKEN_BYTES:
+        case TOKEN_FSTRING:
+        case TOKEN_TRUE:
+        case TOKEN_FALSE:
+        case TOKEN_NONE:
+        case TOKEN_ELLIPSIS:
+        case TOKEN_RPAREN:
+        case TOKEN_RBRACKET:
+        case TOKEN_RBRACE:
+            return true;
+        default:
+            return false;
+    }
+}
 
 static void emitIndent(FmtState* s) {
     for (int i = 0; i < s->indentLevel; i++) {
@@ -177,11 +210,50 @@ static void emitNewline(FmtState* s) {
     s->lastWasNewline = true;
 }
 
+/* Emit the blank lines collected from the source (capped, and never at the
+ * start of the file). Without this the formatter silently glued all top-level
+ * definitions together, which made its output look nothing like the repo's
+ * canonical files. */
+static void flushBlankLines(FmtState* s) {
+    while (s->pendingBlankLines > 0 && s->out.length > (size_t)s->bomLen) {
+        outPut(&s->out, '\n');
+        s->pendingBlankLines--;
+    }
+    s->pendingBlankLines = 0;
+}
+
 static void emitToken(FmtState* s, const Token* t) {
+    /* Unary prefixes (`-x`, `+x`, `~x`, `*args`, `**kw`) need different spacing
+     * from the binary operators with the same token type. A prefix is unary
+     * when the previous token cannot end a value (`return -1`, `x = -1`,
+     * `f(*args)`, `a * -b`) or when it is itself a prefix. */
+    bool unary = false;
+    if (t->type == TOKEN_MINUS || t->type == TOKEN_PLUS || t->type == TOKEN_TILDE ||
+        t->type == TOKEN_STAR || t->type == TOKEN_STAR_STAR) {
+        if (!s->hasPrev || s->prevUnary) unary = true;
+        else unary = !isValueEndingToken(s->prev.type);
+    }
+    /* `=` inside a call/parameter list is a keyword/default argument and hugs
+     * its name: f(text=True), def f(x=1). A statement-level assignment keeps
+     * the spaces. */
+    bool keywordEquals = (t->type == TOKEN_EQUAL && s->delimTop > 0 &&
+                          s->delimStack[s->delimTop - 1] == '(');
+
     /* Determine if this token needs a leading space. */
     bool needSpaceBefore = false;
-    if (s->hasPrev && !s->atLineStart) {
-        if (isAssignmentLike(t->type) || isBinaryOp(t->type)) {
+    if (s->tightNext) {
+        needSpaceBefore = false;
+    } else if (s->hasPrev && !s->atLineStart) {
+        if (keywordEquals) {
+            needSpaceBefore = false;
+        } else if (unary) {
+            if (s->prev.type == TOKEN_LPAREN || s->prev.type == TOKEN_LBRACKET ||
+                s->prev.type == TOKEN_LBRACE) {
+                needSpaceBefore = false;   /* f(-1), [ -1 ], f(*args) */
+            } else {
+                needSpaceBefore = true;    /* return -1, x = -1, a * -b, f(a, -1) */
+            }
+        } else if (isAssignmentLike(t->type) || isBinaryOp(t->type)) {
             /* Binary op or assignment: a + b, a = b */
             needSpaceBefore = true;
         } else if (t->type == TOKEN_COMMA) {
@@ -191,41 +263,30 @@ static void emitToken(FmtState* s, const Token* t) {
             /* slice [i:j] -- no space */
             needSpaceBefore = false;
         } else if (s->prev.type == TOKEN_LPAREN ||
-                   s->prev.type == TOKEN_LBRACKET) {
-            /* (a), [i] -- no space after opening */
+                   s->prev.type == TOKEN_LBRACKET ||
+                   s->prev.type == TOKEN_LBRACE) {
+            /* (a), [i], {"a": 1} -- no space after opening */
             needSpaceBefore = false;
         } else if (s->prev.type == TOKEN_DOT) {
             /* a.b -- no space after dot */
             needSpaceBefore = false;
-        } else if (s->prev.type == TOKEN_RPAREN ||
-                   s->prev.type == TOKEN_RBRACKET ||
-                   s->prev.type == TOKEN_RBRACE) {
-            /* foo()bar -- the close-bracket hugs the next. But
-             * `def foo():\n` is followed by indent, no space. */
-            needSpaceBefore = false;
-        } else if (t->type == TOKEN_LPAREN &&
-                   s->prev.type != TOKEN_IDENTIFIER &&
-                   s->prev.type != TOKEN_RPAREN &&
-                   s->prev.type != TOKEN_INT &&
-                   s->prev.type != TOKEN_FLOAT &&
-                   s->prev.type != TOKEN_STRING &&
-                   s->prev.type != TOKEN_FSTRING &&
-                   s->prev.type != TOKEN_TRUE &&
-                   s->prev.type != TOKEN_FALSE &&
-                   s->prev.type != TOKEN_NONE &&
-                   s->prev.type != TOKEN_RBRACKET) {
-            /* `if (` not `if( ` (special case: keyword followed by paren) */
-            needSpaceBefore = true;
+        } else if (t->type == TOKEN_LPAREN) {
+            /* Call/grouping: `f(` hugs a value; `if (` keeps a space. */
+            needSpaceBefore = !isValueEndingToken(s->prev.type);
+        } else if (t->type == TOKEN_LBRACKET) {
+            /* Subscript hugs a value (`a[0]`); a list literal after an
+               operator, `=`, `return`, etc. keeps a space. */
+            needSpaceBefore = !isValueEndingToken(s->prev.type) &&
+                              s->prev.type != TOKEN_DOT;
         } else if (s->prev.type == TOKEN_COLON) {
-            /* After `:` -- usually indent context, but in dict
-             * literal or slice, the next token is on the same
-             * line. Default: no space. */
-            needSpaceBefore = false;
+            /* `{"key": value}` and `x: int` put one space after the colon;
+               slices (`a[1:2]`) do not. */
+            bool inSlice = s->delimTop > 0 && s->delimStack[s->delimTop - 1] == '[';
+            needSpaceBefore = !inSlice;
         } else if (t->type == TOKEN_COLON) {
             /* `def foo():` -- colon hugs identifier */
             needSpaceBefore = false;
-        } else if (t->type == TOKEN_DOT || t->type == TOKEN_LPAREN ||
-                   t->type == TOKEN_LBRACKET) {
+        } else if (t->type == TOKEN_DOT) {
             /* .method() -- no space before dot */
             needSpaceBefore = false;
         } else if (noSpaceBefore(t->type)) {
@@ -237,9 +298,19 @@ static void emitToken(FmtState* s, const Token* t) {
         }
     }
 
-    /* If we're at the start of a line, emit the indent first. */
+    /* If we're at the start of a line, emit blank lines + indent first. A
+       continuation line keeps its original column so wrapped calls/lists are
+       not reflowed into one long line. */
     if (s->atLineStart) {
-        emitIndent(s);
+        flushBlankLines(s);
+        if (s->continuationNext) {
+            int col = t->column > 1 ? t->column - 1 : 0;
+            if (col > 512) col = 512;
+            for (int i = 0; i < col; i++) outPut(&s->out, ' ');
+            s->continuationNext = false;
+        } else {
+            emitIndent(s);
+        }
         s->atLineStart = false;
     } else if (needSpaceBefore) {
         outPut(&s->out, ' ');
@@ -249,6 +320,8 @@ static void emitToken(FmtState* s, const Token* t) {
     outPutN(&s->out, t->start, t->length);
     s->lastWasNewline = false;
 
+    s->prevUnary = unary;
+    s->tightNext = unary || keywordEquals;
     s->prev = *t;
     s->hasPrev = true;
 }
@@ -287,11 +360,29 @@ static void emitComment(FmtState* s, const Token* t) {
      * a single space (see needSpaceBefore handling for
      * emitToken). */
     if (s->atLineStart) {
-        for (int i = 0; i < s->indentLevel; i++) {
-            outPutN(&s->out, "    ", 4);
+        flushBlankLines(s);
+        if (s->continuationNext) {
+            int col = t->column > 1 ? t->column - 1 : 0;
+            if (col > 512) col = 512;
+            for (int i = 0; i < col; i++) outPut(&s->out, ' ');
+            s->continuationNext = false;
+        } else {
+            for (int i = 0; i < s->indentLevel; i++) {
+                outPutN(&s->out, "    ", 4);
+            }
         }
     } else {
-        outPut(&s->out, ' ');
+        /* Trailing comment: preserve the author's gap (PEP8 allows >= 2) so
+           aligned comments survive formatting; fall back to two spaces when
+           the previous token is not on the same source line. */
+        int gap = 2;
+        if (s->hasPrev && s->prev.line == t->line) {
+            int endColumn = s->prev.column + s->prev.length;
+            gap = t->column - endColumn;
+            if (gap < 1) gap = 1;
+            if (gap > 32) gap = 32;
+        }
+        for (int i = 0; i < gap; i++) outPut(&s->out, ' ');
     }
     /* Copy the comment bytes verbatim. */
     outPutN(&s->out, t->start, (size_t)t->length);
@@ -307,15 +398,31 @@ static void emitComment(FmtState* s, const Token* t) {
 char* rudyFormat(const char* source) {
     if (source == NULL) return NULL;
 
-    initLexerForFormat(source);  // v7.7.0: emit TOKEN_COMMENT
+    /* Preserve a UTF-8 BOM: it belongs to the file, not to the tokens. */
+    const char* text = source;
+    bool hasBom = false;
+    if (source[0] && source[1] && source[2] &&
+        (unsigned char)source[0] == 0xEF && (unsigned char)source[1] == 0xBB &&
+        (unsigned char)source[2] == 0xBF) {
+        hasBom = true;
+        text += 3;
+    }
+
+    initLexerForFormat(text);  // v7.7.0: emit TOKEN_COMMENT
 
     FmtState s;
     outInit(&s.out);
+    s.bomLen = hasBom ? 3 : 0;
+    if (hasBom) outPutN(&s.out, "\xEF\xBB\xBF", 3);
     s.atLineStart = true;
     s.indentLevel = 0;
     s.pendingBlankLines = 0;
     s.lastWasNewline = true;  /* virtual newline at "start" */
     s.parenDepth = 0;
+    s.delimTop = 0;
+    s.tightNext = false;
+    s.prevUnary = false;
+    s.continuationNext = false;
     s.hasPrev = false;
     memset(&s.prev, 0, sizeof(s.prev));
 
@@ -344,17 +451,46 @@ char* rudyFormat(const char* source) {
             s.atLineStart = true;
             continue;
         }
+        if (t.type == TOKEN_SOFT_NEWLINE) {
+            /* A newline inside brackets/braces: keep it (and the original
+               column of the following token) instead of joining lines. */
+            if (!s.atLineStart) {
+                outPut(&s.out, '\n');
+            } else if (s.hasPrev && s.prev.type == TOKEN_COMMENT) {
+                /* Comment terminator was already emitted by emitComment. */
+                s.prev.type = TOKEN_NEWLINE;
+            } else {
+                outPut(&s.out, '\n'); /* blank line inside a continuation */
+            }
+            s.atLineStart = true;
+            s.lastWasNewline = true;
+            s.continuationNext = true;
+            continue;
+        }
         if (t.type == TOKEN_NEWLINE) {
-            /* End of a logical line. */
+            /* End of a logical line. A NEWLINE seen while already at a line
+               start is either the terminator of a comment line (already
+               re-emitted by the comment handler) or an empty line in the
+               source; remember the latter so the next real token can
+               reproduce it (capped, never leading). */
             if (!s.atLineStart) {
                 emitNewline(&s);
+            } else if (s.hasPrev && s.prev.type == TOKEN_COMMENT) {
+                /* Comment line: its trailing newline was emitted above. */
+                s.prev.type = TOKEN_NEWLINE;
+            } else if (s.out.length > (size_t)s.bomLen && s.pendingBlankLines < FMT_MAX_BLANK_LINES) {
+                s.pendingBlankLines++;
             }
             s.atLineStart = true;
             s.lastWasNewline = true;
             continue;
         }
 
-        /* Track paren depth for line-break decisions. */
+        /* Track paren depth and the enclosing-delimiter stack (the latter is
+           used to tell a slice colon from a dict/annotation colon and a
+           keyword argument `=` from an assignment). Opening delimiters are
+           pushed after the token is emitted and closing delimiters are popped
+           only after it, so a closing bracket still sees its own context. */
         if (t.type == TOKEN_LPAREN || t.type == TOKEN_LBRACKET ||
             t.type == TOKEN_LBRACE) {
             s.parenDepth++;
@@ -397,10 +533,19 @@ char* rudyFormat(const char* source) {
 
         /* Regular token. */
         emitToken(&s, &t);
+        if (t.type == TOKEN_LPAREN || t.type == TOKEN_LBRACKET || t.type == TOKEN_LBRACE) {
+            if (s.delimTop < FMT_DELIM_MAX) {
+                s.delimStack[s.delimTop++] = (t.type == TOKEN_LPAREN) ? '('
+                                            : (t.type == TOKEN_LBRACKET) ? '['
+                                                                        : '{';
+            }
+        } else if (t.type == TOKEN_RPAREN || t.type == TOKEN_RBRACKET || t.type == TOKEN_RBRACE) {
+            if (s.delimTop > 0) s.delimTop--;
+        }
     }
 
     /* If the output doesn't end with a newline, add one. */
-    if (!s.lastWasNewline && s.out.length > 0) {
+    if (!s.lastWasNewline && s.out.length > (size_t)s.bomLen) {
         emitNewline(&s);
     }
 

@@ -113,11 +113,11 @@ void testLanguageProtocolsAndItertoolsSuite(void) {
         "assert itertools.compress(['a', 'b', 'c'], [1, 0, 1]) == ['a', 'c']\n"
         "assert itertools.filterfalse(lambda x: x > 2, [1, 2, 3, 4]) == [1, 2]\n"
         "prod = itertools.product([1, 2], ['a', 'b'])\n"
-        "assert len(prod) == 4 and prod[0] == [1, 'a']\n"
+        "assert len(prod) == 4 and prod[0] == (1, 'a')\n"
         "perm = itertools.permutations([1, 2, 3], 2)\n"
         "assert len(perm) == 6\n"
         "comb = itertools.combinations([1, 2, 3, 4], 2)\n"
-        "assert len(comb) == 6 and comb[0] == [1, 2]\n";
+        "assert len(comb) == 6 and comb[0] == (1, 2)\n";
 
     initVM();
     InterpretResult res = interpret(testScript);

@@ -136,3 +136,60 @@ void testLanguageCoreFeaturesSuite(void) {
 
     printf("Language Core Features Suite passed successfully!\n\n");
 }
+
+/* CPython-style iterable builtins (sorted/reversed over dict/set/tuple/str/
+ * bytes/generator) and the sys.stdin/stdout/stderr stream objects. */
+void testIterableBuiltinsSuite(void) {
+    printf("Running Iterable Builtins (sorted/reversed/sys streams) Test Suite...\n");
+
+    const char* code =
+        "import sys\n"
+        "assert sorted({\"b\": 2, \"a\": 1}) == [\"a\", \"b\"]\n"
+        "assert sorted({3, 1, 2}) == [1, 2, 3]\n"
+        "assert sorted((3, 1, 2)) == [1, 2, 3]\n"
+        "assert sorted(b\"cba\") == [97, 98, 99]\n"
+        "assert sorted(\"bca\") == [\"a\", \"b\", \"c\"]\n"
+        "assert sorted([3, 1, 2], reverse=True) == [3, 2, 1]\n"
+        "assert sorted([\"bb\", \"a\"], key=len) == [\"a\", \"bb\"]\n"
+        "assert reversed([1, 2, 3]) == [3, 2, 1]\n"
+        "assert reversed((1, 2)) == [2, 1]\n"
+        "assert reversed(\"ab\") == [\"b\", \"a\"]\n"
+        "assert reversed(b\"ab\") == [98, 97]\n"
+        "assert reversed({\"a\": 1, \"b\": 2}) == [\"b\", \"a\"]\n"
+        "def gen():\n"
+        "    yield 3\n"
+        "    yield 1\n"
+        "    yield 2\n"
+        "assert sorted(gen()) == [1, 2, 3]\n"
+        "assert sum(b\"AB\") == 131\n"
+        "assert max(b\"AB\") == 66 and min(b\"AB\") == 65\n"
+        "accent = \"h\" + chr(233) + \"llo\"\n"
+        "assert accent.len() == 5 and accent.bytes_len() == 6\n"
+        "seen = 0\n"
+        "second = None\n"
+        "for ch in accent:\n"
+        "    if seen == 1:\n"
+        "        second = ch\n"
+        "    seen += 1\n"
+        "assert seen == 5 and ord(second) == 233\n"
+        "assert sys.stdout.name == \"stdout\"\n"
+        "assert sys.stderr.name == \"stderr\"\n"
+        "assert sys.stdin.name == \"stdin\"\n"
+        "assert sys.stdout.write(\"\") == 0\n"
+        "assert sys.stdout.buffer.write(b\"\") == 0\n"
+        "assert sys.stderr.write(\"\") == 0\n"
+        "assert sys.stderr.buffer.write(b\"\") == 0\n"
+        "sys.stdout.flush()\n"
+        "sys.stderr.buffer.flush()\n"
+        "print(\"  [PASS] Iterable builtins & sys streams verified\")\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("FAIL: Iterable Builtins Suite failed with code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+
+    printf("Iterable Builtins Suite passed successfully!\n\n");
+}

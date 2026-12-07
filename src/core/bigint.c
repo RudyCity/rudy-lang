@@ -113,8 +113,7 @@ ObjBigInt* bigIntFromDouble(double value) {
 }
 
 // Try converting to int64_t; returns false if out of range
-bool bigIntToInt64(ObjBigInt* bi, int64_t* outValue) {
-    if (bi == NULL || bi->size == 0) {
+bool bigIntToInt64(ObjBigInt* bi, int64_t* outValue) {    if (bi == NULL || bi->size == 0) {
         *outValue = 0;
         return true;
     }

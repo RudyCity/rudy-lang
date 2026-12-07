@@ -145,14 +145,30 @@ static Value mathProd(int argCount, Value* args) {
 }
 
 static Value mathDist(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
-    ObjList* p = AS_LIST(args[0]);
-    ObjList* q = AS_LIST(args[1]);
-    int n = p->items.count < q->items.count ? p->items.count : q->items.count;
+    if (argCount < 2) {
+        runtimeError("math.dist() requires two points.");
+        return NONE_VAL;
+    }
+    Value* p = NULL;
+    Value* q = NULL;
+    int np = 0;
+    int nq = 0;
+    if (IS_LIST(args[0])) { p = AS_LIST(args[0])->items.values; np = AS_LIST(args[0])->items.count; }
+    else if (IS_TUPLE(args[0])) { p = AS_TUPLE(args[0])->items.values; np = AS_TUPLE(args[0])->items.count; }
+    if (IS_LIST(args[1])) { q = AS_LIST(args[1])->items.values; nq = AS_LIST(args[1])->items.count; }
+    else if (IS_TUPLE(args[1])) { q = AS_TUPLE(args[1])->items.values; nq = AS_TUPLE(args[1])->items.count; }
+    if (p == NULL || q == NULL) {
+        runtimeError("TypeError: math.dist() requires sequences of coordinates.");
+        return NONE_VAL;
+    }
+    if (np != nq) {
+        runtimeError("ValueError: math.dist() requires points of the same dimension.");
+        return NONE_VAL;
+    }
     double sumSq = 0.0;
-    for (int i = 0; i < n; i++) {
-        double pi = IS_NUMBER(p->items.values[i]) ? AS_NUMBER(p->items.values[i]) : 0.0;
-        double qi = IS_NUMBER(q->items.values[i]) ? AS_NUMBER(q->items.values[i]) : 0.0;
+    for (int i = 0; i < np; i++) {
+        double pi = IS_NUMBER(p[i]) ? AS_NUMBER(p[i]) : 0.0;
+        double qi = IS_NUMBER(q[i]) ? AS_NUMBER(q[i]) : 0.0;
         double diff = pi - qi;
         sumSq += diff * diff;
     }

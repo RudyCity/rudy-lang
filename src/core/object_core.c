@@ -386,6 +386,32 @@ ObjComplex* allocateComplex(double real, double imag) {
     return obj;
 }
 
+static int64_t memoryViewFormatSize(char format) {
+    switch (format) {
+        case 'H': case 'h': return 2;
+        case 'I': case 'i': case 'f': return 4;
+        case 'L': case 'l': return (int64_t)sizeof(long);
+        case 'Q': case 'q': case 'd': return 8;
+        default: return 1; /* B b ? c and unknown byte formats */
+    }
+}
+
+ObjMemoryView* allocateMemoryView(Value source, int64_t start, int64_t nbytes, char format) {
+    ObjMemoryView* obj = ALLOCATE_OBJ(ObjMemoryView, OBJ_MEMORYVIEW);
+    obj->source = source;
+    /* Gen-1 view -> young source must enter the remembered set, otherwise a
+       minor collection frees the buffer the view still points at. */
+    gcWriteBarrier((Obj*)obj, source);
+    obj->start = start;
+    obj->nbytes = nbytes;
+    obj->itemsize = memoryViewFormatSize(format);
+    obj->stride = obj->itemsize;
+    obj->format = format;
+    obj->readonly = IS_BYTES(source);
+    obj->released = false;
+    return obj;
+}
+
 ObjList* newList(void) {
     ObjList* list = ALLOCATE_OBJ(ObjList, OBJ_LIST);
     initValueArray(&list->items);
@@ -471,6 +497,7 @@ ObjDict* newDict(void) {
     dict->indices = NULL; /* KI-11 (P2-8): compact dict */
     dict->isPyHandle = false;
     dict->isFrozen = false;
+    dict->defaultFactory = NONE_VAL;
     dict->dequeState = 0; /* P1-7: memoized deque-view check, unknown yet */
     return dict;
 }

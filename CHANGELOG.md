@@ -4,6 +4,80 @@
 
 ### Added
 
+- **Formatting completeness**: `str.format` / `str.format_map` now honour
+  field specs, `!r` conversions, numbered/named fields; `format()` supports
+  `,` thousands grouping (integers and floats) and `%` formatting gained
+  mapping keys (`"%(name)s" % {...}`) and `%a`. Added the `ascii()` builtin
+  (`\xNN` / `\uNNNN` / `\UNNNNNNNN` escapes). Covered by
+  `testPythonParityRound2Suite`.
+
+- **Python-parity round 2**: string methods `title`, `isascii`, `splitlines`,
+  `expandtabs` plus a corrected `center()` (extra padding now goes left, like
+  CPython); `partition`/`rpartition` return 3-tuples. Added `format(value,
+  spec)` and f-string format specs/conversions/debug fields, plus `%`
+  formatting (`%s %r %d %x %f …` with flags/width/precision). Dicts now
+  return `(key, value)` tuples from `items()`, merge values correctly with
+  `|`, and gained `fromkeys`, `popitem`, `setdefault`; `collections.
+  defaultdict` creates missing keys through its factory. Sets gained
+  `issubset`, `issuperset`, `symmetric_difference`, `copy`. `min`/`max`
+  accept `key=`/`default=`; `int.bit_count()`, `float.is_integer()`,
+  `float.as_integer_ratio()` and zero-argument `int()/float()/bool()/str()`
+  landed. Fixed `math.dist` for tuples, `functools.reduce` for Rudy closures,
+  `itertools.product/permutations/combinations` now yield tuples, and
+  `Counter` accepts strings/bytes/sets/dicts. `zip(strict=True)` length
+  mismatches are detected eagerly for fixed-size inputs. New
+  `testPythonParityRound2Suite` (242 suites total).
+
+- **Python-compatibility backlog closed**: `bytes.decode(codec[, errors])` and
+  `str.encode(codec[, errors])` accept `strict` / `ignore` / `replace`
+  (U+FFFD for decoding, `?` for ASCII/Latin-1 encoding); `int.from_bytes()`
+  accepts buffers of any length through the BigInt path (signed and unsigned)
+  and `int.to_bytes()` supports BigInt values too; `struct.unpack("…s", …)`
+  returns bytes; and `memoryview` is now a real `ObjMemoryView` instead of the
+  source object: native-endian scalar formats (`B b ? c H h I i L l Q q f d`),
+  itemsize-aware indexing/assignment, contiguous and stride (`mv[::2]`,
+  `mv[::-1]`) slicing that returns views, `.format`, `.itemsize`, `.nbytes`,
+  `.readonly`, `.contiguous`, `.tobytes()`, `.tolist()`, `.hex()`,
+  `.cast(...)`, `.toreadonly()`, `.release()`, and writable views over
+  bytearray. `list()/tuple()/set()` now iterate string **codepoints** (not
+  UTF-8 bytes). Fixed a GC false-positive that flagged `OBJ_MEMORYVIEW` as a
+  corrupt object type during shutdown (stale enum upper bounds in `memory.c`)
+  and added the missing write barrier for the view→source edge.
+  New `testBacklogParitySuite` (241 suites total); see `docs/types.md`.
+- **`rudy format` fidelity fixes (no more destructive reformatting)**: the
+  formatter used to glue every top-level definition together (blank lines were
+  discarded by the lexer), emit `return[`/`x =[1]`, `- 1.0`, `f( *args)`,
+  `f(*args,**kw)`, `{"a":1}`, `def f(x:int)`, and it joined wrapped calls/lists
+  into single long lines while dropping a UTF-8 BOM. It now preserves blank
+  lines (capped at two) and in-bracket line breaks at their original column,
+  keeps a UTF-8 BOM, distinguishes unary prefixes from binary operators,
+  keeps keyword/default arguments tight (`f(x=1)`, `def g(y=2)`), adds a space
+  after dict/annotation colons but not slice colons, and preserves the source
+  gap before trailing comments. `format --check` now accepts 39/46 sampled
+  canonical `os/tools`, `os/tests` and `examples` files (was 1/46); the
+  remaining ones are genuinely non-canonical sources (stray trailing spaces on
+  blank lines, missing operator spaces). Covered by new `testFormat`
+  assertions (`tests/test_suite_3.c`), including idempotency, blank-line
+  preservation, continuation columns and BOM round-trip; see `docs/format.md`.
+- **Python-parity bytes/bytearray stdlib and iterable builtins**: `bytes` and
+  `bytearray` now have the byte-oriented method set (`split`/`rsplit`,
+  `strip`/`lstrip`/`rstrip`, `find`/`rfind`/`index`/`rindex`,
+  `startswith`/`endswith`, `count`, `replace`, `join`, `partition`/`rpartition`,
+  `upper`/`lower`, `hex`, `is*` predicates), `decode()` gained `ascii` and
+  `latin-1`, `str.encode()` gained the same codecs, and `bytes.fromhex()` /
+  `int.from_bytes()` / `int.to_bytes()` are available. Byte slicing now
+  preserves the receiver type (a `bytearray` slice is a `bytearray`), and
+  `bytes`/`bytearray` compare by content across types. `sorted()`,
+  `reversed()`, `sum()`, `min()`, `max()`, `any()` and `all()` accept any
+  iterable (dict/set keys, str code points, bytes ints, generators), and
+  `sys.stdout`/`sys.stderr`/`sys.stdin` expose text `.write`/`.flush` plus a
+  raw `.buffer`. New suites: `testBytesMethodsSuite`,
+  `testIterableBuiltinsSuite` (240 suites total); see `docs/types.md`.
+- **Codepoint-consistent `str.len()` and non-ASCII `for` loops**: `s.len()` /
+  `s.length()` now return the codepoint count like `len(s)` and `s[i]`
+  (`bytes_len()` remains the byte size), which also fixes `for ch in s` raising
+  `IndexError` for strings containing non-ASCII characters.
+
 - **Compress-model 18x inflation fix (Task 53)**: the .rmdl exporter's
   per-layer slot scan re-exported aliased tensors once per slot per layer
   (compressing the 630M-parameter qwen2.5-0.5b emitted 394 tensors /

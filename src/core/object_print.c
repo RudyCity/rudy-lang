@@ -109,6 +109,11 @@ void printObject(Value value) {
             printf("')");
             break;
         }
+        case OBJ_MEMORYVIEW: {
+            ObjMemoryView* mv = AS_MEMORYVIEW(value);
+            printf("<memory at %p>", (void*)mv);
+            break;
+        }
         case OBJ_COMPLEX: {
             ObjComplex* c = AS_COMPLEX(value);
             if (c->real == 0.0) {
@@ -474,6 +479,12 @@ char* objectToStringAlloc(Value value) {
                 }
             }
             snprintf(str + len, capacity - len, "')");
+            return str;
+        }
+        case OBJ_MEMORYVIEW: {
+            ObjMemoryView* mv = AS_MEMORYVIEW(value);
+            char* str = (char*)malloc(64);
+            snprintf(str, 64, "<memory at %p>", (void*)mv);
             return str;
         }
         case OBJ_COMPLEX: {

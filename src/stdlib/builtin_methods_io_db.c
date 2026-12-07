@@ -8,6 +8,133 @@
 #define FTELL64 ftello
 #endif
 
+/* ---- byte-exact file primitives -----------------------------------------
+ * read()/readline() return a string whose bytes are decoded as codepoints by
+ * len(), indexing and slicing; that is the right model for text but wrong for
+ * binary data (PPM pixels, ISO images, ELF/GGUF blobs). read_bytes() and
+ * write_bytes() move the bytes untouched, so a byte count from one is the
+ * byte count of the other. */
+
+static Value fileBytesValue(uint8_t* buffer, int length) {
+    ObjBytes* out = allocateBytes(buffer, length);
+    free(buffer);
+    return OBJ_VAL(out);
+}
+
+/* requested < 0: read from the current position to EOF.
+ * requested == 0: empty bytes.
+ * requested > 0: read up to that many bytes. */
+static Value fileReadBytesValue(ObjFile* file, int64_t requested) {
+    if (requested == 0) return fileBytesValue(NULL, 0);
+    if (requested < 0) {
+        size_t capacity = 4096;
+        size_t total = 0;
+        uint8_t* buffer = (uint8_t*)malloc(capacity);
+        if (buffer == NULL) {
+            runtimeError("Cannot allocate memory for file read.");
+            return NONE_VAL;
+        }
+        for (;;) {
+            if (total == capacity) {
+                if (capacity > ((size_t)-1) / 2) break; /* size_t overflow guard */
+                capacity *= 2;
+                uint8_t* grown = (uint8_t*)realloc(buffer, capacity);
+                if (grown == NULL) {
+                    free(buffer);
+                    runtimeError("Cannot allocate memory for file read.");
+                    return NONE_VAL;
+                }
+                buffer = grown;
+            }
+            size_t got = fread(buffer + total, 1, capacity - total, file->handle);
+            total += got;
+            if (got == 0) break;
+        }
+        return fileBytesValue(buffer, (int)total);
+    }
+    uint8_t* buffer = (uint8_t*)malloc((size_t)requested);
+    if (buffer == NULL) {
+        runtimeError("Cannot allocate memory for file read.");
+        return NONE_VAL;
+    }
+    size_t got = fread(buffer, 1, (size_t)requested, file->handle);
+    return fileBytesValue(buffer, (int)got);
+}
+
+/* One line, byte-exact: stops after '\n' (included) or at EOF. NUL bytes are
+ * ordinary data here, so fgets()/strlen() cannot be used. */
+static Value fileReadLineBytesValue(ObjFile* file) {
+    size_t capacity = 256;
+    size_t total = 0;
+    uint8_t* buffer = (uint8_t*)malloc(capacity);
+    if (buffer == NULL) {
+        runtimeError("Cannot allocate memory for file read.");
+        return NONE_VAL;
+    }
+    for (;;) {
+        int c = fgetc(file->handle);
+        if (c == EOF) break;
+        if (total + 1 >= capacity) {
+            capacity *= 2;
+            uint8_t* grown = (uint8_t*)realloc(buffer, capacity);
+            if (grown == NULL) {
+                free(buffer);
+                runtimeError("Cannot allocate memory for file read.");
+                return NONE_VAL;
+            }
+            buffer = grown;
+        }
+        buffer[total++] = (uint8_t)c;
+        if (c == '\n') break;
+    }
+    return fileBytesValue(buffer, (int)total);
+}
+
+/* Write bytes/bytearray/string (raw string bytes) or a list of ints. Returns
+ * the number of bytes written, or -1 after raising a runtime error. */
+static int64_t fileWriteRawValue(ObjFile* file, Value data) {
+    const uint8_t* bytes = NULL;
+    int length = 0;
+    uint8_t* scratch = NULL;
+
+    if (IS_BYTES(data)) {
+        bytes = AS_BYTES(data)->bytes;
+        length = AS_BYTES(data)->length;
+    } else if (IS_BYTEARRAY(data)) {
+        bytes = AS_BYTEARRAY(data)->bytes;
+        length = AS_BYTEARRAY(data)->count;
+    } else if (IS_STRING(data)) {
+        ObjString* s = AS_STRING(data);
+        bytes = (const uint8_t*)objStringChars(s);
+        length = s->length;
+    } else if (IS_LIST(data)) {
+        ObjList* list = AS_LIST(data);
+        length = list->items.count;
+        if (length > 0) {
+            scratch = (uint8_t*)malloc((size_t)length);
+            if (scratch == NULL) {
+                runtimeError("Cannot allocate memory for file write.");
+                return -1;
+            }
+            for (int i = 0; i < length; i++) {
+                Value v = list->items.values[i];
+                int64_t n = IS_INT(v) ? AS_INT(v) : (int64_t)AS_NUMBER(v);
+                if (n < 0) n = 0;
+                if (n > 255) n = 255;
+                scratch[i] = (uint8_t)n;
+            }
+            bytes = scratch;
+        }
+    } else {
+        runtimeError("write() expects bytes, bytearray, string or a list of ints.");
+        return -1;
+    }
+
+    size_t written = (length > 0) ? fwrite(bytes, 1, (size_t)length, file->handle) : 0;
+    if (scratch != NULL) free(scratch);
+    return (int64_t)written;
+}
+
 bool callFileMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_FILE(receiver)) {
         ObjFile* file = AS_FILE(receiver);
@@ -75,6 +202,28 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
             buf[total] = '\0';
             *outResult = OBJ_VAL(copyString(buf, (int)total));
             free(buf);
+            return true;
+        }
+
+        if (strcmp(methodName, "read_bytes") == 0 || strcmp(methodName, "read_buffer") == 0) {
+            if (!file->isOpen || file->handle == NULL) {
+                runtimeError("I/O operation on closed file.");
+                return false;
+            }
+            int64_t requested = -1;
+            if (argCount >= 1 && (IS_INT(args[0]) || IS_FLOAT(args[0]))) {
+                requested = IS_INT(args[0]) ? AS_INT(args[0]) : (int64_t)AS_FLOAT(args[0]);
+            }
+            *outResult = fileReadBytesValue(file, requested);
+            return true;
+        }
+
+        if (strcmp(methodName, "readline_bytes") == 0 || strcmp(methodName, "readline_buffer") == 0) {
+            if (!file->isOpen || file->handle == NULL) {
+                runtimeError("I/O operation on closed file.");
+                return false;
+            }
+            *outResult = fileReadLineBytesValue(file);
             return true;
         }
 
@@ -206,13 +355,28 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 runtimeError("I/O operation on closed file.");
                 return false;
             }
-            if (argCount < 1 || !IS_STRING(args[0])) {
-                runtimeError("write() requires 1 string argument.");
+            if (argCount < 1) {
+                runtimeError("write() requires 1 argument.");
                 return false;
             }
-            ObjString* str = AS_STRING(args[0]);
-            size_t written = fwrite(objStringChars(str), sizeof(char), str->length, file->handle);
-            *outResult = INT_VAL((int64_t)written);
+            int64_t written = fileWriteRawValue(file, args[0]);
+            if (written < 0) return false;
+            *outResult = INT_VAL(written);
+            return true;
+        }
+
+        if (strcmp(methodName, "write_bytes") == 0 || strcmp(methodName, "write_buffer") == 0) {
+            if (!file->isOpen || file->handle == NULL) {
+                runtimeError("I/O operation on closed file.");
+                return false;
+            }
+            if (argCount < 1) {
+                runtimeError("write_bytes() requires 1 argument.");
+                return false;
+            }
+            int64_t written = fileWriteRawValue(file, args[0]);
+            if (written < 0) return false;
+            *outResult = INT_VAL(written);
             return true;
         }
 

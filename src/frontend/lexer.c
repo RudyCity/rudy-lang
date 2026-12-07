@@ -109,6 +109,8 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_ELLIPSIS: return "...";
         case TOKEN_ERROR: return "error";
         case TOKEN_EOF: return "EOF";
+        case TOKEN_COMMENT: return "COMMENT";
+        case TOKEN_SOFT_NEWLINE: return "SOFT_NEWLINE";
         default: return "unknown";
     }
 }
@@ -611,6 +613,25 @@ Token scanToken(void) {
 
         if (*p == '\r' || *p == '\n' || *p == '#') {
             lexer.current = p;
+            if (*p != '#' && lexer.emitComments) {
+                /* Formatter mode: a blank line is preserved as an empty
+                   NEWLINE token so `rudy format` can reproduce the author's
+                   paragraph breaks instead of gluing everything together.
+                   (The normal lexer swallows blank lines while skipping
+                   indentation.) Consume the line break and stay at line start
+                   so the next call continues with the following line. */
+                if (*lexer.current == '\r') lexer.current++;
+                if (*lexer.current == '\n') lexer.current++;
+                Token blankTok;
+                blankTok.type = TOKEN_NEWLINE;
+                blankTok.start = p;
+                blankTok.length = 0;
+                blankTok.line = lexer.line;
+                blankTok.column = 1;
+                lexer.line++;
+                lexer.column = 1;
+                return blankTok;
+            }
             if (*lexer.current == '#') {
                 // v7.7.0: optionally emit a TOKEN_COMMENT instead of skipping.
                 if (lexer.emitComments) {
@@ -814,6 +835,15 @@ Token scanToken(void) {
                 lexer.line++;
                 lexer.column = 1;
                 if (lexer.parenDepth > 0) {
+                    if (lexer.emitComments) {
+                        /* Formatter mode preserves line breaks inside
+                           brackets/braces, so the formatter can reproduce
+                           the author's wrapping instead of joining
+                           continuation lines. */
+                        Token soft = makeToken(TOKEN_SOFT_NEWLINE);
+                        soft.line = nlLine;
+                        return soft;
+                    }
                     break;
                 }
                 lexer.atLineStart = true;

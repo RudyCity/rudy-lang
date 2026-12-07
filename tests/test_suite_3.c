@@ -276,11 +276,10 @@ void testFormat(void) {
         "# hello\nx = 1\n",
         "# hello\nx = 1\n");
 
-    /* 12. Inline trailing comment is preserved with exactly one
-     *     space between the previous token and the `#`. */
+    /* 12. Inline trailing comment keeps the source gap (PEP8: >= 2 spaces). */
     ASSERT_FORMATS_TO(
         "x=1  # foo\ny=2\n",
-        "x = 1 # foo\ny = 2\n");
+        "x = 1  # foo\ny = 2\n");
 
     /* 13. Comment inside a function body is indented at the
      *     same level as the surrounding code. */
@@ -291,7 +290,7 @@ void testFormat(void) {
     /* 14. Inline comment after a def header is preserved. */
     ASSERT_FORMATS_TO(
         "def g(x):  # docstring-ish\n    return x\n",
-        "def g(x): # docstring-ish\n    return x\n");
+        "def g(x):  # docstring-ish\n    return x\n");
 
     /* 15. Multiple consecutive comment lines are preserved
      *     without being merged. Idempotence check: formatting
@@ -316,6 +315,39 @@ void testFormat(void) {
         free(out1);
         free(out2);
     }
+
+    /* === 2026-12-07: fidelity fixes (blank lines, literals, continuations) === */
+    /* 16. Blank lines are preserved (capped at two). */
+    ASSERT_FORMATS_TO("x=1\n\n\ny=2\n", "x = 1\n\n\ny = 2\n");
+    ASSERT_FORMATS_TO("x=1\n\n\n\ny=2\n", "x = 1\n\n\ny = 2\n");
+
+    /* 17. A list literal after `=` keeps its space. */
+    ASSERT_FORMATS_TO("x =[1,2]\n", "x = [1, 2]\n");
+    ASSERT_FORMATS_TO("return [1]\n", "return [1]\n");
+
+    /* 18. Dict/annotation colons get a space; slice colons do not. */
+    ASSERT_FORMATS_TO("d={\"a\":1}\n", "d = {\"a\": 1}\n");
+    ASSERT_FORMATS_TO("def f(x:int):\n    return x\n", "def f(x: int):\n    return x\n");
+    ASSERT_FORMATS_TO("t=x[1:2]\n", "t = x[1:2]\n");
+    ASSERT_FORMATS_TO("t=x[1:]\n", "t = x[1:]\n");
+
+    /* 19. Unary operators hug their operand; binary ones keep spaces. */
+    ASSERT_FORMATS_TO("x=-1.0\n", "x = -1.0\n");
+    ASSERT_FORMATS_TO("y=a-1\n", "y = a - 1\n");
+    ASSERT_FORMATS_TO("f(*args,**kw)\n", "f(*args, **kw)\n");
+    ASSERT_FORMATS_TO("f(text=True)\n", "f(text=True)\n");
+
+    /* 20. Line breaks inside brackets/braces are preserved with the original
+     *     continuation column instead of being joined into one long line. */
+    ASSERT_FORMATS_TO(
+        "x = [1,\n     2]\n",
+        "x = [1,\n     2]\n");
+    ASSERT_FORMATS_TO(
+        "call(a,\n     b,\n     c)\n",
+        "call(a,\n     b,\n     c)\n");
+
+    /* 21. UTF-8 BOM is preserved. */
+    ASSERT_FORMATS_TO("\xEF\xBB\xBFx=1\n", "\xEF\xBB\xBFx = 1\n");
 
     #undef ASSERT_FORMATS_TO
     printf("Passed!\n\n");

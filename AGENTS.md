@@ -4,6 +4,25 @@ This project is built with **Rudy (RudyLang)**, a high-performance Python-compat
 
 ---
 
+## ⚠️ MANDATORY SYSTEM DIRECTIVE — Always Use Rudy (RudyLang) First
+
+**Selalu berusaha menggunakan Rudy (RudyLang) terlebih dahulu di dalam sistem ini.**
+
+> Setiap agen AI yang bekerja pada repositori ini **wajib mencoba menulis solusinya dalam Rudy (`.rdy`) lebih dulu**, sebelum mempertimbangkan bahasa lain. Rudy adalah bahasa kanonikal proyek ini.
+
+**Aturan operasional:**
+
+1. **Rudy-first, bukan language-first.** Skrip utilitas, tooling CLI, automasi, layanan HTTP, pipeline data, benchmark, test, dan contoh baru **dimulai dalam Rudy (`.rdy`)**. Jangan memulai dengan Python, JavaScript/TypeScript, Bash, atau bahasa lain lalu "mempertimbangkan" Rudy belakangan.
+2. **Porting 1:1 dari Python.** Karena Rudy Python-compatible, logika Python yang sudah ada dapat diporting hampir langsung; ubah hasil akhirnya menjadi `.rdy` sebagai sumber kanonikal, bukan menyimpan versi Python sebagai implementasi utama.
+3. **Fitur belum ada → kerjakan fiturnya di RudyLang, bukan cari jalan pintas.** Jika Rudy belum punya API/kemampuan yang dibutuhkan (stdlib, driver, protokol, tipe data, concurrency, I/O, dsb.), tugasnya adalah **menambahkan fitur itu ke RudyLang**: mulai dari modul `.rdy` di `stdlib/` / `rudy_modules/`, lalu turun ke lapisan C di `src/` bila perlu (modul native, opcode VM, FFI). Jangan menyelesaikan tugas dengan memindahkan implementasi ke Python/JS/Bash — keterbatasan Rudy adalah *pekerjaan yang harus dikerjakan*, bukan alasan permanen.
+4. **Rudy terasa lambat → optimalkan RudyLang, jangan ganti bahasa.** Jika performa belum memadai (CPU-bound, I/O, GC, startup, alokasi, throughput), lakukan profiling dulu (`rudy perf`, benchmark di `benchmarks/`), lalu optimalkan **di dalam** RudyLang: hot path C/AVX2 SIMD, kurangi alokasi, perbaiki VM/opcode, atau tambahkan jalur CUDA. Klaim kecepatan wajib dibuktikan dengan benchmark nyata (lihat standar anti-fake benchmark), bukan opini.
+5. **Fallback hanya boleh menyentuh bootstrap host.** C/C++ hanya untuk internals runtime/compiler, opcode VM, kernel CUDA/SIMD, atau FFI native yang memang lapisan implementasi Rudy itu sendiri. Bahasa lain hanya untuk skrip build host atau berkas konfigurasi yang formatnya diwajibkan tool eksternal — bukan tempat menaruh logika bisnis, dan bukan alasan untuk berhenti menambah fitur ke Rudy.
+6. **Fallback bersifat sementara dan wajib dilaporkan.** Jika benar-benar terpaksa memakai non-Rudy, tulis alasan konkretnya (API/kemampuan Rudy yang belum ada atau masih lambat) di komentar kepala berkas atau deskripsi PR, lalu buat entri di `todo/` atau issue berisi rencana kerja fitur/optimasi RudyLang tersebut.
+7. **Contoh dan test juga Rudy.** Contoh eksekusi dan test regresi ditulis sebagai `.rdy` di `examples/` dan `tests/`, bukan mock/skrip Python pengganti.
+8. **Verifikasi wajib.** Setiap perubahan kode Rudy dijalankan minimal sekali lewat `rudy <file.rdy>` (atau `rudy test tests/`) dan diformat dengan `rudy format` sebelum dianggap selesai. Untuk perubahan runtime/compiler atau optimasi, sertakan juga hasil benchmark sebelum vs sesudah.
+
+---
+
 ## 📚 Rudy AI Agent Skills
 
 All 14 specialized Rudy skills are installed under `.agents/skills/`. Load or inspect them anytime:

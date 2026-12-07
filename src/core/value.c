@@ -83,6 +83,23 @@ bool valuesEqual(Value a, Value b) {
             Obj* objA = AS_OBJ(a);
             Obj* objB = AS_OBJ(b);
             if (objA == objB) return true;
+            /* CPython: bytearray(b"a") == b"a" compares byte content across the
+               two mutable/immutable byte containers. Handle it before the
+               object-type mismatch check below. */
+            if ((objA->type == OBJ_BYTES || objA->type == OBJ_BYTEARRAY) &&
+                (objB->type == OBJ_BYTES || objB->type == OBJ_BYTEARRAY)) {
+                const uint8_t* da = objA->type == OBJ_BYTES ? ((ObjBytes*)objA)->bytes
+                                                           : ((ObjByteArray*)objA)->bytes;
+                int la = objA->type == OBJ_BYTES ? ((ObjBytes*)objA)->length
+                                                : ((ObjByteArray*)objA)->count;
+                const uint8_t* db = objB->type == OBJ_BYTES ? ((ObjBytes*)objB)->bytes
+                                                           : ((ObjByteArray*)objB)->bytes;
+                int lb = objB->type == OBJ_BYTES ? ((ObjBytes*)objB)->length
+                                                : ((ObjByteArray*)objB)->count;
+                if (la != lb) return false;
+                if (la == 0) return true;
+                return memcmp(da, db, (size_t)la) == 0;
+            }
             if (objA->type != objB->type) return false;
 
             if (objA->type == OBJ_BIGINT) {
@@ -208,6 +225,10 @@ bool isTruthy(Value value) {
             }
             if (obj->type == OBJ_BYTEARRAY) {
                 return ((ObjByteArray*)obj)->count > 0;
+            }
+            if (obj->type == OBJ_MEMORYVIEW) {
+                ObjMemoryView* mv = (ObjMemoryView*)obj;
+                return !mv->released && mv->nbytes > 0;
             }
             if (obj->type == OBJ_COMPLEX) {
                 ObjComplex* c = (ObjComplex*)obj;

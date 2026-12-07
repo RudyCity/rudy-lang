@@ -214,6 +214,7 @@ void testAiBpeMergesSuite(void);
 void testCudaNeuralAutogradSuite(void);
 void testDeepSeekNativeArchSuite(void);
 void testLanguageCoreFeaturesSuite(void);
+void testIterableBuiltinsSuite(void);
 void testLanguageProtocolsAndItertoolsSuite(void);
 void testCliInitRuntimeSuite(void);
 void testRealPythonLibrarySyntaxSuite(void);
@@ -246,4 +247,7 @@ void testSecurityP0TempFiles(void);
 #endif // RUDY_TEST_SUITES_H
 void testEvalExecSuite(void);
 void testBytesByteArraySuite(void);
+void testBytesMethodsSuite(void);
+void testBacklogParitySuite(void);
+void testPythonParityRound2Suite(void);
 void testComplexSuite(void);

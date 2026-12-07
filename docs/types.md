@@ -73,12 +73,70 @@ False * 100       # 0
 ## Strings
 
 * Encoding: UTF-8 internally. `len(s)` counts code points, **not** bytes
-  (matches Python 3).
+  (matches Python 3). `s.len()` / `s.length()` are codepoint counts as well;
+  use `bytes_len()` / `len_bytes(s)` for the byte size.
+* `for ch in s` iterates code points, so non-ASCII text is handled correctly.
 * Strings are **immutable**. `s[0] = "x"` raises `TypeError`.
 * Concatenation (`+`) creates a new string; do not use in a loop — use
   `"".join(parts)` instead.
 * String interning: every distinct literal is interned at compile time
   (one allocation per unique value). `s is t` works for literals.
+
+## Bytes and bytearray
+
+* `bytes` is an immutable raw byte buffer; `bytearray` is its mutable
+  sibling. Both index and slice by **byte** (`blob[0]` is an int 0–255),
+  unlike `str`, which indexes code points.
+* Binary file I/O is byte-exact:
+  `open(path, "rb").read_bytes([n])`, `open(path, "rb").readline_bytes()`,
+  and `open(path, "wb").write_bytes(data)`. Legacy
+  `open(path, "rb").read()` still returns a codepoint string; use
+  `read_bytes()` whenever offsets must be bytes.
+* `len_bytes(s)` / `s.bytes_len()` return the UTF-8 byte length of a string;
+  `len(s)` stays codepoint-based.
+* Python-parity methods on both types: `split`, `rsplit`, `strip`,
+  `lstrip`, `rstrip`, `find`, `rfind`, `index`, `rindex`, `startswith`,
+  `endswith`, `count`, `replace`, `join`, `partition`, `rpartition`,
+  `upper`, `lower`, `title`, `swapcase`, `casefold`, `center`, `ljust`,
+  `rjust`, `zfill`, `isalpha`, `isdigit`, `isspace`, `islower`, `isupper`,
+  `isascii`, `splitlines`, `expandtabs`, `removeprefix`, `removesuffix`, and
+  `decode(codec[, errors])` with `utf-8`, `ascii` or `latin-1` and `errors` =
+  `strict` (default), `ignore` or `replace` (U+FFFD for decoding, `?` for
+  ASCII/Latin-1 encoding). `partition` / `rpartition` return a 3-tuple.
+  `bytes.fromhex()` and `int.from_bytes()` / `int.to_bytes()` are available
+  too; `int.from_bytes()` handles buffers of any length (BigInt for >8 bytes).
+  `bytearray` adds `append`, `extend`, `clear`, `to_bytes`.
+* Slicing a `bytearray` returns a `bytearray`; slicing `bytes` returns
+  `bytes`. The two types compare equal by content (`bytearray(b"a") == b"a"`).
+* `memoryview(bytes|bytearray|memoryview)` is a live view: `.format`,
+  `.itemsize`, `.nbytes`, `.readonly`, `.contiguous`, `len()`, native-endian
+  scalar indexing, slicing (a slice — including `mv[::2]` / `mv[::-1]` — is
+  another view with a stride), `.tobytes()`, `.tolist()`, `.hex()`,
+  `.cast("B"|"b"|"?"|"c"|"H"|"h"|"I"|"i"|"L"|"l"|"Q"|"q"|"f"|"d")`,
+  `.toreadonly()` and `.release()`. A view of a bytearray is writable through
+  item assignment (including wide formats); a view of bytes is read-only.
+  `cast()` requires a contiguous view whose byte length divides the new
+  itemsize.
+* `struct.unpack("…s", data)` returns **bytes** (CPython parity).
+* Formatting: `format(value, spec)` supports `[[fill]align][sign][#][0][,]`
+  `[width][.precision][type]` for `s`, `d`, `b`, `o`, `x`, `X`, `c`, `f`,
+  `e`, `g`, including `,` thousands grouping; f-strings accept the same spec
+  (`f"{x:.2f}"`), `!r`/`!s` conversions and debug `=` fields
+  (`f"{x=:.2f}"`). `str.format` / `str.format_map` support positional,
+  numbered and named fields with specs and `!r`. `%` formatting supports
+  `%s %r %a %d %i %x %X %o %c %f %e %g %%` with flags/width/precision and
+  mapping keys (`"%(name)s" % {...}`); `ascii()` escapes non-ASCII
+  codepoints (`\xNN`, `\uNNNN`, `\UNNNNNNNN`).
+* `sorted()`, `reversed()`, `sum()`, `min()`, `max()`, `any()`, `all()`
+  accept any iterable (list, tuple, set, dict, str, bytes, generator).
+  Dicts/sets iterate keys, a string iterates code points, and bytes yields
+  ints. `min`/`max` accept `key=` and `default=`.
+  In the default Rudy dialect `enumerate()`/`zip()` materialize to lists of
+  lists for backward compatibility; `--python` mode yields tuples/iterators.
+  `itertools.product` / `permutations` / `combinations` return tuples.
+* `sys.stdout`, `sys.stderr` and `sys.stdin` expose text `.write(str)` /
+  `.read()` / `.readline()` (UTF-8, malformed input becomes U+FFFD) and a
+  `.buffer` raw byte stream (`.buffer.read()` / `.readline()` on stdin).
 
 ## Lists
 
@@ -96,6 +154,20 @@ False * 100       # 0
 * Iteration order is **insertion order** (Python 3.7+ behavior).
 * `d.get(k, default)` avoids KeyError.
 * `d.setdefault(k, v)` returns the existing value or inserts `v`.
+* `d.items()` returns `(key, value)` tuples; `d.keys()` / `d.values()` return
+  lists. `d.popitem()` removes and returns the most recently inserted pair.
+* `dict.fromkeys(iterable, value=None)` builds a dict from keys.
+* `d1 | d2` merges dicts (PEP 584); values from `d2` win on duplicate keys.
+* `collections.defaultdict(factory)` creates missing keys through `factory`
+  (e.g. `defaultdict(list)`), exposed as `defaultFactory` internally so it is
+  not counted as an item.
+* Sets: `add`, `remove`, `discard`, `pop`, `clear`, `update`, `union`,
+  `intersection`, `difference`, `symmetric_difference`, `issubset`,
+  `issuperset`, `copy`, and `items()` (elements). Operators `| & - ^` mirror
+  the method forms.
+* Integer/float helpers: `int.bit_length()`, `int.bit_count()`,
+  `float.is_integer()`, `float.as_integer_ratio()`; `int()`, `float()`,
+  `bool()`, `str()` accept zero arguments.
 
 ## Equality
 
@@ -114,7 +186,7 @@ False * 100       # 0
 | `str(x)`        | Repr-style formatting. |
 | `bool(x)`       | False for `None`, `0`, `0.0`, `""`, `[]`, `{}`; True otherwise. |
 | `list(x)`       | Materialize any iterable. |
-| `tuple(x)`      | Same, but returns a list (Rudy has no separate tuple type). |
+| `tuple(x)`      | Materialize any iterable into a tuple. |
 | `typeof(x)`     | Returns one of: `"none"`, `"bool"`, `"int"`, `"float"`, `"str"`, `"list"`, `"dict"`, `"object"`, `"function"`, `"tensor"`, `"file"`. |
 
 ## Type predicates

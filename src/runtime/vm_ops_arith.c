@@ -33,6 +33,25 @@ static void getComplex(Value v, double* r, double* i);
 
 #include "rudy/stdlib/builtin_internal.h"
 
+/* Lexicographic comparison of two byte sequences (bytes/bytearray). */
+static int compareByteSequences(Value a, Value b) {
+    const uint8_t* da = IS_BYTES(a) ? AS_BYTES(a)->bytes : AS_BYTEARRAY(a)->bytes;
+    int la = IS_BYTES(a) ? AS_BYTES(a)->length : AS_BYTEARRAY(a)->count;
+    const uint8_t* db = IS_BYTES(b) ? AS_BYTES(b)->bytes : AS_BYTEARRAY(b)->bytes;
+    int lb = IS_BYTES(b) ? AS_BYTES(b)->length : AS_BYTEARRAY(b)->count;
+    int common = la < lb ? la : lb;
+    if (common > 0) {
+        int cmp = memcmp(da, db, (size_t)common);
+        if (cmp != 0) return cmp < 0 ? -1 : 1;
+    }
+    if (la == lb) return 0;
+    return la < lb ? -1 : 1;
+}
+
+static bool isBytePair(Value a, Value b) {
+    return (IS_BYTES(a) || IS_BYTEARRAY(a)) && (IS_BYTES(b) || IS_BYTEARRAY(b));
+}
+
 
 bool vmExecuteEqual(void) {
     Value b = pop();
@@ -112,6 +131,8 @@ bool vmExecuteGreater(void) {
         /* KI-13: Python compares strings lexicographically by code point;
          * UTF-8 byte order (strcmp) preserves code-point order. */
         push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) > 0));
+    } else if (isBytePair(a, b)) {
+        push(BOOL_VAL(compareByteSequences(a, b) > 0));
     } else {
         runtimeError("Operands must be numbers.");
         return false;
@@ -146,6 +167,8 @@ bool vmExecuteGreaterEqual(void) {
     } else if (IS_STRING(a) && IS_STRING(b)) {
         /* KI-13: lexicographic <= */
         push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) >= 0));
+    } else if (isBytePair(a, b)) {
+        push(BOOL_VAL(compareByteSequences(a, b) >= 0));
     } else {
         runtimeError("Operands must be numbers.");
         return false;
@@ -180,6 +203,8 @@ bool vmExecuteLess(void) {
     } else if (IS_STRING(a) && IS_STRING(b)) {
         /* KI-13: lexicographic < */
         push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) < 0));
+    } else if (isBytePair(a, b)) {
+        push(BOOL_VAL(compareByteSequences(a, b) < 0));
     } else {
         runtimeError("Operands must be numbers.");
         return false;
@@ -214,6 +239,8 @@ bool vmExecuteLessEqual(void) {
     } else if (IS_STRING(a) && IS_STRING(b)) {
         /* KI-13: lexicographic <= on the flipped pair */
         push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) <= 0));
+    } else if (isBytePair(a, b)) {
+        push(BOOL_VAL(compareByteSequences(a, b) <= 0));
     } else {
         runtimeError("Operands must be numbers.");
         return false;
@@ -274,6 +301,26 @@ bool vmExecuteAdd(void) {
         }
         pop();
         vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+        return true;
+    } else if ((IS_BYTES(a) || IS_BYTEARRAY(a)) && (IS_BYTES(b) || IS_BYTEARRAY(b))) {
+        /* Raw byte concatenation. Produces bytes for bytes operands; a
+           bytearray left operand also yields bytes (values are copies). */
+        const uint8_t* da = IS_BYTES(a) ? AS_BYTES(a)->bytes : AS_BYTEARRAY(a)->bytes;
+        int la = IS_BYTES(a) ? AS_BYTES(a)->length : AS_BYTEARRAY(a)->count;
+        const uint8_t* db = IS_BYTES(b) ? AS_BYTES(b)->bytes : AS_BYTEARRAY(b)->bytes;
+        int lb = IS_BYTES(b) ? AS_BYTES(b)->length : AS_BYTEARRAY(b)->count;
+        int total = la + lb;
+        uint8_t* buffer = (uint8_t*)malloc((size_t)(total > 0 ? total : 1));
+        if (buffer == NULL) {
+            runtimeError("Out of memory while concatenating bytes.");
+            return false;
+        }
+        if (la > 0) memcpy(buffer, da, (size_t)la);
+        if (lb > 0) memcpy(buffer + la, db, (size_t)lb);
+        ObjBytes* result = allocateBytes(buffer, total);
+        free(buffer);
+        vm.stackTop[-2] = OBJ_VAL(result);
         vm.stackTop--;
         return true;
     } else if ((IS_COMPLEX(a) && isNumberOrComplex(b)) || (isNumberOrComplex(a) && IS_COMPLEX(b))) {
@@ -759,9 +806,139 @@ bool vmExecuteDivide(void) {
     return true;
 }
 
+/* printf-style `%` formatting for str operands (the common conversions:
+ * %% %s %r %d %i %x %X %o %c %f %e %g with flags/width/precision). */
+static bool stringPercentFormat(Value fmtValue, Value args) {
+    ObjString* fmt = AS_STRING(fmtValue);
+    const char* f = objStringChars(fmt);
+    int len = fmt->length;
+    Value* argv = &args;
+    int argCount = 1;
+    if (IS_TUPLE(args)) { argv = AS_TUPLE(args)->items.values; argCount = AS_TUPLE(args)->items.count; }
+    else if (IS_LIST(args)) { argv = AS_LIST(args)->items.values; argCount = AS_LIST(args)->items.count; }
+
+    size_t capacity = (size_t)len * 2 + 64;
+    char* out = (char*)malloc(capacity);
+    if (out == NULL) { runtimeError("Out of memory in % formatting."); return false; }
+    size_t used = 0;
+    int argIdx = 0;
+
+    for (int i = 0; i < len; i++) {
+        char c = f[i];
+        if (c != '%') {
+            if (used + 2 > capacity) { capacity *= 2; out = (char*)realloc(out, capacity); if (!out) { runtimeError("Out of memory in % formatting."); return false; } }
+            out[used++] = c;
+            continue;
+        }
+        i++;
+        if (i >= len) { free(out); runtimeError("ValueError: incomplete format specifier."); return false; }
+        if (f[i] == '%') {
+            if (used + 2 > capacity) { capacity *= 2; out = (char*)realloc(out, capacity); if (!out) { runtimeError("Out of memory in % formatting."); return false; } }
+            out[used++] = '%';
+            continue;
+        }
+        char mapKey[128];
+        bool hasMapKey = false;
+        if (f[i] == '(') {
+            i++;
+            int klen = 0;
+            while (i < len && f[i] != ')' && klen < 127) mapKey[klen++] = f[i++];
+            mapKey[klen] = '\0';
+            if (i < len && f[i] == ')') i++;
+            hasMapKey = true;
+        }
+        if (i >= len) { free(out); runtimeError("ValueError: incomplete format specifier."); return false; }
+        char spec[32];
+        int sp = 0;
+        while (i < len && strchr("-+ 0#", f[i]) != NULL && sp < 24) spec[sp++] = f[i++];
+        while (i < len && f[i] >= '0' && f[i] <= '9' && sp < 28) spec[sp++] = f[i++];
+        if (i < len && f[i] == '.') {
+            spec[sp++] = f[i++];
+            while (i < len && f[i] >= '0' && f[i] <= '9' && sp < 30) spec[sp++] = f[i++];
+        }
+        if (i >= len) { free(out); runtimeError("ValueError: incomplete format specifier."); return false; }
+        char type = f[i];
+        Value arg;
+        if (hasMapKey) {
+            if (!IS_DICT(args) || !dictGetByCString(AS_DICT(args), mapKey, &arg)) {
+                free(out);
+                runtimeError("KeyError: '%s'", mapKey);
+                return false;
+            }
+        } else {
+            if (argIdx >= argCount) { free(out); runtimeError("TypeError: not enough arguments for format string."); return false; }
+            arg = argv[argIdx++];
+        }
+
+        if (type == 'r') {
+            Value reprFn;
+            ObjString* reprName = copyString("repr", 4);
+            if (tableGet(&vm.globals, reprName, &reprFn) && IS_NATIVE(reprFn)) {
+                Value one = arg;
+                Value rep = AS_NATIVE(reprFn)->function(1, &one);
+                if (vm.exceptionRaised) { free(out); return false; }
+                arg = rep;
+            }
+            type = 's';
+        } else if (type == 'a') {
+            Value reprFn;
+            ObjString* reprName = copyString("repr", 4);
+            if (tableGet(&vm.globals, reprName, &reprFn) && IS_NATIVE(reprFn)) {
+                Value one = arg;
+                Value rep = AS_NATIVE(reprFn)->function(1, &one);
+                if (vm.exceptionRaised) { free(out); return false; }
+                char* escaped = asciiEscapeAlloc(IS_STRING(rep) ? AS_CSTRING(rep) : "");
+                if (escaped == NULL) { free(out); runtimeError("Out of memory in % formatting."); return false; }
+                arg = OBJ_VAL(copyString(escaped, (int)strlen(escaped)));
+                free(escaped);
+            }
+            type = 's';
+        }
+        if ((type == 'd' || type == 'i' || type == 'u' || type == 'x' || type == 'X' ||
+             type == 'o' || type == 'c') && IS_FLOAT(arg)) {
+            arg = INT_VAL((int64_t)AS_FLOAT(arg));
+        }
+        char mapped = type;
+        if (mapped == 'i' || mapped == 'u') mapped = 'd';
+        if (type == '%') {
+            free(out);
+            runtimeError("ValueError: unsupported format character '%%'.");
+            return false;
+        }
+        spec[sp++] = mapped;
+        spec[sp] = '\0';
+        gcProtectTemp(arg);
+        Value text = formatValueWithSpec(arg, spec);
+        gcPopTemps(1);
+        if (!IS_STRING(text)) { free(out); return false; }
+        const char* t = objStringChars(AS_STRING(text));
+        size_t tlen = strlen(t);
+        while (used + tlen + 2 > capacity) {
+            capacity *= 2;
+            char* grown = (char*)realloc(out, capacity);
+            if (grown == NULL) { free(out); runtimeError("Out of memory in % formatting."); return false; }
+            out = grown;
+        }
+        memcpy(out + used, t, tlen);
+        used += tlen;
+    }
+    out[used] = '\0';
+    Value result = OBJ_VAL(copyString(out, (int)used));
+    free(out);
+    push(result);
+    return true;
+}
+
 bool vmExecuteModulo(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_STRING(a)) {
+        gcProtectTemp(a);
+        gcProtectTemp(b);
+        bool ok = stringPercentFormat(a, b);
+        gcPopTemps(2);
+        return ok;
+    }
     if (IS_BIGINT(a) || IS_BIGINT(b)) {
         if ((IS_BIGINT(a) || IS_INT(a) || IS_BOOL(a)) && (IS_BIGINT(b) || IS_INT(b) || IS_BOOL(b))) {
             ObjBigInt* bia = IS_BIGINT(a) ? AS_BIGINT(a) : bigIntFromInt64(IS_INT(a) ? AS_INT(a) : (AS_BOOL(a) ? 1 : 0));
@@ -1035,13 +1212,14 @@ bool vmExecuteBitOr(void) {
         ObjDict* da = AS_DICT(a); ObjDict* db = AS_DICT(b);
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
+        /* PEP 584: merge values, with the right-hand dict overriding. */
         for (int i = 0; i < da->capacity; i++) {
             if (da->entries[i].isOccupied && !da->entries[i].isTombstone)
-                dictSet(res, da->entries[i].key, BOOL_VAL(true));
+                dictSet(res, da->entries[i].key, da->entries[i].value);
         }
         for (int i = 0; i < db->capacity; i++) {
             if (db->entries[i].isOccupied && !db->entries[i].isTombstone)
-                dictSet(res, db->entries[i].key, BOOL_VAL(true));
+                dictSet(res, db->entries[i].key, db->entries[i].value);
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
     } else if (IS_SET(a) && IS_SET(b)) {

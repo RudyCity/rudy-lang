@@ -237,14 +237,39 @@ static void compute_md5(const uint8_t* data, size_t len, char* outHex) {
     outHex[32] = '\0';
 }
 
+/* Hash inputs accept str, bytes or bytearray (CPython accepts bytes-like
+ * values; a binary read is a bytes object). Returns the raw byte view. */
+static bool hashInputRaw(Value v, const uint8_t** data, size_t* len) {
+    if (IS_STRING(v)) {
+        ObjString* s = AS_STRING(v);
+        *data = (const uint8_t*)objStringChars(s);
+        *len = (size_t)s->length;
+        return true;
+    }
+    if (IS_BYTES(v)) {
+        ObjBytes* b = AS_BYTES(v);
+        *data = b->bytes;
+        *len = (size_t)b->length;
+        return true;
+    }
+    if (IS_BYTEARRAY(v)) {
+        ObjByteArray* b = AS_BYTEARRAY(v);
+        *data = b->bytes;
+        *len = (size_t)b->count;
+        return true;
+    }
+    return false;
+}
+
 static Value hashlibSha256(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) {
-        runtimeError("sha256() requires 1 string argument.");
+    const uint8_t* data = NULL;
+    size_t len = 0;
+    if (argc < 1 || !hashInputRaw(args[0], &data, &len)) {
+        runtimeError("sha256() requires 1 string/bytes argument.");
         return NONE_VAL;
     }
-    ObjString* str = AS_STRING(args[0]);
     char outHex[65];
-    compute_sha256((const uint8_t*)objStringChars(str), (size_t)str->length, outHex);
+    compute_sha256(data, len, outHex);
     return OBJ_VAL(copyString(outHex, 64));
 }
 
@@ -313,24 +338,26 @@ static void compute_sha1(const uint8_t* data, size_t len, char* outHex) {
 }
 
 static Value hashlibSha1(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) {
-        runtimeError("sha1() requires 1 string argument.");
+    const uint8_t* data = NULL;
+    size_t len = 0;
+    if (argc < 1 || !hashInputRaw(args[0], &data, &len)) {
+        runtimeError("sha1() requires 1 string/bytes argument.");
         return NONE_VAL;
     }
-    ObjString* str = AS_STRING(args[0]);
     char outHex[41];
-    compute_sha1((const uint8_t*)objStringChars(str), (size_t)str->length, outHex);
+    compute_sha1(data, len, outHex);
     return OBJ_VAL(copyString(outHex, 40));
 }
 
 static Value hashlibMd5(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) {
-        runtimeError("md5() requires 1 string argument.");
+    const uint8_t* data = NULL;
+    size_t len = 0;
+    if (argc < 1 || !hashInputRaw(args[0], &data, &len)) {
+        runtimeError("md5() requires 1 string/bytes argument.");
         return NONE_VAL;
     }
-    ObjString* str = AS_STRING(args[0]);
     char outHex[33];
-    compute_md5((const uint8_t*)objStringChars(str), (size_t)str->length, outHex);
+    compute_md5(data, len, outHex);
     return OBJ_VAL(copyString(outHex, 32));
 }
 
@@ -563,26 +590,29 @@ void compute_sha512(const uint8_t* data, size_t len, char* outHex) {
 }
 
 static Value cryptoSha512Native(int argCount, Value* args) {
-    if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("crypto.sha512() requires a string argument.");
+    const uint8_t* data = NULL;
+    size_t len = 0;
+    if (argCount < 1 || !hashInputRaw(args[0], &data, &len)) {
+        runtimeError("crypto.sha512() requires a string/bytes argument.");
         return NONE_VAL;
     }
-    ObjString* str = AS_STRING(args[0]);
     char hex[129];
-    compute_sha512((const uint8_t*)objStringChars(str), (size_t)str->length, hex);
+    compute_sha512(data, len, hex);
     return OBJ_VAL(copyString(hex, 128));
 }
 
 static Value cryptoHmacSha256Native(int argCount, Value* args) {
-    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
-        runtimeError("crypto.hmac_sha256() requires key and data strings.");
+    const uint8_t* keyData = NULL;
+    size_t keyLen = 0;
+    const uint8_t* data = NULL;
+    size_t dataLen = 0;
+    if (argCount < 2 || !hashInputRaw(args[0], &keyData, &keyLen) ||
+        !hashInputRaw(args[1], &data, &dataLen)) {
+        runtimeError("crypto.hmac_sha256() requires key and data strings/bytes.");
         return NONE_VAL;
     }
-    ObjString* key = AS_STRING(args[0]);
-    ObjString* data = AS_STRING(args[1]);
     uint8_t raw[32];
-    compute_hmac_sha256_raw((const uint8_t*)objStringChars(key), (size_t)key->length,
-                            (const uint8_t*)objStringChars(data), (size_t)data->length, raw);
+    compute_hmac_sha256_raw(keyData, keyLen, data, dataLen, raw);
     char hex[65];
     for (int i = 0; i < 32; i++) {
         snprintf(hex + i * 2, 3, "%02x", raw[i]);

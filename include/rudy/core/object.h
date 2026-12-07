@@ -54,7 +54,8 @@ typedef enum {
     OBJ_ITERATOR,
     OBJ_SENTINEL,
     OBJ_TYPE_ALIAS,
-    OBJ_LAZY_MODULE
+    OBJ_LAZY_MODULE,
+    OBJ_MEMORYVIEW
 } ObjType;
 
 typedef struct ObjBigInt ObjBigInt;
@@ -113,6 +114,7 @@ typedef struct {
     int32_t* indices;   /* KI-11 (P2-8): 0=empty -1=tombstone n=entries[n-1]+1 */
     bool isPyHandle;
     bool isFrozen;        /* CPython 3.15 frozendict: immutable after construction */
+    Value defaultFactory; /* collections.defaultdict factory (NONE otherwise) */
     uint8_t dequeState; /* P1-7: memoized _type=="deque" check; 0=unknown 1=no 2=yes */
 } ObjDict;
 
@@ -153,6 +155,21 @@ typedef struct {
     int capacity;
     uint8_t* bytes;
 } ObjByteArray;
+
+/* Read-only/writable view over a bytes or bytearray buffer. Formats are the
+ * native-endian one-byte (B b ? c), two-byte (H h), four-byte (I i L l f),
+ * and eight-byte (Q q d) scalar types. `stride` makes step slices views too. */
+typedef struct {
+    Obj obj;
+    Value source;     /* bytes or bytearray (never another memoryview) */
+    int64_t start;    /* byte offset inside source */
+    int64_t nbytes;   /* visible bytes (count * itemsize) */
+    int64_t itemsize; /* element size in bytes */
+    int64_t stride;   /* byte distance between elements (step slices) */
+    char format;      /* struct-style format character */
+    bool readonly;
+    bool released;
+} ObjMemoryView;
 
 
 ObjTuple* newTuple(int count);
@@ -446,6 +463,7 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_SET(value)            isObjType(value, OBJ_SET)
 #define IS_BYTES(value)          isObjType(value, OBJ_BYTES)
 #define IS_BYTEARRAY(value)      isObjType(value, OBJ_BYTEARRAY)
+#define IS_MEMORYVIEW(value)     isObjType(value, OBJ_MEMORYVIEW)
 #define IS_COMPLEX(value)        isObjType(value, OBJ_COMPLEX)
 #define IS_FUNCTION(value)       isObjType(value, OBJ_FUNCTION)
 #define IS_CLOSURE(value)        isObjType(value, OBJ_CLOSURE)
@@ -489,6 +507,7 @@ static inline char* objStringChars(ObjString* string) {
 #define AS_SET(value)            ((ObjSet*)AS_OBJ(value))
 #define AS_BYTES(value)          ((ObjBytes*)AS_OBJ(value))
 #define AS_BYTEARRAY(value)      ((ObjByteArray*)AS_OBJ(value))
+#define AS_MEMORYVIEW(value)     ((ObjMemoryView*)AS_OBJ(value))
 #define AS_CBYTES(value)         (((ObjBytes*)AS_OBJ(value))->bytes)
 #define AS_CBYTEARRAY(value)     (((ObjByteArray*)AS_OBJ(value))->bytes)
 #define AS_COMPLEX(value)        ((ObjComplex*)AS_OBJ(value))
@@ -588,6 +607,7 @@ static inline uint32_t hashValue(Value value) {
 }
 
 ObjBytes* allocateBytes(const uint8_t* bytes, int length);
+ObjMemoryView* allocateMemoryView(Value source, int64_t start, int64_t nbytes, char format);
 ObjByteArray* allocateByteArray(int capacity);
 ObjComplex* allocateComplex(double real, double imag);
 ObjList* newList(void);

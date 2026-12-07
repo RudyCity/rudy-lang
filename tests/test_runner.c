@@ -38,6 +38,9 @@ typedef struct {
 static const TestCase testCases[] = {
     {"testEvalExecSuite", testEvalExecSuite},
     {"testBytesByteArraySuite", testBytesByteArraySuite},
+    {"testBytesMethodsSuite", testBytesMethodsSuite},
+    {"testBacklogParitySuite", testBacklogParitySuite},
+    {"testPythonParityRound2Suite", testPythonParityRound2Suite},
     {"testComplexSuite", testComplexSuite},
     {"testBasic", testBasic},
     {"testIsNotAndNotIn", testIsNotAndNotIn},
@@ -247,6 +250,7 @@ static const TestCase testCases[] = {
     {"testCudaNeuralAutogradSuite", testCudaNeuralAutogradSuite},
     {"testDeepSeekNativeArchSuite", testDeepSeekNativeArchSuite},
     {"testLanguageCoreFeaturesSuite", testLanguageCoreFeaturesSuite},
+    {"testIterableBuiltinsSuite", testIterableBuiltinsSuite},
     {"testLanguageProtocolsAndItertoolsSuite", testLanguageProtocolsAndItertoolsSuite},
     {"testCliInitRuntimeSuite", testCliInitRuntimeSuite},
     {"testRealPythonLibrarySyntaxSuite", testRealPythonLibrarySyntaxSuite},

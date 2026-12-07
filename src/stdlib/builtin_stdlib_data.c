@@ -1,4 +1,5 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/utf8.h"
 #include "rudy/core/table.h" /* P1-4: Entry visibility for copyInstanceTableFields */
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/stdlib/builtin_stdlib_heapq.h"
@@ -315,9 +316,8 @@ static Value functoolsReduceNative(int argCount, Value* args) {
 
     for (int i = startIdx; i < list->items.count; i++) {
         Value callArgs[2] = { acc, list->items.values[i] };
-        if (IS_NATIVE(func)) {
-            acc = AS_NATIVE(func)->function(2, callArgs);
-        }
+        acc = callRudyFunction(func, 2, callArgs);
+        if (vm.exceptionRaised) return NONE_VAL;
     }
     return acc;
 }
@@ -628,19 +628,53 @@ bool contextlibDispatchMethod(Value receiver, const char* methodName, int argCou
 }
 
 // 61. collections module
+static void counterBump(ObjDict* d, Value key) {
+    Value cur;
+    int64_t count = 0;
+    if (dictGet(d, key, &cur) && IS_INT(cur)) count = AS_INT(cur);
+    dictSet(d, key, INT_VAL(count + 1));
+}
+
 static Value collectionsCounter(int argCount, Value* args) {
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
-    if (argCount >= 1 && IS_LIST(args[0])) {
-        ObjList* in = AS_LIST(args[0]);
-        for (int i = 0; i < in->items.count; i++) {
-            Value k = in->items.values[i];
-            Value cur;
-            int count = 0;
-            if (dictGet(d, k, &cur) && IS_INT(cur)) {
-                count = (int)AS_INT(cur);
+    if (argCount >= 1) {
+        Value src = args[0];
+        if (IS_LIST(src)) {
+            ObjList* in = AS_LIST(src);
+            for (int i = 0; i < in->items.count; i++) counterBump(d, in->items.values[i]);
+        } else if (IS_TUPLE(src)) {
+            ObjTuple* in = AS_TUPLE(src);
+            for (int i = 0; i < in->items.count; i++) counterBump(d, in->items.values[i]);
+        } else if (IS_STRING(src)) {
+            ObjString* s = AS_STRING(src);
+            const char* chars = objStringChars(s);
+            int i = 0;
+            while (i < s->length) {
+                int span = rudyUtf8Span(chars + i, s->length - i);
+                if (span < 1) span = 1;
+                counterBump(d, OBJ_VAL(copyString(chars + i, span)));
+                i += span;
             }
-            dictSet(d, k, INT_VAL(count + 1));
+        } else if (IS_BYTES(src) || IS_BYTEARRAY(src)) {
+            const uint8_t* data = IS_BYTES(src) ? AS_BYTES(src)->bytes : AS_BYTEARRAY(src)->bytes;
+            int len = IS_BYTES(src) ? AS_BYTES(src)->length : AS_BYTEARRAY(src)->count;
+            for (int i = 0; i < len; i++) counterBump(d, INT_VAL((int64_t)data[i]));
+        } else if (IS_DICT(src)) {
+            /* Counter(mapping) uses the mapping's values as counts. */
+            ObjDict* in = AS_DICT(src);
+            for (int i = 0; i < in->capacity; i++) {
+                if (in->entries[i].isOccupied && !in->entries[i].isTombstone) {
+                    dictSet(d, in->entries[i].key, in->entries[i].value);
+                }
+            }
+        } else if (IS_SET(src)) {
+            ObjSet* in = AS_SET(src);
+            for (int i = 0; i < in->capacity; i++) {
+                if (in->entries[i].isOccupied && !in->entries[i].isTombstone) {
+                    counterBump(d, in->entries[i].key);
+                }
+            }
         }
     }
     pop();
@@ -648,8 +682,8 @@ static Value collectionsCounter(int argCount, Value* args) {
 }
 
 static Value collectionsDefaultdict(int argCount, Value* args) {
-    (void)argCount; (void)args;
     ObjDict* d = newDict();
+    if (argCount >= 1 && !IS_NONE(args[0])) d->defaultFactory = args[0];
     return OBJ_VAL(d);
 }
 

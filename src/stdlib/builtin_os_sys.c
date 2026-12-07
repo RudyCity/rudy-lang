@@ -414,6 +414,241 @@ static Value sysExcInfo(int argc, Value* args) {
     return OBJ_VAL(result);
 }
 
+/* === sys.stdin / sys.stdout / sys.stderr ================================
+ * Python exposes these as text streams with a `.buffer` raw byte stream. Rudy
+ * models them as plain dicts whose method entries are native functions, so
+ * `sys.stdout.write("x")` and `sys.stdout.buffer.write(b"x")` both work and no
+ * extra object type or handle-ownership rule is needed. */
+
+static bool stdioBufferDataOf(Value v, const uint8_t** data, int* len) {
+    if (IS_BYTES(v)) {
+        ObjBytes* b = AS_BYTES(v);
+        *data = b->bytes;
+        *len = b->length;
+        return true;
+    }
+    if (IS_BYTEARRAY(v)) {
+        ObjByteArray* b = AS_BYTEARRAY(v);
+        *data = b->bytes;
+        *len = b->count;
+        return true;
+    }
+    return false;
+}
+
+/* Text stream write: Python requires str here (bytes go to .buffer). A Rudy
+ * str is already UTF-8, so the stored bytes are written unchanged. */
+static Value stdioTextWriteTo(FILE* stream, int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("write() argument must be str, not bytes (use .buffer for bytes).");
+        return NONE_VAL;
+    }
+    ObjString* s = AS_STRING(args[0]);
+    size_t written = s->length > 0
+        ? fwrite(objStringChars(s), 1, (size_t)s->length, stream)
+        : 0;
+    fflush(stream);
+    return INT_VAL((int64_t)written);
+}
+
+/* Raw byte stream write: bytes/bytearray only, like CPython's BufferedWriter. */
+static Value stdioBufferWriteTo(FILE* stream, int argCount, Value* args) {
+    if (argCount < 1) return INT_VAL(0);
+    const uint8_t* data = NULL;
+    int len = 0;
+    if (!stdioBufferDataOf(args[0], &data, &len)) {
+        runtimeError("buffer.write() argument must be bytes-like.");
+        return NONE_VAL;
+    }
+    size_t written = len > 0 ? fwrite(data, 1, (size_t)len, stream) : 0;
+    fflush(stream);
+    return INT_VAL((int64_t)written);
+}
+
+static Value stdioStdoutWriteText(int argCount, Value* args) { return stdioTextWriteTo(stdout, argCount, args); }
+static Value stdioStderrWriteText(int argCount, Value* args) { return stdioTextWriteTo(stderr, argCount, args); }
+static Value stdioStdoutWriteBytes(int argCount, Value* args) { return stdioBufferWriteTo(stdout, argCount, args); }
+static Value stdioStderrWriteBytes(int argCount, Value* args) { return stdioBufferWriteTo(stderr, argCount, args); }
+
+static Value stdioStdoutFlush(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    fflush(stdout);
+    return NONE_VAL;
+}
+static Value stdioStderrFlush(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    fflush(stderr);
+    return NONE_VAL;
+}
+
+static Value stdioStdinRead(int argCount, Value* args) {
+    int64_t requested = -1;
+    if (argCount >= 1 && (IS_INT(args[0]) || IS_FLOAT(args[0]))) {
+        requested = IS_INT(args[0]) ? AS_INT(args[0]) : (int64_t)AS_FLOAT(args[0]);
+    }
+    if (requested == 0) return OBJ_VAL(allocateBytes(NULL, 0));
+    size_t capacity = requested > 0 ? (size_t)requested : 4096;
+    uint8_t* buffer = (uint8_t*)malloc(capacity);
+    if (buffer == NULL) {
+        runtimeError("Out of memory reading stdin.");
+        return NONE_VAL;
+    }
+    size_t total = 0;
+    for (;;) {
+        if (total == capacity) {
+            if (requested > 0) break; /* exact-size read is done */
+            if (capacity > ((size_t)-1) / 2) break;
+            capacity *= 2;
+            uint8_t* grown = (uint8_t*)realloc(buffer, capacity);
+            if (grown == NULL) { free(buffer); runtimeError("Out of memory reading stdin."); return NONE_VAL; }
+            buffer = grown;
+        }
+        size_t got = fread(buffer + total, 1, capacity - total, stdin);
+        total += got;
+        if (got == 0) break;
+        if (requested > 0 && (int64_t)total >= requested) break;
+    }
+    ObjBytes* result = allocateBytes(buffer, (int)total);
+    free(buffer);
+    return OBJ_VAL(result);
+}
+
+static Value stdioStdinReadline(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    size_t capacity = 256;
+    size_t total = 0;
+    uint8_t* buffer = (uint8_t*)malloc(capacity);
+    if (buffer == NULL) {
+        runtimeError("Out of memory reading stdin.");
+        return NONE_VAL;
+    }
+    for (;;) {
+        int c = fgetc(stdin);
+        if (c == EOF) break;
+        if (total + 1 >= capacity) {
+            capacity *= 2;
+            uint8_t* grown = (uint8_t*)realloc(buffer, capacity);
+            if (grown == NULL) { free(buffer); runtimeError("Out of memory reading stdin."); return NONE_VAL; }
+            buffer = grown;
+        }
+        buffer[total++] = (uint8_t)c;
+        if (c == '\n') break;
+    }
+    ObjBytes* result = allocateBytes(buffer, (int)total);
+    free(buffer);
+    return OBJ_VAL(result);
+}
+
+/* Decode bytes as UTF-8 for the text stream, substituting U+FFFD for malformed
+ * sequences (an interactive/text stream must not abort on one bad byte). */
+static Value stdioDecodeUtf8(const uint8_t* data, int len) {
+    size_t capacity = (size_t)len * 3 + 1;
+    char* buffer = (char*)malloc(capacity);
+    if (buffer == NULL) {
+        runtimeError("Out of memory decoding stdin.");
+        return NONE_VAL;
+    }
+    size_t used = 0;
+    int i = 0;
+    while (i < len) {
+        int c = data[i];
+        int seqLen = 0;
+        if (c < 0x80) {
+            seqLen = 1;
+        } else if ((c & 0xE0) == 0xC0 && c >= 0xC2 && i + 1 < len &&
+                   (data[i + 1] & 0xC0) == 0x80) {
+            seqLen = 2;
+        } else if ((c & 0xF0) == 0xE0 && i + 2 < len &&
+                   (data[i + 1] & 0xC0) == 0x80 && (data[i + 2] & 0xC0) == 0x80 &&
+                   !(c == 0xE0 && data[i + 1] < 0xA0) && !(c == 0xED && data[i + 1] > 0x9F)) {
+            seqLen = 3;
+        } else if ((c & 0xF8) == 0xF0 && i + 3 < len &&
+                   (data[i + 1] & 0xC0) == 0x80 && (data[i + 2] & 0xC0) == 0x80 &&
+                   (data[i + 3] & 0xC0) == 0x80 && c <= 0xF4 &&
+                   !(c == 0xF0 && data[i + 1] < 0x90) && !(c == 0xF4 && data[i + 1] > 0x8F)) {
+            seqLen = 4;
+        }
+        if (seqLen > 0) {
+            memcpy(buffer + used, data + i, (size_t)seqLen);
+            used += (size_t)seqLen;
+            i += seqLen;
+        } else {
+            memcpy(buffer + used, "\xEF\xBF\xBD", 3);
+            used += 3;
+            i++;
+        }
+    }
+    buffer[used] = '\0';
+    Value result = OBJ_VAL(copyString(buffer, (int)used));
+    free(buffer);
+    return result;
+}
+
+static Value stdioStdinReadText(int argCount, Value* args) {
+    Value raw = stdioStdinRead(argCount, args);
+    if (!IS_BYTES(raw)) return raw;
+    push(raw);
+    ObjBytes* b = AS_BYTES(raw);
+    Value text = stdioDecodeUtf8(b->bytes, b->length);
+    pop();
+    return text;
+}
+
+static Value stdioStdinReadlineText(int argCount, Value* args) {
+    Value raw = stdioStdinReadline(argCount, args);
+    if (!IS_BYTES(raw)) return raw;
+    push(raw);
+    ObjBytes* b = AS_BYTES(raw);
+    Value text = stdioDecodeUtf8(b->bytes, b->length);
+    pop();
+    return text;
+}
+
+/* Build one stream dict and bind it in the sys module. kind: 0 stdout,
+ * 1 stderr, 2 stdin. */
+static void defineStdioStream(ObjModule* sysMod, const char* name, int kind) {
+    ObjDict* stream = newDict();
+    push(OBJ_VAL(stream));
+    dictSetByCString(stream, "_type", OBJ_VAL(copyString("stdio", 5)));
+    dictSetByCString(stream, "name", OBJ_VAL(copyString(name, (int)strlen(name))));
+
+    ObjDict* buffer = newDict();
+    push(OBJ_VAL(buffer));
+    dictSetByCString(buffer, "_type", OBJ_VAL(copyString("buffer", 6)));
+    dictSetByCString(buffer, "name", OBJ_VAL(copyString(name, (int)strlen(name))));
+
+    NativeFn textWriteFn = (kind == 0) ? stdioStdoutWriteText
+                          : (kind == 1) ? stdioStderrWriteText : NULL;
+    NativeFn byteWriteFn = (kind == 0) ? stdioStdoutWriteBytes
+                          : (kind == 1) ? stdioStderrWriteBytes : NULL;
+    NativeFn flushFn = (kind == 0) ? stdioStdoutFlush : (kind == 1) ? stdioStderrFlush : NULL;
+    if (textWriteFn != NULL) {
+        dictSetByCString(stream, "write", OBJ_VAL(newNative(textWriteFn, "write", -1)));
+    }
+    if (byteWriteFn != NULL) {
+        dictSetByCString(buffer, "write", OBJ_VAL(newNative(byteWriteFn, "write", -1)));
+    }
+    if (flushFn != NULL) {
+        dictSetByCString(stream, "flush", OBJ_VAL(newNative(flushFn, "flush", 0)));
+        dictSetByCString(buffer, "flush", OBJ_VAL(newNative(flushFn, "flush", 0)));
+    }
+    if (kind != 2) {
+        dictSetByCString(stream, "encoding", OBJ_VAL(copyString("utf-8", 5)));
+    }
+    if (kind == 2) {
+        dictSetByCString(buffer, "read", OBJ_VAL(newNative(stdioStdinRead, "read", -1)));
+        dictSetByCString(buffer, "readline", OBJ_VAL(newNative(stdioStdinReadline, "readline", 0)));
+        dictSetByCString(stream, "read", OBJ_VAL(newNative(stdioStdinReadText, "read", -1)));
+        dictSetByCString(stream, "readline", OBJ_VAL(newNative(stdioStdinReadlineText, "readline", 0)));
+        dictSetByCString(stream, "encoding", OBJ_VAL(copyString("utf-8", 5)));
+        dictSetByCString(stream, "errors", OBJ_VAL(copyString("replace", 7)));
+    }
+    dictSetByCString(stream, "buffer", OBJ_VAL(buffer));
+    pop(); /* buffer */
+    tableSet(&sysMod->globals, copyString(name, (int)strlen(name)), OBJ_VAL(stream));
+    pop(); /* stream */
+}
+
 void registerBuiltinOsSys(void) {
     ObjModule* osMod = getOrCreateModule("os");
     defineNativeInTable(&osMod->globals, "getcwd", osGetcwd, 0);
@@ -476,6 +711,9 @@ void registerBuiltinOsSys(void) {
     listAppend(sysPath, OBJ_VAL(copyString("stdlib", 6)));
     tableSet(&sysMod->globals, copyString("path", 4), OBJ_VAL(sysPath));
     pop();
+    defineStdioStream(sysMod, "stdout", 0);
+    defineStdioStream(sysMod, "stderr", 1);
+    defineStdioStream(sysMod, "stdin", 2);
 #if defined(_WIN32) || defined(_WIN64)
     tableSet(&sysMod->globals, copyString("platform", 8), OBJ_VAL(copyString("win32", 5)));
 #elif defined(__APPLE__) && defined(__MACH__)

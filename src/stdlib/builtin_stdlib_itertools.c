@@ -319,10 +319,10 @@ static Value itertoolsProduct(int argCount, Value* args) {
 
     if (!anyEmpty) {
         for (;;) {
-            ObjList* elem = newList();
+            ObjTuple* elem = newTuple(n);
             push(OBJ_VAL(elem));
             for (int i = 0; i < n; i++) {
-                listAppend(elem, pools[i]->items.values[indices[i]]);
+                elem->items.values[i] = pools[i]->items.values[indices[i]];
             }
             listAppend(res, OBJ_VAL(elem));
             pop(); // elem
@@ -350,9 +350,9 @@ static Value itertoolsProduct(int argCount, Value* args) {
 // -----------------------------------------------------------------------------
 static void permuteHelper(ObjList* pool, int r, bool* used, ObjList* current, ObjList* result) {
     if (current->items.count == r) {
-        ObjList* copy = newList();
+        ObjTuple* copy = newTuple(r);
         push(OBJ_VAL(copy));
-        for (int i = 0; i < r; i++) listAppend(copy, current->items.values[i]);
+        for (int i = 0; i < r; i++) copy->items.values[i] = current->items.values[i];
         listAppend(result, OBJ_VAL(copy));
         pop();
         return;
@@ -394,9 +394,9 @@ static Value itertoolsPermutations(int argCount, Value* args) {
 // -----------------------------------------------------------------------------
 static void combineHelper(ObjList* pool, int r, int start, ObjList* current, ObjList* result) {
     if (current->items.count == r) {
-        ObjList* copy = newList();
+        ObjTuple* copy = newTuple(r);
         push(OBJ_VAL(copy));
-        for (int i = 0; i < r; i++) listAppend(copy, current->items.values[i]);
+        for (int i = 0; i < r; i++) copy->items.values[i] = current->items.values[i];
         listAppend(result, OBJ_VAL(copy));
         pop();
         return;

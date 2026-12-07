@@ -1,6 +1,7 @@
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/core/bigint.h"
 #include "rudy/core/utf8.h"
+static bool rudySortKeyCompare(Value a, Value b, int* cmp);
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/polyglot/python_bridge.h"
@@ -39,6 +40,11 @@ static Value builtinLen(int argCount, Value* args) {
     if (IS_STRING(val)) { ObjString* s = AS_STRING(val); return INT_VAL(rudyUtf8Count(objStringChars(s), s->length)); }
     if (IS_BYTES(val)) return INT_VAL(AS_BYTES(val)->length);
     if (IS_BYTEARRAY(val)) return INT_VAL(AS_BYTEARRAY(val)->count);
+    if (IS_MEMORYVIEW(val)) {
+        ObjMemoryView* mv = AS_MEMORYVIEW(val);
+        if (mv->released) { runtimeError("ValueError: operation forbidden on released memoryview object."); return NONE_VAL; }
+        return INT_VAL(mv->nbytes / mv->itemsize);
+    }
     if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);
     if (IS_TUPLE(val)) return INT_VAL(AS_TUPLE(val)->items.count);
     if (IS_SET(val)) return INT_VAL(AS_SET(val)->count);
@@ -69,6 +75,20 @@ static Value builtinLen(int argCount, Value* args) {
     }
 
     runtimeError("Object of this type has no len().");
+    return NONE_VAL;
+}
+
+/* Byte length of the stored buffer, independent of codepoint decoding.
+ * `len()` on a str counts codepoints (Python semantics); binary code must use
+ * this or the bytes type. */
+static Value builtinLenBytes(int argCount, Value* args) {
+    if (argCount != 1) { runtimeError("len_bytes() takes exactly 1 argument (%d given).", argCount); return NONE_VAL; }
+    Value val = args[0];
+    if (IS_STRING(val)) return INT_VAL(AS_STRING(val)->length);
+    if (IS_BYTES(val)) return INT_VAL(AS_BYTES(val)->length);
+    if (IS_BYTEARRAY(val)) return INT_VAL(AS_BYTEARRAY(val)->count);
+    if (IS_MEMORYVIEW(val)) return INT_VAL(AS_MEMORYVIEW(val)->nbytes);
+    runtimeError("len_bytes() expects a string, bytes, bytearray or memoryview.");
     return NONE_VAL;
 }
 
@@ -212,7 +232,319 @@ static Value builtinType(int argCount, Value* args) {
     return OBJ_VAL(copyString(typeName, (int)strlen(typeName)));
 }
 
+static int groupThousandsInPlace(char* out, const char* digits, int len) {
+    int o = 0;
+    int firstGroup = len % 3;
+    if (firstGroup == 0) firstGroup = 3;
+    for (int i = 0; i < len; i++) {
+        if (i > 0 && (i - firstGroup) % 3 == 0) out[o++] = ',';
+        out[o++] = digits[i];
+    }
+    out[o] = '\0';
+    return o;
+}
+
+static int groupFloatCore(char* out, const char* core, int len) {
+    int split = 0;
+    while (split < len && core[split] >= '0' && core[split] <= '9') split++;
+    int o = groupThousandsInPlace(out, core, split);
+    memcpy(out + o, core + split, (size_t)(len - split));
+    o += len - split;
+    out[o] = '\0';
+    return o;
+}
+
+/* CPython-style format(value, spec) for the common scalar/string specs:
+ * [[fill]align][sign][#][0][width][.precision][type]. Types: s, d, b, o, x,
+ * X, c, f, F, e, E, g, G. Unknown flags are ignored rather than misrendered. */
+Value formatValueWithSpec(Value value, const char* spec) {
+    char fill = ' ';
+    char align = 0;
+    bool plus = false;
+    bool spaceSign = false;
+    bool alternate = false;
+    bool zero = false;
+    bool grouping = false;
+    int width = 0;
+    int precision = -1;
+    char type = 0;
+    const char* p = spec;
+
+    if (p[0] != '\0' && p[1] != '\0' && strchr("<>^=", p[1]) != NULL) {
+        fill = p[0];
+        align = p[1];
+        p += 2;
+    } else if (*p != '\0' && strchr("<>^=", *p) != NULL) {
+        align = *p++;
+    }
+    if (*p == '+') { plus = true; p++; }
+    else if (*p == '-') { p++; }
+    else if (*p == ' ') { spaceSign = true; p++; }
+    if (*p == '#') { alternate = true; p++; }
+    if (*p == '0') { zero = true; p++; }
+    if (*p == ',') { grouping = true; p++; }
+    while (*p >= '0' && *p <= '9') { width = width * 10 + (*p - '0'); p++; }
+    if (*p == ',') { grouping = true; p++; }
+    if (*p == '.') {
+        p++;
+        precision = 0;
+        while (*p >= '0' && *p <= '9') { precision = precision * 10 + (*p - '0'); p++; }
+    }
+    if (*p != '\0') type = *p;
+
+    bool isNumber = IS_INT(value) || IS_FLOAT(value) || IS_BOOL(value);
+    if (type == '\0') type = IS_FLOAT(value) ? 'g' : (isNumber ? 'd' : 's');
+    bool isStringType = (type == 's') || (!isNumber && type != 'c');
+    if (IS_FLOAT(value) &&
+        (type == 'd' || type == 'i' || type == 'u' || type == 'x' || type == 'X' ||
+         type == 'o' || type == 'b' || type == 'c')) {
+        runtimeError("ValueError: Unknown format code '%c' for object of type 'float'.", type);
+        return NONE_VAL;
+    }
+
+    char core[512];
+    int coreLen = 0;
+    char signPrefix[4] = {0, 0, 0, 0};
+    int signLen = 0;
+
+    if (isStringType) {
+        char* text = valueToStringAlloc(value);
+        if (text == NULL) return NONE_VAL;
+        int len = (int)strlen(text);
+        if (precision >= 0 && len > precision) len = precision;
+        if (len > (int)sizeof(core) - 1) len = (int)sizeof(core) - 1;
+        memcpy(core, text, (size_t)len);
+        core[len] = '\0';
+        coreLen = len;
+        free(text);
+    } else if (type == 'c') {
+        if (!IS_INT(value) && !IS_BOOL(value)) {
+            runtimeError("ValueError: format() 'c' requires an integer.");
+            return NONE_VAL;
+        }
+        int64_t cp = IS_BOOL(value) ? (AS_BOOL(value) ? 1 : 0) : AS_INT(value);
+        if (cp < 0 || cp > 0x10FFFF) {
+            runtimeError("OverflowError: %c arg not in range(0x110000)");
+            return NONE_VAL;
+        }
+        if (cp < 0x80) {
+            core[0] = (char)cp;
+            coreLen = 1;
+        } else if (cp < 0x800) {
+            core[0] = (char)(0xC0 | (cp >> 6));
+            core[1] = (char)(0x80 | (cp & 0x3F));
+            coreLen = 2;
+        } else if (cp < 0x10000) {
+            core[0] = (char)(0xE0 | (cp >> 12));
+            core[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            core[2] = (char)(0x80 | (cp & 0x3F));
+            coreLen = 3;
+        } else {
+            core[0] = (char)(0xF0 | (cp >> 18));
+            core[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+            core[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            core[3] = (char)(0x80 | (cp & 0x3F));
+            coreLen = 4;
+        }
+        core[coreLen] = '\0';
+    } else if (IS_FLOAT(value) || type == 'f' || type == 'F' || type == 'e' ||
+               type == 'E' || type == 'g' || type == 'G') {
+        double d = IS_FLOAT(value) ? AS_FLOAT(value)
+                                   : (IS_INT(value) ? (double)AS_INT(value) : (AS_BOOL(value) ? 1.0 : 0.0));
+        bool negative = d < 0.0 || (d == 0.0 && signbit(d));
+        if (negative) d = -d;
+        char numericFmt[32];
+        int fpos = 0;
+        numericFmt[fpos++] = '%';
+        if (precision >= 0) {
+            numericFmt[fpos++] = '.';
+            fpos += snprintf(numericFmt + fpos, sizeof(numericFmt) - (size_t)fpos, "%d", precision);
+        }
+        char conv = (type == 'f' || type == 'F' || type == 'e' || type == 'E' ||
+                     type == 'g' || type == 'G') ? type : 'g';
+        numericFmt[fpos++] = conv;
+        numericFmt[fpos] = '\0';
+        coreLen = snprintf(core, sizeof(core), numericFmt, d);
+        if (grouping && coreLen > 0) {
+            char grouped[512];
+            int glen = groupFloatCore(grouped, core, coreLen);
+            if (glen < (int)sizeof(core)) {
+                memcpy(core, grouped, (size_t)glen + 1);
+                coreLen = glen;
+            }
+        }
+        if (negative) { signPrefix[signLen++] = '-'; }
+        else if (plus) { signPrefix[signLen++] = '+'; }
+        else if (spaceSign) { signPrefix[signLen++] = ' '; }
+    } else {
+        int64_t ival = IS_BOOL(value) ? (AS_BOOL(value) ? 1 : 0) : AS_INT(value);
+        uint64_t magnitude = ival < 0 ? (uint64_t)(-(ival + 1)) + 1 : (uint64_t)ival;
+        char digits[72];
+        int dlen = 0;
+        char conv = type;
+        if (conv == 'i' || conv == 'u' || conv == 'n') conv = 'd';
+        if (conv == 'b') {
+            for (int bit = 63; bit >= 0; bit--) {
+                if (magnitude & ((uint64_t)1 << bit)) {
+                    for (; bit >= 0; bit--) digits[dlen++] = (char)('0' + ((magnitude >> bit) & 1));
+                    break;
+                }
+            }
+            if (dlen == 0) digits[dlen++] = '0';
+            digits[dlen] = '\0';
+        } else {
+            if (conv == 'X') snprintf(digits, sizeof(digits), "%llX", (unsigned long long)magnitude);
+            else if (conv == 'x') snprintf(digits, sizeof(digits), "%llx", (unsigned long long)magnitude);
+            else if (conv == 'o') snprintf(digits, sizeof(digits), "%llo", (unsigned long long)magnitude);
+            else snprintf(digits, sizeof(digits), "%llu", (unsigned long long)magnitude);
+            dlen = (int)strlen(digits);
+        }
+        if (alternate) {
+            if (conv == 'x') { signPrefix[signLen++] = '0'; signPrefix[signLen++] = 'x'; }
+            else if (conv == 'X') { signPrefix[signLen++] = '0'; signPrefix[signLen++] = 'X'; }
+            else if (conv == 'o') { signPrefix[signLen++] = '0'; signPrefix[signLen++] = 'o'; }
+            else if (conv == 'b') { signPrefix[signLen++] = '0'; signPrefix[signLen++] = 'b'; }
+        }
+        if (ival < 0) {
+            /* Sign goes before the base prefix: -0xFF. */
+            memmove(signPrefix + 1, signPrefix, (size_t)signLen);
+            signPrefix[0] = '-';
+            signLen++;
+        } else if (plus) {
+            memmove(signPrefix + 1, signPrefix, (size_t)signLen);
+            signPrefix[0] = '+';
+            signLen++;
+        } else if (spaceSign) {
+            memmove(signPrefix + 1, signPrefix, (size_t)signLen);
+            signPrefix[0] = ' ';
+            signLen++;
+        }
+        if (grouping && conv == 'd') {
+            char grouped[96];
+            int glen = groupThousandsInPlace(grouped, digits, dlen);
+            /* Zero padding participates in grouping: pad digits, not the
+               already-comma'd string (0,001,234,567). */
+            while (zero && width > 0 && signLen + glen < width && dlen < 60) {
+                memmove(digits + 1, digits, (size_t)dlen + 1);
+                digits[0] = '0';
+                dlen++;
+                glen = groupThousandsInPlace(grouped, digits, dlen);
+            }
+            if (glen < (int)sizeof(digits)) {
+                memcpy(digits, grouped, (size_t)glen + 1);
+                dlen = glen;
+            }
+        }
+        coreLen = dlen;
+        memcpy(core, digits, (size_t)dlen);
+        core[dlen] = '\0';
+    }
+
+    int total = signLen + coreLen;
+    int pad = width > total ? width - total : 0;
+    bool leftAlign = (align == '<') || (align == 0 && isStringType);
+    char padChar = fill;
+    if (zero && !leftAlign && align == 0) padChar = '0';
+
+    char* out = (char*)malloc((size_t)(total + pad + 1));
+    if (out == NULL) return NONE_VAL;
+    int pos = 0;
+    if (leftAlign) {
+        if (signLen > 0) memcpy(out + pos, signPrefix, (size_t)signLen);
+        pos += signLen;
+        memcpy(out + pos, core, (size_t)coreLen);
+        pos += coreLen;
+        for (int i = 0; i < pad; i++) out[pos++] = fill;
+    } else {
+        if (signLen > 0) memcpy(out + pos, signPrefix, (size_t)signLen);
+        pos += signLen;
+        for (int i = 0; i < pad; i++) out[pos++] = padChar;
+        memcpy(out + pos, core, (size_t)coreLen);
+        pos += coreLen;
+    }
+    out[pos] = '\0';
+    Value result = OBJ_VAL(copyString(out, pos));
+    free(out);
+    return result;
+}
+
+/* Escape non-ASCII codepoints the way Python's ascii() does (\xNN, \uNNNN,
+ * \UNNNNNNNN); the input is a repr() string. Returns a malloc'ed buffer. */
+char* asciiEscapeAlloc(const char* text) {
+    if (text == NULL) return NULL;
+    size_t len = strlen(text);
+    char* out = (char*)malloc(len * 6 + 1);
+    if (out == NULL) return NULL;
+    const unsigned char* p = (const unsigned char*)text;
+    size_t used = 0;
+    for (size_t i = 0; i < len;) {
+        int span = rudyUtf8Span(text + i, (int)(len - i));
+        unsigned int cp = p[i];
+        if (span == 2) {
+            cp = ((unsigned int)(p[i] & 0x1F) << 6) | (p[i + 1] & 0x3F);
+        } else if (span == 3) {
+            cp = ((unsigned int)(p[i] & 0x0F) << 12) |
+                 ((unsigned int)(p[i + 1] & 0x3F) << 6) | (p[i + 2] & 0x3F);
+        } else if (span == 4) {
+            cp = ((unsigned int)(p[i] & 0x07) << 18) |
+                 ((unsigned int)(p[i + 1] & 0x3F) << 12) |
+                 ((unsigned int)(p[i + 2] & 0x3F) << 6) | (p[i + 3] & 0x3F);
+        }
+        if (cp < 0x80) {
+            out[used++] = (char)cp;
+        } else if (cp <= 0xFF) {
+            used += (size_t)snprintf(out + used, 5, "\\x%02x", cp);
+        } else if (cp <= 0xFFFF) {
+            used += (size_t)snprintf(out + used, 7, "\\u%04x", cp);
+        } else {
+            used += (size_t)snprintf(out + used, 11, "\\U%08x", cp);
+        }
+        i += (size_t)span;
+    }
+    out[used] = '\0';
+    return out;
+}
+
+static Value builtinAscii(int argCount, Value* args) {
+    if (argCount != 1) {
+        runtimeError("ascii() takes exactly 1 argument.");
+        return NONE_VAL;
+    }
+    Value reprFn;
+    if (!tableGet(&vm.globals, copyString("repr", 4), &reprFn) || !IS_NATIVE(reprFn)) {
+        runtimeError("ascii() is unavailable.");
+        return NONE_VAL;
+    }
+    Value rep = AS_NATIVE(reprFn)->function(1, args);
+    if (!IS_STRING(rep)) return NONE_VAL;
+    char* escaped = asciiEscapeAlloc(AS_CSTRING(rep));
+    if (escaped == NULL) {
+        runtimeError("Out of memory in ascii().");
+        return NONE_VAL;
+    }
+    Value out = OBJ_VAL(copyString(escaped, (int)strlen(escaped)));
+    free(escaped);
+    return out;
+}
+
+static Value builtinFormat(int argCount, Value* args) {
+    if (argCount < 1 || argCount > 2) {
+        runtimeError("format() takes 1 or 2 arguments.");
+        return NONE_VAL;
+    }
+    const char* spec = "";
+    if (argCount == 2) {
+        if (!IS_STRING(args[1])) {
+            runtimeError("format() spec must be a string.");
+            return NONE_VAL;
+        }
+        spec = AS_CSTRING(args[1]);
+    }
+    return formatValueWithSpec(args[0], spec);
+}
+
 static Value builtinStr(int argCount, Value* args) {
+    if (argCount == 0) return OBJ_VAL(copyString("", 0));
     if (argCount != 1) {
         runtimeError("str() takes exactly 1 argument.");
         return NONE_VAL;
@@ -283,7 +615,8 @@ static Value pythonIntObjectFromBigInt(ObjBigInt* bi) {
 }
 
 static Value builtinInt(int argCount, Value* args) {
-    if (argCount != 1) { runtimeError("int() takes exactly 1 argument."); return NONE_VAL; }
+    if (argCount == 0) return INT_VAL(0);
+    if (argCount != 1) { runtimeError("int() takes at most 1 argument."); return NONE_VAL; }
     Value val = args[0];
     if (IS_INT(val)) return val;
     if (IS_BIGINT(val)) return val;
@@ -302,7 +635,8 @@ static Value builtinInt(int argCount, Value* args) {
 }
 
 static Value builtinFloat(int argCount, Value* args) {
-    if (argCount != 1) { runtimeError("float() takes exactly 1 argument."); return NONE_VAL; }
+    if (argCount == 0) return FLOAT_VAL(0.0);
+    if (argCount != 1) { runtimeError("float() takes at most 1 argument."); return NONE_VAL; }
     Value val = args[0];
     if (IS_FLOAT(val)) return val;
     if (IS_BIGINT(val)) return FLOAT_VAL(bigIntToDouble(AS_BIGINT(val)));
@@ -314,7 +648,8 @@ static Value builtinFloat(int argCount, Value* args) {
 }
 
 static Value builtinBool(int argCount, Value* args) {
-    if (argCount != 1) { runtimeError("bool() takes exactly 1 argument."); return NONE_VAL; }
+    if (argCount == 0) return BOOL_VAL(false);
+    if (argCount != 1) { runtimeError("bool() takes at most 1 argument."); return NONE_VAL; }
     return BOOL_VAL(isTruthy(args[0]));
 }
 
@@ -525,7 +860,8 @@ typedef struct {
 
 static bool expressionIterSupported(Value source) {
     return IS_GENERATOR(source) || IS_ITERATOR(source) || IS_LIST(source) ||
-           IS_TUPLE(source) || IS_SET(source) || IS_DICT(source) || IS_STRING(source);
+           IS_TUPLE(source) || IS_SET(source) || IS_DICT(source) || IS_STRING(source) ||
+           IS_BYTES(source) || IS_BYTEARRAY(source);
 }
 
 static bool expressionIterNext(RudyExpressionIterator* it, Value* out) {
@@ -575,9 +911,27 @@ static bool expressionIterNext(RudyExpressionIterator* it, Value* out) {
         return false;
     }
     if (IS_STRING(source)) {
+        /* Yield codepoints, not bytes: this is the same unit len()/indexing
+           use, so a non-ASCII character is one iteration item. */
         ObjString* str = AS_STRING(source);
+        const char* chars = objStringChars(str);
         if (it->cursor >= str->length) return false;
-        *out = OBJ_VAL(copyString(&objStringChars(str)[it->cursor++], 1));
+        int span = rudyUtf8Span(chars + it->cursor, str->length - it->cursor);
+        if (span < 1) span = 1;
+        *out = OBJ_VAL(copyString(chars + it->cursor, span));
+        it->cursor += span;
+        return true;
+    }
+    if (IS_BYTES(source)) {
+        ObjBytes* bytes = AS_BYTES(source);
+        if (it->cursor >= bytes->length) return false;
+        *out = INT_VAL((int64_t)bytes->bytes[it->cursor++]);
+        return true;
+    }
+    if (IS_BYTEARRAY(source)) {
+        ObjByteArray* bytes = AS_BYTEARRAY(source);
+        if (it->cursor >= bytes->count) return false;
+        *out = INT_VAL((int64_t)bytes->bytes[it->cursor++]);
         return true;
     }
     return false;
@@ -630,10 +984,56 @@ static Value builtinNumericExtreme(int argCount, Value* args, bool wantMax) {
     return best;
 }
 
+/* min(iterable, key=..., default=...) / max(...) implementation used by the
+ * keyword-call bridge (executeNativeCallKw). */
+Value builtinExtremeWithKey(Value iterable, Value keyFn, Value defaultValue, bool wantMax) {
+    if (!expressionIterSupported(iterable)) {
+        runtimeError(wantMax ? "max() requires an iterable." : "min() requires an iterable.");
+        return NONE_VAL;
+    }
+    ObjList* items = newList();
+    push(OBJ_VAL(items));
+    RudyExpressionIterator it = {.source = iterable, .cursor = 0};
+    bool rooted = IS_GENERATOR(iterable);
+    if (rooted) gcProtectTemp(iterable);
+    Value item;
+    while (expressionIterNext(&it, &item)) listAppend(items, item);
+    if (rooted) gcPopTemps(1);
+    if (vm.exceptionRaised) { pop(); return NONE_VAL; }
+    if (items->items.count == 0) {
+        pop();
+        if (!IS_NONE(defaultValue)) return defaultValue;
+        runtimeError(wantMax ? "max() arg is an empty sequence." : "min() arg is an empty sequence.");
+        return NONE_VAL;
+    }
+    ObjList* keys = newList();
+    push(OBJ_VAL(keys));
+    for (int i = 0; i < items->items.count; i++) {
+        Value itemKey = items->items.values[i];
+        if (!IS_NONE(keyFn)) {
+            itemKey = callRudyFunction(keyFn, 1, &items->items.values[i]);
+            if (vm.exceptionRaised) { pop(); pop(); return NONE_VAL; }
+        }
+        listAppend(keys, itemKey);
+    }
+    int bestIdx = 0;
+    for (int i = 1; i < keys->items.count; i++) {
+        int cmp = 0;
+        if (!rudySortKeyCompare(keys->items.values[i], keys->items.values[bestIdx], &cmp)) {
+            pop(); pop();
+            return NONE_VAL;
+        }
+        if (wantMax ? cmp > 0 : cmp < 0) bestIdx = i;
+    }
+    Value result = items->items.values[bestIdx];
+    pop(); /* keys */
+    pop(); /* items */
+    return result;
+}
+
 static Value builtinMin(int argCount, Value* args) {
     return builtinNumericExtreme(argCount, args, false);
 }
-
 static Value builtinMax(int argCount, Value* args) {
     return builtinNumericExtreme(argCount, args, true);
 }
@@ -1148,6 +1548,15 @@ Value builtinBytes(int argCount, Value* args) {
     } else if (IS_BYTEARRAY(arg)) {
         ObjByteArray* src = AS_BYTEARRAY(arg);
         return OBJ_VAL(allocateBytes(src->bytes, src->count));
+    } else if (IS_MEMORYVIEW(arg)) {
+        ObjMemoryView* mv = AS_MEMORYVIEW(arg);
+        int64_t len = mv->nbytes;
+        uint8_t* buffer = (uint8_t*)malloc((size_t)(len > 0 ? len : 1));
+        if (buffer == NULL) { runtimeError("Out of memory converting memoryview to bytes."); return NONE_VAL; }
+        if (!memoryViewCopyBytes(arg, buffer)) { free(buffer); return NONE_VAL; }
+        ObjBytes* out = allocateBytes(buffer, (int)len);
+        free(buffer);
+        return OBJ_VAL(out);
     } else if (IS_LIST(arg)) {
         ObjList* list = AS_LIST(arg);
         ObjBytes* b = allocateBytes(NULL, list->items.count);
@@ -1206,6 +1615,17 @@ Value builtinByteArray(int argCount, Value* args) {
         ba->count = src->count;
         if (src->count > 0) memcpy(ba->bytes, src->bytes, src->count);
         return OBJ_VAL(ba);
+    } else if (IS_MEMORYVIEW(arg)) {
+        ObjMemoryView* mv = AS_MEMORYVIEW(arg);
+        int64_t len = mv->nbytes;
+        uint8_t* buffer = (uint8_t*)malloc((size_t)(len > 0 ? len : 1));
+        if (buffer == NULL) { runtimeError("Out of memory converting memoryview to bytearray."); return NONE_VAL; }
+        if (!memoryViewCopyBytes(arg, buffer)) { free(buffer); return NONE_VAL; }
+        ObjByteArray* ba = allocateByteArray((int)len);
+        ba->count = (int)len;
+        if (len > 0) memcpy(ba->bytes, buffer, (size_t)len);
+        free(buffer);
+        return OBJ_VAL(ba);
     } else if (IS_LIST(arg)) {
         ObjList* list = AS_LIST(arg);
         ObjByteArray* ba = allocateByteArray(list->items.count);
@@ -1227,8 +1647,16 @@ Value builtinList(int argCount, Value* args) {
             ObjList* src = AS_LIST(v);
             for (int i = 0; i < src->items.count; i++) listAppend(list, src->items.values[i]);
         } else if (IS_STRING(v)) {
+            /* Iterate code points (len(s)/s[i] semantics), not UTF-8 bytes. */
             ObjString* s = AS_STRING(v);
-            for (int i = 0; i < s->length; i++) listAppend(list, OBJ_VAL(copyString(&objStringChars(s)[i], 1)));
+            const char* chars = objStringChars(s);
+            int i = 0;
+            while (i < s->length) {
+                int span = rudyUtf8Span(chars + i, s->length - i);
+                if (span < 1) span = 1;
+                listAppend(list, OBJ_VAL(copyString(chars + i, span)));
+                i += span;
+            }
         } else if (IS_DICT(v)) {
             ObjDict* d = AS_DICT(v);
             for (int i = 0; i < d->capacity; i++) {
@@ -1385,9 +1813,16 @@ static Value builtinTuple(int argCount, Value* args) {
         }
         if (IS_STRING(args[0])) {
             ObjString* str = AS_STRING(args[0]);
-            ObjTuple* tuple = newTuple(str->length);
-            for (int i = 0; i < str->length; i++) {
-                tuple->items.values[i] = OBJ_VAL(copyString(&objStringChars(str)[i], 1));
+            const char* chars = objStringChars(str);
+            int64_t count = rudyUtf8Count(chars, str->length);
+            ObjTuple* tuple = newTuple((int)count);
+            int i = 0;
+            int idx = 0;
+            while (i < str->length) {
+                int span = rudyUtf8Span(chars + i, str->length - i);
+                if (span < 1) span = 1;
+                tuple->items.values[idx++] = OBJ_VAL(copyString(chars + i, span));
+                i += span;
             }
             return OBJ_VAL(tuple);
         }
@@ -1425,7 +1860,14 @@ static Value builtinSet(int argCount, Value* args) {
             }
         } else if (IS_STRING(args[0])) {
             ObjString* str = AS_STRING(args[0]);
-            for (int i = 0; i < str->length; i++) setSet(set, OBJ_VAL(copyString(&objStringChars(str)[i], 1)));
+            const char* chars = objStringChars(str);
+            int i = 0;
+            while (i < str->length) {
+                int span = rudyUtf8Span(chars + i, str->length - i);
+                if (span < 1) span = 1;
+                setSet(set, OBJ_VAL(copyString(chars + i, span)));
+                i += span;
+            }
         }
     }
     pop(); // set
@@ -1480,13 +1922,19 @@ static Value builtinEnumerate(int argCount, Value* args) {
     return builtinStrictPython() ? value : legacyPairIteratorToList(value);
 }
 
+static bool pendingZipStrict = false;
+void builtinZipSetStrictNext(bool strict) { pendingZipStrict = strict; }
+
 static Value builtinZip(int argCount, Value* args) {
     if (argCount > 32) {
         runtimeError("TypeError: zip() supports up to 32 iterables.");
         return NONE_VAL;
     }
+    bool strict = pendingZipStrict;
+    pendingZipStrict = false;
     ObjIterator* result = newIterator(RUDY_ITER_ZIP);
     push(OBJ_VAL(result));
+    if (strict) result->ordinal = 1;
     for (int i = 0; i < argCount; ++i) {
         Value source = builtinIter(1, &args[i]);
         if (vm.exceptionRaised) {
@@ -1724,8 +2172,8 @@ bool rudySortList(ObjList* list, Value keyFn, bool reverse) {
 }
 
 static Value builtinSorted(int argCount, Value* args) {
-    if (argCount<1 || argCount>3 || !IS_LIST(args[0])) {
-        runtimeError("TypeError: sorted() requires a list and optional key/reverse.");
+    if (argCount<1 || argCount>3 || !expressionIterSupported(args[0])) {
+        runtimeError("TypeError: sorted() requires an iterable and optional key/reverse.");
         return NONE_VAL;
     }
     Value key=NONE_VAL;
@@ -1741,21 +2189,39 @@ static Value builtinSorted(int argCount, Value* args) {
         }
         reverse=AS_BOOL(args[2]);
     }
-    ObjList* source=AS_LIST(args[0]);
+    /* Materialize any supported iterable (list, tuple, set, dict keys, str,
+       bytes, generator, iterator) and sort the copy, like CPython. */
     ObjList* result=newList();
     push(OBJ_VAL(result));
-    for(int i=0;i<source->items.count;i++) listAppend(result,source->items.values[i]);
+    RudyExpressionIterator it = {.source = args[0], .cursor = 0};
+    bool rooted = IS_GENERATOR(args[0]);
+    if (rooted) gcProtectTemp(args[0]);
+    Value item;
+    while (expressionIterNext(&it, &item)) listAppend(result, item);
+    if (rooted) gcPopTemps(1);
     if (!rudySortList(result,key,reverse)) {pop();return NONE_VAL;}
     pop();
     return OBJ_VAL(result);
 }
 
 static Value builtinReversed(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
-    ObjList* src = AS_LIST(args[0]);
+    if (argCount != 1 || !expressionIterSupported(args[0])) {
+        runtimeError("TypeError: reversed() requires an iterable.");
+        return NONE_VAL;
+    }
     ObjList* res = newList();
     push(OBJ_VAL(res));
-    for (int i = src->items.count - 1; i >= 0; i--) listAppend(res, src->items.values[i]);
+    RudyExpressionIterator it = {.source = args[0], .cursor = 0};
+    bool rooted = IS_GENERATOR(args[0]);
+    if (rooted) gcProtectTemp(args[0]);
+    Value item;
+    while (expressionIterNext(&it, &item)) listAppend(res, item);
+    if (rooted) gcPopTemps(1);
+    for (int i = 0, j = res->items.count - 1; i < j; i++, j--) {
+        Value tmp = res->items.values[i];
+        res->items.values[i] = res->items.values[j];
+        res->items.values[j] = tmp;
+    }
     pop();
     return OBJ_VAL(res);
 }
@@ -2078,10 +2544,11 @@ static Value builtinFrozenset(int argCount, Value* args) {
 }
 
 static Value builtinMemoryview(int argCount, Value* args) {
-    if (argCount != 1 || (!IS_BYTES(args[0]) && !IS_BYTEARRAY(args[0]))) {
-        runtimeError("memoryview() requires bytes or bytearray"); return NONE_VAL;
+    if (argCount != 1) {
+        runtimeError("memoryview() takes exactly 1 argument.");
+        return NONE_VAL;
     }
-    return args[0];
+    return memoryViewCreate(args[0]);
 }
 
 void registerBuiltinCore(void) {
@@ -2098,11 +2565,15 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "print", builtinPrint, -1);
     defineNativeInTable(&vm.globals, "input", builtinInput, -1);
     defineNativeInTable(&vm.globals, "len", builtinLen, 1);
+    defineNativeInTable(&vm.globals, "len_bytes", builtinLenBytes, 1);
+    defineNativeInTable(&vm.globals, "byte_len", builtinLenBytes, 1);
     defineNativeInTable(&vm.globals, "range", builtinRange, -1);
     defineNativeInTable(&vm.globals, "type", builtinType, 1);
     defineNativeInTable(&vm.globals, "sentinel", builtinSentinel, 1);
     defineNativeInTable(&vm.globals, "__rudy_make_type_alias__", builtinMakeTypeAlias, 2);
     defineNativeInTable(&vm.globals, "str", builtinStr, 1);
+    defineNativeInTable(&vm.globals, "format", builtinFormat, -1);
+    defineNativeInTable(&vm.globals, "ascii", builtinAscii, 1);
     defineNativeInTable(&vm.globals, "int", builtinInt, 1);
     defineNativeInTable(&vm.globals, "float", builtinFloat, 1);
     defineNativeInTable(&vm.globals, "bool", builtinBool, 1);

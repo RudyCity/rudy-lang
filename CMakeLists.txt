@@ -223,6 +223,8 @@ set(RUDY_CORE_SOURCES
     src/stdlib/builtin_reflect.c
     src/stdlib/builtin_methods.c
     src/stdlib/builtin_methods_str.c
+    src/stdlib/builtin_methods_bytes.c
+    src/stdlib/builtin_methods_memoryview.c
     src/stdlib/builtin_methods_list.c
     src/stdlib/builtin_methods_dict.c
     src/stdlib/builtin_methods_tensor.c
