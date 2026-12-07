@@ -205,6 +205,7 @@ void syscall_dispatch(Regs *r);      /* int 0x80 handler, returns in rax */
 void syscall_user_begin(void);       /* reset per-process heap/mmap/watchdog */
 void syscall_state_save(u64 *brk, u64 *mmap_next, u64 *first_ms);
 void syscall_state_load(u64 brk, u64 mmap_next, u64 first_ms);
+void syscall_close_all_fds(void);  /* release a dying process's descriptors */
 void idt_set_gate(int vec, void *fn, u8 dpl);
 int  user_map(u64 addr, u64 size, int user); /* set/clear U/S on 2 MiB pages */
 int  elf_exec(const char *path);     /* run a static ELF64, return exit code */

@@ -14,6 +14,17 @@ typedef struct {
 
 static Pipe g_pipes[MAX_PIPES];
 
+void pipe_ref(int id, int write_end)
+{
+    if (id < 0 || id >= MAX_PIPES) return;
+    if (!g_pipes[id].used) return;
+    if (write_end) {
+        if (g_pipes[id].writers < 255) g_pipes[id].writers++;
+    } else {
+        if (g_pipes[id].readers < 255) g_pipes[id].readers++;
+    }
+}
+
 int pipe_alloc(void)
 {
     int i;

@@ -46,13 +46,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
   [PASS] ext2 marker: /docs/readme.txt
   [PASS] disk marker: disk        : wrote scratch LBA
   [PASS] disk marker: write+flush OK
+  [PASS] rfs marker: rfs         : mounted at LBA 6144
+  [PASS] rfs marker: rfs-data
+  [PASS] rfs marker: hello.txt
+  [PASS] rfs marker: demo        : busybox sh rfs exit=0
   [PASS] GET / -> HTTP 200
   [PASS] GET / -> Content-Length header
   [PASS] evidence: dashboard.html + http-headers.txt saved
   [PASS] GET /api/status -> JSON with ok:true
   [PASS] evidence: desktop.png captured via HMP screendump
   [PASS] evidence: boot-serial.log copied from os/build/serial.log
-  PASS 27    SKIP 0    FAIL 0
+  PASS 37    SKIP 0    FAIL 0
   RESULT: PASS
 ```
 
@@ -199,6 +203,33 @@ What this does **not** prove: ext2 itself is still mounted read-only — the wri
 path is proven on a reserved raw sector, not through the filesystem. There is no
 file creation, no inode/bitmap update, no journaling and no FAT support yet;
 `docs/STORAGE.md` lays out the remaining writable-filesystem work.
+# v0.4 writable filesystem - RFS through the Linux VFS (new)
+
+Verified 2026-12-07 with `os/tools/e2e.ps1` (PASS 37 / SKIP 0 / FAIL 0,
+including 4 RFS checks).
+
+`kernel/rfs.c` is a small writable filesystem on the 1 MiB area at LBA 6144
+(superblock, 32-entry directory table, sector-granular append-only data area,
+and the last sector kept for the boot-counter proof). It is exposed to user
+space as `/disk`, so ordinary Linux file calls work:
+
+```
+busybox sh -c 'echo rfs-data > /disk/hello.txt; cat /disk/hello.txt; ls /disk'
+  rfs         : mounted at LBA 6144 (2048 sectors), 0 files
+  rfs-data
+  hello.txt
+  demo        : busybox sh rfs exit=0
+```
+
+On the next boot the same disk image mounts with `1 files`, i.e. the directory
+entry and data persisted. The file was created through open(O_CREAT|O_TRUNC),
+written with write(2) (after `dup2` of the redirect target onto fd 1), read back
+with read(2), listed with getdents64 and stat'ed by `ls`.
+
+What this does **not** prove: RFS is not a general-purpose filesystem - flat
+namespace, 32 files, append-only allocation (unlink does not reclaim sectors), no
+permissions, no crash consistency/fsck. ext2 remains mounted read-only; FAT is
+not implemented. See docs/STORAGE.md for the remaining work.
 # v0.3 — a real static Linux binary from disk (busybox)
 
 ## What was added
@@ -478,9 +509,9 @@ bottom bar     bright=  1243/ 46080   2.70%
 
 ```
 E0F3034B5E52671CB66991FD828D02CEDF90626356E3B39F940D1527AEE5AF95  api-status.json
-DAF285DD40177CAA4A56D9EB3C1CD0F43A28CC169B7393C5383D867E29EC84E2  boot-serial.log
+984B2C9C0C5584F86EF31494BB54E7BCC2C267B01E2FC34685CAA794B719B739  boot-serial.log
 E5EB6928D253B70F9570F65729D8915345C6EDE9BAD85E337CE8A03071A6871D  dashboard.html
-7C1DE2BF34B436458704893E5DA2A269F90A79DCEE83EBC28F40E70B82C6DC11  desktop.png
+63EEBCFD19D5120B573E774C589F14F8C123A759B26567D52E7D770ACCE9A9B5  desktop.png
 D2275B0D5B32C94B6109DF78A9DDAB53E797FB174029C14821246D96C4F1D4D1  http-headers.txt
 ```
 

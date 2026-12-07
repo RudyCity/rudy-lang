@@ -17,7 +17,7 @@ v0.4 process-model work merges, since it changes the kernel size.
 | Claim | Measured value | Command |
 |---|---|---|
 | Kernel size, v0.3.0 WSL build (GCC 13.3.0) | 321,692 bytes = 629 sectors, padded to 322,048 | `wsl -e bash -lc 'cd /mnt/g/project/rudy-lang && stat -c %s os/build/kernel.bin'` after a WSL build; the sector count is also in `os/docs/evidence/boot-serial.log` (`kernel: 629 sectors`) |
-| Kernel size, v0.4 (ext2 + scratch, WSL GCC 13.3.0) | 344,100 bytes = 673 sectors, padded to 344,576 | `stat -c %s os/build/kernel.bin` after the 2026-12-07 08:38 build; sector count `ceil(344100/512)` |
+| Kernel size, v0.4 (processes + ext2 + RFS, WSL GCC 13.3.0) | 349,396 bytes = 683 sectors, padded to 349,696 | `stat -c %s os/build/kernel.bin` after the 2026-12-07 RFS build; sector count `ceil(349396/512)` |
 | Kernel size, Docker build stage (Debian GCC 12.2.0) | 321,484 bytes = 628 sectors | same `stat` on the 2026-12-07 05:38 artifact; `readelf -p .comment os/build/console.o` → `GCC: (Debian 12.2.0-14+deb12u1) 12.2.0`; `os/build/checksums.txt` → `source_date_epoch: 0` |
 | Disk image (v0.4 + ext2 + scratch) | 4,194,304 bytes (4 MiB) | `stat -c %s os/build/rudyos.img`; layout: kernel LBA 64, busybox LBA 2048, ext2 LBA 4096, scratch LBA 6144..6151 |
 | ext2 volume | 1,048,576 bytes (2,048 sectors = 1,024 x 1 KiB blocks, 128 inodes) | `stat -c %s os/build/ext2.img`; geometry printed at boot: `ext2 : mounted at LBA 4096: 1024 blocks x 1024 bytes, 128 inodes` |
@@ -25,7 +25,10 @@ v0.4 process-model work merges, since it changes the kernel size.
 | Demo blobs | `hello.elf` 4,560 bytes, `capp.elf` 4,688 bytes | `stat -c %s os/build/hello.elf os/build/capp.elf` |
 | Busybox payload | 1,025,960 bytes, 2,004 sectors, SHA-256 `6d4ae568…632a4c` | `stat -c %s os/build/busybox`; `sha256sum os/build/busybox` |
 | Busybox ramfs entry | 1,026,048 bytes (sector-padded) | `os/docs/evidence/boot-serial.log`: `/bin/busybox len=1026048` |
-| `e2e.ps1` check count | 33 | counted in `os/tools/e2e.ps1` after the v0.4 storage and v0.5 signal work: 1 build + 3 boot + 3 ext2 + 2 disk + 12 ring-3 + 5 signal/busybox + 3 HTTP + 1 `/api/status` + 1 screenshot + 1 serial copy |
+| ext2 volume | 1,048,576 bytes (2,048 sectors = 1,024 x 1 KiB blocks) at LBA 4096 | `stat -c %s os/build/ext2.img`; boot line `ext2 : mounted at LBA 4096: 1024 blocks x 1024 bytes` |
+| Writable RFS volume | LBA 6144, 2,048 sectors (1 MiB); 32-entry flat namespace, append-only data | boot line `rfs : mounted at LBA 6144 (2048 sectors), N files`; shell demo writes/reads/lists `/disk/hello.txt`, exit 0 |
+| Writable scratch sector | LBA 8191; counter persists across boots | boot serial: `disk : scratch persisted across boot: counter N` then `wrote scratch LBA 8191 ... counter N+1` |
+| `e2e.ps1` check count | 37 | counted in os/tools/e2e.ps1 after the v0.4 storage/RFS and v0.5 signal work |
 | Evidence artifact hashes | see `EVIDENCE.md`; `boot-serial.log` was the only changed row | `sha256sum os/docs/evidence/*` |
 | Desktop bright-pixel regions | see `EVIDENCE.md` §Desktop | `python os/tools/regionqa.py os/docs/evidence/desktop.png` (Python 3.14) |
 | Toolchain versions | QEMU 11.1.93, WSL Ubuntu 24.04.1, GCC 13.3.0, ld/as 2.42, host Python 3.14.0 | `qemu-system-x86_64.exe --version`; `head -3 /etc/os-release`; `gcc --version`; `ld --version`; `as --version`; `python --version` |

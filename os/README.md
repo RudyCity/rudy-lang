@@ -13,8 +13,8 @@ syscall exit.
 
 > **Status.** 0.3.0 is the current release: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 33/33 checks, including busybox shell pipelines,
-> a real ext2 volume read from disk).
+> QEMU (`os/tools/e2e.ps1`, 37/37 checks, including busybox shell pipelines,
+> a real ext2 volume read from disk and a writable RFS on `/disk`).
 > Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
 > [`docs/EVIDENCE.md`](docs/EVIDENCE.md). Section 1 records the verified
@@ -36,7 +36,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 344,132 B (673 sectors, padded to 344,576) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 349,396 B (683 sectors, padded to 349,696) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |
@@ -93,10 +93,11 @@ produce real output on the RudyOS console. A watchdog bounds user execution to
 3 seconds, and a ring-3 fault now kills only the user task; the kernel shell,
 the framebuffer desktop and the HTTP dashboard survive.
 
-Disk layout (4 MiB image): boot sector, stage 2, kernel at LBA 64 (344,132
-bytes = 673 sectors, padded to 344,576), busybox at LBA 2048 (2,004 sectors),
-ext2 volume at LBA 4096 (2,048 sectors = 1 MiB) and a writable scratch area at
-LBA 6144 (8 sectors, persistence proven across a reboot).
+Disk layout (4 MiB image): boot sector, stage 2, kernel at LBA 64 (349,396
+bytes = 683 sectors, padded to 349,696), busybox at LBA 2048 (2,004 sectors),
+ext2 volume at LBA 4096 (2,048 sectors = 1 MiB), a writable RFS filesystem at
+LBA 6144 (2,048 sectors = 1 MiB, exposed as /disk) and the boot-counter
+sector at LBA 8191.
 
 Verified serial output in QEMU:
 
@@ -499,7 +500,7 @@ the same numbers and defer to this table when they disagree.
 | v0.4 | **process model**: round-robin scheduler, one address space per task (own CR3), `fork`/`execve`/`wait4`, pipes + `dup2`; read-only ext2 volume | done, verified in QEMU |
 | v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working; writable storage | **in progress — signals delivered (S1)** |
 | v0.6 | KVM guest (real Windows and Linux VMs inside RudyOS) | planned |
-| v0.7 | Android VM image on the same hypervisor | planned |
+| v0.7 | Android VM image on the same hypervisor | **blocked on v0.6** — guest contract, image intake rules and acceptance gates in [`docs/V0.7-PLAN.md`](docs/V0.7-PLAN.md) |
 | v0.8 | (optional) Wine port on the Linux ABI | optional |
 | v1.0 | production shape: UEFI, SMP, network hardening, TLS termination, package/service model, image signing | planned |
 
@@ -536,11 +537,12 @@ chain-ok                       (busybox sh -c 'uname -s && echo chain-ok')
 and `os/tools/e2e.ps1` asserts both. The image also contains a 1 MiB ext2
 volume at LBA 4096 that the kernel mounts and reads (`/hello.txt`,
 `/docs/readme.txt`) — see [`docs/STORAGE.md`](docs/STORAGE.md). e2e asserts
-33/33 checks (v0.4 markers plus the v0.5 signal demos). Known limits, still real:
-the scheduler does not preempt a CPU-bound user task, there is no writable
-filesystem yet (only the read-only ext2 volume and a raw scratch-sector write
-test), and `/bin/<applet>` names are kernel aliases of `/bin/busybox` rather
-than files.
+37/37 checks (v0.4 storage markers plus the v0.5 signal demos). Known limits,
+still real:
+the scheduler does not preempt a CPU-bound user task, writable storage exists
+only through the small RFS on `/disk` (ext2 is still read-only, there is no FAT
+and no crash consistency), and `/bin/<applet>` names are kernel aliases of
+`/bin/busybox` rather than files.
 
 ### v0.5 — ABI breadth (in progress; signals S1 done)
 

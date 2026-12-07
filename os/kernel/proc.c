@@ -16,6 +16,7 @@
 #include "paging.h"
 #include "ramfs.h"
 #include "proc.h"
+#include "pipe.h"
 
 static u64 g_kernel_cr3;
 
@@ -111,6 +112,7 @@ void proc_exit_current(int code)
         kprintf("[user] exit from a kernel task (code %d)\n", code);
         task_exit();
     }
+    syscall_close_all_fds();
     task_exit_code(code);
     for (;;) __asm__ volatile("hlt");
 }
@@ -177,7 +179,11 @@ int proc_fork(u64 user_rip, u64 user_rsp, int share_vm, u64 child_stack)
     child->fs_base = task_cpu_fs_base();   /* parent is the running task */
     child->first_ms = 0;
     child->ppid = parent->pid;
-    for (i = 0; i < TASK_MAX_FDS; i++) child->fds[i] = parent->fds[i];
+    for (i = 0; i < TASK_MAX_FDS; i++) {
+        child->fds[i] = parent->fds[i];
+        if (child->fds[i].kind == FD_PIPE_R) pipe_ref(child->fds[i].idx, 0);
+        else if (child->fds[i].kind == FD_PIPE_W) pipe_ref(child->fds[i].idx, 1);
+    }
     /* v0.5: handlers and the blocked mask are inherited, pending signals are
      * not (they belong to the process they were sent to). */
     child->sig = parent->sig;

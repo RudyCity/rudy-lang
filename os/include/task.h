@@ -31,6 +31,7 @@ typedef enum {
 #define FD_RAMFS  2
 #define FD_PIPE_R 3
 #define FD_PIPE_W 4
+#define FD_RFS    5
 
 typedef struct {
     u8  kind;

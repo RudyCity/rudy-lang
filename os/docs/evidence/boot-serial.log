@@ -8,12 +8,12 @@ RudyOS: kernel entered in long mode
  |_| \_\\__,_|\__,_|  \___/|____/ 
 
 RudyOS 0.3.0 (from-scratch x86_64 kernel)
-build: Dec  7 2026 01:31:37
+build: Dec  7 2026 01:41:31
 ----------------------------------------
 framebuffer : 1920x1080 32bpp pitch=7680 at 0xfd000000
 font        : 0xc7260 (16 rows)
 memory      : 255 MB total, 255 MB usable
-boot drive  : 0x80  kernel: 673 sectors
+boot drive  : 0x80  kernel: 683 sectors
 ----------------------------------------
 interrupts  : enabled (PIT 100Hz)
 [sched] task 1 'kinit' running (max 8 tasks, 16 KiB stacks)
@@ -43,10 +43,13 @@ ext2        : /hello.txt 38 bytes: Hello from the ext2 volume on RudyOS!
 ext2        : /docs/readme.txt: RudyOS ext2 rootfs - docs/readme.txt
 ext2        : 3 root entries readable (read-only)
 disk        : scratch sector blank; initialising
-disk        : wrote scratch LBA 6144, write+flush OK (counter 1)
+disk        : wrote scratch LBA 8191, write+flush OK (counter 1)
+rfs         : mounted at LBA 6144 (2048 sectors), 0 files
 network     : 10.0.2.15 (mac 52:54:00:12:34:56)
 mouse       : PS/2 detected
 desktop     : framebuffer UI online
+vmm         : cpu %.12s family 3145267 model 15 stepping 11
+vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
 [user] exec /apps/hello entry=0x400000 (pid 4 cr3=c00000)
 Hello from a static Linux ELF on RudyOS!
 pid: 4
@@ -98,8 +101,8 @@ demo        : busybox ls /apps exit=0
 [user] exec /bin/busybox entry=0x401eb9 (pid 14 cr3=c00000)
 [proc] fork pid 14 -> 15
 [proc] fork pid 14 -> 16
-hi
 [user] execve /bin/busybox entry=0x401eb9 (pid 16 cr3=c12000)
+hi
 [user] exited code=0
 demo        : busybox sh pipeline exit=0
 [user] exec /bin/busybox entry=0x401eb9 (pid 17 cr3=c00000)
@@ -110,12 +113,20 @@ chain-ok
 [user] exited code=0
 demo        : busybox sh chain exit=0
 [user] exec /bin/busybox entry=0x401eb9 (pid 19 cr3=c00000)
+[proc] fork pid 19 -> 20
+[user] execve /bin/busybox entry=0x401eb9 (pid 20 cr3=c0c000)
+rfs-data
+[user] execve /bin/busybox entry=0x401eb9 (pid 19 cr3=c06000)
+hello.txt
+[user] exited code=0
+demo        : busybox sh rfs exit=0
+[user] exec /bin/busybox entry=0x401eb9 (pid 21 cr3=c00000)
 trap-ok
 after-trap
 [user] exited code=0
 demo        : busybox sh trap exit=0
-[user] exec /bin/busybox entry=0x401eb9 (pid 20 cr3=c00000)
-[sig] pid 20 terminated by signal 15
+[user] exec /bin/busybox entry=0x401eb9 (pid 22 cr3=c00000)
+[sig] pid 22 terminated by signal 15
 [user] exited code=143
 demo        : busybox sh sigterm exit=143
 xterm-style console ready

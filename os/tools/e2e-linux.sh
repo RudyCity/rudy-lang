@@ -212,6 +212,24 @@ if marker_present 'disk        : wrote scratch LBA'; then
 else
     check SKIP 'writable scratch sector' 'image built without a scratch area'
 fi
+# --------------------------------------------- writable RFS volume (VFS)
+rfs_markers=(
+    'rfs         : mounted at LBA 6144'
+    'rfs-data'
+    'hello.txt'
+    'demo        : busybox sh rfs exit=0'
+)
+if marker_present 'rfs         : mounted at LBA'; then
+    for m in "${rfs_markers[@]}"; do
+        if marker_present "$m"; then
+            check PASS "rfs marker: $m"
+        else
+            check FAIL "rfs marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'writable RFS volume' 'image built without an RFS area'
+fi
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'

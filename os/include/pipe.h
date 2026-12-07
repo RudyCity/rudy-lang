@@ -11,7 +11,8 @@
 #define MAX_PIPES      8
 #define PIPE_BUF_SIZE  4096
 
-int  pipe_alloc(void);                    /* pipe id, or -1 when out of pipes */
+int  pipe_alloc(void);
+void pipe_ref(int id, int write_end);   /* extra reference from dup/fork */                    /* pipe id, or -1 when out of pipes */
 void pipe_close_end(int id, int write_end);
 int  pipe_read_fd(int id, void *dst, u32 len);   /* bytes, 0 = EOF, <0 errno */
 int  pipe_write_fd(int id, const void *src, u32 len); /* bytes, <0 errno */

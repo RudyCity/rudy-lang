@@ -51,7 +51,47 @@ next step is to make the syscall layer serve paths from it:
    removes the 1 MB ATA preload hack and lets an arbitrary number of programs
    live on disk.
 
-## Writable storage (in progress)
+
+## Writable filesystem: RFS (done, verified through the VFS)
+
+`kernel/rfs.c` implements a deliberately small writable filesystem on the 1 MiB
+area at LBA 6144 (right after the ext2 volume):
+
+```
+LBA 6144          superblock ("RFS1" magic, next data sector, entry count)
+LBA 6145..6148    directory table: 32 entries x 48 bytes (name, start, sectors, size)
+LBA 6149..8190    data area (sector-granular, append-only allocation)
+LBA 8191          reserved for the boot-counter persistence proof
+```
+
+It is wired into the VFS as a real directory (`/disk`): `open`/`create`/`truncate`,
+`read`/`write`/`lseek`, `close`, `stat`/`fstat`, `getdents64` and `unlink` are
+served by the RFS driver and can redirect stdin/stdout (`dup2` works on them).
+The boot demo drives busybox's shell through that path:
+
+```
+echo rfs-data > /disk/hello.txt; cat /disk/hello.txt; ls /disk
+  rfs         : mounted at LBA 6144 (2048 sectors), 0 files   (first boot)
+  rfs-data                                                   (cat)
+  hello.txt                                                  (ls)
+  demo        : busybox sh rfs exit=0
+```
+
+On the next boot the same image mounts and reports `1 files`, i.e. the file
+persisted on disk. Limits, stated honestly: flat namespace (no subdirectories),
+32 files, append-only sector allocation (unlink frees the slot, not the sectors),
+no permissions, no crash consistency/fsck, single block size. It is a proof that
+RudyOS can create, write, read, list and delete files on disk through the Linux
+VFS path - not a general-purpose filesystem.
+
+## Remaining storage work
+
+1. **ext2/FAT write** (or an ext2 overlay via a write-back block cache), so the
+   read-only volume can be modified in place.
+2. Nested directories and path resolution inside a writable FS, reclamation of
+   unlinked sectors, and a filesystem checker.
+3. Crash consistency: ordered writes + a journal (ext2) or FAT's two-FAT update
+   ordering, proven by interrupting a write and re-mounting.## Writable storage notes (raw sector)
 
 **Done:** raw-sector writes and cross-reboot persistence (above). **Not done:**
 writing *through a filesystem* - no create/unlink, no inode/bitmap updates, no

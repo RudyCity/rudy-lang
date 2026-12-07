@@ -5,6 +5,8 @@
 #include "proc.h"
 #include "ext2.h"
 #include "fs_image.h"
+#include "rfs.h"
+#include "vmm.h"
 
 extern const unsigned char hello_elf[] __attribute__((weak));
 extern const unsigned int hello_elf_len __attribute__((weak));
@@ -198,6 +200,16 @@ void kmain(BootInfo *bi)
     net_init();
     ext2_demo();
     disk_scratch_demo();
+    if (FS_RFS_LBA && rfs_mount() == 0) {
+        u32 sz;
+        int n = 0;
+        char nm[RFS_NAME_LEN];
+        while (rfs_readdir((u32)n, nm, RFS_NAME_LEN, &sz) == 0) n++;
+        kprintf("rfs         : mounted at LBA %u (%u sectors), %d files\n",
+                (unsigned)FS_RFS_LBA, (unsigned)FS_RFS_SECTORS, n);
+    } else {
+        kprintf("rfs         : mount failed\n");
+    }
     kprintf("network     : %s (mac ", net_ready() ? net_ip_str() : "not ready");
     char macbuf[24] = "00:00:00:00:00:00";
     net_mac_str(macbuf);
@@ -206,6 +218,11 @@ void kmain(BootInfo *bi)
     kprintf("mouse       : %s\n", mouse_ready() ? "PS/2 detected" : "absent");
     gui_init();
     kprintf("desktop     : framebuffer UI online\n");
+
+    /* v0.6 H0: does this CPU expose VMX/SVM? Print the measured answer before
+     * anything tries to enter guest mode. */
+    vmm_probe();
+
 
     /* Boot demo: run the bundled static Linux ELFs in ring 3 so the serial
      * log and the desktop console prove user mode works without a keyboard. */
@@ -266,7 +283,14 @@ void kmain(BootInfo *bi)
             const char *sh_chain[] = {"busybox", "sh", "-c",
                                       "uname -s && echo chain-ok", NULL};
             code = elf_exec_argv("/bin/busybox", sh_chain, 4);
-            kprintf("demo        : busybox sh chain exit=%d\n", code);
+            kprintf("demo        : busybox sh chain exit=%d\n", code);        }
+        {
+            /* Writable filesystem through the VFS: create+write+truncate a
+             * file on /disk, read it back and list the directory. */
+            const char *sh_rfs[] = {"busybox", "sh", "-c",
+                                    "echo rfs-data > /disk/hello.txt; cat /disk/hello.txt; ls /disk", NULL};
+            code = elf_exec_argv("/bin/busybox", sh_rfs, 4);
+            kprintf("demo        : busybox sh rfs exit=%d\n", code);
         }
         {
             /* v0.5 M1: real signal delivery. `sh` installs a SIGTERM handler

@@ -83,21 +83,28 @@ if command -v mke2fs >/dev/null 2>&1; then
     -d "$ROOTDIR" "$BUILD/ext2.img" 1024
   FS_BYTES=$(stat -c %s "$BUILD/ext2.img")
   FS_ARGS=(--ext2 "$BUILD/ext2.img" --ext2-lba "$FS_LBA")
-  FS_SCRATCH_LBA=$(( FS_LBA + (FS_BYTES + 511) / 512 ))
-  # Reserve 8 sectors of scratch space after the ext2 volume and make sure the
-  # image file covers them (writing past EOF would grow the backing file).
-  PAD_ARGS=(--pad-bytes $(( (FS_SCRATCH_LBA + 8) * 512 )))
+  FS_END_LBA=$(( FS_LBA + (FS_BYTES + 511) / 512 ))
+  # Writable Rudy File Store (RFS): 1 MiB appended after the ext2 volume, with
+  # the last sector reserved for the boot-counter persistence proof.
+  RFS_LBA=$FS_END_LBA
+  RFS_SECTORS=2048
+  FS_SCRATCH_LBA=$(( RFS_LBA + RFS_SECTORS - 1 ))
+  PAD_ARGS=(--pad-bytes $(( (RFS_LBA + RFS_SECTORS) * 512 )))
   cat > "$BUILD/fs_image.h" <<EOF
 #define FS_IMAGE_LBA $FS_LBA
 #define FS_IMAGE_SECTORS $(( (FS_BYTES + 511) / 512 ))
+#define FS_RFS_LBA $RFS_LBA
+#define FS_RFS_SECTORS $RFS_SECTORS
 #define FS_SCRATCH_LBA $FS_SCRATCH_LBA
-#define FS_SCRATCH_SECTORS 8
+#define FS_SCRATCH_SECTORS 1
 EOF
   echo "   ext2.img: $FS_BYTES bytes -> LBA $FS_LBA"
 else
   cat > "$BUILD/fs_image.h" <<EOF
 #define FS_IMAGE_LBA 0
 #define FS_IMAGE_SECTORS 0
+#define FS_RFS_LBA 0
+#define FS_RFS_SECTORS 0
 #define FS_SCRATCH_LBA 0
 #define FS_SCRATCH_SECTORS 0
 EOF

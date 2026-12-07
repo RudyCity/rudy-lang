@@ -239,6 +239,25 @@ try {
     } else {
         Write-Check 'SKIP' 'writable scratch sector' 'image built without a scratch area'
     }
+    $rfsMarkers = @(
+        'rfs         : mounted at LBA 6144',
+        'rfs-data',
+        'hello.txt',
+        'demo        : busybox sh rfs exit=0'
+    )
+    $null = Wait-ForMarkers -Markers $rfsMarkers -TimeoutSec 15
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('rfs         : mounted at LBA', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $rfsMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('rfs marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('rfs marker: ' + $marker) 'RFS marker missing from serial log'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'writable RFS volume' 'image built without an RFS area'
+    }
     $null = Wait-ForMarkers -Markers $ringMarkers -TimeoutSec 30
     $serialText = Get-SerialText
     foreach ($marker in $ringMarkers) {

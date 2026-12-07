@@ -22,6 +22,7 @@
 #include "task.h"
 #include "proc.h"
 #include "pipe.h"
+#include "rfs.h"
 #include "signal.h"
 
 extern u64 g_user_kernel_rsp;
@@ -33,6 +34,8 @@ static Regs *g_current_regs;
 static int path_from_user(u64 ptr, char *out, u64 outsz);
 static u64 stat_path_kernel(const char *path, u64 st_ptr);
 static int applet_alias_path(const char *path);
+static int dir_kind_of(const char *path);
+static u64 dir_open(const char *path);
 
 /* Saved by syscall_entry.S on SYSCALL (user stack pointer). */
 u64 g_user_entry_rsp;
@@ -239,19 +242,27 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
 
     if (count == 0) return 0;
     if (count > 0x100000ULL) return (u64)-22;  /* absurd length: refuse */
-    if (fd == 1 || fd == 2) {
+    f = cur_fd(fd);
+    if ((fd == 1 || fd == 2) && (f == NULL || f->kind == FD_STDIO)) {
         if (count > sizeof(tmp) - 1) count = sizeof(tmp) - 1;
         if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
         tmp[count] = 0;
         kprintf("%s", tmp);
         return count;
     }
-    f = cur_fd(fd);
     if (f == NULL) return ERR(EBADF_);
     if (f->kind == FD_RAMFS) {
         if (count > 512) count = 512;
         if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
         return (u64)(i64)ramfs_write(f->idx, tmp, (u32)count);
+    }
+    if (f->kind == FD_RFS) {
+        int n;
+        if (!user_range_ok(buf, count)) return ERR(EFAULT_);
+        n = rfs_write((u32)f->idx, f->pos, (const void *)(usize)buf, (u32)count);
+        if (n < 0) return ERR(-n);
+        f->pos += (u64)n;
+        return (u64)n;
     }
     if (f->kind == FD_PIPE_W) {
         u64 done = 0;
@@ -280,8 +291,8 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
 
     if (count == 0) return 0;
     if (count > 0x100000ULL) return (u64)-22;  /* absurd length: refuse */
-    if (fd == 0) return 0;          /* no user keyboard input yet */
     f = cur_fd(fd);
+    if (fd == 0 && (f == NULL || f->kind == FD_STDIO)) return 0;  /* no keyboard input yet */
     if (f == NULL) return ERR(EBADF_);
     if (f->kind == FD_RAMFS) {
         const u8 *data = NULL;
@@ -294,6 +305,14 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
         if (copy_to_user(buf, data + (usize)f->pos, take) != 0) return ERR(EFAULT_);
         f->pos += take;
         return take;
+    }
+    if (f->kind == FD_RFS) {
+        int n;
+        if (!user_range_ok(buf, count)) return ERR(EFAULT_);
+        n = rfs_read((u32)f->idx, f->pos, (void *)(usize)buf, (u32)count);
+        if (n < 0) return ERR(-n);
+        f->pos += (u64)n;
+        return (u64)n;
     }
     if (f->kind == FD_PIPE_R) {
         int n;
@@ -325,6 +344,24 @@ static u64 sys_open(u64 path_ptr, u64 flags)
     }
     path[sizeof(path) - 1] = 0;
 
+    {   /* /disk lives on the writable RFS volume */
+        int k = dir_kind_of(path);
+        if (k != 0) return dir_open(path);
+        if (strncmp(path, "/disk/", 6) == 0) {
+            u32 ridx;
+            int cr = (flags & 0x40) ? 1 : 0;
+            int tr = (flags & 0x200) ? 1 : 0;
+            int rc = rfs_open(path + 6, cr, tr, &ridx);
+            if (rc != 0) return (u64)(i64)rc;
+            slot = fd_slot_alloc(3);
+            if (slot < 0) return ERR(EMFILE_);
+            task_current()->fds[slot].kind = FD_RFS;
+            task_current()->fds[slot].idx = (i16)ridx;
+            task_current()->fds[slot].pos = 0;
+            task_current()->fds[slot].path[0] = 0;
+            return (u64)slot;
+        }
+    }
     slot = fd_slot_alloc(3);
     if (slot < 0) return ERR(EMFILE_);
     rf = ramfs_open(path, 0);
@@ -354,13 +391,25 @@ static u64 sys_close(u64 fd)
         if (fd < 3) return 0;     /* the 0/1/2 stdio slots are virtual */
         return ERR(EBADF_);
     }
-    if (f->kind == FD_PIPE_R) pipe_close_end(f->idx, 0);
+    if (f->kind == FD_RFS) { /* entry stays on disk; only the fd is released */ }
+    else if (f->kind == FD_PIPE_R) pipe_close_end(f->idx, 0);
     else if (f->kind == FD_PIPE_W) pipe_close_end(f->idx, 1);
     else if (f->kind == FD_RAMFS) (void)ramfs_close(f->idx);
     fd_release((int)fd);
     return 0;
 }
 
+/* Release every descriptor of the exiting process: pipe endpoints must drop
+ * their reference counts or the other end sees a closed pipe. */
+void syscall_close_all_fds(void)
+{
+    Task *t = task_current();
+    int fd;
+    if (t == NULL) return;
+    for (fd = 0; fd < TASK_MAX_FDS; fd++) {
+        if (t->fds[fd].kind != FD_FREE) (void)sys_close((u64)fd);
+    }
+}
 /* --------------------------------------------------------------- sys_lseek */
 
 static u64 sys_lseek(u64 fd, u64 off, u64 whence)
@@ -371,6 +420,19 @@ static u64 sys_lseek(u64 fd, u64 off, u64 whence)
     int size;
 
     if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_RFS) {
+        size = (int)rfs_size((u32)f->idx);
+        switch (whence) {
+        case 0: base = 0; break;
+        case 1: base = (i64)f->pos; break;
+        case 2: base = (i64)size; break;
+        default: return ERR(EINVAL_);
+        }
+        target = base + offset;
+        if (target < 0 || target > (i64)size) return ERR(EINVAL_);
+        f->pos = (u64)target;
+        return (u64)target;
+    }
     if (f->kind != FD_RAMFS) return ERR(ESPIPE_);
     size = ramfs_size(f->idx);
     if (size < 0) return ERR(EBADF_);
@@ -404,6 +466,8 @@ static u64 sys_dup(u64 fd)
     slot = fd_slot_alloc(3);
     if (slot < 0) return ERR(EMFILE_);
     task_current()->fds[slot] = *src;
+    if (src->kind == FD_PIPE_R) pipe_ref(src->idx, 0);
+    else if (src->kind == FD_PIPE_W) pipe_ref(src->idx, 1);
     return (u64)slot;
 }
 
@@ -414,7 +478,10 @@ static u64 sys_dup2(u64 oldfd, u64 newfd)
     if (src == NULL) return ERR(EBADF_);
     if (newfd >= TASK_MAX_FDS) return ERR(EBADF_);
     if (newfd == oldfd) return newfd;
+    if (t->fds[newfd].kind != FD_FREE) (void)sys_close(newfd);
     t->fds[newfd] = *src;          /* replaces whatever was there */
+    if (src->kind == FD_PIPE_R) pipe_ref(src->idx, 0);
+    else if (src->kind == FD_PIPE_W) pipe_ref(src->idx, 1);
     return newfd;
 }
 
@@ -531,6 +598,11 @@ static int stat_fd(KernelStat *st, u64 fd)
         st->st_ino = (u64)(f->idx + 10);
         st->st_mode = S_IFREG_ | 0444u;
         st->st_size = sz < 0 ? 0 : (i64)sz;
+        st->st_blocks = (st->st_size + 511) / 512;
+    } else if (f->kind == FD_RFS) {
+        st->st_ino = 200 + (u64)f->idx;
+        st->st_mode = S_IFREG_ | 0644u;
+        st->st_size = (i64)rfs_size((u32)f->idx);
         st->st_blocks = (st->st_size + 511) / 512;
     } else if (f->kind == FD_PIPE_R || f->kind == FD_PIPE_W) {
         st->st_ino = 100 + (u64)f->idx;
@@ -1162,6 +1234,7 @@ static int dir_kind_of(const char *path)
     if (path[0] == '/' && path[1] == 0) return 1;
     if (!strcmp(path, "/apps")) return 2;
     if (!strcmp(path, "/bin")) return 3;
+    if (!strcmp(path, "/disk")) return 4;
     return 0;
 }
 
@@ -1180,6 +1253,16 @@ static int dir_entries(int kind, const char **out, int max)
     if (kind == 1) {
         if (n < max) out[n++] = "apps";
         if (n < max) out[n++] = "bin";
+        return n;
+    }
+    if (kind == 4) {
+        /* Writable RFS volume: names come from the on-disk directory table. */
+        static char rfs_names[24][RFS_NAME_LEN];
+        u32 sz;
+        while (n - 2 < 24 && n < max && rfs_readdir((u32)(n - 2), rfs_names[n - 2], RFS_NAME_LEN, &sz) == 0) {
+            out[n] = rfs_names[n - 2];
+            n++;
+        }
         return n;
     }
     for (i = 0; i < ramfs_count() && n < max; i++) {
@@ -1273,6 +1356,16 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
         if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
         return 0;
     }
+    if (strncmp(path, "/disk/", 6) == 0) {
+        u32 ridx;
+
+        if (rfs_lookup(path + 6, &ridx) == 0) {
+            fill_stat(st, 0x81A4u, (i64)rfs_size(ridx));
+            if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+            return 0;
+        }
+        return ERR(ENOENT_);
+    }
     if (applet_alias_path(path) &&
         ramfs_lookup("/bin/busybox", &data, &len) == 0) {
         fill_stat(st, 0x81EDu, (i64)len);   /* S_IFREG | 0755, executable */
@@ -1324,6 +1417,7 @@ static u64 sys_getdents64(u64 fd, u64 buf, u64 count)
         ent[18] = type;
         memcpy(ent + 19, names[i], nl);
         if (copy_to_user(buf + written, ent, reclen) != 0) return ERR(EFAULT_);
+
         written += reclen;
         g_dir_pos = (u64)(i + 1);
     }
