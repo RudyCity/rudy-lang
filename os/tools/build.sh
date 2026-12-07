@@ -66,6 +66,34 @@ EOF
   echo "   no os/build/busybox; app image disabled"
 fi
 
+echo "== [0b/4] ext2 root volume"
+FS_ARGS=()
+FS_LBA=4096
+FS_SIZE=1048576
+if command -v mke2fs >/dev/null 2>&1; then
+  ROOTDIR="$BUILD/ext2root"
+  rm -rf "$ROOTDIR"
+  mkdir -p "$ROOTDIR/docs"
+  printf 'Hello from the ext2 volume on RudyOS!\n' > "$ROOTDIR/hello.txt"
+  printf 'RudyOS ext2 rootfs - docs/readme.txt\n' > "$ROOTDIR/docs/readme.txt"
+  E2FSPROGS_FAKE_TIME="$SOURCE_DATE_EPOCH" mke2fs -q -F -t ext2 -b 1024 -I 128 \
+    -O ^has_journal,^resize_inode,^dir_index \
+    -U 00000000-0000-0000-0000-000000000000 -L RUDYOS \
+    -d "$ROOTDIR" "$BUILD/ext2.img" 1024
+  FS_BYTES=$(stat -c %s "$BUILD/ext2.img")
+  FS_ARGS=(--ext2 "$BUILD/ext2.img" --ext2-lba "$FS_LBA")
+  cat > "$BUILD/fs_image.h" <<EOF
+#define FS_IMAGE_LBA $FS_LBA
+#define FS_IMAGE_SECTORS $(( (FS_BYTES + 511) / 512 ))
+EOF
+  echo "   ext2.img: $FS_BYTES bytes -> LBA $FS_LBA"
+else
+  cat > "$BUILD/fs_image.h" <<EOF
+#define FS_IMAGE_LBA 0
+#define FS_IMAGE_SECTORS 0
+EOF
+  echo "   mke2fs not found; ext2 volume disabled"
+fi
 echo "== [1/4] kernel"
 OBJS=()
 for src in "$OS_DIR"/kernel/*.c; do
@@ -159,6 +187,7 @@ echo "== [4/4] disk image"
   --stage2 "$BUILD/stage2.bin" \
   --kernel "$BUILD/kernel.bin" \
   "${APP_ARGS[@]}" \
+  "${FS_ARGS[@]}" \
   --out "$BUILD/rudyos.img"
 
 # Build manifest: lets anyone verify the bits they booted. The container image
@@ -169,7 +198,7 @@ if [ -f "$BUILD/busybox" ]; then BUSYBOX_EMBEDDED=yes; fi
   echo "# RudyOS build manifest"
   echo "source_date_epoch: $SOURCE_DATE_EPOCH"
   echo "busybox_app: $BUSYBOX_EMBEDDED"
-  for f in stage1.bin stage2.bin kernel.bin rudyos.img; do
+  for f in stage1.bin stage2.bin kernel.bin ext2.img rudyos.img; do
     [ -f "$BUILD/$f" ] || continue
     echo "$(sha256sum "$BUILD/$f" | cut -d' ' -f1)  $f"
   done

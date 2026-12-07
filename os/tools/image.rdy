@@ -38,6 +38,8 @@ def main():
     stage2_path = None
     kernel_path = None
     app_path = None
+    ext2_path = None
+    ext2_lba = 4096
     out_path = None
 
     i = 1
@@ -54,6 +56,10 @@ def main():
             kernel_path = val
         elif key == "--app":
             app_path = val
+        elif key == "--ext2":
+            ext2_path = val
+        elif key == "--ext2-lba":
+            ext2_lba = int(val)
         elif key == "--out":
             out_path = val
         else:
@@ -86,6 +92,7 @@ def main():
     image.extend(head)
     image.extend(kernel)
 
+
     width = 0
     if app_path is not None:
         app = pad(bytearray(readFileBytes(app_path)), SECTOR)
@@ -94,6 +101,12 @@ def main():
         pad(image, APP_LBA * SECTOR)
         image.extend(app)
         width = len(app)
+
+    if ext2_path is not None:
+        if ext2_lba <= 0:
+            die("--ext2-lba must be positive")
+        pad(image, ext2_lba * SECTOR)
+        image.extend(readFileBytes(ext2_path))
 
     pad(image, MIB)
 

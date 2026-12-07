@@ -179,6 +179,23 @@ for m in "${boot_markers[@]}"; do
     fi
 done
 
+# ---------------------------------------------------- ext2 volume from disk
+ext2_markers=(
+    'ext2        : mounted at LBA 4096'
+    'Hello from the ext2 volume on RudyOS!'
+    '/docs/readme.txt'
+)
+if marker_present 'ext2        : mounted'; then
+    for m in "${ext2_markers[@]}"; do
+        if marker_present "$m"; then
+            check PASS "ext2 marker: $m"
+        else
+            check FAIL "ext2 marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'ext2 volume mounted from disk' 'image built without an ext2 volume'
+fi
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'

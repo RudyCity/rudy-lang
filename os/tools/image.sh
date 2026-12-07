@@ -34,6 +34,8 @@ stage1=
 stage2=
 kernel=
 app=
+ext2=
+ext2_lba=4096
 out=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -41,6 +43,8 @@ while [ $# -gt 0 ]; do
         --stage2) stage2=$2; shift 2 ;;
         --kernel) kernel=$2; shift 2 ;;
         --app) app=$2; shift 2 ;;
+        --ext2) ext2=$2; shift 2 ;;
+        --ext2-lba) ext2_lba=$2; shift 2 ;;
         --out) out=$2; shift 2 ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -52,6 +56,7 @@ for f in "$stage1" "$stage2" "$kernel"; do
     [ -f "$f" ] || die "missing input file: $f"
 done
 [ -z "$app" ] || [ -f "$app" ] || die "missing app image: $app"
+[ -z "$ext2" ] || [ -f "$ext2" ] || die "missing ext2 image: $ext2"
 
 s1_size=$(stat -c %s "$stage1")
 [ "$s1_size" -eq "$SECTOR" ] || die "stage1 must be $SECTOR bytes, got $s1_size"
@@ -74,6 +79,13 @@ if [ -n "$app" ]; then
     total=$(( APP_LBA * SECTOR + a_size ))
     width=$a_size
 fi
+if [ -n "$ext2" ]; then
+    [ "$ext2_lba" -gt 0 ] || die "--ext2-lba must be positive"
+    e_off=$(( ext2_lba * SECTOR ))
+    e_size=$(stat -c %s "$ext2")
+    [ "$total" -le "$e_off" ] || die "ext2 volume overlaps the app image"
+    total=$(( e_off + e_size ))
+fi
 # keep the image at a multiple of 1 MiB
 total=$(pad_len "$total" "$MIB")
 
@@ -89,6 +101,9 @@ dd if="$stage2" of="$out" bs=512 seek=1 conv=notrunc status=none
 dd if="$kernel" of="$out" bs=512 seek="$KERNEL_LBA" conv=notrunc status=none
 if [ -n "$app" ]; then
     dd if="$app" of="$out" bs=512 seek="$APP_LBA" conv=notrunc status=none
+fi
+if [ -n "$ext2" ]; then
+    dd if="$ext2" of="$out" bs=512 seek="$ext2_lba" conv=notrunc status=none
 fi
 
 extra=

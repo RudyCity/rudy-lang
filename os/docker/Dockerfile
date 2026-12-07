@@ -28,7 +28,7 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        gcc binutils curl ca-certificates \
+        gcc binutils e2fsprogs curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src

@@ -200,6 +200,24 @@ try {
         'demo        : busybox sh chain exit=0',
         'chain-ok'
     )
+    $ext2Markers = @(
+        'ext2        : mounted at LBA 4096',
+        'Hello from the ext2 volume on RudyOS!',
+        '/docs/readme.txt'
+    )
+    $null = Wait-ForMarkers -Markers $ext2Markers -TimeoutSec 15
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('ext2        : mounted', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $ext2Markers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('ext2 marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('ext2 marker: ' + $marker) 'ext2 volume marker missing from serial log'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'ext2 volume mounted from disk' 'image built without an ext2 volume'
+    }
     $null = Wait-ForMarkers -Markers $ringMarkers -TimeoutSec 30
     $serialText = Get-SerialText
     foreach ($marker in $ringMarkers) {

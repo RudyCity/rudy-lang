@@ -3,6 +3,8 @@
 #include "ramfs.h"
 #include "task.h"
 #include "proc.h"
+#include "ext2.h"
+#include "fs_image.h"
 
 extern const unsigned char hello_elf[] __attribute__((weak));
 extern const unsigned int hello_elf_len __attribute__((weak));
@@ -65,6 +67,64 @@ static void banner(const BootInfo *bi)
     kprintf("boot drive  : 0x%x  kernel: %u sectors\n",
             (unsigned)bi->boot_drive, (unsigned)bi->kernel_sectors);
     kprintf("----------------------------------------\n");
+}
+
+/* ---------------------------------------------------------- ext2 root volume
+ * The build appends a 1 MiB ext2 volume at FS_IMAGE_LBA. Mounting it proves
+ * real on-disk storage (superblock, inode table, directory walk, file read)
+ * independent of the ramfs/ATA app-image shortcuts. Read-only for now. */
+static Ext2Fs g_ext2;
+
+static int ext2_disk_read(u32 lba, u32 count, void *dst)
+{
+    return ata_read_sectors(lba + FS_IMAGE_LBA, count, dst);
+}
+
+static void ext2_demo(void)
+{
+#if FS_IMAGE_LBA
+    u32 ino = 0;
+    char name[64];
+    int idx = 0, entries = 0;
+
+    if (ext2_mount(&g_ext2, ext2_disk_read) != 0) {
+        kprintf("ext2        : mount failed\n");
+        return;
+    }
+    kprintf("ext2        : mounted at LBA %u: %u blocks x %u bytes, %u inodes\n",
+            (unsigned)FS_IMAGE_LBA, (unsigned)g_ext2.blocks_count,
+            (unsigned)g_ext2.block_size, (unsigned)g_ext2.inodes_count);
+    while (ext2_readdir(&g_ext2, EXT2_ROOT_INO, (u32)idx, name,
+                        (u32)sizeof(name), &ino) == 0) {
+        if (name[0] != '.') {
+            kprintf("[ext2] entry: %s\n", name);
+            entries++;
+        }
+        idx++;
+    }
+    if (ext2_lookup(&g_ext2, "/hello.txt", &ino) == 0) {
+        char buf[160];
+        int r = ext2_read_file(&g_ext2, ino, 0, buf, (u32)sizeof(buf) - 1);
+        if (r > 0) {
+            buf[r] = 0;
+            kprintf("ext2        : /hello.txt %u bytes: %s",
+                    (unsigned)ext2_file_size(&g_ext2, ino), buf);
+        } else {
+            kprintf("ext2        : /hello.txt read failed (%d)\n", r);
+        }
+    } else {
+        kprintf("ext2        : /hello.txt missing\n");
+    }
+    if (ext2_lookup(&g_ext2, "/docs/readme.txt", &ino) == 0) {
+        char buf[96];
+        int r = ext2_read_file(&g_ext2, ino, 0, buf, (u32)sizeof(buf) - 1);
+        if (r > 0) {
+            buf[r] = 0;
+            kprintf("ext2        : /docs/readme.txt: %s", buf);
+        }
+    }
+    kprintf("ext2        : %d root entries readable (read-only)\n", entries);
+#endif
 }
 
 void kmain(BootInfo *bi)
@@ -133,7 +193,10 @@ void kmain(BootInfo *bi)
         for (ri = 0; ri < ramfs_count(); ri++)
             kprintf("[ramfs] '%s' len=%u\n", ramfs_name(ri), (unsigned)ramfs_len(ri));
     }
+
+
     net_init();
+    ext2_demo();
     kprintf("network     : %s (mac ", net_ready() ? net_ip_str() : "not ready");
     char macbuf[24] = "00:00:00:00:00:00";
     net_mac_str(macbuf);
