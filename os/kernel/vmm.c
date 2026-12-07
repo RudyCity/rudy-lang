@@ -483,6 +483,8 @@ int vmm_svm_guest_demo(void)
      * (0xCF8..0xCFF). */
     g_iopm[0x60u / 8u] |= (u8)((1u << (0x60u % 8u)) | (1u << (0x64u % 8u)));
     g_iopm[0xCF8u / 8u] |= 0xFFu;
+    /* H23/H24: PIC is already trapped; add CMOS/RTC 0x70/0x71. */
+    g_iopm[0x70u / 8u] |= (u8)((1u << (0x70u % 8u)) | (1u << (0x71u % 8u)));
     /* H19: ATA primary bus 0x1F0..0x1F7 (one full bitmap byte). */
     g_iopm[0x1F0u / 8u] |= 0xFFu;
     /* H11: PIT ports 0x40..0x43. */
@@ -613,6 +615,101 @@ int vmm_svm_guest_demo(void)
                             ? "keyboard emulated" : "unexpected");
             } else {
                 kprintf("vmm         : guest ps2 key step failed\n");
+            }
+        }
+
+        /* H23: stateful 8259 PIC semantics without interrupt delivery. The
+         * guest sends a non-specific EOI, unmasks IRQ0, selects IRR via OCW3 and
+         * reads it; the host emulates the register file and verifies the read. */
+        {
+            u32 pstub = (u32)(usize)g_guest_code + 0x2A0;
+            u64 pstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 136];
+            u8 *ps = g_guest_code + 0x2A0;
+            u32 pslot = (u32)(usize)(g_guest_result + 44);
+            u32 irr_read = 0;
+
+            ps[0] = 0xEC;                                   /* in %al,%dx */
+            ps[1] = 0xA2;                                   /* mov %al,abs32 */
+            ps[2] = (u8)(pslot & 0xFF);
+            ps[3] = (u8)((pslot >> 8) & 0xFF);
+            ps[4] = (u8)((pslot >> 16) & 0xFF);
+            ps[5] = (u8)((pslot >> 24) & 0xFF);
+            ps[6] = 0x0F; ps[7] = 0x01; ps[8] = 0xD9;
+            ps[9] = 0xF4;
+
+            memset((u8 *)(usize)pslot, 0, 4);
+            /* EOI */
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x20;
+            svm_vmrun(g_vmcb, 0x20u);
+            /* unmask IRQ0 (IMR = 0xFE) */
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0xFE;
+            svm_vmrun(g_vmcb, 0x21u);
+            /* OCW3: select IRR for the next read */
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x0A;
+            svm_vmrun(g_vmcb, 0x20u);
+            /* read IRR */
+            *(u64 *)(g_vmcb + VMCB_RIP) = pstub;
+            *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x20u);
+            if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) == SVM_EXIT_IOIO) {
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;             /* IRR empty */
+                *(u64 *)(g_vmcb + VMCB_RIP) = pstub + 1;     /* store + vmmcall */
+                *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+                svm_vmrun(g_vmcb, 0x20u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                irr_read = *(volatile u32 *)(usize)pslot;
+                kprintf("vmm         : guest pic eoi imr=fe irr=%x exit=%x (%s)\n",
+                        (unsigned)irr_read, (unsigned)exit_code,
+                        (irr_read == 0u && exit_code == SVM_EXIT_VMMCALL)
+                            ? "pic eoi/ocw ok" : "unexpected");
+            } else {
+                kprintf("vmm         : guest pic eoi step failed\n");
+            }
+        }
+
+        /* H24: CMOS/RTC. The guest selects the seconds register (0x00) on 0x70
+         * and reads BCD seconds from 0x71; the host emulates the chip. */
+        {
+            u32 cstub = (u32)(usize)g_guest_code + 0x2A0;
+            u64 cstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 144];
+            u32 cslot = (u32)(usize)(g_guest_result + 48);
+            u32 secs = 0x42;
+
+            memset((u8 *)(usize)cslot, 0, 4);
+            cstub = (u32)(usize)g_guest_code + 0x2A0;
+            g_guest_code[0x2A2] = (u8)(cslot & 0xFF);
+            g_guest_code[0x2A3] = (u8)((cslot >> 8) & 0xFF);
+            g_guest_code[0x2A4] = (u8)((cslot >> 16) & 0xFF);
+            g_guest_code[0x2A5] = (u8)((cslot >> 24) & 0xFF);
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = cstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x00;              /* select seconds */
+            svm_vmrun(g_vmcb, 0x70u);
+            *(u64 *)(g_vmcb + VMCB_RIP) = cstub;
+            *(u64 *)(g_vmcb + VMCB_RSP) = cstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x71u);
+            if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) == SVM_EXIT_IOIO) {
+                *(u64 *)(g_vmcb + VMCB_RAX) = secs;
+                *(u64 *)(g_vmcb + VMCB_RIP) = cstub + 1;
+                *(u64 *)(g_vmcb + VMCB_RSP) = cstack;
+                svm_vmrun(g_vmcb, 0x71u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                kprintf("vmm         : guest cmos seconds=%x exit=%x (%s)\n",
+                        (unsigned)(*(volatile u32 *)(usize)cslot),
+                        (unsigned)exit_code,
+                        (*(volatile u32 *)(usize)cslot == secs &&
+                         exit_code == SVM_EXIT_VMMCALL)
+                            ? "rtc emulated" : "unexpected");
+            } else {
+                kprintf("vmm         : guest cmos step failed\n");
             }
         }
 

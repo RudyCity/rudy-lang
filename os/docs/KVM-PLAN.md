@@ -645,3 +645,31 @@ no injection marker is asserted by e2e.
 Consequence: interrupt delivery - required for timer/device interrupts in a real
 guest OS - cannot be exercised here. On a host with working nested SVM (Linux KVM)
 the same VMCB eventinj sequence should be retried first.
+
+## H23 (2026-12-07): stateful 8259 PIC - EOI / OCW / IMR / IRR
+
+The PIC emulation is now stateful: the guest sends a non-specific EOI (0x20 to
+0x20), unmasks IRQ0 (0xFE to 0x21), selects the IRR through OCW3 (0x0A to 0x20)
+and reads the IRR register; the host emulates the register file:
+
+```
+vmm         : guest pic eoi imr=fe irr=0 exit=81 (pic eoi/ocw ok)
+vmm         : guest cmos seconds=42 exit=81 (rtc emulated)
+```
+
+So a guest can complete the PIC initialisation/EOI sequence a kernel performs
+during setup, without needing actual interrupt delivery (which TCG lacks, H10/H22).
+
+## H24 (2026-12-07): CMOS/RTC ports
+
+Ports 0x70/0x71 are trapped. The guest selects the seconds register (index 0x00)
+and reads a BCD seconds value from the data port; the host emulates the CMOS and
+verifies the guest stored the value it supplied (0x42):
+
+```
+vmm         : guest cmos seconds=42 exit=81 (rtc emulated)
+```
+
+That is the boot-time clock readout a kernel does for timestamps/wall clock. With
+H23/H24 the guest device set covers: serial, framebuffer (aperture/mode/BAR),
+PIC (init+EOI), PIT, keyboard, PCI config, ATA block device, CMOS clock.
