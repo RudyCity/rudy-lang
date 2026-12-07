@@ -577,3 +577,26 @@ With this the guest has a block device, which (together with serial + framebuffe
 + keyboard + PIC/PIT + PCI config) is the device set a small guest kernel needs;
 a full Windows/Android boot still requires interrupt injection and nested paging,
 which QEMU TCG does not provide here.
+
+
+## H20 (2026-12-07): guest payload loaded from the disk and executed
+
+The kernel writes a small 32-bit guest payload to the writable disk
+(/disk/guest.bin), the VMM reads it back into a dedicated guest image buffer and
+runs it; the payload computes sum(1..10) in registers and stores 55 into memory
+for the host to verify:
+
+```
+vmm         : guest image from /disk/guest.bin sum=55 exit=81 (guest payload from disk ok)
+vmm         : guest ata sector0 dword=8ec031fa expected=8ec031fa exit=81 (disk device emulated)
+```
+
+That is the bootloader path - guest image from storage, then execute - with our
+own payload instead of a hard-coded stub. Combined with H19 (the guest can read a
+disk sector through the emulated ATA controller), the pieces a guest bootloader
+needs are now exercised.
+
+A bug found and fixed in the same patch: the first version loaded the payload into
+g_guest_code, overwriting the OUT/HLT stubs used by the PIC/PIT/PCI phases, which
+made those phases fail (exit 0x81 instead of IOIO). The loaded image now has its
+own buffer, and every device marker is back.

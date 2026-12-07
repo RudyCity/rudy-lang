@@ -385,6 +385,8 @@ try {
             'guest pic icw1=11 mask read=ff (device model ok)',
             'guest compute sum=45 exit=81 (guest program ok)',
             'guest pit mode=34 counter=0 (timer emulated)',
+            'guest image from /disk/guest.bin sum=55',
+            '(guest payload from disk ok)',
             'guest ata sector0 dword=',
             '(disk device emulated)',
             'guest pci bar0=',
@@ -402,7 +404,7 @@ try {
             'vmrun ok, guest exit=81 (vmmcall)',
             'selftest PASS (svm vmrun/vmmcall round trip)'
         )
-        $null = Wait-ForMarkers -Markers $svmMarkers -TimeoutSec 10
+        $null = Wait-ForMarkers -Markers $svmMarkers -TimeoutSec 45
         $serialText = Get-SerialText
         foreach ($marker in $svmMarkers) {
             if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {

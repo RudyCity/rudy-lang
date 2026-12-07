@@ -321,6 +321,8 @@ if marker_present 'svm=yes'; then
         'guest pic icw1=11 mask read=ff (device model ok)'
         'guest compute sum=45 exit=81 (guest program ok)'
         'guest pit mode=34 counter=0 (timer emulated)'
+        'guest image from /disk/guest.bin sum=55'
+        '(guest payload from disk ok)'
         'guest ata sector0 dword='
         '(disk device emulated)'
         'guest pci bar0='

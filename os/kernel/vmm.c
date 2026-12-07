@@ -18,6 +18,7 @@
  * VMX; the kernel refuses to touch VMX when the feature bit is clear.
  */
 #include "rudyos.h"
+#include "rfs.h"
 #include "vmm.h"
 #include "paging.h"
 
@@ -109,6 +110,7 @@ static int g_guest_out_len;
 static u8 g_guest_result[64] __attribute__((aligned(64)));
 static u32 g_guest_fb[64] __attribute__((aligned(64)));
 static u8 g_guest_vbe[256] __attribute__((aligned(64)));
+static u8 g_guest_image[256] __attribute__((aligned(16)));
 static u32 g_vmm_pci_cfg;      /* last config address written by the guest */
 static u8 g_vmm_sector[512];   /* real disk sector 0 served to the guest */
 
@@ -610,6 +612,64 @@ int vmm_svm_guest_demo(void)
                             ? "keyboard emulated" : "unexpected");
             } else {
                 kprintf("vmm         : guest ps2 key step failed\n");
+            }
+        }
+
+        /* H20: execute a guest program image that lives on the writable disk.
+         * The kernel writes a small 32-bit guest payload to /disk/guest.bin,
+         * the VMM reads it back into guest memory and runs it; the guest
+         * computes sum(1..10) and stores it for the host to verify. That is the
+         * bootloader path (guest image from storage -> execute) with our own
+         * payload instead of a hard-coded stub. */
+        {
+            u8 buf[64];
+            u32 target = (u32)(usize)(g_guest_result + 32);
+            u32 len20 = 0;
+            u32 idx20;
+            u32 gsum;
+            int ok20 = 0;
+            u8 *p = buf;
+
+            /* xor %edx,%edx ; mov $10,%eax
+             * L: add %eax,%edx ; dec %eax ; jnz L
+             * mov %edx, abs32 ; vmmcall ; hlt */
+            p[0] = 0x31; p[1] = 0xD2;
+            p[2] = 0xB8; p[3] = 0x0A; p[4] = 0x00; p[5] = 0x00; p[6] = 0x00;
+            p[7] = 0x01; p[8] = 0xC2;
+            p[9] = 0xFF; p[10] = 0xC8;
+            p[11] = 0x75; p[12] = 0xFA;
+            p[13] = 0x89; p[14] = 0x15;
+            p[15] = (u8)(target & 0xFF);
+            p[16] = (u8)((target >> 8) & 0xFF);
+            p[17] = (u8)((target >> 16) & 0xFF);
+            p[18] = (u8)((target >> 24) & 0xFF);
+            p[19] = 0x0F; p[20] = 0x01; p[21] = 0xD9;
+            p[22] = 0xF4;
+            len20 = 23;
+
+            memset(buf + len20, 0, sizeof(buf) - len20);
+            memset(g_guest_result, 0, sizeof(g_guest_result));
+            if (rfs_open("guest.bin", 1, 1, &idx20) == 0 &&
+                rfs_write(idx20, 0, buf, len20) == len20 &&
+                rfs_lookup("guest.bin", &idx20) == 0 &&
+                rfs_read(idx20, 0, g_guest_image, len20) == (int)len20) {
+                ok20 = 1;
+            } else {
+                kprintf("vmm         : guest image SKIP (RFS guest.bin unavailable)\n");
+            }
+
+            if (ok20) {
+                *(u64 *)(g_vmcb + VMCB_RIP) = (u64)(usize)g_guest_image;
+                *(u64 *)(g_vmcb + VMCB_RSP) =
+                    (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 112];
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0x3F8u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                gsum = *(volatile u32 *)(usize)(g_guest_result + 32);
+                kprintf("vmm         : guest image from /disk/guest.bin sum=%u"
+                        " exit=%x (%s)\n", (unsigned)gsum, (unsigned)exit_code,
+                        (gsum == 55u && exit_code == SVM_EXIT_VMMCALL)
+                            ? "guest payload from disk ok" : "unexpected");
             }
         }
 
