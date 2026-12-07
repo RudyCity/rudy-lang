@@ -222,6 +222,8 @@ void kmain(BootInfo *bi)
     /* v0.6 H0: does this CPU expose VMX/SVM? Print the measured answer before
      * anything tries to enter guest mode. */
     vmm_probe();
+    /* v0.6 H2: on an SVM host, run one guest page until VMMCALL and report it. */
+    vmm_selftest();
 
 
     /* Boot demo: run the bundled static Linux ELFs in ring 3 so the serial

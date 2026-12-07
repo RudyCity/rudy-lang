@@ -158,7 +158,9 @@ try {
     # ----------------------------------------------------------------- boot
     Write-Host ''
     Write-Host '== boot'
-    $bootArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $bootPs1 + '" -Port ' + $httpPort
+    # -Cpu max: expose SVM/VMX feature bits so the v0.6 probe and the SVM guest
+    # demo can actually run under QEMU's TCG CPU model.
+    $bootArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $bootPs1 + '" -Port ' + $httpPort + ' -Cpu max'
     $launcher = Start-Process -FilePath 'powershell.exe' -ArgumentList $bootArgs -PassThru -WindowStyle Hidden
     $script:launcherPid = $launcher.Id
     Write-Host ('   qemu launcher pid ' + $script:launcherPid + '; waiting for boot markers (up to 30 s)')
@@ -257,6 +259,38 @@ try {
         }
     } else {
         Write-Check 'SKIP' 'writable RFS volume' 'image built without an RFS area'
+    }
+    $vmmMarkers = @(
+        'vmm         : cpu ',
+        'vmm         : vmx='
+    )
+    $serialText = Get-SerialText
+    foreach ($marker in $vmmMarkers) {
+        if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+            Write-Check 'PASS' ('vmm marker: ' + $marker)
+        } else {
+            Write-Check 'FAIL' ('vmm marker: ' + $marker) 'v0.6 probe marker missing from serial log'
+        }
+    }
+    if ($serialText.IndexOf('svm=yes', [System.StringComparison]::Ordinal) -ge 0) {
+        $svmMarkers = @(
+            'vmrun ok, guest exit=81 (vmmcall)',
+            'guest_rax=cafe1234',
+            'selftest PASS (svm vmrun/vmmcall round trip)'
+        )
+        $null = Wait-ForMarkers -Markers $svmMarkers -TimeoutSec 10
+        $serialText = Get-SerialText
+        foreach ($marker in $svmMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('svm guest marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('svm guest marker: ' + $marker) 'VMRUN/VMMCALL round trip missing from serial log'
+            }
+        }
+    } elseif ($serialText.IndexOf('svm=no', [System.StringComparison]::Ordinal) -ge 0) {
+        Write-Check 'SKIP' 'svm guest demo' 'CPU model does not expose SVM'
+    } else {
+        Write-Check 'FAIL' 'svm guest demo' 'no svm=... probe line in serial log'
     }
     $null = Wait-ForMarkers -Markers $ringMarkers -TimeoutSec 30
     $serialText = Get-SerialText

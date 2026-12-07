@@ -134,9 +134,41 @@ names are still kernel aliases rather than files on the ext2 volume. The driver
 also scans directories linearly (`^dir_index`), does not follow symlinks and has
 no triple-indirect/extents support — see `docs/STORAGE.md` for the next steps.
 
+# v0.6 — CPUID probe and the first SVM guest: VMRUN/VMMCALL (new)
+
+Verified 2026-12-07 in QEMU with `-cpu max` (TCG, AMD SVM exposed); the harness
+reports **PASS 42 / SKIP 0 / FAIL 0**. The kernel now
+executes CPUID at boot and, when SVM is present, builds a VMCB and runs one guest
+page until `VMMCALL`:
+
+```
+vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
+vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
+vmm         : vmrun ok, guest exit=81 (vmmcall) guest_rax=cafe1234
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
+```
+
+What this proves: the CPUID feature leaves and VMX capability MSRs are read
+correctly; EFER.SVME and `VM_HSAVE_PA` are programmed; VMRUN entered a 32-bit
+protected-mode guest at a known physical page; the guest executed
+`mov $0xCAFE1234,%eax` then `VMMCALL`; the intercept returned exit code `0x81`
+with the guest RAX preserved as `0xCAFE1234`; host state was reloaded and the
+kernel continued to the shell (the ring-3 demos and HTTP server still ran).
+
+What this does **not** prove: any real guest OS. There is no EPT/NPT (guest
+physical = host physical, one page), no guest RAM allocation beyond that page, no
+virtual devices (disk, network, display, input), no ACPI tables, no interrupt
+injection, no FPU isolation, and no Intel VMX path. QEMU's TCG model rejects VMX
+(`TCG doesn't support requested feature: CPUID.01H:ECX.vmx`), so the VMCS code
+remains unbuilt. See [`KVM-PLAN.md`](KVM-PLAN.md) §0 and §7.
+
+The e2e harness boots with `-cpu max`; the probe markers are asserted always and
+the three SVM guest markers are asserted when `svm=yes` (SKIP otherwise).
+
 # v0.5 — real signal delivery: rt_sigaction, kill, rt_sigreturn, SIGCHLD (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1` (**PASS 33 / SKIP 0 / FAIL 0**), which
+Verified 2026-12-07 with `os/tools/e2e.ps1` (**PASS 33 / SKIP 0 / FAIL 0** at the
+time of the v0.5 run; 42/42 after the v0.6 checks were added), which
 now asserts the whole signal path plus a negative check.
 
 The kernel stores the handler a musl binary installs with `rt_sigaction` (Linux
@@ -508,15 +540,16 @@ bottom bar     bright=  1243/ 46080   2.70%
 ## Artifact hashes (SHA-256, current artifacts)
 
 ```
-E0F3034B5E52671CB66991FD828D02CEDF90626356E3B39F940D1527AEE5AF95  api-status.json
-984B2C9C0C5584F86EF31494BB54E7BCC2C267B01E2FC34685CAA794B719B739  boot-serial.log
-E5EB6928D253B70F9570F65729D8915345C6EDE9BAD85E337CE8A03071A6871D  dashboard.html
-63EEBCFD19D5120B573E774C589F14F8C123A759B26567D52E7D770ACCE9A9B5  desktop.png
+4F57F8791F59307BF6317227EA10EF4E4B61D42AD3CD8DE34ADD7443355F8916  api-status.json
+919C8934A582E61B1DA1EE8A161A6B30D6C60D93A7718135119DE8D6C81FE617  boot-serial.log
+A8BD15CC0A0AE301A439DA884DE338232AFD7D3A194979CC5EB346F2FF1AB8E6  dashboard.html
+491E2B7362C1936C8A9865AE1A9B9482775CDB4FFA7ED474DD233E92CC7628BC  desktop.png
 D2275B0D5B32C94B6109DF78A9DDAB53E797FB174029C14821246D96C4F1D4D1  http-headers.txt
 ```
 
-Recomputed on 2026-12-07 with `sha256sum os/docs/evidence/*` after the v0.5 S1
-e2e run (33/33, which regenerates api-status/boot-serial/dashboard/desktop).
+Recomputed on 2026-12-07 with `sha256sum os/docs/evidence/*` after the v0.6
+e2e run (42/42, which regenerates api-status/boot-serial/dashboard/desktop).
+
 
 ## What v0.2 still does not prove
 

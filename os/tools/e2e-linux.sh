@@ -131,11 +131,11 @@ case "$ACCEL" in
         if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
             qemu_args+=(-accel kvm -cpu host)
         else
-            qemu_args+=(-accel tcg)
+            qemu_args+=(-accel tcg -cpu max)
         fi
         ;;
     kvm) qemu_args+=(-accel kvm -cpu host) ;;
-    tcg) qemu_args+=(-accel tcg) ;;
+    tcg) qemu_args+=(-accel tcg -cpu max) ;;
     *)
         echo "e2e-linux: bad --accel value: $ACCEL" >&2
         exit 2
@@ -229,6 +229,32 @@ if marker_present 'rfs         : mounted at LBA'; then
     done
 else
     check SKIP 'writable RFS volume' 'image built without an RFS area'
+fi
+# ------------------------------------------------ v0.6 probe + SVM guest
+for m in 'vmm         : cpu ' 'vmm         : vmx='; do
+    if marker_present "$m"; then
+        check PASS "vmm marker: $m"
+    else
+        check FAIL "vmm marker: $m" 'not in os/build/serial.log'
+    fi
+done
+if marker_present 'svm=yes'; then
+    svm_markers=(
+        'vmrun ok, guest exit=81 (vmmcall)'
+        'guest_rax=cafe1234'
+        'selftest PASS (svm vmrun/vmmcall round trip)'
+    )
+    for m in "${svm_markers[@]}"; do
+        if marker_present "$m"; then
+            check PASS "svm guest marker: $m"
+        else
+            check FAIL "svm guest marker: $m" 'VMRUN/VMMCALL round trip missing'
+        fi
+    done
+elif marker_present 'svm=no'; then
+    check SKIP 'svm guest demo' 'CPU model does not expose SVM'
+else
+    check FAIL 'svm guest demo' 'no svm=... probe line in serial log'
 fi
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(

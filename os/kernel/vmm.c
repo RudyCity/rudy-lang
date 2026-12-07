@@ -23,6 +23,7 @@
 #define MSR_FEATURE_CONTROL 0x0000003Au
 #define MSR_VMX_BASIC       0x00000480u
 #define MSR_EFER            0xC0000080u
+#define MSR_VM_HSAVE_PA     0xC0010117u
 #define EFER_SVME           (1ull << 12)
 
 /* --------------------------------------------------------- VMCB offsets */
@@ -87,6 +88,7 @@ typedef struct {
 /* VMCB, I/O bitmap (3 pages), MSR bitmap (2 pages) and the guest page/stack.
  * All are in .bss, identity-mapped, so virtual == physical for VMRUN. */
 static u8 g_vmcb[4096]        __attribute__((aligned(4096)));
+static u8 g_hsave[4096]       __attribute__((aligned(4096)));
 static u8 g_iopm[3 * 4096]    __attribute__((aligned(4096)));
 static u8 g_msrpm[2 * 4096]   __attribute__((aligned(4096)));
 static u8 g_guest_code[4096]  __attribute__((aligned(4096)));
@@ -106,6 +108,7 @@ __asm__(
     "movq %rdi, %rax\n\t"
     "vmrun\n"
     "svm_vmrun_resume:\n\t"
+    "stgi\n\t"                            /* QEMU clears GIF on VMEXIT */
     "sti\n\t"
     "xorl %eax, %eax\n\t"
     "ret\n\t"
@@ -291,6 +294,7 @@ int vmm_svm_guest_demo(void)
     u64 exit_code, info1, info2;
 
     memset(g_vmcb, 0, sizeof(g_vmcb));
+    memset(g_hsave, 0, sizeof(g_hsave));
     memset(g_iopm, 0, sizeof(g_iopm));
     memset(g_msrpm, 0, sizeof(g_msrpm));
     memset(g_guest_stack, 0, sizeof(g_guest_stack));
@@ -328,7 +332,9 @@ int vmm_svm_guest_demo(void)
     vmcb_seg(VMCB_SEG_IDTR, 0, 0, 0xFFFF, 0);
     vmcb_seg(VMCB_SEG_LDTR, 0, 0, 0, 0);
     vmcb_seg(VMCB_SEG_TR, 0x28, ATTR_TSS, 0xFFFF, 0);
-    *(u64 *)(g_vmcb + VMCB_EFER) = 0;          /* 32-bit guest, no LME */
+    *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME; /* QEMU's TCG SVM requires SVME
+                                               * in the guest EFER; LME stays 0
+                                               * so the guest is 32-bit. */
     *(u64 *)(g_vmcb + VMCB_CR0) = 0x11;        /* PE | ET */
     *(u64 *)(g_vmcb + VMCB_CR3) = 0;
     *(u64 *)(g_vmcb + VMCB_CR4) = 0;
@@ -343,7 +349,9 @@ int vmm_svm_guest_demo(void)
 
     /* ---- controls: intercept VMMCALL, no ASID flush, no nested paging ---- */
     *(u32 *)(g_vmcb + VMCB_INTERCEPT1) = 0;
-    *(u32 *)(g_vmcb + VMCB_INTERCEPT2) = (1u << 1);    /* VMMCALL */
+    /* VMRUN | VMMCALL: QEMU's TCG SVM refuses a VMCB that does not intercept
+     * nested VMRUN (SVM_EXIT_ERR otherwise); our guest never executes it. */
+    *(u32 *)(g_vmcb + VMCB_INTERCEPT2) = (1u << 0) | (1u << 1);
     *(u64 *)(g_vmcb + VMCB_IOPM_BASE) = (u64)(usize)g_iopm;
     *(u64 *)(g_vmcb + VMCB_MSRPM_BASE) = (u64)(usize)g_msrpm;
     *(u32 *)(g_vmcb + VMCB_ASID) = 1;
@@ -352,7 +360,10 @@ int vmm_svm_guest_demo(void)
     *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
     *(u32 *)(g_vmcb + VMCB_CLEAN) = 0;         /* every field dirty */
 
-    /* Enable SVM in the host, then enter the guest. */
+    /* Enable SVM in the host and point it at the host-save page (QEMU's TCG
+     * SVM reloads host state from VM_HSAVE_PA, not from the VMCB host area),
+     * then enter the guest. */
+    wrmsr64(MSR_VM_HSAVE_PA, (u64)(usize)g_hsave);
     wrmsr64(MSR_EFER, rdmsr64(MSR_EFER) | EFER_SVME);
     svm_vmrun(g_vmcb);
 
@@ -360,9 +371,11 @@ int vmm_svm_guest_demo(void)
     info1 = *(u64 *)(g_vmcb + VMCB_EXIT_INFO1);
     info2 = *(u64 *)(g_vmcb + VMCB_EXIT_INFO2);
     if (exit_code == SVM_EXIT_VMMCALL) {
-        kprintf("vmm         : vmrun ok, guest exit=%x (vmmcall) info1=%x"
-                " info2=%x\n", (unsigned)exit_code, (unsigned)info1,
-                (unsigned)info2);
+        /* The guest executed `mov $0xCAFE1234,%eax` before VMMCALL; the VMCB
+         * save area proves the guest register state reached the intercept. */
+        kprintf("vmm         : vmrun ok, guest exit=%x (vmmcall) guest_rax=%x\n",
+                (unsigned)exit_code,
+                (unsigned)(*(u64 *)(g_vmcb + VMCB_RAX) & 0xFFFFFFFFu));
         return 0;
     }
     kprintf("vmm         : vmrun returned exit=%x info1=%x info2=%x "

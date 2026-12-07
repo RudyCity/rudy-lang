@@ -1,6 +1,8 @@
 # KVM-style guests (Windows / Android) — feasibility and dependency plan (track C)
 
-Status: research note, 2026-12-07. Companion to
+Status: H0 (probe) and H2 (SVM VMRUN/VMMCALL round trip) are done and verified
+in QEMU, 2026-12-07. H2 for Intel VMX, H3 (EPT/memory virtualization) and every
+platform milestone above H2 remain unbuilt. Companion to
 [APP-COMPAT-ROADMAP.md](APP-COMPAT-ROADMAP.md) §2–4 and [V0.4-PLAN.md](V0.4-PLAN.md).
 This document states what a hardware-virtualization hypervisor inside RudyOS
 actually requires, what the kernel has today (with file:line evidence), the
@@ -14,6 +16,45 @@ mean RudyOS implements the KVM kernel module or that guests need KVM paravirt
 drivers. Guests are ordinary OSes; KVM paravirt (pvclock, steal-time) is an
 optimization we do not need for a first boot.
 
+## 0. Measured result — H0 + H2 (SVM), 2026-12-07
+
+The kernel now executes CPUID at boot and, on an SVM host, runs one guest page:
+
+```
+vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
+vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
+vmm         : vmrun ok, guest exit=81 (vmmcall) guest_rax=cafe1234
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
+```
+
+What actually happened: a 4 KiB VMCB was built (`os/kernel/vmm.c`), EFER.SVME and
+`VM_HSAVE_PA` were set, VMRUN entered a 32-bit protected-mode guest at a known
+physical page, the guest executed `mov $0xCAFE1234,%eax` + `VMMCALL`, the VMMCALL
+intercept exited with code `0x81`, the saved guest RAX is `0xCAFE1234`, the host
+state was reloaded and the kernel continued to the shell. That is H2 — "we
+entered guest mode and came back with the host intact" — and nothing more.
+
+Two measured constraints worth recording:
+
+* **QEMU's TCG CPU model exposes SVM but rejects VMX.** `-cpu max,+vmx` prints
+  `warning: TCG doesn't support requested feature: CPUID[eax=01h].ECX.vmx`; the
+  probe therefore reports `vmx=no`. This host is an AMD Ryzen 6800H (SVM), so H2
+  was implemented on the AMD VMCB path. The Intel VMCS/VMLAUNCH path stays
+  unbuilt until a VMX-capable test environment exists.
+* **QEMU's TCG SVM requires four non-obvious conventions** (all encoded in
+  `vmm.c`): `VM_HSAVE_PA` must point at a host-save page (QEMU saves host state
+  there, not in the VMCB host area), the guest EFER must carry SVME, the VMCB
+  must intercept nested VMRUN, and the host must execute `STGI` after VMEXIT
+  because QEMU clears GIF on exit. Without the `STGI`, `STI` alone leaves
+  interrupts gated: the shell's `hlt` never wakes and the HTTP server stops
+  answering even though the guest round trip "passed". That was measured (the
+  first e2e run after H2 had three HTTP failures and 39 passes; adding `STGI`
+  took the same image to 42/42).
+
+The e2e harness now boots with `-cpu max` and asserts the probe markers always,
+plus the three SVM guest markers when `svm=yes` (SKIP when the CPU model has no
+SVM).
+
 Citation convention: kernel code is cited by exact `file:line`; the narrative
 docs (`ARCHITECTURE.md`, `APP-COMPAT-ROADMAP.md`) are cited by section because
 they are being edited in the same change set.
@@ -23,12 +64,13 @@ they are being edited in the same change set.
 **A minimal hypervisor is reachable in this codebase; Windows and Android are
 not the first milestone and must not be promised.** The kernel already has the
 ring-0 environment a VMM needs (long mode, MSR access, interrupt stubs, a
-framebuffer, a NIC). What it lacks is exactly the *memory virtualization* and
-*platform* half: no CPUID/VMX/SVM detection, no VMCS/EPT, no APIC/IOAPIC/HPET,
-no ACPI tables, no writable block storage, and no per-process page tables yet
-(landing as v0.4 `paging.c`). The first honest milestone is a guest that runs a
-handful of instructions and exits via `VMCALL`; booting even a Linux kernel
-requires virtual devices and ACPI on top.
+framebuffer, a NIC). H0/H2 are now built (section 0): CPUID probing, a VMCB and a
+VMRUN/VMMCALL round trip on AMD SVM. What is still missing is exactly the
+*memory virtualization* and *platform* half for real guests: no EPT/NPT, no
+APIC/IOAPIC/HPET, no ACPI tables, no guest-visible devices. The first honest
+milestone above H2 is a guest that runs a handful of instructions and exits via
+`VMCALL` (done); booting even a Linux kernel requires virtual devices and ACPI on
+top.
 
 Verdict line: **a VMCALL round-trip demo is a days-to-weeks project; a Linux
 guest with serial console is a multi-month project; Windows 10 is at the far end

@@ -13,7 +13,7 @@ syscall exit.
 
 > **Status.** 0.3.0 is the current release: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 37/37 checks, including busybox shell pipelines,
+> QEMU (`os/tools/e2e.ps1`, 42/42 checks, including busybox shell pipelines,
 > a real ext2 volume read from disk and a writable RFS on `/disk`).
 > Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
@@ -499,7 +499,7 @@ the same numbers and defer to this table when they disagree.
 | 0.3.0 | ATA PIO disk loading of a real static Linux binary (Alpine busybox), VFS-lite for `ls`, syscall return-path fix | done, verified in QEMU |
 | v0.4 | **process model**: round-robin scheduler, one address space per task (own CR3), `fork`/`execve`/`wait4`, pipes + `dup2`; read-only ext2 volume | done, verified in QEMU |
 | v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working; writable storage | **in progress — signals delivered (S1)** |
-| v0.6 | KVM guest (real Windows and Linux VMs inside RudyOS) | planned |
+| v0.6 | hypervisor: H0 CPUID probe + AMD SVM VMRUN/VMMCALL round trip verified; real guests (Intel VMX, EPT/NPT, ACPI, virtual devices) not built | **in progress** |
 | v0.7 | Android VM image on the same hypervisor | **blocked on v0.6** — guest contract, image intake rules and acceptance gates in [`docs/V0.7-PLAN.md`](docs/V0.7-PLAN.md) |
 | v0.8 | (optional) Wine port on the Linux ABI | optional |
 | v1.0 | production shape: UEFI, SMP, network hardening, TLS termination, package/service model, image signing | planned |
@@ -537,7 +537,8 @@ chain-ok                       (busybox sh -c 'uname -s && echo chain-ok')
 and `os/tools/e2e.ps1` asserts both. The image also contains a 1 MiB ext2
 volume at LBA 4096 that the kernel mounts and reads (`/hello.txt`,
 `/docs/readme.txt`) — see [`docs/STORAGE.md`](docs/STORAGE.md). e2e asserts
-37/37 checks (v0.4 storage markers plus the v0.5 signal demos). Known limits,
+37/37 checks at that point (v0.4 storage markers plus the v0.5 signal demos;
+42/42 once the v0.6 probe and SVM guest markers were added). Known limits,
 still real:
 the scheduler does not preempt a CPU-bound user task, writable storage exists
 only through the small RFS on `/disk` (ext2 is still read-only, there is no FAT

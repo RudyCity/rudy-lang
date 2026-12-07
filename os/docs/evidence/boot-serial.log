@@ -8,12 +8,12 @@ RudyOS: kernel entered in long mode
  |_| \_\\__,_|\__,_|  \___/|____/ 
 
 RudyOS 0.3.0 (from-scratch x86_64 kernel)
-build: Dec  7 2026 01:41:31
+build: Dec  7 2026 02:14:10
 ----------------------------------------
 framebuffer : 1920x1080 32bpp pitch=7680 at 0xfd000000
 font        : 0xc7260 (16 rows)
 memory      : 255 MB total, 255 MB usable
-boot drive  : 0x80  kernel: 683 sectors
+boot drive  : 0x80  kernel: 685 sectors
 ----------------------------------------
 interrupts  : enabled (PIT 100Hz)
 [sched] task 1 'kinit' running (max 8 tasks, 16 KiB stacks)
@@ -48,8 +48,10 @@ rfs         : mounted at LBA 6144 (2048 sectors), 0 files
 network     : 10.0.2.15 (mac 52:54:00:12:34:56)
 mouse       : PS/2 detected
 desktop     : framebuffer UI online
-vmm         : cpu %.12s family 3145267 model 15 stepping 11
+vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
 vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
+vmm         : vmrun ok, guest exit=81 (vmmcall) guest_rax=cafe1234
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
 [user] exec /apps/hello entry=0x400000 (pid 4 cr3=c00000)
 Hello from a static Linux ELF on RudyOS!
 pid: 4

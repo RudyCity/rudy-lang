@@ -4,6 +4,7 @@ param(
     [int]$Port = 8090,
     [int]$MonitorPort = 5599,
     [int]$MemoryMB = 256,
+    [string]$Cpu = "",
     [switch]$Pcap,
     [switch]$NoNet
 )
@@ -27,6 +28,9 @@ $qemuArgs = @(
     "-vga", "std",
     "-display", "none"
 )
+if ($Cpu -ne "") {
+    $qemuArgs += @("-cpu", $Cpu)
+}
 if (-not $NoNet) {
     $qemuArgs += @("-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:$Port-10.0.2.15:80")
     $qemuArgs += @("-device", "e1000,netdev=n0")
