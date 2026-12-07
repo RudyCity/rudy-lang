@@ -109,6 +109,7 @@ static int g_guest_out_len;
 static u8 g_guest_result[64] __attribute__((aligned(64)));
 static u32 g_guest_fb[64] __attribute__((aligned(64)));
 static u8 g_guest_vbe[256] __attribute__((aligned(64)));
+static u32 g_vmm_pci_cfg;      /* last config address written by the guest */
 
 /* VMRUN saves host RSP and RIP into the VMCB before entering the guest and
  * resumes at svm_vmrun_resume after the intercept. The callee-saved registers
@@ -606,6 +607,61 @@ int vmm_svm_guest_demo(void)
                             ? "keyboard emulated" : "unexpected");
             } else {
                 kprintf("vmm         : guest ps2 key step failed\n");
+            }
+        }
+
+        /* H18: PCI BAR enumeration. The guest writes a 32-bit config address
+         * (0x80000000 | BAR0 offset 0x10) to 0xCF8 and reads BAR0 from 0xCFC;
+         * the host returns the framebuffer aperture address and checks that the
+         * guest stored exactly that value. */
+        {
+            u32 bstub = (u32)(usize)g_guest_code + 0x220;
+            u64 bstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 96];
+            u8 *b = g_guest_code + 0x220;
+            u32 bslot = (u32)(usize)(g_guest_result + 16);
+            u32 bar = (u32)(usize)g_guest_fb;
+            u32 cfg = 0x80000000u | 0x10u;
+            u32 bar_got;
+            int ok18 = 1;
+
+            g_vmm_pci_cfg = 0;
+            memset((u8 *)(usize)bslot, 0, 4);
+            b[0] = 0xEF;                                     /* out %eax,%dx */
+            b[1] = 0xED;                                     /* in %eax,%dx */
+            b[2] = 0xA3;                                     /* mov %eax,abs32 */
+            b[3] = (u8)(bslot & 0xFF);
+            b[4] = (u8)((bslot >> 8) & 0xFF);
+            b[5] = (u8)((bslot >> 16) & 0xFF);
+            b[6] = (u8)((bslot >> 24) & 0xFF);
+            b[7] = 0x0F; b[8] = 0x01; b[9] = 0xD9;          /* vmmcall */
+            b[10] = 0xF4;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = bstub;
+            *(u64 *)(g_vmcb + VMCB_RSP) = bstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = cfg;
+            svm_vmrun(g_vmcb, 0xCF8u);
+            if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) ok18 = 0;
+            if (ok18) {
+                g_vmm_pci_cfg = cfg;
+                *(u64 *)(g_vmcb + VMCB_RIP) = bstub + 1;     /* read BAR0 */
+                *(u64 *)(g_vmcb + VMCB_RSP) = bstack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0xCFCu);
+                if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) ok18 = 0;
+            }
+            if (ok18) {
+                *(u64 *)(g_vmcb + VMCB_RAX) = bar;           /* BAR0 value */
+                *(u64 *)(g_vmcb + VMCB_RIP) = bstub + 2;     /* store + vmmcall */
+                *(u64 *)(g_vmcb + VMCB_RSP) = bstack;
+                svm_vmrun(g_vmcb, 0xCFCu);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                bar_got = *(volatile u32 *)(usize)bslot;
+                kprintf("vmm         : guest pci bar0=%x expected=%x (%s)\n",
+                        (unsigned)bar_got, (unsigned)bar,
+                        (bar_got == bar && exit_code == SVM_EXIT_VMMCALL)
+                            ? "bar enumeration ok" : "unexpected");
+            } else {
+                kprintf("vmm         : guest pci bar step failed\n");
             }
         }
 

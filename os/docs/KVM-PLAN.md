@@ -532,3 +532,22 @@ That is the data contract a guest framebuffer driver uses to discover the
 display mode before it maps the aperture; H14 then shows the guest writing
 pixels through it. Together H14+H17 give the guest a usable graphics console
 path (subject to the same NPT/identity-map caveat documented in H14).
+
+
+## H18 (2026-12-07): PCI BAR0 enumeration - guest finds the framebuffer
+
+The VMM now keeps the last config address the guest writes to 0xCF8. A guest stub
+writes a 32-bit config address (0x80000000 | BAR0 offset 0x10) with `out %eax,%dx`
+and reads BAR0 back from 0xCFC with `in %eax,%dx`, then stores the value:
+
+```
+vmm         : guest pci bar0=13b100 expected=13b100 (bar enumeration ok)
+vmm         : guest vbe modeinfo x=1024 pitch=4096 bpp=32 (mode info ok)
+vmm         : guest pci vendor byte=34 exit=81 (config space emulated)
+```
+
+The host returns the framebuffer aperture address as BAR0 and verifies the guest
+stored exactly that value. So the guest can discover the framebuffer through PCI
+(the real driver path) instead of only through the H17 mode-info block, and this
+also proves 32-bit port I/O reaches the IOIO intercept (unlike the 8-bit ATA
+attempt in H12).
