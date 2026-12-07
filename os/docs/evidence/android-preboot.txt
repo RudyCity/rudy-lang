@@ -29,6 +29,7 @@ QEMU HMP monitor (no Python, no PNG), and `frameqa.rdy` measures them.
 | 09:39 | whpx | 1 | process ended at ≈80 s; stderr: `WHPX: Failed to set register 00002095, hr=c0350005` |
 | 09:52 | whpx | 0 | ended before the first frame |
 | 09:56 | tcg | 2 | menu frames captured, process ended at ≈80 s |
+| 10:0x | tcg + injected `console=ttyS0` | 0 | QEMU ended before the first frame; guest serial stayed 0 bytes |
 
 Three agents were building and booting VMs on this machine the whole time, so
 the later WHPX failures are at least partly contention; the ≈80 s exit also
@@ -84,7 +85,12 @@ run 1 printed one decimal place more; the underlying frames are equally static.
 * No launcher was ever observed. A4 (rendered UI) needs the real VMM on a stable
   host, on a longer run.
 * No serial log: no isolinux cmdline carries `console=ttyS0` (see the intake
-  manifest), so A2/A3 evidence needs the boot chain to add it.
+  manifest), so A2/A3 evidence needs the boot chain to add it. The rehearsal
+  attempted here — typing ` console=ttyS0` at the isolinux `boot:` line via HMP
+  `sendkey` (`android-preboot.ps1 -Append`) — **did not work**: the run ended
+  before the first frame and the guest serial stayed empty. The mechanism is
+  plausible (isolinux appends typed text to the selected entry) but unverified;
+  do not assume it works, and do not reuse the result as evidence.
 * No network/adb check: `adbd` was never reached, so A6 is untouched.
 
 ## Configuration actually used

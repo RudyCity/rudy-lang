@@ -37,5 +37,27 @@ Pilih salah satu (perlu keputusan kompatibilitas):
 2. Tambahkan `str.bytes_len()` / `len_bytes(str)` dan dokumentasikan `len()` sebagai
    jumlah karakter, sehingga kode biner punya jalur eksplisit.
 
+## Sisi tulis: `open(..., "wb").write()` meng-encode UTF-8
+
+Ditemukan saat membuat fixture uji `os/tests/frameqa_test.rdy`:
+
+```text
+tulis 4 piksel RGB (255,0,0)  -> file 27 byte (harusnya 23)   # 4 byte ekstra
+tulis nilai <= 127            -> byte-exact
+```
+
+- `write()` pada berkas `"wb"` meng-encode string sebagai UTF-8, jadi `chr(255)`
+  menjadi 2 byte (`0xC3 0xBF`). Berkas biner (PPM, ISO, screenshot) jadi rusak.
+- Workaround saat ini: fixture memakai nilai kanal ≤ 127 sehingga UTF-8 = 1 byte.
+  Itu cukup untuk uji logika, tetapi **bukan** penulis biner yang benar.
+
+## Usulan perbaikan di RudyLang
+
+- `open(path, "wb").write(str)` harus menulis byte mentah (tanpa encoding), atau
+  sediakan `write_bytes()` / `struct.pack()` yang mengembalikan buffer biner dan
+  `file.write_buffer()`.
+- Setelah ada, fixture `frameqa_test.rdy` bisa memakai nilai 0–255 penuh dan
+  `os/tools/frameqa.rdy` bisa dipakai untuk menulis artefak bukti (PPM) sendiri.
+
 Setelah ada, `os/tools/frameqa.rdy` dan `os/tools/android-intake.rdy` dapat
 menyederhanakan perhitungan ukuran (tetap boleh memakai `struct` untuk kecepatan).

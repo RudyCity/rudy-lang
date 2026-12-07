@@ -1,0 +1,85 @@
+# frameqa_test.rdy -- regression test for os/tools/frameqa.rdy gate mode (A4).
+#
+# Deterministic: it builds its own PPM fixtures under os/build/test/frameqa
+# instead of depending on a live QEMU probe (which is not repeatable while other
+# agents share the machine; see docs/evidence/android-preboot.txt).
+#
+# Run from the repository root:
+#   rudy os/tests/frameqa_test.rdy
+# Exit: 0 all cases passed, 1 a case failed.
+#
+# Fixture note: channel values stay <= 127 on purpose. Rudy's open(..., "wb")
+# encodes the string as UTF-8, so a value >127 would be written as two bytes and
+# the PPM would be corrupt. A byte-exact binary writer is a separate Rudy gap;
+# the read side is documented in todo/RUDY_STR_BYTE_LEN.md.
+import sys, os, subprocess
+
+FIXTURES = os.path.join("os", "build", "test", "frameqa")
+TOOL = os.path.join("os", "tools", "frameqa.rdy")
+
+
+def write_ppm(path, w, h, rgb):
+    body = ""
+    total = w * h
+    i = 0
+    while i < total:
+        body += chr(rgb[0]) + chr(rgb[1]) + chr(rgb[2])
+        i += 1
+    fh = open(path, "wb")
+    fh.write("P6\n" + str(w) + " " + str(h) + "\n255\n" + body)
+    fh.close()
+
+
+def reset():
+    if not os.path.isdir(FIXTURES):
+        os.makedirs(FIXTURES)
+    for name in os.listdir(FIXTURES):
+        if name.endswith(".ppm"):
+            os.remove(os.path.join(FIXTURES, name))
+
+
+def run_tool(extra):
+    cmd = [sys.executable, TOOL, FIXTURES]
+    for a in extra:
+        cmd.append(a)
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def check_case(name, files, extra, want_exit):
+    reset()
+    for f in files:
+        write_ppm(os.path.join(FIXTURES, f[0]), f[1], f[2], f[3])
+    r = run_tool(extra)
+    ok = (r.returncode == want_exit)
+    print(("PASS " if ok else "FAIL ") + name
+          + " (exit " + str(r.returncode) + ", want " + str(want_exit) + ")")
+    if not ok:
+        for line in r.stdout.split("\n"):
+            print("   | " + line)
+    return ok
+
+
+def main():
+    red = [100, 0, 0]
+    black = [0, 0, 0]
+    ok = True
+    ok = check_case("settled identical frames pass the A4 gate",
+              [["a.ppm", 4, 2, red], ["b.ppm", 4, 2, red]],
+              ["--expect", "4x2", "--settle-delta", "1.0", "--min-colors", "1"], 0) and ok
+    ok = check_case("wrong resolution fails",
+              [["a.ppm", 4, 2, red], ["b.ppm", 4, 2, red]],
+              ["--expect", "8x8"], 1) and ok
+    ok = check_case("changing frame (splash-like) fails the settle check",
+              [["a.ppm", 4, 2, red], ["b.ppm", 4, 2, black]],
+              ["--settle-delta", "1.0"], 1) and ok
+    ok = check_case("too few colours fails",
+              [["a.ppm", 4, 2, red], ["b.ppm", 4, 2, red]],
+              ["--min-colors", "5"], 1) and ok
+    ok = check_case("empty directory fails",
+              [],
+              [], 1) and ok
+    print("RESULT: " + ("PASS" if ok else "FAIL"))
+    return 0 if ok else 1
+
+
+sys.exit(main())

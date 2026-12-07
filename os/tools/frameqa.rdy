@@ -9,7 +9,12 @@
 # the previous frame.
 #
 # Run:  rudy os/tools/frameqa.rdy os/build/android/preboot
-# Exit: 0 frames measured, 1 no frames found or unparsable.
+# Gate use (A4): optional assertions on the last frame. Exit 0 only if they hold.
+#   --expect 1024x768     required resolution of the last frame
+#   --settle-delta 1.0    last frame must differ from the previous by less than
+#                         this (a settled UI, not a spinning splash)
+#   --min-colors 200      distinct colours in the last frame
+# Exit: 0 measured (and assertions held), 1 no frames/unparsable/assert failed.
 #
 # Two Rudy specifics this relies on (measured on Rudy 7.256.1, 2026-12-07):
 #   * len() on a string counts decoded characters, not bytes, so byte counts come
@@ -84,7 +89,7 @@ def frames(root):
     return sorted(out)
 
 
-def main(root):
+def main(root, expect, settle, min_colors):
     names = frames(root)
     if len(names) == 0:
         print("frameqa: no .ppm frames in " + root)
@@ -92,6 +97,10 @@ def main(root):
     print("frame      resolution    bright  nonblack   colors     delta")
     prev = None
     rc = 0
+    last_w = 0
+    last_h = 0
+    last_colors = 0
+    last_delta = -1.0
     for name in names:
         path = os.path.join(root, name)
         parsed = read_ppm(path)
@@ -103,6 +112,7 @@ def main(root):
         h = parsed[1]
         s = stats(parsed[2], w, h)
         delta = "    -"
+        d = -1.0
         if prev is not None:
             d = mean_delta(prev, s[3])
             delta = ("n/a" if d < 0 else str(round(d, 2))).rjust(9)
@@ -112,10 +122,53 @@ def main(root):
               + " " + str(s[2]).rjust(8)
               + " " + delta)
         prev = s[3]
+        last_w = w
+        last_h = h
+        last_colors = s[2]
+        last_delta = d
+
+    if expect is not None:
+        want = str(last_w) + "x" + str(last_h)
+        if want == expect:
+            print("PASS resolution " + want)
+        else:
+            print("FAIL resolution " + want + " != " + expect)
+            rc = 1
+    if settle is not None:
+        if last_delta >= 0 and last_delta < settle:
+            print("PASS settled (last delta " + str(round(last_delta, 2)) + " < " + str(settle) + ")")
+        else:
+            print("FAIL not settled (last delta " + str(round(last_delta, 2)) + " >= " + str(settle) + ")")
+            rc = 1
+    if min_colors is not None:
+        if last_colors >= min_colors:
+            print("PASS colours " + str(last_colors) + " >= " + str(min_colors))
+        else:
+            print("FAIL colours " + str(last_colors) + " < " + str(min_colors))
+            rc = 1
     return rc
 
 
 if len(sys.argv) < 2:
-    print("usage: rudy os/tools/frameqa.rdy <dir-with-ppm-frames>")
+    print("usage: rudy os/tools/frameqa.rdy <dir> [--expect WxH] [--settle-delta D] [--min-colors N]")
     sys.exit(2)
-sys.exit(main(sys.argv[1]))
+
+root = sys.argv[1]
+expect = None
+settle = None
+min_colors = None
+i = 2
+while i < len(sys.argv):
+    arg = sys.argv[i]
+    if arg == "--expect" and i + 1 < len(sys.argv):
+        expect = sys.argv[i + 1]
+        i += 2
+    elif arg == "--settle-delta" and i + 1 < len(sys.argv):
+        settle = float(sys.argv[i + 1])
+        i += 2
+    elif arg == "--min-colors" and i + 1 < len(sys.argv):
+        min_colors = int(sys.argv[i + 1])
+        i += 2
+    else:
+        i += 1
+sys.exit(main(root, expect, settle, min_colors))

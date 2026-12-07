@@ -24,7 +24,14 @@ param(
     [string]$Iso = "",
     [int]$MemoryMB = 2048,
     [string]$Accel = "auto",
-    [int]$Seconds = 420
+    [int]$Seconds = 420,
+    # Text to type into the isolinux "boot:" line before it auto-boots, e.g.
+    # "console=ttyS0" so the guest kernel logs to the emulated COM1. Measured
+    # need: no isolinux cmdline ships with console=ttyS0 (see the A0 manifest).
+    # UNVERIFIED: one attempt (TCG, 2026-12-07) ended before the first frame with
+    # an empty serial log. Treat a successful run as unproven until one produces
+    # kernel text on COM1; the VMM should set the cmdline itself instead.
+    [string]$Append = ""
 )
 $ErrorActionPreference = "Stop"
 $osDir = Split-Path -Parent $PSScriptRoot
@@ -58,7 +65,7 @@ $monitorPort = Get-FreePort 5597
 # Ask the QEMU HMP monitor for a raw PPM frame. PPM (P6/255) is what
 # os/tools/frameqa.rdy reads, so the capture path needs no Python and no PNG
 # encoder -- only the monitor socket QEMU already exposes.
-function Get-HmpScreendump([int]$Port, [string]$Ppm) {
+function Invoke-Hmp([int]$Port, [string]$Command) {
     try {
         $client = [System.Net.Sockets.TcpClient]::new()
         $client.Connect("127.0.0.1", $Port)
@@ -67,17 +74,55 @@ function Get-HmpScreendump([int]$Port, [string]$Ppm) {
         Start-Sleep -Milliseconds 200
         $buf = New-Object byte[] 4096
         try { $null = $stream.Read($buf, 0, $buf.Length) } catch { }
-        $cmd = [System.Text.Encoding]::ASCII.GetBytes("screendump $Ppm`n")
-        $stream.Write($cmd, 0, $cmd.Length)
-        Start-Sleep -Milliseconds 400
+        $bytes = [System.Text.Encoding]::ASCII.GetBytes($Command + "`n")
+        $stream.Write($bytes, 0, $bytes.Length)
+        Start-Sleep -Milliseconds 250
         $client.Close()
-        for ($i = 0; $i -lt 25; $i++) {
-            if ((Test-Path -LiteralPath $Ppm) -and (Get-Item -LiteralPath $Ppm).Length -gt 100) {
-                return $Ppm
-            }
-            Start-Sleep -Milliseconds 200
-        }
+        return $true
     } catch { }
+    return $false
+}
+
+# HMP sendkey names for the characters we need in a kernel cmdline.
+function Get-Qcode([char]$c) {
+    $s = [string]$c
+    switch ($s) {
+        " " { return "spc" }
+        "=" { return "equal" }
+        "-" { return "minus" }
+        "/" { return "slash" }
+        "." { return "dot" }
+        "," { return "comma" }
+        ":" { return "shift-semicolon" }
+        "_" { return "shift-minus" }
+    }
+    if ($c -cmatch '^[A-Z]$') { return "shift-" + $s.ToLower() }
+    return $s.ToLower()
+}
+
+# Type extra cmdline text into the isolinux boot: line, then boot. isolinux's
+# vesamenu switches to the command line on Tab and appends typed characters to
+# the selected entry, which is how a machine without editable firmware gains
+# console=ttyS0.
+function Send-Cmdline([int]$Port, [string]$Text) {
+    $null = Invoke-Hmp $Port "sendkey tab"
+    Start-Sleep -Milliseconds 1500
+    foreach ($ch in $Text.ToCharArray()) {
+        $null = Invoke-Hmp $Port ("sendkey " + (Get-Qcode $ch))
+        Start-Sleep -Milliseconds 120
+    }
+    $null = Invoke-Hmp $Port "sendkey ret"
+    Start-Sleep -Milliseconds 800
+}
+
+function Get-HmpScreendump([int]$Port, [string]$Ppm) {
+    if (-not (Invoke-Hmp $Port "screendump $Ppm")) { return $null }
+    for ($i = 0; $i -lt 25; $i++) {
+        if ((Test-Path -LiteralPath $Ppm) -and (Get-Item -LiteralPath $Ppm).Length -gt 100) {
+            return $Ppm
+        }
+        Start-Sleep -Milliseconds 200
+    }
     return $null
 }
 
@@ -131,6 +176,12 @@ try {
     $marks = @(15, 45, 80, 120, 180, 240, 300, 360) | Where-Object { $_ -lt $Seconds }
     $marks = @($marks + $Seconds) | Sort-Object -Unique
     $start = Get-Date
+    if ($Append -ne "") {
+        $wait = 10 - ((Get-Date) - $start).TotalSeconds
+        if ($wait -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($wait)) }
+        Write-Host ("   inject  : typing '{0}' into the isolinux boot: line" -f $Append)
+        Send-Cmdline -Port $monitorPort -Text (" " + $Append)
+    }
     foreach ($mark in $marks) {
         $delay = $mark - ((Get-Date) - $start).TotalSeconds
         if ($delay -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($delay)) }
