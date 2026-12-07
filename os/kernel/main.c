@@ -219,6 +219,19 @@ void kmain(BootInfo *bi)
         while (rfs_readdir((u32)n, nm, RFS_NAME_LEN, &sz) == 0) n++;
         kprintf("rfs         : mounted at LBA %u (%u sectors), %d files\n",
                 (unsigned)FS_RFS_LBA, (unsigned)FS_RFS_SECTORS, n);
+        /* Track 3 R2: a .rdy program that lives on the writable disk and does
+         * its own file I/O there. */
+        {
+            static const char rdy_script[] =
+                "f = open(\"/disk/hello_out.txt\", \"w\")\n"
+                "f.write(\"written-by-rudy\")\n"
+                "f.close()\n"
+                "print(open(\"/disk/hello_out.txt\").read())\n"
+                "print(\"rdy-io-ok\")\n";
+            u32 sidx;
+            if (rfs_open("rudy_demo.rdy", 1, 1, &sidx) == 0)
+                (void)rfs_write(sidx, 0, rdy_script, (u32)sizeof(rdy_script) - 1);
+        }
     } else {
         kprintf("rfs         : mount failed\n");
     }
@@ -328,6 +341,12 @@ void kmain(BootInfo *bi)
         const char *rdy_argv[] = {"rudy", "/apps/hello.rdy", NULL};
         int code = elf_exec_argv("/bin/rudy", rdy_argv, 2);
         kprintf("demo        : rudy static script exit=%d\n", code);
+
+        {
+            const char *rdy_argv2[] = {"rudy", "/disk/rudy_demo.rdy", NULL};
+            int code2 = elf_exec_argv("/bin/rudy", rdy_argv2, 2);
+            kprintf("demo        : rudy rfs script exit=%d\n", code2);
+        }
     }
     shell_run();
 }

@@ -374,3 +374,33 @@ Honest scope: this is the R1 milestone - a script that needs no imports, no
 threads, no filesystem and no sockets, run on a static interpreter with the real
 Rudy compiler/VM. Imports, `-c` eval, sockets, threads and the rest of the
 runtime remain future work (see the earlier gap list).
+
+## Round 10 (2026-12-07): R2 - a .rdy program on the writable disk, with file I/O
+
+Track 3 R2 is verified: the interpreter now runs a `.rdy` script **stored on the
+writable RFS volume** (`/disk/rudy_demo.rdy`, created by the kernel through the
+RFS API) and that script does its own file I/O through the Linux VFS:
+
+```python
+f = open("/disk/hello_out.txt", "w")
+f.write("written-by-rudy")
+f.close()
+print(open("/disk/hello_out.txt").read())
+print("rdy-io-ok")
+```
+
+Serial evidence (QEMU):
+
+```
+[user] exec /bin/rudy entry=0x4024a9 (pid 24 cr3=c04000)
+written-by-rudy
+rdy-io-ok
+[user] exited code=0
+demo        : rudy rfs script exit=0
+```
+
+So the static Rudy runtime uses open(O_CREAT|O_TRUNC)/write/close/fstat/read
+against the RFS-backed `/disk`, and the e2e suite asserts
+`demo : rudy rfs script exit=0`, `written-by-rudy` and `rdy-io-ok`
+(**PASS 49 / SKIP 1 / FAIL 0**). This closes the "filesystem I/O" gap for the
+subset that the kernel implements; imports, threads and sockets remain gaps.

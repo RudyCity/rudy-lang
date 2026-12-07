@@ -217,7 +217,10 @@ if marker_present 'apps        : /bin/rudy'; then
     for m in 'apps        : /bin/rudy' \
              '[user] exec /bin/rudy entry=' \
              'demo        : rudy static script exit=0' \
-             'hello from static rudy'; do
+             'hello from static rudy' \
+             'demo        : rudy rfs script exit=0' \
+             'written-by-rudy' \
+             'rdy-io-ok'; do
         if marker_present "$m"; then
             check PASS "rudy marker: $m"
         else

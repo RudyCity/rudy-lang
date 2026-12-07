@@ -13,7 +13,7 @@ syscall exit.
 
 > **Status.** 0.3.0 is the current release: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 46/46 checks (one SKIP when the static Rudy blob is absent), including busybox shell pipelines,
+> QEMU (`os/tools/e2e.ps1`, 49/49 checks (one SKIP when the static Rudy blob is absent), including busybox shell pipelines,
 > a real ext2 volume read from disk and a writable RFS on `/disk`).
 > Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
@@ -36,7 +36,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 353,444 B (691 sectors, padded to 353,792) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 356,772 B (697 sectors, padded to 356,864) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |
