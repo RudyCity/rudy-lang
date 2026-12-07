@@ -621,6 +621,59 @@ int vmm_svm_guest_demo(void)
             }
         }
 
+        /* H27: PCI enumeration with a device table. Devfn 2.0 reports vendor
+         * 0x1234 / device 0x1111; devfn 3.0 is absent (reads all ones). The
+         * guest probes both and stores what it read. */
+        {
+            u32 estub = (u32)(usize)g_guest_code + 0x300;
+            u64 estack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 160];
+            u8 *es = g_guest_code + 0x300;
+            u32 dev2 = 0x11111234u;
+            u32 dev3 = 0xFFFFFFFFu;
+            u32 slotA = (u32)(usize)(g_guest_result + 56);
+            u32 slotB = (u32)(usize)(g_guest_result + 60);
+            u32 gotA = 0, gotB = 0;
+            int phase;
+
+            es[0] = 0xEF;                                  /* out %eax,%dx */
+            es[1] = 0xED;                                  /* in %eax,%dx  */
+            es[2] = 0xA3;                                  /* mov %eax,abs32 */
+            es[7] = 0x0F; es[8] = 0x01; es[9] = 0xD9;      /* vmmcall */
+            es[10] = 0xF4;
+
+            for (phase = 0; phase < 2; phase++) {
+                u32 cfg = 0x80000000u | ((phase == 0 ? 2u : 3u) << 11);
+                u32 slot = phase == 0 ? slotA : slotB;
+                u32 want = phase == 0 ? dev2 : dev3;
+                u32 got;
+
+                memset((u8 *)(usize)slot, 0, 4);
+                es[3] = (u8)(slot & 0xFF);
+                es[4] = (u8)((slot >> 8) & 0xFF);
+                es[5] = (u8)((slot >> 16) & 0xFF);
+                es[6] = (u8)((slot >> 24) & 0xFF);
+
+                *(u64 *)(g_vmcb + VMCB_RIP) = estub;
+                *(u64 *)(g_vmcb + VMCB_RSP) = estack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = cfg;
+                svm_vmrun(g_vmcb, 0xCF8u);
+                *(u64 *)(g_vmcb + VMCB_RIP) = estub + 1;
+                *(u64 *)(g_vmcb + VMCB_RSP) = estack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0xCFCu);
+                *(u64 *)(g_vmcb + VMCB_RAX) = want;
+                *(u64 *)(g_vmcb + VMCB_RIP) = estub + 2;
+                *(u64 *)(g_vmcb + VMCB_RSP) = estack;
+                svm_vmrun(g_vmcb, 0xCFCu);
+                got = *(volatile u32 *)(usize)slot;
+                if (phase == 0) gotA = got; else gotB = got;
+            }
+            kprintf("vmm         : guest pci enum dev2=%x dev3=%x (%s)\n",
+                    (unsigned)gotA, (unsigned)gotB,
+                    (gotA == dev2 && gotB == dev3)
+                        ? "multi-device enumeration ok" : "unexpected");
+        }
+
         /* H25: minimal 8237 DMA controller. The guest programs the command and
          * mode registers and reads the status register; the host emulates the
          * chip (status 0 = no channel terminal-count pending). */

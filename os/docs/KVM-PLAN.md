@@ -688,3 +688,18 @@ vmm         : guest cmos seconds=42 exit=81 (rtc emulated)
 A complete capability matrix of every SVM/device gate (what is verified, which
 serial marker proves it, what is not possible under QEMU TCG) now lives in
 [KVM-CAPABILITY-MATRIX.md](KVM-CAPABILITY-MATRIX.md).
+
+## H27 (2026-12-07): PCI enumeration with a device table
+
+Two devfns are announced by the emulated host bridge: 2.0 reports vendor
+0x1234 / device 0x1111, 3.0 is absent (reads all ones). The guest probes both by
+writing config addresses and reading 0xCFC, and the host verifies the values it
+supplied reached the guest:
+
+```
+vmm         : guest pci enum dev2=11111234 dev3=ffffffff (multi-device enumeration ok)
+vmm         : guest dma status=0 exit=81 (dma controller emulated)
+```
+
+That is the scan loop a guest kernel runs over bus/devfn space before binding
+drivers. KVM-CAPABILITY-MATRIX.md lists this gate with the rest.

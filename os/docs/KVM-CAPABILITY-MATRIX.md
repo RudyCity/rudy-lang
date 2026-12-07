@@ -38,6 +38,7 @@ this host aborts (`WHPX: Failed to set register 00002095, hr=c0350005`,
 | 8253/8254 PIT | 0x40..0x43 | `guest pit mode=34 counter=0 (timer emulated)` | verified |
 | PS/2 keyboard controller | 0x60/0x64 | `guest ps2 key scancode=1e ... (keyboard emulated)` | verified |
 | PCI config mechanism #1 | 0xCF8..0xCFF | `guest pci vendor byte=34 ...` + `guest pci bar0=... (bar enumeration ok)` | verified |
+| PCI enumeration, multiple devfns | 0xCF8..0xCFF | `guest pci enum dev2=11111234 dev3=ffffffff (multi-device enumeration ok)` | verified (present devfn 2.0, absent devfn 3.0) |
 | ATA PIO block device (32-bit port I/O) | 0x1F0..0x1F7 | `guest ata sector0 dword=... (disk device emulated)` | verified (8-bit accesses are not delivered by TCG; 32-bit are) |
 | CMOS/RTC | 0x70/0x71 | `guest cmos seconds=42 ... (rtc emulated)` | verified |
 | 8237 DMA controller | 0x00..0x0F | `guest dma status=0 ... (dma controller emulated)` | verified |
@@ -54,8 +55,10 @@ this host aborts (`WHPX: Failed to set register 00002095, hr=c0350005`,
    physical address, so H14/H21's apertures are host buffers rather than isolated
    guest memory. This is stated in the H14 notes.
 3. **Hardware acceleration.** WHPX does not run this nested guest on this host
-   (measured error above); no `/dev/kvm` from the Windows host is reachable from
-   the WSL side for QEMU (WSL has /dev/kvm but no QEMU binary installed).
+   (measured error above). On the WSL side (measured 2026-12-07): `/dev/kvm`
+   exists but the user is not in the `kvm` group (`crw-rw---- root kvm`), and no
+   QEMU system binary is installed in WSL, so the KVM path is not reachable from
+   this session either.
 
 ## Next steps on a KVM-capable host
 
