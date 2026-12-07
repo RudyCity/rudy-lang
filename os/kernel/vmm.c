@@ -111,6 +111,7 @@ static u8 g_guest_result[64] __attribute__((aligned(64)));
 static u32 g_guest_fb[64] __attribute__((aligned(64)));
 static u8 g_guest_vbe[256] __attribute__((aligned(64)));
 static u8 g_guest_image[256] __attribute__((aligned(16)));
+static u8 g_guest_stage2[256] __attribute__((aligned(16)));
 static u32 g_vmm_pci_cfg;      /* last config address written by the guest */
 static u8 g_vmm_sector[512];   /* real disk sector 0 served to the guest */
 
@@ -612,6 +613,80 @@ int vmm_svm_guest_demo(void)
                             ? "keyboard emulated" : "unexpected");
             } else {
                 kprintf("vmm         : guest ps2 key step failed\n");
+            }
+        }
+
+        /* H21: bootloader flow. The kernel writes a second-stage payload to
+         * disk LBA 2; the guest issues an ATA READ SECTORS command, the host
+         * emulates the device (reads the real sector and copies it into guest
+         * memory) and the guest is then entered at the freshly loaded payload,
+         * which computes sum(1..20) and stores it. */
+        {
+            u8 sec[512];
+            u8 *p2 = sec;
+            u32 target2 = (u32)(usize)(g_guest_result + 40);
+            u32 stage1 = (u32)(usize)g_guest_code + 0x260;
+            u64 s2stack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 120];
+            u32 sum2;
+            int ok21 = 0;
+
+            memset(sec, 0, sizeof(sec));
+            /* xor %edx,%edx ; mov $20,%eax
+             * L: add %eax,%edx ; dec %eax ; jnz L
+             * mov %edx, abs32 ; vmmcall ; hlt */
+            p2[0] = 0x31; p2[1] = 0xD2;
+            p2[2] = 0xB8; p2[3] = 0x14; p2[4] = 0x00; p2[5] = 0x00; p2[6] = 0x00;
+            p2[7] = 0x01; p2[8] = 0xC2;
+            p2[9] = 0xFF; p2[10] = 0xC8;
+            p2[11] = 0x75; p2[12] = 0xFA;
+            p2[13] = 0x89; p2[14] = 0x15;
+            p2[15] = (u8)(target2 & 0xFF);
+            p2[16] = (u8)((target2 >> 8) & 0xFF);
+            p2[17] = (u8)((target2 >> 16) & 0xFF);
+            p2[18] = (u8)((target2 >> 24) & 0xFF);
+            p2[19] = 0x0F; p2[20] = 0x01; p2[21] = 0xD9;
+            p2[22] = 0xF4;
+
+            if (ata_write_sectors(2, 1, sec) != 0) {
+                kprintf("vmm         : guest stage2 SKIP (disk write failed)\n");
+            } else {
+                /* stage1 guest stub: 32-bit OUT to the ATA command port */
+                u8 *s1 = g_guest_code + 0x260;
+                memset(s1, 0, 16);
+                s1[0] = 0xEF;                                      /* out %eax,%dx */
+                s1[1] = 0x0F; s1[2] = 0x01; s1[3] = 0xD9;          /* vmmcall */
+                s1[4] = 0xF4;
+
+                *(u64 *)(g_vmcb + VMCB_RIP) = stage1;
+                *(u64 *)(g_vmcb + VMCB_RSP) = s2stack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0x20;                /* READ SECTORS */
+                svm_vmrun(g_vmcb, 0x1F7u);
+                if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) == SVM_EXIT_IOIO) {
+                    /* host emulates the transfer: real sector -> guest memory */
+                    if (ata_read_sectors(2, 1, sec) == 0) {
+                        memcpy(g_guest_stage2, sec, sizeof(g_guest_stage2));
+                        ok21 = 1;
+                    } else {
+                        kprintf("vmm         : guest stage2 SKIP (disk read failed)\n");
+                    }
+                } else {
+                    kprintf("vmm         : guest stage2 command exit=%x\n",
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_CODE));
+                }
+            }
+
+            if (ok21) {
+                memset(g_guest_result + 40, 0, 4);
+                *(u64 *)(g_vmcb + VMCB_RIP) = (u64)(usize)g_guest_stage2;
+                *(u64 *)(g_vmcb + VMCB_RSP) = s2stack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0x3F8u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                sum2 = *(volatile u32 *)(usize)(g_guest_result + 40);
+                kprintf("vmm         : guest stage2 sum=%u exit=%x (%s)\n",
+                        (unsigned)sum2, (unsigned)exit_code,
+                        (sum2 == 210u && exit_code == SVM_EXIT_VMMCALL)
+                            ? "bootloader from disk ok" : "unexpected");
             }
         }
 

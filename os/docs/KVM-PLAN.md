@@ -600,3 +600,26 @@ A bug found and fixed in the same patch: the first version loaded the payload in
 g_guest_code, overwriting the OUT/HLT stubs used by the PIC/PIT/PCI phases, which
 made those phases fail (exit 0x81 instead of IOIO). The loaded image now has its
 own buffer, and every device marker is back.
+
+
+## H21 (2026-12-07): bootloader-like flow - disk stage2 loaded and entered
+
+The kernel writes a second-stage payload to disk LBA 2. The guest then issues an
+ATA READ SECTORS command (32-bit OUT to 0x1F7); the host emulates the device by
+reading the real sector and copying it into guest memory, and the guest is
+entered at the freshly loaded payload, which computes sum(1..20) and stores it:
+
+```
+vmm         : guest stage2 sum=210 exit=81 (bootloader from disk ok)
+vmm         : guest image from /disk/guest.bin sum=55 exit=81 (guest payload from disk ok)
+vmm         : guest ata sector0 dword=8ec031fa expected=8ec031fa exit=81 (disk device emulated)
+```
+
+So the complete bootloader path is now exercised on RudyOS's VMM: guest payload
+on disk -> guest-initiated read -> device transfer into guest memory -> jump to
+the loaded stage -> execute -> report via VMMCALL. The host assists the transfer
+(the emulated IDE device's job); on real hardware/NPT the same sequence would be a
+guest DMA/PIO read from a real disk image.
+
+Still missing for Windows/Android: interrupt injection and nested paging (QEMU TCG
+limitations, H3/H10) and a real ACPI/BIOS environment.

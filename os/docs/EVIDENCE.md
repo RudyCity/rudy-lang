@@ -559,10 +559,10 @@ bottom bar     bright=  1243/ 46080   2.70%
 ## Artifact hashes (SHA-256, current artifacts)
 
 ```
-FCBC6424896579D21FA020C3C2597C7B8580B08EF1930C1A482B9CC1A1EDEBCD  api-status.json
-7E094DEAE47BE4D9A9319B2A8500E78247B2D514895ADC9A55AB704BE28547AB  boot-serial.log
+C19F59C2A65D1D4FD21E1285AE1050CBE3E056249876D40221FAEB8F142AD4E4  api-status.json
+296B3A3210720BC63F7166DF80DBA26D7E35C0909593CAF56182BD9CFD0830F1  boot-serial.log
 5F4F7CBFC26E5068277DF03B31FB141A63832D735C52F23B6AD22F375DF8CD7  dashboard.html
-53D1429F55CB62C00BFE32207C85C71426FA25A3F59B0FEDAA525D5D7CA8BB14  desktop.png
+6ADCB9118FB81AD983B09BA0654D537ABEFCC56155A3C98014DF9AE8373C414E  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 
@@ -598,7 +598,7 @@ top of this file; the v0.1 implementation notes live in
 
 # v0.4/track-3 milestone - a .rdy program runs on RudyOS (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 90 / SKIP 1 / FAIL 0**,
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 92 / SKIP 1 / FAIL 0**,
 including the four new static-Rudy checks. The serial log of that run shows the
 5,182,144-byte static musl Rudy interpreter loaded from disk (LBA 8192), exec'd in
 ring 3 and running the embedded `/apps/hello.rdy`:
@@ -624,7 +624,7 @@ threads, sockets and filesystem access are still unimplemented gaps.
 
 # Track-3 R2 - .rdy on the writable RFS with file I/O (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 90 / SKIP 1 / FAIL 0**.
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 92 / SKIP 1 / FAIL 0**.
 The kernel seeds `/disk/rudy_demo.rdy` through the RFS API, then runs it with the
 static interpreter. The script writes and reads a file on `/disk` itself:
 
@@ -642,7 +642,7 @@ threads, sockets and a real POSIX-ish environment remain unimplemented.
 
 # ext2 mounted read-only at /ext2 + .rdy from ext2 (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0. The ext2
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0. The ext2
 volume is now a VFS mount (/ext2), so busybox and the static Rudy runtime can use
 it directly:
 
@@ -663,7 +663,7 @@ directory scan, no symlinks/extents/triple-indirect, no ext2 writes.
 
 # Track-3 R3 - sibling-module import from the writable disk (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0. Two files
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0. Two files
 live on the RFS volume; main.rdy imports lib.rdy relative to itself:
 
 ```
@@ -679,7 +679,7 @@ the VFS + module execution/binding) on RudyOS.
 
 # Track-3 R4 - runtime breadth incl. os.listdir over the VFS (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 /disk/breadth.rdy exercises comprehensions, sum, f-strings, exceptions,
 json.dumps, math.sqrt, sorted and os.listdir('/ext2'):
 
@@ -702,7 +702,7 @@ through the kernel getdents64 VFS layer.
 
 # Read-only FAT12 mounted at /fat (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 fat         : /fat mounted read-only for the VFS
@@ -722,7 +722,7 @@ and no long names.
 
 # ext2 in-place write, e2fsck-clean (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 The kernel rewrites an existing ext2 file (/write.txt) in place:
 
 ```
@@ -746,7 +746,7 @@ allocation yet (see STORAGE.md).
 
 # H5 - guest console echo (IN+OUT round trip) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest uart (22 io exits): hello from guest uart
@@ -764,7 +764,7 @@ nested paging (SKIPs under TCG), and a device model (IDE/ATAPI, VGA, ACPI/BIOS).
 
 # H7 - guest shutdown path (HLT intercept) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest hlt exit=78 (shutdown intercepted)
@@ -783,7 +783,7 @@ framebuffer, ACPI/BIOS).
 
 # H8 - emulated 8259 PIC behind the IOIO intercepts (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest hlt exit=78 (shutdown intercepted)
@@ -799,7 +799,7 @@ beyond the UART; next: PIT + interrupt injection, VBE framebuffer aperture.
 
 # H9 - a real guest program (loop + memory store + VMMCALL) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest compute sum=45 exit=81 (guest program ok)
@@ -816,7 +816,7 @@ and full context restore / nested paging outside QEMU TCG.
 
 # H11 - emulated 8253/8254 PIT + H10 negative result (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest pit mode=34 counter=0 (timer emulated)
@@ -835,7 +835,7 @@ docs/KVM-PLAN.md H10.
 
 # H13 - full 16550 UART block + guest serial driver (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest uart driver (lsr=60) sent "driver-ok
@@ -855,7 +855,7 @@ serial-driver handshake against the emulated UART, alongside the emulated
 
 # H14 - guest framebuffer aperture (16 indexed pixel writes) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest vbe fb 16 pixels exit=81 (framebuffer aperture ok)
@@ -873,7 +873,7 @@ VBE framebuffer behind NPT.
 
 # H15/H16 - PS/2 keyboard + PCI config space (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest ps2 key scancode=1e exit=81 (keyboard emulated)
@@ -889,7 +889,7 @@ a scancode and a PCI vendor byte and the host verifies both values reached it.
 
 # H17 - VBE mode-info block for the guest (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest vbe modeinfo x=1024 pitch=4096 bpp=32 (mode info ok)
@@ -905,7 +905,7 @@ H14 pixel-write aperture.
 
 # H18 - PCI BAR0 enumeration for the guest framebuffer (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest pci bar0=13b100 expected=13b100 (bar enumeration ok)
@@ -921,7 +921,7 @@ framebuffer driver takes (PCI BAR then VBE mode info).
 
 # H19 - ATA PIO block device over 32-bit port I/O (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest ata sector0 dword=8ec031fa expected=8ec031fa exit=81 (disk device emulated)
@@ -937,7 +937,7 @@ delivered by QEMU TCG.
 
 # H20 - guest payload loaded from the disk and executed (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 90 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest image from /disk/guest.bin sum=55 exit=81 (guest payload from disk ok)
@@ -950,3 +950,19 @@ back and executes it in guest mode; the payload computes sum(1..10)=55 and store
 it, which the host verifies. The loaded image lives in its own buffer (a first
 version reused g_guest_code and broke the PIC/PIT/PCI stubs; fixed before this
 commit).
+
+
+# H21 - bootloader-like disk stage2 flow (new)
+
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 92 / SKIP 1 / FAIL 0.
+
+```
+vmm         : guest stage2 sum=210 exit=81 (bootloader from disk ok)
+vmm         : guest image from /disk/guest.bin sum=55 exit=81 (guest payload from disk ok)
+vmm         : guest ata sector0 dword=8ec031fa expected=8ec031fa exit=81 (disk device emulated)
+```
+
+The kernel writes a stage2 payload to disk LBA 2; the guest issues an ATA READ
+SECTORS command, the host emulates the device transfer into guest memory, and the
+guest jumps to the loaded payload, which computes sum(1..20)=210 and VMMCALLs. The
+full guest-side boot path (disk -> load -> jump -> execute) is exercised.
