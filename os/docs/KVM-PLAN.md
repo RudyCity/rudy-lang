@@ -1,0 +1,201 @@
+# KVM-style guests (Windows / Android) — feasibility and dependency plan (track C)
+
+Status: research note, 2026-12-07. Companion to
+[APP-COMPAT-ROADMAP.md](APP-COMPAT-ROADMAP.md) §2–4 and [V0.4-PLAN.md](V0.4-PLAN.md).
+This document states what a hardware-virtualization hypervisor inside RudyOS
+actually requires, what the kernel has today (with file:line evidence), the
+order the missing pieces must be built in, a first milestone that is much
+smaller than "Windows runs", and an explicit list of what will still not work
+when that milestone is met.
+
+Terminology note: "KVM guest" in the roadmap means *hardware virtualization*
+(Intel VMX / AMD SVM) inside RudyOS, the way KVM uses it on Linux. It does not
+mean RudyOS implements the KVM kernel module or that guests need KVM paravirt
+drivers. Guests are ordinary OSes; KVM paravirt (pvclock, steal-time) is an
+optimization we do not need for a first boot.
+
+Citation convention: kernel code is cited by exact `file:line`; the narrative
+docs (`ARCHITECTURE.md`, `APP-COMPAT-ROADMAP.md`) are cited by section because
+they are being edited in the same change set.
+
+## 1. Short answer
+
+**A minimal hypervisor is reachable in this codebase; Windows and Android are
+not the first milestone and must not be promised.** The kernel already has the
+ring-0 environment a VMM needs (long mode, MSR access, interrupt stubs, a
+framebuffer, a NIC). What it lacks is exactly the *memory virtualization* and
+*platform* half: no CPUID/VMX/SVM detection, no VMCS/EPT, no APIC/IOAPIC/HPET,
+no ACPI tables, no writable block storage, and no per-process page tables yet
+(landing as v0.4 `paging.c`). The first honest milestone is a guest that runs a
+handful of instructions and exits via `VMCALL`; booting even a Linux kernel
+requires virtual devices and ACPI on top.
+
+Verdict line: **a VMCALL round-trip demo is a days-to-weeks project; a Linux
+guest with serial console is a multi-month project; Windows 10 is at the far end
+of the 6–12 engineer-month estimate in `APP-COMPAT-ROADMAP.md` §B2; Windows 11
+is effectively out of reach without UEFI + TPM 2.0 firmware that RudyOS does not
+have and the roadmap does not budget.** Android-x86 rides on the same VMM as
+Windows 10 and adds mostly guest-side configuration, not new hypervisor work
+(`APP-COMPAT-ROADMAP.md` §C).
+
+## 2. What RudyOS has today (the host side)
+
+| Capability | State | Evidence |
+|---|---|---|
+| Long mode, ring 0/3 | yes | `os/boot/stage2.S:293-333`, `os/kernel/gdt.c` (selectors per `ARCHITECTURE.md` §6.1) |
+| Identity map of first 4 GiB, **2 MiB pages only** | yes | `stage2.S:261-282` (`orl $0x0083` = P\|RW\|PS); `elf.c:124-130` |
+| NX / `EFER.NXE` | **no** — all pages executable | `stage2.S:310-313` sets only `LME` (bit 8); `ARCHITECTURE.md` §7.2 |
+| MSR read/write helpers | yes, but `static` inside the syscall layer | `syscall.c:151-161`; only EFER/STAR/LSTAR/FMASK and FS base are touched (`:1276-1280`, `:566`) |
+| IDT: 32 exceptions + 16 IRQs + 0x80 syscall gate | yes, 48 vectors | `os/kernel/idt.c:43-50,64-70` |
+| Interrupt controller | 8259 PIC only; **no LAPIC, no IOAPIC, no HPET** | `os/kernel/pic.c:34-50`; grep of `os/` for `apic`/`FEE00000`/`hpet` returns nothing |
+| Timer | PIT 100 Hz, no TSC use | `os/kernel/timer.c:9-28`; no `rdtsc` anywhere in `os/` |
+| CPU feature probe | **none — no `cpuid` instruction under `os/kernel/`** | grep of `os/**/*.{c,h,S}` for `cpuid` returns nothing |
+| VMX / SVM | **none** | same grep for `vmx`/`svm` returns only roadmap prose |
+| PCI | config-space scan by vendor:device + enable MEM/IO/BUSMASTER; no BAR remap, no ROM/PAM handling | `os/kernel/pci.c:7-53` |
+| NIC | e1000 driver, ARP/IPv4/ICMP/TCP, **one connection at a time**, static IP | `ARCHITECTURE.md` §4.2 |
+| Storage | ATA PIO read-only, app slot at `0x0C000000`; ramfs read-only, no writable FS | `os/kernel/ata.c:33,55-101`, `os/kernel/ramfs.c:1-12`, `ramfs.h:38-39` |
+| Per-process address space / frame allocator | planned in v0.4 | `os/docs/V0.4-PLAN.md:58-80`; `paging.c`/`paging.h` are landing as untracked files at the time of writing |
+| Scheduler | v0.4 M2 landed: cooperative round-robin of **kernel** tasks; task `cr3`/`fd` unused | commit `9aa4679`; `os/include/task.h:7-11,28-45` |
+| ACPI | no table parsing; shutdown is a hard-coded QEMU PM1a write | `os/kernel/io.c:58-65` |
+| RAM model | 256 MiB QEMU default; no allocator, kernel state static | `os/tools/run.ps1:7`, `ARCHITECTURE.md` §5 |
+| Firmware | BIOS/SeaBIOS + VBE only; **no UEFI** | `ARCHITECTURE.md` §10 |
+
+## 3. What a minimal x86_64 hypervisor needs (hardware half)
+
+1. **Feature probe.** `CPUID.1:ECX[5]` (VMX), `CPUID.80000001:ECX[2]` (SVM),
+   `IA32_FEATURE_CONTROL` (MSR `0x3A`, bits 0/2) to see whether VMXON is already
+   enabled and locked by firmware. Nothing in the kernel executes `CPUID` today.
+2. **VMX setup.** Set `CR4.VMXE` (bit 13), allocate a 4 KiB VMXON region whose
+   first dword is `IA32_VMX_BASIC[30:0]` (MSR `0x480`), `VMXON`, allocate a 4 KiB
+   VMCS and `VMPTRLD` it. `IA32_VMX_CR0/CR4_FIXED0/1` (`0x486`–`0x489`) dictate
+   which control bits must be 1/0; a VMM that ignores them gets a `#GP` on
+   `VMLAUNCH`.
+3. **VMCS fields.** Guest state (CR0/3/4, RFLAGS, RIP/RSP, segment descriptors,
+   GDTR/IDTR, LDTR/TR, MSRs), host state (same set for the host), execution
+   controls (I/O bitmap, MSR bitmap, exception bitmap, `EPT` enable, secondary
+   controls such as `UNRESTRICTED_GUEST`), and VM-exit controls. This is the
+   largest single block of tables and the usual source of "VMLAUNCH fails with
+   error 7" debugging.
+4. **EPT.** 4-level EPT (PML4E→PDPTE→PDE→PTE) with 4 KiB granularity mapping
+   guest-physical to host-physical frames, `EPTP` memory type WB, and an
+   EPT-violation exit handler that decides allocate / fault / MMIO. This is why
+   v0.4 `paging.c` is a hard prerequisite: the kernel has only 2 MiB identity
+   pages and no frame allocator (`V0.4-PLAN.md:60-80`, `stage2.S:267-282`).
+5. **Guest entry/exit.** `VMLAUNCH`/`VMRESUME`; on every exit, save the exit
+   reason/qualification, dispatch, advance, `VMRESUME`. Interrupts must not fire
+   in the window between exit and handling without a designed path; the current
+   kernel has one global kernel stack and no per-vCPU state (`ARCHITECTURE.md` §9).
+6. **Interrupt virtualization.** External-interrupt exiting plus a virtual LAPIC
+   (either APICv hardware support or a software APIC page), virtual IOAPIC, and
+   a virtual PIT/HPET. The kernel has none of these: only 8259 + PIT
+   (`pic.c:34-50`, `timer.c:9-28`). Windows requires an APIC; Linux can boot
+   with the legacy PIC but wants APIC/IOAPIC for SMP.
+7. **FPU/XMM state.** VMX saves GPRs, not XMM/YMM. If the host uses SSE (it does:
+   compiler output, `entry.S:18-20` sets `OSFXSR`), the VMM must save/restore the
+   FPU/XSAVE image around every VM entry/exit, or guest and host corrupt each
+   other's vector registers. There is no FPU context management in the tree yet.
+8. **Timers for the guest.** TSC (`rdtsc` is unused today), LAPIC timer, ACPI PM
+   timer, and a monotonic clock the guest trusts. `CLOCK_REALTIME` is currently
+   the PIT tick count (`syscall.c:447-463`), so a guest must get its own timer
+   model rather than the host's clock.
+
+## 4. What a guest OS needs (platform half)
+
+| Need | For Linux | For Windows 10 x64 | Evidence of gap |
+|---|---|---|---|
+| ACPI tables (`RSDP`, `XSDT`, `MADT`, `FADT`, `DSDT`) | strong preference (needed for APIC, shutdown) | **required** | no ACPI parser or table builder: `io.c:58-65` hard-codes port `0x604` |
+| LAPIC + IOAPIC | needed for SMP, optional UP | **required** | no `apic` anywhere (`os/` grep) |
+| Boot firmware | works with the Linux boot protocol directly (zero page + E820 + initramfs) | legacy BIOS/VGA services, or UEFI | no real-mode BIOS services after stage 2; no UEFI (`ARCHITECTURE.md` §10) |
+| Block device | virtio-blk or emulated IDE/AHCI over a host image | IDE/AHCI/SATA or virtio-blk + `viostor` driver | read-only ATA PIO only (`ata.c:55-101`); **no writable storage of any kind** |
+| Disk image | initramfs is enough for a first boot | tens of GB (Microsoft's published minimum is 32 GiB for x64) | app slot ≤ ~64 MiB with 256 MiB RAM (`image.sh:72-73`, `run.ps1:7`) |
+| Network | virtio-net or emulated e1000 | emulated e1000 is the traditional no-extra-driver NIC; virtio-net needs `netkvm` | e1000 driver exists but is host-side; no guest-visible MMIO/IO emulation |
+| Display | virtio-gpu or VGA text/framebuffer | VGA/SVGA BIOS + WDDM driver, or virtio-gpu + `viogpudo` | VBE linear framebuffer only (`ARCHITECTURE.md` §1.2; mode set in `os/boot/stage2.S`) |
+| Input | virtio-keyboard/mouse or PS/2 | PS/2 (i8042) is the easiest | PS/2 drivers exist host-side (`keyboard.c`, `mouse.c`), no emulation |
+| UEFI + TPM 2.0 | not required | **required for Windows 11** | not present; not in the roadmap's estimate |
+| RAM | 512 MiB–2 GiB realistic | Microsoft's published minimum is 2 GiB for x64 (4 GiB for Windows 11) | default is 256 MiB (`run.ps1:7`); no allocator to hand out guest RAM |
+
+Practical shortcut worth stating explicitly: a VMM can boot **SeaBIOS as guest
+firmware** instead of writing ACPI/BIOS services from scratch. That is what KVM
+does, and it moves the virtual-chipset contract (i440fx/q35, PAM/ROM, ACPI
+tables, INT 10h/13h) into an existing codebase. It is an honest large
+shortcut, not free: it still needs the EPT/MMIO/PIC/APIC plumbing above, and it
+adds an LGPLv3 third-party component to a from-scratch OS — a licensing decision,
+not a technical one.
+
+## 5. Dependency order and effort estimate
+
+The estimate below is engineering judgement anchored to the published roadmap
+range (`APP-COMPAT-ROADMAP.md` §B2: 6–12 engineer-months for "minimal usable x86
+hypervisor with virtio-gpu and input"). It is not measured.
+
+| # | Milestone | Depends on | Estimate (engineer-weeks) |
+|---|---|---|---|
+| H0 | `CPUID` probe: print VMX/SVM/NX/APIC support at boot | — | 0.2–0.5 |
+| H1 | v0.4 `paging.c`: 4 KiB frame allocator + per-space tables (already in flight) | — | 2–4 (landing) |
+| H2 | `VMXON` + VMCS + `VMLAUNCH` of a 16-bit stub that `VMCALL`s; print exit reason | H0, H1 | 2–4 |
+| H3 | EPT map + guest writes to a page the host reads back | H2 | 2–4 |
+| H4 | Virtual PIT/PIC/UART + i8042; guest prints to serial through emulated `0x3F8` | H2 | 2–4 |
+| H5 | ACPI table generator + virtual LAPIC/IOAPIC | H4 | 4–8 |
+| H6 | Writable block backend (virtio-blk or IDE over an image file) + guest boot sector | H5 | 4–8 |
+| H7 | Linux boot protocol guest: bzImage + initramfs, serial console | H5, H6 | 4–8 |
+| H8 | Display (virtual VGA shadow or virtio-gpu) + input mapping | H4, H7 | 4–8 |
+| H9 | Windows 10 install/boot with virtio or emulated storage | H5–H8 | 8–16+ (unbounded debugging) |
+| H10 | Android-x86 image on the same VMM | H9 | +2–4 months per roadmap |
+
+The mid-range sum of the table lands inside the roadmap's 6–12 months
+(`APP-COMPAT-ROADMAP.md` §B2); the pessimistic column lands above it. H5/H6/H9
+are where hypervisor projects usually lose their schedule, and UEFI/Windows 11
+is not in that total at all.
+
+## 6. First demonstrable milestone (much smaller than "Windows runs")
+
+Define H2 as the gate. Concretely:
+
+* The kernel gains a `vmm.c` that, at boot, prints
+  `vmm: vmx supported=yes, ept=yes` (H0) and then runs a **16-bit real-mode
+  guest** of a handful of instructions in a 4 KiB guest page, ending in
+  `VMCALL`.
+* The host handles the exit, logs `vmm: guest exit reason=… , magic=0x…`,
+  and continues booting the normal shell. That is the first proof that the
+  machine entered guest mode and came back with the host intact.
+* Nothing is displayed by the guest, no device exists, no memory is shared
+  beyond one page, and the boot continues normally afterwards.
+
+Acceptance evidence: a serial log line pair (`vmm: vmlaunch ok`,
+`vmm: guest exit reason=…`) added to `os/tools/e2e.ps1`'s checks. **This is not
+"RudyOS runs a VM"** in any user-visible sense.
+
+The next honest step (H4) is a guest that drives an emulated UART: a small
+32-bit protected-mode payload that writes `"hello from guest\n"` to port
+`0x3F8`, which the host forwards to COM1. H7 (a Linux kernel decompressing and
+printing) is the first milestone a stranger would call "it boots Linux", and it
+is several months beyond H2.
+
+## 7. Anti-claims
+
+After H2 (`VMCALL` round trip) nothing that a user would call an operating
+system works. Explicitly, still not working:
+
+* No Windows, no Android, no Linux guest — the guest is ~10 hand-written
+  instructions.
+* No guest RAM allocation, no EPT for anything beyond the one demo page, no
+  multi-page guest.
+* No interrupts delivered to a guest; no virtual timer, no LAPIC/IOAPIC.
+* No ACPI tables; no device discovery in the guest.
+* No disk, no network, no display, no keyboard/mouse for the guest.
+* No FPU/XMM isolation between host and guest (see §3.7).
+* No nested virtualization, no snapshots/restore, no migration, no hotplug.
+* Single vCPU; no SMP guest.
+* No 3D acceleration, no GPU passthrough, no audio, no USB.
+* No Secure Boot, no TPM, no UEFI — therefore **no Windows 11** even after H9.
+* Nothing here is verified under the current QEMU harness: `os/tools/run.ps1:33-43`
+  boots without `-enable-kvm`, so TCG will not expose VMX. Hypervisor code is
+  testable only on bare metal or through nested virtualization on a host that
+  exposes VT-x/SVM; that is a testing-infrastructure task in its own right, not
+  a detail.
+
+And one claim to avoid even after H9: "RudyOS runs Windows apps" is only true
+for the exact image, drivers and display path that were tested. Windows
+application support via virtualization is bound to the guest OS and its driver
+stack, not to RudyOS; anything else (GPU acceleration, USB devices, Windows
+updates that change the platform contract) is future work.

@@ -3,11 +3,12 @@
 **A server-first operating system built from scratch: its own bootloader, its own
 x86_64 kernel, its own framebuffer desktop and its own HTTP server.**
 
-RudyOS 0.3.0 boots on bare metal (BIOS) from a raw disk image with no Linux,
-no GRUB, no libc and no third-party runtime. The kernel enters long mode,
-sets up paging, drives a 1920×1080 framebuffer desktop, and serves a live
-dashboard over TCP/IP on port 80 from inside the kernel. It also drops two
-static Linux ELF64 demos into ring 3 at boot and gets them back through a
+RudyOS 0.3.0 boots under QEMU/SeaBIOS from a raw disk image with no Linux,
+no GRUB, no libc and no third-party runtime. (Booting on physical hardware is
+not verified yet — see [EVIDENCE.md](docs/EVIDENCE.md).) The kernel enters
+long mode, sets up paging, drives a 1920×1080 framebuffer desktop, and serves
+a live dashboard over TCP/IP on port 80 from inside the kernel. It also drops
+two static Linux ELF64 demos into ring 3 at boot and gets them back through a
 syscall exit.
 
 > **Status.** 0.3.0 is the current version: ring 3, a Linux syscall ABI, a
@@ -15,7 +16,10 @@ syscall exit.
 > QEMU (`os/tools/e2e.ps1`, 18/18 checks). Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
 > [`docs/EVIDENCE.md`](docs/EVIDENCE.md). Section 1 records the verified
-> **0.1.0** baseline.
+> **0.1.0** baseline. The **v0.4 process model** is in progress and **not done**:
+> the M2 scheduler scaffolding has landed, but per-task address spaces,
+> `fork`/`execve`/`wait4` and pipes have not — see §8 and
+> [`docs/V0.4-PLAN.md`](docs/V0.4-PLAN.md).
 
 ```
    ______           _    ____  _____
@@ -28,7 +32,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0 `kernel.bin`: 59,948 bytes (118 sectors) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0 `kernel.bin`: 321,692 bytes (629 sectors, padded to 322,048) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |
@@ -50,6 +54,10 @@ Verified in QEMU (BIOS/SeaBIOS, 256 MB RAM, e1000 NIC):
 * `curl http://127.0.0.1:8090/api/status` → JSON telemetry:
   `{"ok":true,"version":"0.1.0","uptime":"0 d 00:00:17","rx":17,"tx":16,"http":1,"mem_mb":255,"net":"10.0.2.15"}`
 
+Those are the recorded 0.1.0 baseline values. The checked-in artifacts are the
+current v0.3.0 run — same routes and counters, with `"version":"0.3.0"` in
+`api-status.json` and `Server: RudyOS/0.3.0` in `http-headers.txt`.
+
 Evidence lives in [`docs/evidence/`](docs/evidence/):
 
 | Artifact | What it proves |
@@ -65,13 +73,13 @@ Evidence lives in [`docs/evidence/`](docs/evidence/):
 > scheduler, no persistent filesystem and no security model. Application
 > compatibility for Linux, Windows and Android binaries does **not** exist for
 > general programs; the single-task ring-3/static-ELF work delivered in 0.2.0 is
-> described in section 2, and the full plan — including the honest effort
+> described in section 3, and the full plan — including the honest effort
 > estimates — is in
 > [`docs/APP-COMPAT-ROADMAP.md`](docs/APP-COMPAT-ROADMAP.md).
 
 ---
 
-## 2. 0.3.0 — a real Linux binary from disk (new)
+## 2. 0.3.0 — a real Linux binary from disk (current release)
 
 0.3.0 loads a **real prebuilt static Linux binary** — Alpine busybox 1.36.1,
 1,025,960 bytes, SHA-256 `6d4ae568…` — from raw disk LBA 2048 with an ATA PIO
@@ -81,34 +89,45 @@ produce real output on the RudyOS console. A watchdog bounds user execution to
 3 seconds, and a ring-3 fault now kills only the user task; the kernel shell,
 the framebuffer desktop and the HTTP dashboard survive.
 
-Disk layout (2 MiB image): boot sector, stage 2, kernel at LBA 64 (59,948 bytes
-= 118 sectors), busybox at LBA 2048 (2,004 sectors).
+Disk layout (2 MiB image): boot sector, stage 2, kernel at LBA 64 (321,692
+bytes = 629 sectors, padded to 322,048), busybox at LBA 2048 (2,004 sectors).
 
 Verified serial output in QEMU:
 
 ```
+[user] exec /apps/hello entry=0x400000
+Hello from a static Linux ELF on RudyOS!
+pid: 1                          <-- was 35 before the syscall-return fix
+[user] exited code=0
+demo        : /apps/hello exit=0
 [user] exec /bin/busybox entry=0x401eb9
 Linux rudyos 0.3.0 RudyOS 0.3.0 x86_64 Linux
-...
 [user] exited code=0
 demo        : busybox uname exit=0
 [user] exec /bin/busybox entry=0x401eb9
 Hello from Alpine busybox on RudyOS!
-echo: write error
-[user] fault vec=13 err=0 rip=0x4a21e7 cs=1b -- killing user task
-[user] exited code=141
+[user] exited code=0
 demo        : busybox echo exit=0
-demo        : busybox ls / exit=0
+[user] exec /bin/busybox entry=0x401eb9
 apps
 bin
-demo        : busybox ls /apps exit=0
+[user] exited code=0
+demo        : busybox ls / exit=0
+[user] exec /bin/busybox entry=0x401eb9
 capp
 hello
 musl_printf
 musl_ret
 musl_unbuf
 musl_write
+[user] exited code=0
+demo        : busybox ls /apps exit=0
+...
+xterm-style console ready
+rudyos> httpd: served GET request
 ```
+
+The full transcript is [`docs/evidence/boot-serial.log`](docs/evidence/boot-serial.log).
 
 **Fixed (2026-12-06):** the musl stdio loop was caused by a single bug in the
 syscall return path — `kernel/syscall_entry.S` reloaded the user data selector
@@ -124,7 +143,7 @@ cleanly with status 0. See [EVIDENCE.md](docs/EVIDENCE.md) for the transcript.
 The second milestone is deliberately small: prove the privilege boundary and a
 Linux syscall ABI with static binaries, before any scheduler exists.
 
-### 2.1 What it adds
+### 3.1 What it adds
 
 * **Ring 3** — GDT user code/data selectors `0x18`/`0x20` (DPL 3), a 64-bit TSS
   at selector `0x28` whose `RSP0` points at a 16 KiB static syscall stack, and
@@ -151,7 +170,7 @@ Linux syscall ABI with static binaries, before any scheduler exists.
 On boot the serial log reports
 `userland    : ring 3 + int 0x80 syscalls (/apps/hello, 4560 bytes)`.
 
-### 2.2 Run the demo
+### 3.2 Run the demo
 
 ```powershell
 powershell -File os\tools\rebuild.ps1
@@ -197,7 +216,7 @@ a mini libc header, compiled `-nostdlib -static -no-pie`. Both are real x86-64
 Linux ELF executables built by `os/tools/build_user.sh` with GNU `as`/`ld`, and
 that script also runs them natively under WSL as a validity check.
 
-### 2.3 Syscalls that exist (and what they do)
+### 3.3 Syscalls that exist (and what they do)
 
 | Number | Name | Behaviour in 0.2.0 |
 |---|---|---|
@@ -213,7 +232,7 @@ User pointers are bounds-checked against `[USER_BASE, USER_LIMIT)` before the
 kernel copies to or from them. There is no `mmap`, no heap growth and no demand
 paging.
 
-### 2.4 Honest limitations
+### 3.4 Honest limitations
 
 * **One user task, run to completion.** No scheduler and no
   `fork`/`execve`/`wait4`: a `run` finishes before the shell accepts the next
@@ -231,7 +250,8 @@ paging.
 * **Only the U/S bit as a security boundary.** No SMAP/SMEP, no ASLR, no stack
   canaries, no per-segment permissions (NX is not enabled by the bootloader).
 
-Verified 0.2.0 numbers (2026-12-06, QEMU, `os/tools/e2e.ps1` PASS 18/18):
+Verified 0.2.0 numbers (2026-12-06, QEMU build log in
+[EVIDENCE.md](docs/EVIDENCE.md)):
 
 * kernel.bin: 47,812 bytes flat binary (94 sectors in the disk image, padded to
   48,128 bytes)
@@ -301,6 +321,22 @@ Or use Compose for the same stack:
 docker compose -f os/docker/docker-compose.yml up --build
 ```
 
+The runtime image runs as an unprivileged user (uid 1001) and never writes the
+disk image back, so it also works with a read-only root filesystem:
+
+```bash
+docker run --rm --read-only --tmpfs /tmp:rw,size=64m -p 8090:8090 rudyos
+# hardware acceleration on Linux: add --device=/dev/kvm and the kvm group
+docker run --rm --device=/dev/kvm --group-add "$(stat -c %g /dev/kvm)" \
+       -p 8090:8090 rudyos
+```
+
+Tagging `os-v*` runs `.github/workflows/os-release.yml`: it rebuilds the image
+with `SOURCE_DATE_EPOCH` pinned to the tag commit, verifies two builds match,
+smoke-boots it, and attaches `rudyos-<tag>.img`, `.img.sha256` and
+`.build-manifest.txt` to the release. Set the repository variable
+`RUDYOS_PUBLISH_GHCR=true` to also push `ghcr.io/<repo>/rudyos:<tag>`.
+
 Headless verification runs on Linux and in CI (`.github/workflows/os-boot.yml`),
 and checks the same serial/HTTP contracts as `e2e.ps1`, including the HMP
 screenshot evidence (`os/build/evidence/desktop.png`):
@@ -359,7 +395,12 @@ exactly the same bytes. Nothing in the pipeline needs Python.
 Kernel constraints: flat binary linked at `0x10000`, maximum 448 KB
 (stage 2 loads it below the EBDA). The 0.1.0 image is **32 KB**; the 0.2.0
 `kernel.bin` is **47,812 bytes** (94 sectors in the disk image, padded to
-48,128 bytes), including the two demo ELF blobs.
+48,128 bytes); the 0.3.0 `kernel.bin` is **321,692 bytes** (629 sectors,
+padded to 322,048 = about 70% of the ceiling). The 0.3.0 size is
+toolchain-specific: the documented WSL build (GCC 13.3.0) gives 321,692 bytes,
+while the Docker build stage (Debian GCC 12.2.0) gives 321,484 bytes
+(628 sectors) from the same source. As with the image hashes, compare sizes
+within one toolchain.
 
 ---
 
@@ -400,6 +441,9 @@ os/
 │   ├── elf.c        static ELF64 loader and user-page mapping   (0.2.0)
 │   ├── ramfs.c      read-only in-memory filesystem              (0.2.0)
 │   ├── syscall.c    int 0x80 + SYSCALL dispatch                 (0.2.0)
+│   ├── ata.c        ATA PIO loader for the disk app image       (0.3.0)
+│   ├── sched.c      v0.4 task table + cooperative scheduler, boot self-test
+│   ├── sched.S      v0.4 task_switch() (callee-saved registers)
 │   └── ...          console, serial, gdt, idt, pic, timer, keyboard, mouse,
 │                     pci, string, shell, io
 ├── user/            hello.S, capp.c, mini_libc.h, user.ld      (0.2.0 demos)
@@ -410,7 +454,7 @@ os/
 ├── docker/          Dockerfile (build stage), entrypoint.sh (QEMU boot stage),
 │                    docker-compose.yml
 └── docs/            ARCHITECTURE.md, APP-COMPAT-ROADMAP.md, EVIDENCE.md,
-                     evidence/
+                     V0.4-PLAN.md, AUDIT-LOG.md, and per-topic notes; evidence/
 ```
 
 ---
@@ -436,20 +480,54 @@ os/
 
 ## 8. Roadmap
 
-1. **0.2.0 — userland (done, verified in QEMU):** ring-3 tasks, `int 0x80` +
-   `syscall` entry, static ELF64 loader, read-only ramfs, 6-syscall shim.
-   Per-process page tables and the scheduler are still to come.
-2. **v0.3 — storage & services:** ATA/AHCI or virtio-blk, ext2/FAT read, service
-   supervisor tasks, config files, log persistence.
-3. **v0.4 — compatibility layers:** Linux ELF ABI first (static binaries), then a
-   Win32 layer (very large; see roadmap doc), then Android (needs ART + Binder;
-   recommended path is a KVM guest rather than native).
-4. **v1.0 — production shape:** UEFI, SMP, network hardening, TLS termination,
-   package/service model, reproducible image signing.
+This is the **canonical milestone sequence** for RudyOS. Other documents —
+[`docs/APP-COMPAT-ROADMAP.md`](docs/APP-COMPAT-ROADMAP.md) in particular — use
+the same numbers and defer to this table when they disagree.
+
+| Version | Theme | Status |
+|---|---|---|
+| 0.1.0 | framebuffer desktop, e1000, ARP/IPv4/ICMP/TCP, kernel HTTP server | done, verified in QEMU |
+| 0.2.0 | ring 3, `int 0x80` + `syscall`, static ELF64 loader, read-only ramfs | done, verified in QEMU |
+| 0.3.0 | ATA PIO disk loading of a real static Linux binary (Alpine busybox), VFS-lite for `ls`, syscall return-path fix | done, verified in QEMU |
+| v0.4 | **process model**: scheduler (M2 scaffolding landed), one address space per task (own CR3), `fork`/`execve`/`wait4`, pipes + `dup2` | **in progress — not done** |
+| v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working | planned |
+| v0.6 | KVM guest (real Windows and Linux VMs inside RudyOS) | planned |
+| v0.7 | Android VM image on the same hypervisor | planned |
+| v0.8 | (optional) Wine port on the Linux ABI | optional |
+| v1.0 | production shape: UEFI, SMP, network hardening, TLS termination, package/service model, image signing | planned |
+
+### v0.4 in progress — process model (NOT done)
+
+v0.4 replaces today's "one user task, run to completion" model with real
+processes. The binding contract, task layout and milestone list live in
+[`docs/V0.4-PLAN.md`](docs/V0.4-PLAN.md). When it is done, all of the following
+will be true and proven by the end-to-end harness:
+
+* round-robin scheduling driven by the PIT tick, with per-task 16 KiB kernel
+  stacks and a ready queue;
+* one address space per task — its own CR3 and its own physical frames for
+  image, heap and stack (built on the frame allocator and page-space support);
+* `fork`/`vfork`/`clone`-lite, `execve`, `wait4`, `exit_group`, `getpid`/
+  `getppid`, including zombie reaping;
+* kernel pipes plus `dup2`/`fcntl(F_DUPFD)` and blocking read/write, so
+  `busybox sh -c 'echo pipe-ok | cat'` and
+  `busybox sh -c 'uname -a && echo chain-ok'` exit 0 with the expected stdout
+  in the serial log.
+
+**Status check (commit `9aa4679`).** Only the first piece has landed: M2, a
+cooperative scheduler with a static task table, 16 KiB per-task kernel stacks,
+`task_switch()` and a boot self-test (`[sched] selftest PASS` in the commit's
+serial excerpt). Still missing: user processes under that scheduler, per-task
+CR3/address spaces, `fork`/`execve`/`wait4`, pipes/`dup2`, and the `busybox sh`
+acceptance demo. The booted kernel still runs one ring-3 task at a time, and a
+runaway user program is still only stopped by the 3-second watchdog. Treat v0.4
+as a plan plus M2 scaffolding, not as a delivered feature, until this section
+says otherwise.
 
 Application compatibility is discussed in detail — including why Windows and
 Android binaries cannot run on a fresh kernel without enormous compatibility
-layers — in [`docs/APP-COMPAT-ROADMAP.md`](docs/APP-COMPAT-ROADMAP.md).
+layers, and what each stage buys — in
+[`docs/APP-COMPAT-ROADMAP.md`](docs/APP-COMPAT-ROADMAP.md).
 
 ---
 

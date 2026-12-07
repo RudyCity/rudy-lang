@@ -1,9 +1,11 @@
 # RudyOS — Verification Evidence
 
-All artifacts here were produced by the commands below on 2026-12-06 from the
-working tree. The serial logs are the kernel's COM1 output, the HTML/JSON are
-the bytes the kernel's TCP stack transmitted, and the PNG is a QEMU screendump
-of the framebuffer the kernel drew. Nothing is mocked.
+All artifacts here were produced by the commands below on 2026-12-07 from the
+working tree (the v0.3.0 run: `api-status.json`, `boot-serial.log`,
+`dashboard.html` and `http-headers.txt` at 05:06, `desktop.png` at 05:13). The
+serial logs are the kernel's COM1 output, the HTML/JSON are the bytes the
+kernel's TCP stack transmitted, and the PNG is a QEMU screendump of the
+framebuffer the kernel drew. Nothing is mocked.
 
 ## Environment
 
@@ -13,6 +15,7 @@ of the framebuffer the kernel drew. Nothing is mocked.
 | QEMU | 11.1.93, firmware SeaBIOS |
 | Build environment | WSL2 Ubuntu 24.04 |
 | Compiler | `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0` |
+| Docker build stage | Debian bookworm GCC 12.2.0 — same source, slightly different kernel bytes: 321,484 (628 sectors) vs 321,692 (629 sectors) from the WSL build |
 | Linker / assembler | GNU ld 2.42, GNU as 2.42 |
 | Image/blob tools | Rudy interpreter (`build-wsl-gcc/rudy`), `os/tools/image.rdy` + `emit_blob.rdy`; POSIX shell twins for clean checkouts |
 | Screenshot (host, optional) | Python 3.14 + `os/tools/screenshot.py` (PPM→PNG only; not part of the build) |
@@ -30,23 +33,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
   [PASS] ring-3 marker: [user] exited code=0
   [PASS] ring-3 marker: demo        : /apps/hello exit=0
   [PASS] ring-3 marker: Hello from Alpine busybox on RudyOS!
+  [PASS] ring-3 marker: demo        : busybox ls / exit=0
+  [PASS] ring-3 marker: demo        : busybox ls /apps exit=0
+  [PASS] ring-3 marker: demo        : busybox uname exit=0
+  [PASS] ring-3 marker: demo        : busybox echo exit=0
   [PASS] GET / -> HTTP 200
   [PASS] GET / -> Content-Length header
   [PASS] evidence: dashboard.html + http-headers.txt saved
   [PASS] GET /api/status -> JSON with ok:true
   [PASS] evidence: desktop.png captured via HMP screendump
-  [PASS] evidence: boot-serial.log copied
+  [PASS] evidence: boot-serial.log copied from os/build/serial.log
   PASS 18    SKIP 0    FAIL 0
   RESULT: PASS
 ```
+
 # v0.3 — a real static Linux binary from disk (busybox)
 
 ## What was added
 
 * **ATA PIO driver** (`kernel/ata.c`): reads the app image from raw disk LBA 2048
-  (28-bit LBA, per-sector PIO) into the identity-mapped buffer at `0x01000000`.
-* **External ramfs files**: `ramfs_add_external()` registers the 1,025,960-byte
-  busybox image without copying it into the 512 KiB ramfs arena.
+  (28-bit LBA, per-sector PIO) into the identity-mapped buffer at `0x0C000000`.
+* **External ramfs files**: `ramfs_add_external()` registers the app image in
+  ramfs without copying it into the 512 KiB arena. The 1,025,960-byte busybox
+  payload occupies 2,004 sectors; the registered length is the sector-padded
+  1,026,048 bytes (`boot-serial.log`: `/bin/busybox` len=1026048).
 * **ELF loader v0.3**: accepts `e_phnum` up to 32 (busybox has 9 program headers:
   4 `PT_LOAD`, GNU_PROPERTY, GNU_STACK, GNU_RELRO, …), collects only `PT_LOAD`,
   and builds a real SysV initial stack (`argc`, `argv[]`, `envp`, `auxv` with
@@ -68,15 +78,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
 ```
 LBA 0        boot stage 1
 LBA 1..      boot stage 2
-LBA 64..     kernel flat binary (57,996 bytes = 114 sectors)
+LBA 64..     kernel flat binary (321,692 bytes = 629 sectors, padded to 322,048)
 LBA 2048..   busybox image (1,025,960 bytes = 2004 sectors)
 ```
+
+The boot banner in `boot-serial.log` confirms the kernel sector count
+(`boot drive  : 0x80  kernel: 629 sectors`). The Docker build stage (Debian
+GCC 12.2.0) produces a 321,484-byte kernel (628 sectors) from the same source;
+sizes are comparable only within one toolchain.
 
 Busybox identity: Alpine `busybox-static-1.36.1-r31`, ELF64 `ET_EXEC`,
 `EM_X86_64`, entry `0x401eb9`, statically linked, SHA-256
 `6d4ae568988ee24beb9dac4afdac4df67f90bbaed6ca47628da35ff5eb632a4c`.
 
-## Verified serial transcript (QEMU, 2026-12-06)
+## Diagnostic transcript before the fix (QEMU, 2026-12-06, earlier build)
 
 ```
 [user] exec /bin/busybox entry=0x401eb9
@@ -165,9 +180,11 @@ next name and made `lstat("/apps/hello")` fail; the correct
 `(19 + namelen + 7) & ~7` layout fixed it. The Linux-vs-RudyOS comparison below is kept as
 the diagnostic trail that led to the fix.
 
-Artifacts: [`boot-serial.log`](boot-serial.log), [`desktop.png`](desktop.png),
-[`dashboard.html`](dashboard.html), [`http-headers.txt`](http-headers.txt),
-[`api-status.json`](api-status.json).
+Artifacts: [`boot-serial.log`](evidence/boot-serial.log),
+[`desktop.png`](evidence/desktop.png),
+[`dashboard.html`](evidence/dashboard.html),
+[`http-headers.txt`](evidence/http-headers.txt),
+[`api-status.json`](evidence/api-status.json).
 
 # v0.2 — ring 3, static Linux ELF, ramfs
 
@@ -228,7 +245,10 @@ rudyos> httpd: served GET request
 httpd: served GET request
 ```
 
-Full log: [`boot-serial.log`](boot-serial.log).
+Note: `pid: 35` is the pre-fix value recorded during v0.2 bring-up; the
+syscall-return fix described above made it `pid: 1`. The v0.2-era log is
+reproduced in this block — the linked
+[`boot-serial.log`](evidence/boot-serial.log) is the current v0.3.0 transcript.
 
 Implementation facts behind those lines:
 
@@ -250,7 +270,7 @@ Implementation facts behind those lines:
 * The demo runs automatically on boot so the evidence needs no keyboard input;
   the same programs are runnable interactively with `run /apps/hello`.
 
-## HTTP dashboard (unchanged, still served by the kernel)
+## HTTP dashboard (v0.2-era response; the current artifacts carry 0.3.0)
 
 ```
 HTTP/1.1 200 OK
@@ -265,26 +285,30 @@ Cache-Control: no-store
 {"ok":true,"version":"0.2.0","uptime":"0 d 00:00:19","rx":17,"tx":16,"http":1,"mem_mb":255,"net":"10.0.2.15"}
 ```
 
-[`dashboard.html`](dashboard.html), [`http-headers.txt`](http-headers.txt),
-[`api-status.json`](api-status.json). Host→guest path: curl → QEMU user-net
-host forward → e1000 RX ring → ARP/IPv4/TCP → HTTP handler → e1000 TX ring.
+[`dashboard.html`](evidence/dashboard.html),
+[`http-headers.txt`](evidence/http-headers.txt),
+[`api-status.json`](evidence/api-status.json) are the current v0.3.0 files: same
+headers with `Server: RudyOS/0.3.0` and `"version":"0.3.0"`, same 4,472-byte
+dashboard. Host→guest path: curl → QEMU user-net host forward → e1000 RX ring →
+ARP/IPv4/TCP → HTTP handler → e1000 TX ring.
 
 ## Desktop
 
-[`desktop.png`](desktop.png) is a QEMU screendump while v0.2 was running; the
-console panel shows the ring-3 demo output. Sanity check
-(`python os/tools/regionqa.py`):
+[`desktop.png`](evidence/desktop.png) is the QEMU screendump from the current
+v0.3.0 run (captured 2026-12-07 05:13); the console panel shows the ring-3 demo
+output. Sanity check (`python os/tools/regionqa.py os/docs/evidence/desktop.png`,
+2026-12-07, Python 3.14):
 
 ```
-top bar        bright=  1123/ 69120   1.62%
-logo text      bright=   614/  5192  11.83%
+top bar        bright=  1129/ 69120   1.63%
+logo text      bright=   615/  5192  11.85%
 status pill    bright=   195/  7488   2.60%
-system card    bright=  2250/106890   2.10%
+system card    bright=  2270/106890   2.12%
 memory card    bright=  4002/ 53340   7.50%
 network card   bright=  1348/ 51450   2.62%
-services card  bright=  2596/230068   1.13%
-console card   bright=  4394/368448   1.19%
-bottom bar     bright=  1242/ 46080   2.70%
+services card  bright=  2451/230068   1.07%
+console card   bright=  3061/368448   0.83%
+bottom bar     bright=  1243/ 46080   2.70%
 ```
 
 ## Bugs found and fixed during v0.2 bring-up
@@ -298,17 +322,25 @@ bottom bar     bright=  1242/ 46080   2.70%
 | User stack writes vanished | `USER_STACK_TOP` was 0x7FF00000 (2 GiB) but QEMU had 256 MB of RAM | stack moved to 0x07F00000 (127 MiB), inside backed RAM |
 | ramfs arena overlapped boot stack / VGA hole | 512 KiB `.bss` array pushed `__bss_end` to ~0xC6000 | linker places `.ramfs_arena` NOLOAD at 1 MiB; kernel stays 47.8 KB |
 
-## Artifact hashes (SHA-256)
+## Artifact hashes (SHA-256, current artifacts)
 
 ```
 053672EA61F236890AB2037E9B179EFC92C2C1B00FAA2AE24FF66EA92616B6CD  api-status.json
-7BC11E2B7248397E11689479E6C2A907005D4DFA78BAF21A870DB64B84AA6ADE  boot-serial.log
+64A55F50DE6625F03D6F76F67EF676F8820C32A1542D8FACEFBC5CFF77189A59  boot-serial.log
 33FFB51F35992F7F75E33DCE7D2B17504D73741AD0C374156CCD18B0060456A2  dashboard.html
 A567995B08F8E47F84C771956EFCC235C6455220AB8F4723DAE5FEA6F5A3F36C  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 
+Recomputed on 2026-12-07 with `sha256sum os/docs/evidence/*`: the
+`boot-serial.log` row was refreshed because the v0.3.0 run regenerated that log;
+the other four match the earlier table.
+
 ## What v0.2 still does not prove
+
+This is the v0.2 record. v0.3.0 changed some of it (a much broader syscall
+layer, disk-loaded binaries, user-fault containment — see the v0.3.0 section at
+the top); the process-model limits below are unchanged.
 
 * Only one user task at a time; there is no scheduler, no preemption between
   user tasks, no `fork`/`execve` and no address-space isolation between tasks
@@ -325,5 +357,6 @@ v0.1 established the boot chain (custom MBR + real-mode stage 2, VBE mode
 selection, E820, 4 GiB identity paging, long mode), the framebuffer desktop,
 the e1000 driver, the ARP/IPv4/ICMP/TCP stack and the kernel HTTP dashboard.
 The v0.1 serial log, dashboard and screenshot were superseded by the v0.2
-artifacts above; the v0.1 implementation notes live in
+artifacts above, which in turn were superseded by the v0.3.0 artifacts at the
+top of this file; the v0.1 implementation notes live in
 [ARCHITECTURE.md](ARCHITECTURE.md) and the v0.1 record in git history.

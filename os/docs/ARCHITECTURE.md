@@ -1,10 +1,13 @@
-# RudyOS Architecture (v0.1.0 baseline + 0.2.0)
+# RudyOS Architecture (v0.1.0 baseline + 0.2.0 + v0.3.0)
 
 This document describes what the kernel actually does — no aspirational claims.
 Sections 1–5 cover the verified v0.1.0 baseline; sections 6–9 describe the 0.2.0
-modules (ring 3, `int 0x80` + `syscall` entry, static ELF64 loader, ramfs),
-which are verified in QEMU. For the app-compatibility plan see
-[APP-COMPAT-ROADMAP.md](APP-COMPAT-ROADMAP.md).
+modules (ring 3, `int 0x80` + `syscall` entry, static ELF64 loader, ramfs);
+sections 12–13 describe what v0.3.0 added (ATA PIO disk binaries, VFS-lite).
+All of that is verified in QEMU. Section 14 is the v0.4 process model, which is
+**in progress and not done** ([V0.4-PLAN.md](V0.4-PLAN.md)). For the
+app-compatibility plan see [APP-COMPAT-ROADMAP.md](APP-COMPAT-ROADMAP.md);
+milestone numbers follow [../README.md §8](../README.md#8-roadmap).
 
 ## 1. Boot chain
 
@@ -302,6 +305,10 @@ At boot `kmain()` copies the bundled ELF blobs into the arena (`/apps/hello`,
 
 ## 9. Why no scheduler yet
 
+This section explains the 0.2.0 state. v0.4 M2 (commit `9aa4679`) has since
+added a cooperative scheduler over kernel tasks with per-task kernel stacks —
+see section 14 — but user processes are still one-at-a-time.
+
 0.2.0 deliberately has no scheduler:
 
 * The PIT fires at 100 Hz and `timer_irq()` only counts ticks; interrupts are
@@ -322,13 +329,18 @@ would create the illusion of isolation without the substance.
 
 ## 10. Known limitations (v0.1.0)
 
-0.2.0 `kernel.bin` is 47,812 bytes flat binary (94 sectors in the disk image,
-padded to 48,128 bytes). The 0.2.0 limitations are listed in sections 6–9.
+The 0.2.0 `kernel.bin` was 47,812 bytes flat binary (94 sectors in the disk
+image, padded to 48,128 bytes); the v0.3.0 `kernel.bin` is 321,692 bytes
+(629 sectors, padded to 322,048) with the documented WSL build (GCC 13.3.0;
+the Docker build stage's Debian GCC 12.2 produces 321,484 bytes / 628 sectors
+from the same source). The 0.2.0 limitations are listed in sections 6–9; the
+v0.3.0 limits are in sections 12–13.
 
 * Ring 0 only in 0.1.0: a kernel bug is a machine bug. 0.2.0 adds a ring-3
   boundary but still runs one user task with no per-process address space, so
   there is no process isolation yet.
-* Cooperative main loop: no scheduler, no preemption beyond interrupts.
+* Cooperative main loop: no scheduler, no preemption beyond interrupts (v0.4
+  M2 adds a cooperative kernel-task scheduler — section 14).
 * One TCP connection at a time; no retransmit/timeout handling.
 * No persistent filesystem, no process model, no users, no TLS, no DHCP, no IPv6.
   0.2.0 adds a read-only ramfs and one static ELF process, but nothing that
@@ -350,7 +362,8 @@ for 0.2.0+, because half-implemented isolation is worse than none.
 
 * **ATA PIO** (`kernel/ata.c`): primary master, 28-bit LBA, READ SECTORS (0x20),
   polling BSY/DRQ, 512-byte sector copy. The app image lives at LBA 2048 and is
-  read into `0x01000000` (identity-mapped RAM).
+  read into `0x0C000000` (identity-mapped RAM; moved there from `0x01000000`,
+  which collided with the user `mmap` window).
 * **External ramfs files**: `ramfs_add_external(path, ptr, len)` registers the
   loaded image without copying it into the 512 KiB arena; read/open/stat work
   exactly like copied files.
@@ -375,6 +388,11 @@ for 0.2.0+, because half-implemented isolation is worse than none.
   returns and made musl's stdio loop compute negative lengths. The post-pop
   segment reload was removed (DS/ES are already the user selectors before the
   pops); Alpine busybox `uname`/`echo` now exit cleanly (status 0).
+* **Disk layout** (2 MiB image, measured from the 0.3.0 build): stage 1 at LBA 0
+  (512 B), stage 2 at LBA 1 (1,112 B), kernel at LBA 64 (321,692 bytes = 629
+  sectors, padded to 322,048), app image at LBA 2048 (1,025,960-byte busybox
+  payload in 2,004 sectors; ramfs registers it with the sector-padded length
+  1,026,048).
 
 
 ## 13. v0.3 VFS-lite (for `busybox ls`)
@@ -392,3 +410,28 @@ the syscall layer synthesises a small tree from that table:
   synthetic tree and the file table; a single directory descriptor carries the
   read cursor (`DIR_FD`), enough for `ls`.
 * `fcntl` returns 0, `lseek` on the dir fd returns the requested offset.
+
+## 14. v0.4 — process model (in progress, NOT done)
+
+v0.4 replaces the single “run one user task to completion” path with real
+processes. The binding contract (task layout, paging contract, milestones M1–M6)
+is [V0.4-PLAN.md](V0.4-PLAN.md). The 0.3.0 tree (commit `7fbeae4`) has none of
+it, and at the time of writing only M2 has landed (commit `9aa4679`: static task
+table, 16 KiB per-task kernel stacks, `task_switch()`, boot self-test). Still
+missing: user processes under the scheduler, per-task CR3, `fork`/`execve`/
+`wait4` and pipes. When the rest lands it will add:
+
+* PIT-tick round-robin and timer-IRQ context switches on top of the already
+  landed primitives (static `Task` slots, 16 KiB per-task kernel stacks,
+  `task_switch()`);
+* one address space per task (own CR3, own 2 MiB frames) backed by the frame
+  allocator/page-space code, plus a read-only ext2 driver for the filesystem
+  side;
+* `fork`/`vfork`/`clone`-lite, `execve`, `wait4`, `exit_group` and
+  `getpid`/`getppid`;
+* kernel pipes with `dup2`/`fcntl(F_DUPFD)` and blocking read/write, so
+  `busybox sh -c 'echo pipe-ok | cat'` works.
+
+Until this section says “done”, treat every v0.4 statement in the docs as a
+plan. The current watchdog (3 s per user launch, exit code 124) remains the only
+defence against a runaway ring-3 program.

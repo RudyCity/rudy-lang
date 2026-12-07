@@ -1,13 +1,17 @@
 # App Compatibility Roadmap — Linux, Windows, Android
 
-**Read this first:** RudyOS 0.2.0 can run a few statically linked Linux ELF64
-binaries written against raw syscalls; it cannot run ordinary Linux applications,
-Windows applications or Android applications. The 0.2.0 kernel has a first
-ring-3 boundary, a small Linux syscall ABI, a static ELF64 loader and a read-only
-ramfs, but no scheduler, no per-process address space, no dynamic linker and no
-persistent filesystem. Any claim that a fresh kernel of this size “runs Windows
-apps” would be false. This document explains exactly what each target requires,
-what is realistic, and the order in which it can be built.
+**Read this first:** RudyOS 0.3.0 runs a real statically linked Linux binary —
+Alpine busybox 1.36.1 — from disk in ring 3, plus a handful of small static
+ELF64 demos; it cannot run ordinary Linux applications, Windows applications or
+Android applications. The 0.3.0 kernel has a ring-3 boundary, a Linux syscall
+ABI (~50 numbers, several of them stubs), a static ELF64 loader with a real SysV
+initial stack, a disk-loaded app image and a read-only ramfs with a VFS-lite
+`ls` path, but no user-process scheduler, no per-process address space, no
+dynamic linker, no signals/sockets and no persistent filesystem. Any claim that
+a fresh kernel of this size “runs Windows apps” would be false. This document
+explains exactly what each target requires, what is realistic, and the order in
+which it can be built. Milestone numbers follow the canonical sequence defined
+once in [../README.md §8](../README.md#8-roadmap).
 
 ## 0. The compatibility problem in one paragraph
 
@@ -27,47 +31,57 @@ are tens of millions of lines in their reference implementations.
 
 ## 1. Track A — Linux binaries (feasible, staged)
 
-### A1. Static Linux ELF64 (`hello`, `busybox`-class tools) — DONE in 0.2.0, verified in QEMU
+### A1. Static Linux ELF64 (`hello`, `busybox`-class tools) — DONE in 0.2.0, extended in 0.3.0
 
 Prerequisites in RudyOS:
 
 | Requirement | Status | Work |
 |---|---|---|
 | Ring 3 (user mode) | DONE in 0.2.0 (verified in QEMU) | TSS `RSP0` + `enter_user()`/`user_return()`, `iretq` to CPL 3 |
-| Per-process address space | missing | page-table clone, `mmap` region bookkeeping; 0.2.0 only flips U/S on shared 2 MiB pages |
+| Per-process address space | **missing** (v0.4 work) | page-table clone per task with its own CR3; 0.2.0/0.3.0 only flip U/S on shared 2 MiB pages |
 | Syscall entry | DONE in 0.2.0 (verified in QEMU) | DPL-3 `int 0x80` gate and `syscall`/`LSTAR` entry sharing one dispatch table |
-| ELF64 loader | DONE in 0.2.0 (verified in QEMU) | `ET_EXEC` validation, `PT_LOAD` copy, bss zero, stack frame |
-| Core syscalls (6 in 0.2.0) | `read/write/open/close/getpid/exit` | the remaining ~34 (`mmap/munmap/brk/fstat/clock_gettime/openat`, …); `mmap`/`brk` return `ENOSYS` today |
-| Filesystem for `open` | DONE in 0.2.0: read-only ramfs | FAT/ext2 read, writable tmpfs, persistence |
-| Scheduler | missing | round-robin tick scheduler, `fork`/`execve`/`wait4` |
+| ELF64 loader | DONE in 0.2.0 (verified in QEMU) | `ET_EXEC` validation, `PT_LOAD` copy, bss zero; 0.3.0 adds up to 32 Phdrs and a real `argc`/`argv`/`auxv` stack |
+| Syscalls | DONE through 0.3.0: ~50 Linux numbers dispatched (`read`/`write`/`open`/`close`/`getpid`/`exit`, `brk`, `mmap`, `uname`, `arch_prctl`, `getrandom`, `clock_gettime`, `writev`/`readv`, `openat`, `fstat`, `getdents64`, `rt_sigaction`, …), several as stubs | real signals/futex semantics, `clone`, `wait4`, `execve`; `mmap`/`brk` are accepted but there is still no demand paging or heap accounting |
+| Filesystem for `open` | DONE: read-only ramfs, external disk-loaded file, VFS-lite synthetic directories for `ls` | writable tmpfs, FAT/ext2 read, persistence (ext2 read is in progress for v0.4) |
+| Scheduler | **partly landed** (v0.4 M2, commit `9aa4679`): cooperative `task_switch()` across kernel tasks | user processes under the scheduler, preemption, `fork`/`execve`/`wait4`, pipes |
+
+The scheduler (M2 scaffolding landed, user-process scheduling still missing) and
+the per-process address space are the v0.4 deliverables; see
+[../README.md §8](../README.md#8-roadmap) and [V0.4-PLAN.md](V0.4-PLAN.md).
 
 What it unlocks: statically linked C programs that only issue raw syscalls — e.g.
 a “hello world” written with inline `syscall` instructions, a static `busybox`
 subset, static Go/Rust binaries (they bring their own runtime and mostly use the
 core syscalls above).
 
-What 0.2.0 actually demonstrates: `/apps/hello` (assembly) and `/apps/capp` (C,
-no libc) are validated as `ET_EXEC` Linux ELF64 images, loaded at `0x400000`,
-run in ring 3 at boot, print through `write(1, ...)`, call `getpid`, and return to
-the kernel shell via `exit(0)`. No scheduler, no `fork`, no libc, no dynamic
-linking, no `mmap`.
+What 0.2.0 demonstrated: `/apps/hello` (assembly) and `/apps/capp` (C, no libc)
+are validated as `ET_EXEC` Linux ELF64 images, loaded at `0x400000`, run in ring
+3 at boot, print through `write(1, ...)`, call `getpid`, and return to the kernel
+shell via `exit(0)`. No scheduler, no `fork`, no libc, no dynamic linking, no
+`mmap`.
 
-v0.3.0 additionally loads and starts a REAL prebuilt Alpine busybox
-1.36.1 (1 MB) from disk in ring 3; its `uname`/`echo` applets print correct
-output **and exit cleanly (status 0)**, `busybox ls /` and `ls /apps` list
-files through a VFS-lite layer, and musl-static printf/write/writev
-probes verify the ABI (writev returns 0x1e = 30). The earlier "write error /
-exit 141" symptom was a syscall return-path bug (post-pop `%ax` segment reload
-clobbering RAX with 0x23); see EVIDENCE.md for the root cause and transcript.
-Verified on 2026-12-06 in QEMU: `[user] exec /apps/hello entry=0x400000`,
-`Hello from a static Linux ELF on RudyOS!`, `pid: 35`, `[user] exited code=0`,
-`demo        : /apps/hello exit=0`, and the same sequence for `/apps/capp`
-(`C app on RudyOS: static ELF, no libc.`). Kernel image: 47,812 bytes flat
-binary (94 sectors in the disk image, padded to 48,128); hello blob 4,560 bytes,
-capp blob 4,688 bytes. See [EVIDENCE.md](EVIDENCE.md).
+What 0.3.0 delivered (verified 2026-12-07 in QEMU; transcript in
+[EVIDENCE.md](EVIDENCE.md)): the real, unmodified Alpine `busybox-static` 1.36.1
+binary is read from raw disk LBA 2048 by the ATA PIO driver (payload 1,025,960
+bytes = 2,004 sectors; the kernel registers it as `/bin/busybox` with the
+sector-padded length 1,026,048), parsed, mapped and entered at `0x401eb9`. Its
+`uname -a` and `echo` applets print correct output **and exit cleanly
+(status 0)**; `busybox ls /` and `ls /apps` list files through a VFS-lite layer;
+musl-static printf/write/writev probes verify the ABI (`writev_ret r=0x1e` = 30).
+The earlier “write error / exit 141” symptom was one syscall return-path bug —
+`kernel/syscall_entry.S` reloaded the user data selector into `%ax` after
+`popq %rax`, so every SYSCALL return value became `0x23` (35) — fixed in commit
+`ae4c84c`; the ring-3 `ls` VFS-lite path landed in `244883d`. The build's
+generated artifacts (disk image, demo blobs) moved from Python scripts to Rudy
+programs in `c3f8ce1` (`image.rdy`/`emit_blob.rdy`, with POSIX shell fallbacks
+for clean checkouts — no Python in the build). The 0.3.0 kernel image is
+321,692 bytes (629 sectors in the disk image, padded to 322,048; the Docker
+build stage's Debian GCC 12.2 produces 321,484 bytes from the same source). The
+bundled demos are still 4,560 bytes (`hello`) and 4,688 bytes (`capp`).
 
 Estimated effort: **2–4 engineer-months** for a credible static-binary ABI
-(estimate, not a promise).
+(estimate, not a promise). The remaining big items are the process model
+(v0.4), then sockets/signals/futex/`/proc` (v0.5).
 
 ### A2. Dynamically linked Linux binaries (glibc) — much larger
 
@@ -137,15 +151,21 @@ Android VM integration, GPU buffers and input mapping).
 ## 4. Recommended sequence
 
 ```
-0.2  ring 3 + ELF64 + 6 syscalls + ramfs         → DONE (static Linux ELF64 binaries run)
-0.3  scheduler/fork/exec, FAT/ext2 read, TLS-lite → future work: usable Linux tooling
-0.4  sockets/AF_UNIX, signals, futex, /proc stubs → future work: glibc binaries start working
-0.5  KVM guest (Windows, Linux distros)           → future work: real Windows/Linux apps
-0.6  Android VM image on the same hypervisor      → future work: Android apps
-0.7  (optional) Wine port on the Linux ABI        → future work: native-feeling Win32 apps
+0.2  ring 3 + ELF64 + core syscalls + ramfs            → DONE (static Linux ELF64 binaries run)
+0.3  ATA PIO disk binaries (real Alpine busybox), VFS-lite → DONE
+0.4  process model: scheduler, per-task CR3, fork/exec/wait4, pipes
+                                                       → IN PROGRESS (V0.4-PLAN.md)
+0.5  sockets/AF_UNIX, signals, futex, /proc stubs      → future work: glibc binaries start working
+0.6  KVM guest (Windows, Linux distros)                → future work: real Windows/Linux apps
+0.7  Android VM image on the same hypervisor           → future work: Android apps
+0.8  (optional) Wine port on the Linux ABI             → future work: native-feeling Win32 apps
 ```
 
-The hypervisor route (0.5/0.6) is the honest answer to “Windows + Linux +
+This is the canonical numbering defined once in
+[../README.md §8](../README.md#8-roadmap); if the two ever disagree, that
+section wins.
+
+The hypervisor route (0.6/0.7) is the honest answer to “Windows + Linux +
 Android apps in one OS”: you get genuine compatibility by running the genuine
 platforms, virtualized, inside RudyOS — instead of a compatibility layer that
 would take a decade to reach parity.
@@ -157,10 +177,15 @@ would take a decade to reach parity.
 * Build a half-isolated userland: ring 3 without a proper syscall boundary and
   page-table switch is a security illusion.
 
-## 6. Milestone delivered in 0.2.0
+## 6. Milestones delivered so far
 
 **0.2.0 demo (DONE, verified 2026-12-06):** a statically linked Linux ELF64 binary
 that issues `write(1, ...)` and `exit(0)` via raw `syscall`, loaded by the RudyOS
 ELF loader into ring 3, printing to the framebuffer console, exiting back to the
 kernel shell. That is a real, verifiable “Linux binary ran on RudyOS” milestone —
 small, honest, and the foundation for everything above.
+
+**0.3.0 demo (DONE, verified 2026-12-07):** the real Alpine busybox 1.36.1 binary
+is read from the disk image and its `uname`, `echo`, `ls /` and `ls /apps`
+applets run in ring 3 and exit 0, while the kernel keeps serving the HTTP
+dashboard. It is still one user task at a time — the process model is v0.4 work.
