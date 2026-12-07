@@ -8,12 +8,12 @@ RudyOS: kernel entered in long mode
  |_| \_\\__,_|\__,_|  \___/|____/ 
 
 RudyOS 0.3.0 (from-scratch x86_64 kernel)
-build: Dec  7 2026 15:13:21
+build: Dec  7 2026 15:22:07
 ----------------------------------------
 framebuffer : 1920x1080 32bpp pitch=7680 at 0xfd000000
 font        : 0xc7260 (16 rows)
 memory      : 255 MB total, 255 MB usable
-boot drive  : 0x80  kernel: 727 sectors
+boot drive  : 0x80  kernel: 728 sectors
 ----------------------------------------
 interrupts  : enabled (PIT 100Hz)
 [sched] task 1 'kinit' running (max 8 tasks, 16 KiB stacks)
@@ -60,6 +60,7 @@ vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
 vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
 vmm         : guest hlt exit=78 (shutdown intercepted)
 vmm         : guest ps2 key scancode=1e exit=81 (keyboard emulated)
+vmm         : guest pit counter 1234->1233 (dynamic counter ok)
 vmm         : guest pci enum dev2=11111234 dev3=ffffffff (multi-device enumeration ok)
 vmm         : guest dma status=0 exit=81 (dma controller emulated)
 vmm         : guest pic eoi imr=fe irr=0 exit=81 (pic eoi/ocw ok)

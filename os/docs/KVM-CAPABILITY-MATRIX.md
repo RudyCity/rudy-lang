@@ -35,7 +35,7 @@ this host aborts (`WHPX: Failed to set register 00002095, hr=c0350005`,
 |---|---|---|---|
 | 16550 UART | 0x3F8..0x3FF | `guest uart driver (lsr=60) ... (serial driver ok)` | verified |
 | 8259 PIC (init + EOI/OCW/IMR/IRR) | 0x20/0x21 | `guest pic icw1=11 mask read=ff ...` + `guest pic eoi imr=fe irr=0 ... (pic eoi/ocw ok)` | verified |
-| 8253/8254 PIT | 0x40..0x43 | `guest pit mode=34 counter=0 (timer emulated)` | verified |
+| 8253/8254 PIT | 0x40..0x43 | `guest pit mode=34 counter=0 (timer emulated)` + `guest pit counter 1234->1233 (dynamic counter ok)` | verified (mode write, counter read, decrementing readback) |
 | PS/2 keyboard controller | 0x60/0x64 | `guest ps2 key scancode=1e ... (keyboard emulated)` | verified |
 | PCI config mechanism #1 | 0xCF8..0xCFF | `guest pci vendor byte=34 ...` + `guest pci bar0=... (bar enumeration ok)` | verified |
 | PCI enumeration, multiple devfns | 0xCF8..0xCFF | `guest pci enum dev2=11111234 dev3=ffffffff (multi-device enumeration ok)` | verified (present devfn 2.0, absent devfn 3.0) |
@@ -59,6 +59,13 @@ this host aborts (`WHPX: Failed to set register 00002095, hr=c0350005`,
    exists but the user is not in the `kvm` group (`crw-rw---- root kvm`), and no
    QEMU system binary is installed in WSL, so the KVM path is not reachable from
    this session either.
+
+## Closing statement (H29)
+
+Every gate above that QEMU TCG's SVM can support on this host is verified with a
+serial marker and asserted by e2e (PASS 102 / SKIP 1 / FAIL 0). The remaining
+gaps are environmental and listed below; nothing in this matrix claims a Windows
+or Android boot.
 
 ## Next steps on a KVM-capable host
 

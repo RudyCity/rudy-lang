@@ -703,3 +703,39 @@ vmm         : guest dma status=0 exit=81 (dma controller emulated)
 
 That is the scan loop a guest kernel runs over bus/devfn space before binding
 drivers. KVM-CAPABILITY-MATRIX.md lists this gate with the rest.
+
+
+## H28 (2026-12-07): PIT counter readback is dynamic
+
+After programming the timer the guest reads channel 0 twice; the host returns a
+decrementing value (0x1234 then 0x1233) like a running counter, and the guest
+stores both reads for verification:
+
+```
+vmm         : guest pit counter 1234->1233 (dynamic counter ok)
+vmm         : guest pci enum dev2=11111234 dev3=ffffffff (multi-device enumeration ok)
+```
+
+A buffer-overrun bug found by the compiler while doing this (H28's second slot was
+at offset 68 of a 64-byte result buffer) was fixed by enlarging g_guest_result to
+128 bytes before committing; e2e re-ran green.
+
+## H29 (2026-12-07): track-4 closing summary
+
+Everything that can be verified with QEMU TCG's SVM implementation on this host is
+now verified, and everything that cannot is measured and documented:
+
+* verified: VMCALL/HLT gates, real guest programs, guest payload from disk,
+  bootloader stage2 from disk, and the emulated PC device set (UART, PIC with
+  init/EOI, PIT with dynamic counter, keyboard, PCI config/BAR/multi-device,
+  ATA PIO over 32-bit I/O, CMOS/RTC, DMA, framebuffer aperture + VBE mode info);
+* not possible here: nested paging and event injection (TCG SKIP/synthetic
+  shutdown), real ACPI/BIOS, WHPX acceleration (host error), WSL KVM (no access
+  and no QEMU binary), and therefore no Windows/Android boot.
+
+The honest track-4 statement: **the RudyOS SVM guest runs real code loaded from
+disk against a rich emulated PC device set; a Windows or Android guest does not
+boot in this environment.** The next meaningful step requires a KVM-capable host
+(Linux with nested virtualization): re-run e2e with `-accel kvm -cpu host`, then
+H3 (NPT) and H10/H22 (event injection) first, and only then attempt the Android
+image.

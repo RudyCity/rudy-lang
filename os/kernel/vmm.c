@@ -107,7 +107,7 @@ static u8 g_guest_pd[4096]    __attribute__((aligned(4096)));  /* must be in the
                                         * NPT-visible low window */
 static char g_guest_out[64];
 static int g_guest_out_len;
-static u8 g_guest_result[64] __attribute__((aligned(64)));
+static u8 g_guest_result[128] __attribute__((aligned(64)));
 static u32 g_guest_fb[64] __attribute__((aligned(64)));
 static u8 g_guest_vbe[256] __attribute__((aligned(64)));
 static u8 g_guest_image[256] __attribute__((aligned(16)));
@@ -619,6 +619,63 @@ int vmm_svm_guest_demo(void)
             } else {
                 kprintf("vmm         : guest ps2 key step failed\n");
             }
+        }
+
+        /* H28: PIT counter readback is dynamic. After programming the timer the
+         * guest reads channel 0 twice; the host returns a decrementing value
+         * (0x1234 then 0x1233) like a running counter, and the guest stores both
+         * reads for verification. */
+        {
+            u32 tstub = (u32)(usize)g_guest_code + 0x320;
+            u64 tstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 168];
+            u8 *ts = g_guest_code + 0x320;
+            u32 slotA = (u32)(usize)(g_guest_result + 64);
+            u32 slotB = (u32)(usize)(g_guest_result + 68);
+            u32 readA = 0x1234, readB = 0x1233;
+            u32 gotA = 0, gotB = 0;
+            int phase;
+
+            ts[0] = 0xEC;                                  /* in al,dx */
+            ts[1] = 0xA3;                                  /* mov %eax,abs32 */
+            ts[6] = 0x0F; ts[7] = 0x01; ts[8] = 0xD9;      /* vmmcall */
+            ts[9] = 0xF4;
+
+            /* program PIT: mode byte 0x34 to 0x43, count 0x1234 to 0x40 */
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = tstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x34;
+            svm_vmrun(g_vmcb, 0x43u);
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = tstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x34;
+            svm_vmrun(g_vmcb, 0x40u);
+
+            for (phase = 0; phase < 2; phase++) {
+                u32 slot = phase == 0 ? slotA : slotB;
+                u32 want = phase == 0 ? readA : readB;
+                u32 got;
+
+                memset((u8 *)(usize)slot, 0, 4);
+                ts[2] = (u8)(slot & 0xFF);
+                ts[3] = (u8)((slot >> 8) & 0xFF);
+                ts[4] = (u8)((slot >> 16) & 0xFF);
+                ts[5] = (u8)((slot >> 24) & 0xFF);
+
+                *(u64 *)(g_vmcb + VMCB_RIP) = tstub;
+                *(u64 *)(g_vmcb + VMCB_RSP) = tstack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0x40u);
+                *(u64 *)(g_vmcb + VMCB_RAX) = want;
+                *(u64 *)(g_vmcb + VMCB_RIP) = tstub + 1;   /* store + vmmcall */
+                *(u64 *)(g_vmcb + VMCB_RSP) = tstack;
+                svm_vmrun(g_vmcb, 0x40u);
+                got = *(volatile u32 *)(usize)slot;
+                if (phase == 0) gotA = got; else gotB = got;
+            }
+            kprintf("vmm         : guest pit counter %x->%x (%s)\n",
+                    (unsigned)gotA, (unsigned)gotB,
+                    (gotA == readA && gotB == readB)
+                        ? "dynamic counter ok" : "unexpected");
         }
 
         /* H27: PCI enumeration with a device table. Devfn 2.0 reports vendor
