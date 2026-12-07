@@ -29,6 +29,7 @@ test_with_output.txt
 rudy_test_bundle_input.rdy
 *.tmp
 *.log
+!os/docs/evidence/boot-serial.log
 *.rdyc
 *.safetensors
 *.gguf

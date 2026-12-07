@@ -83,6 +83,16 @@ Estimated effort: **2–4 engineer-months** for a credible static-binary ABI
 (estimate, not a promise). The remaining big items are the process model
 (v0.4), then sockets/signals/futex/`/proc` (v0.5).
 
+
+**v0.4 (2026-12-07) — process model, verified in QEMU.** RudyOS now has a
+cooperative round-robin scheduler, one address space per process (own CR3, own
+2 MiB frames for image/heap/stack), `fork`, `vfork`/`clone(CLONE_VM)`, `execve`,
+`wait4`, zombie reaping, kernel pipes with blocking read/write, and
+`dup2`/`dup3`-class descriptor plumbing. `busybox sh -c 'echo hi | cat'` and
+`busybox sh -c 'uname -s && echo chain-ok'` both exit 0 (e2e checks 22/22). This
+is the first stage where a real shell can orchestrate processes; it is still a
+cooperative scheduler without preemption or SIGCHLD delivery, and the next
+milestone (v0.5) remains sockets/signals/futex/`/proc` for glibc binaries.
 ### A2. Dynamically linked Linux binaries (glibc) — much larger
 
 Adds: `ld.so` support (ELF interpreter, symbol resolution, lazy binding),

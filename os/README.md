@@ -13,12 +13,14 @@ syscall exit.
 
 > **Status.** 0.3.0 is the current version: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 18/18 checks). Evidence artifacts are in
+> QEMU (`os/tools/e2e.ps1`, 22/22 checks, including a busybox shell pipeline).
+> Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
 > [`docs/EVIDENCE.md`](docs/EVIDENCE.md). Section 1 records the verified
-> **0.1.0** baseline. The **v0.4 process model** is in progress and **not done**:
-> the M2 scheduler scaffolding has landed, but per-task address spaces,
-> `fork`/`execve`/`wait4` and pipes have not — see §8 and
+> **0.1.0** baseline. The **v0.4 process model** has landed its process core:
+> cooperative scheduler, per-task address spaces (CR3), fork/clone/vfork,
+> execve, wait4 and pipes. Still open in v0.4: preemption, SIGCHLD delivery,
+> a writable filesystem — see §8 and
 > [`docs/V0.4-PLAN.md`](docs/V0.4-PLAN.md).
 
 ```
@@ -32,7 +34,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0 `kernel.bin`: 321,692 bytes (629 sectors, padded to 322,048) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 340,132 B (665 sectors, padded to 340,480) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |
@@ -89,8 +91,8 @@ produce real output on the RudyOS console. A watchdog bounds user execution to
 3 seconds, and a ring-3 fault now kills only the user task; the kernel shell,
 the framebuffer desktop and the HTTP dashboard survive.
 
-Disk layout (2 MiB image): boot sector, stage 2, kernel at LBA 64 (321,692
-bytes = 629 sectors, padded to 322,048), busybox at LBA 2048 (2,004 sectors).
+Disk layout (2 MiB image): boot sector, stage 2, kernel at LBA 64 (340,132
+bytes = 665 sectors, padded to 340,480), busybox at LBA 2048 (2,004 sectors).
 
 Verified serial output in QEMU:
 
@@ -496,7 +498,7 @@ the same numbers and defer to this table when they disagree.
 | v0.8 | (optional) Wine port on the Linux ABI | optional |
 | v1.0 | production shape: UEFI, SMP, network hardening, TLS termination, package/service model, image signing | planned |
 
-### v0.4 in progress — process model (NOT done)
+### v0.4 — process model (done, verified in QEMU)
 
 v0.4 replaces today's "one user task, run to completion" model with real
 processes. The binding contract, task layout and milestone list live in
@@ -514,15 +516,22 @@ will be true and proven by the end-to-end harness:
   `busybox sh -c 'uname -a && echo chain-ok'` exit 0 with the expected stdout
   in the serial log.
 
-**Status check (commit `9aa4679`).** Only the first piece has landed: M2, a
-cooperative scheduler with a static task table, 16 KiB per-task kernel stacks,
-`task_switch()` and a boot self-test (`[sched] selftest PASS` in the commit's
-serial excerpt). Still missing: user processes under that scheduler, per-task
-CR3/address spaces, `fork`/`execve`/`wait4`, pipes/`dup2`, and the `busybox sh`
-acceptance demo. The booted kernel still runs one ring-3 task at a time, and a
-runaway user program is still only stopped by the 3-second watchdog. Treat v0.4
-as a plan plus M2 scaffolding, not as a delivered feature, until this section
-says otherwise.
+**Status (commits `98cffee`, `9aa4679`, `73cf379`, `bae3779`).** All five
+milestones in [`docs/V0.4-PLAN.md`](docs/V0.4-PLAN.md) are green and the kernel
+boots them: the paging pools and page spaces (M1), the cooperative scheduler with
+16 KiB per-task kernel stacks (M2), a CR3 per process where every user program —
+including busybox — runs (M3), `fork`/`vfork`/`clone` + `execve` + `wait4` (M4)
+and kernel pipes + `dup2` (M5). The serial log shows
+
+```
+pipeline-ok                    (busybox sh -c 'echo hi | cat')
+chain-ok                       (busybox sh -c 'uname -s && echo chain-ok')
+```
+
+and `os/tools/e2e.ps1` asserts both with 22/22 checks. Known limits, still real:
+the scheduler does not preempt a CPU-bound user task, SIGCHLD is not delivered
+(signal handlers remain stubs), there is no writable filesystem, and
+`/bin/<applet>` names are kernel aliases of `/bin/busybox` rather than files.
 
 Application compatibility is discussed in detail — including why Windows and
 Android binaries cannot run on a fresh kernel without enormous compatibility

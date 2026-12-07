@@ -37,15 +37,62 @@ powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
   [PASS] ring-3 marker: demo        : busybox ls /apps exit=0
   [PASS] ring-3 marker: demo        : busybox uname exit=0
   [PASS] ring-3 marker: demo        : busybox echo exit=0
+  [PASS] ring-3 marker: demo        : busybox sh pipeline exit=0
+  [PASS] ring-3 marker: hi
+  [PASS] ring-3 marker: demo        : busybox sh chain exit=0
+  [PASS] ring-3 marker: chain-ok
   [PASS] GET / -> HTTP 200
   [PASS] GET / -> Content-Length header
   [PASS] evidence: dashboard.html + http-headers.txt saved
   [PASS] GET /api/status -> JSON with ok:true
   [PASS] evidence: desktop.png captured via HMP screendump
   [PASS] evidence: boot-serial.log copied from os/build/serial.log
-  PASS 18    SKIP 0    FAIL 0
+  PASS 22    SKIP 0    FAIL 0
   RESULT: PASS
 ```
+
+# v0.4 — process model: fork, execve, wait4, pipes (new)
+
+Verified 2026-12-07 in QEMU with `powershell -NoProfile -ExecutionPolicy Bypass
+-File os\tools\e2e.ps1` (PASS 22 / SKIP 0 / FAIL 0).
+
+The kernel now gives every user program its own address space and runs a
+cooperative round-robin scheduler. `fork()` copies the user pages into a fresh
+page space, `clone(CLONE_VM)`/`vfork()` share it and block the parent, `execve()`
+swaps in a new image, `wait4()` reaps the child, and `pipe2()`/`dup2()` carry the
+data between them. The boot demo drives busybox's own shell through that path:
+
+```
+[user] exec /bin/busybox entry=0x401eb9 (pid 14 cr3=c00000)
+[proc] fork pid 14 -> 15
+[proc] fork pid 14 -> 16
+hi
+[user] execve /bin/busybox entry=0x401eb9 (pid 16 cr3=c12000)
+[user] exited code=0
+demo        : busybox sh pipeline exit=0
+[user] exec /bin/busybox entry=0x401eb9 (pid 17 cr3=c00000)
+[proc] fork pid 17 -> 18
+[user] execve /bin/busybox entry=0x401eb9 (pid 18 cr3=c0c000)
+Linux
+chain-ok
+[user] exited code=0
+demo        : busybox sh chain exit=0
+rudyos>
+```
+
+The exact commands are `busybox sh -c 'echo hi | cat'` and `busybox sh -c
+'uname -s && echo chain-ok'`. `/bin/<applet>` names that are not real ramfs files
+are aliases of the single busybox binary (stat + execve redirection), which is
+what lets ash's PATH search find `cat`/`uname`.
+
+Kernel `kernel.bin`: **340,132 bytes** (665 sectors, padded 340,480), still under
+the 448 KiB boot limit. e2e grew from 18 to **22 checks** (pipeline exit status,
+the `hi` byte that travelled through the pipe, the chain exit status and
+`chain-ok`).
+
+What this milestone does **not** prove: preemption of CPU-bound user tasks (the
+scheduler is cooperative), SIGCHLD delivery (signal handlers are still stubs),
+a writable filesystem, `/proc` beyond `self/exe`, or any Windows/Android app.
 
 # v0.3 — a real static Linux binary from disk (busybox)
 
@@ -325,16 +372,15 @@ bottom bar     bright=  1243/ 46080   2.70%
 ## Artifact hashes (SHA-256, current artifacts)
 
 ```
-053672EA61F236890AB2037E9B179EFC92C2C1B00FAA2AE24FF66EA92616B6CD  api-status.json
-64A55F50DE6625F03D6F76F67EF676F8820C32A1542D8FACEFBC5CFF77189A59  boot-serial.log
-33FFB51F35992F7F75E33DCE7D2B17504D73741AD0C374156CCD18B0060456A2  dashboard.html
-A567995B08F8E47F84C771956EFCC235C6455220AB8F4723DAE5FEA6F5A3F36C  desktop.png
+802381C4FBF3066A4215225F41EE9BF2FE11C82094A3A8DCA3BE7C1B0A417976  api-status.json
+58C59C30B3687C478FFD8E88FBDB595639BA01AA0A6488DE3C80F5A5F9F3DFC6  boot-serial.log
+87198EFF1616E046126C46E5718BDD4C7DBD9CA1C6257E692EF63A7DE29FEEA9  dashboard.html
+43DFA19D2E0BAA5ED09918937BEA9B3E423952E14E70ADF7300DC63AFE0C448D  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 
-Recomputed on 2026-12-07 with `sha256sum os/docs/evidence/*`: the
-`boot-serial.log` row was refreshed because the v0.3.0 run regenerated that log;
-the other four match the earlier table.
+Recomputed on 2026-12-07 with `sha256sum os/docs/evidence/*` after the v0.4
+e2e run (the run regenerates api-status/boot-serial/dashboard/desktop).
 
 ## What v0.2 still does not prove
 
