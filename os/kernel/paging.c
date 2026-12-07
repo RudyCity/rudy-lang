@@ -432,6 +432,29 @@ int paging_is_user(u64 cr3, u64 vaddr)
     return 1;
 }
 
+/* Iterate the user-accessible 2 MiB pages of a space. On the first call set
+ * *vaddr to USER_BASE; each success returns 0 and leaves *vaddr at the page;
+ * the caller advances by PAGING_2M before asking again. Returns -1 past 1 GiB. */
+int paging_user_page_next(u64 cr3, u64 *vaddr)
+{
+    u64 va;
+    if (vaddr == NULL) return -1;
+    va = *vaddr;
+    if (va < USER_BASE) va = USER_BASE;
+    for (; va < PAGING_1G; va += PAGING_2M) {
+        u64 *pml4e;
+        u64 *pdpte;
+        u64 *pde;
+        if (paging_walk(cr3, va, &pml4e, &pdpte, &pde) != 0) continue;
+        if (((*pde & (PTE_PRESENT | PTE_PS | PTE_USER)) !=
+             (PTE_PRESENT | PTE_PS | PTE_USER))) continue;
+        if (!(*pml4e & PTE_USER) || !(*pdpte & PTE_USER)) continue;
+        *vaddr = va;
+        return 0;
+    }
+    return -1;
+}
+
 int paging_unmap_2m(u64 cr3, u64 vaddr)
 {
     u64 *pml4e;

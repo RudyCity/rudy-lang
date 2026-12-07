@@ -192,6 +192,18 @@ void kmain(BootInfo *bi)
             code = elf_exec_argv("/bin/busybox", ls2_argv, 3);
             kprintf("demo        : busybox ls /apps exit=%d\n", code);
         }
+        {
+            /* v0.4 M5: real shell pipeline through fork/clone + pipe2 + dup2 +
+             * execve + wait4. */
+            const char *sh_pipe[] = {"busybox", "sh", "-c",
+                                     "echo pipeline-ok | /bin/busybox cat", NULL};
+            code = elf_exec_argv("/bin/busybox", sh_pipe, 4);
+            kprintf("demo        : busybox sh pipeline exit=%d\n", code);
+            const char *sh_chain[] = {"busybox", "sh", "-c",
+                                      "/bin/busybox uname -s && echo chain-ok", NULL};
+            code = elf_exec_argv("/bin/busybox", sh_chain, 4);
+            kprintf("demo        : busybox sh chain exit=%d\n", code);
+        }
     }
     shell_run();
 }

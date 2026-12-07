@@ -5,11 +5,54 @@
  *   0x10  kernel data (DPL 0)
  *   0x18  user code   (DPL 3) -> selector 0x1B with RPL 3
  *   0x20  user data   (DPL 3) -> selector 0x23 with RPL 3
+ *
+ * Loading a data segment selector in 64-bit mode replaces the hidden base with
+ * the descriptor base (0) for FS/GS, clobbering the MSR-set base a program uses
+ * for TLS. Both entry helpers therefore save/restore MSR 0xC0000100 around the
+ * segment stores.
  */
 
 .code64
 .section .text
 .p2align 4
+
+.macro SAVE_FS_BASE
+    movl $0xC0000100, %ecx
+    rdmsr
+    movl %eax, %r8d
+    movl %edx, %r9d
+.endm
+
+.macro RESTORE_FS_BASE
+    movl $0xC0000100, %ecx
+    movl %r8d, %eax
+    movl %r9d, %edx
+    wrmsr
+.endm
+
+/* void enter_user3(u64 entry, u64 user_rsp, u64 rax_value) -- never returns.
+ * Same as enter_user() but starts ring 3 with a chosen RAX, which is how a
+ * fork/clone child observes its zero return value. */
+.global enter_user3
+.type enter_user3, @function
+enter_user3:
+    movq %rdx, %r10            /* keep the RAX value; segment loads clobber AX */
+    SAVE_FS_BASE
+    movw $0x23, %cx
+    movw %cx, %ds
+    movw %cx, %es
+    movw %cx, %fs
+    movw %cx, %gs
+    RESTORE_FS_BASE
+
+    pushq $0x23
+    pushq %rsi
+    pushq $0x202
+    pushq $0x1B
+    pushq %rdi
+    movq %r10, %rax
+    iretq
+.size enter_user3, . - enter_user3
 
 /* void enter_user(u64 entry, u64 user_rsp) -- never returns.
  *
@@ -20,11 +63,13 @@
 .global enter_user
 .type enter_user, @function
 enter_user:
+    SAVE_FS_BASE
     movw $0x23, %ax
     movw %ax, %ds
     movw %ax, %es
     movw %ax, %fs
     movw %ax, %gs
+    RESTORE_FS_BASE
 
     pushq $0x23            /* SS = user data (DPL 3) */
     pushq %rsi             /* RSP = user stack */

@@ -21,12 +21,15 @@
 #include "ramfs.h"
 #include "task.h"
 #include "proc.h"
+#include "pipe.h"
 
 extern u64 g_user_kernel_rsp;
 extern u64 g_user_kernel_rip;
 extern volatile u64 g_user_exit_code;
 
 static u64 g_syscalls = 0;
+static Regs *g_current_regs;
+static int path_from_user(u64 ptr, char *out, u64 outsz);
 
 /* Saved by syscall_entry.S on SYSCALL (user stack pointer). */
 u64 g_user_entry_rsp;
@@ -35,6 +38,15 @@ u64 syscall_count(void) { return g_syscalls; }
 
 /* ------------------------------------------------- x86-64 syscall numbers */
 
+#define SYS_DUP             32
+#define SYS_DUP2            33
+#define SYS_PIPE            22
+#define SYS_CLONE           56
+#define SYS_FORK            57
+#define SYS_VFORK           58
+#define SYS_EXECVE          59
+#define SYS_WAIT4           61
+#define SYS_PIPE2           293
 #define SYS_FSTAT           5
 #define SYS_LSEEK           8
 #define SYS_MPROTECT        10
@@ -79,6 +91,8 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_LSTAT           6
 #define SYS_FCNTL           72
 #define SYS_GETDENTS64      217
+#define SYS_READLINK        89
+#define SYS_GETCWD          79
 #define SYS_RSEQ            334
 
 /* errno values (asm-generic/errno-base.h) and negative-result helper. */
@@ -93,6 +107,9 @@ u64 syscall_count(void) { return g_syscalls; }
 #define ESPIPE_  29
 #define ERANGE_  34
 #define ENOSYS_  38
+#define ECHILD_  10
+#define EMFILE_  24
+#define EPIPE_   32
 
 #define ERR(e) ((u64)(i64)(-(i64)(e)))
 
@@ -104,7 +121,7 @@ u64 syscall_count(void) { return g_syscalls; }
  * the first 256 MiB; touching an address above that from ring 0 would fault
  * the kernel. Every user region we create (image, stack, brk heap, mmap
  * window) lives below USER_IMAGE_LIMIT (0x08000000), so use that as the cap. */
-#define USER_SAFE_LIMIT USER_IMAGE_LIMIT
+#define USER_SAFE_LIMIT 0x40000000ULL   /* user windows must stay under 1 GiB */
 
 static int user_range_ok(u64 addr, u64 len)
 {
@@ -164,24 +181,57 @@ static inline void wrmsr_u64(u32 msr, u64 val)
 
 /* --------------------------------------------------------- file descriptors
  *
- * ramfs descriptors are 0-based, which collides with the stdin/stdout/stderr
- * numbering the Linux ABI reserves for 0/1/2. The syscall layer therefore
- * renumbers them: user fd 3 is ramfs fd 0, user fd 18 is ramfs fd 15. With the
- * path remembered at open() time, seek/read are served straight from the ramfs
- * arena (ramfs itself has no seek), so lseek() is exact instead of best-effort.
+ * v0.4: every process owns a 16-entry descriptor table (Task.fds). Slot index
+ * IS the user fd number, so dup2() is a table copy and fork() inherits the
+ * table. Kinds: stdio (0/1/2), ramfs file (path remembered at open time so
+ * seek is exact), pipe read/write end. Pipes can block the calling task.
  */
-#define RAMFS_FD_BASE RAMFS_FD_BASE_VAL
-#define RAMFS_FD_BASE_VAL 3
+static Fd *cur_fd(u64 fd)
+{
+    Task *t = task_current();
+    if (t == NULL || fd >= TASK_MAX_FDS) return NULL;
+    if (t->fds[fd].kind == FD_FREE) return NULL;
+    return &t->fds[fd];
+}
 
-static char g_fd_path[RAMFS_MAX_FDS][RAMFS_MAX_NAME];
-static u64  g_fd_pos[RAMFS_MAX_FDS];
-static int  g_fd_tracked[RAMFS_MAX_FDS];
+/* Lowest free fd >= `from`, or -1. */
+static int fd_slot_alloc(int from)
+{
+    Task *t = task_current();
+    int i;
+    if (t == NULL) return -1;
+    for (i = from; i < TASK_MAX_FDS; i++) {
+        if (t->fds[i].kind == FD_FREE) return i;
+    }
+    return -1;
+}
+
+static void fd_release(int fd)
+{
+    Task *t = task_current();
+    if (t == NULL || fd < 0 || fd >= TASK_MAX_FDS) return;
+    t->fds[fd].kind = FD_FREE;
+    t->fds[fd].idx = -1;
+    t->fds[fd].pos = 0;
+    t->fds[fd].path[0] = 0;
+}
+
+static void fd_set_stdio(int fd)
+{
+    Task *t = task_current();
+    if (t == NULL || fd < 0 || fd >= TASK_MAX_FDS) return;
+    t->fds[fd].kind = FD_STDIO;
+    t->fds[fd].idx = -1;
+    t->fds[fd].pos = 0;
+    t->fds[fd].path[0] = 0;
+}
 
 /* -------------------------------------------------------------- sys_write */
 
 static u64 sys_write(u64 fd, u64 buf, u64 count)
 {
     char tmp[513];
+    Fd *f;
 
     if (count == 0) return 0;
     if (count > 0x100000ULL) return (u64)-22;  /* absurd length: refuse */
@@ -192,12 +242,27 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
         kprintf("%s", tmp);
         return count;
     }
-    if (fd >= RAMFS_FD_BASE) {
-        int rf = (int)(fd - RAMFS_FD_BASE);
-        if (rf >= RAMFS_MAX_FDS) return ERR(EBADF_);
+    f = cur_fd(fd);
+    if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_RAMFS) {
         if (count > 512) count = 512;
         if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
-        return (u64)(i64)ramfs_write(rf, tmp, (u32)count);
+        return (u64)(i64)ramfs_write(f->idx, tmp, (u32)count);
+    }
+    if (f->kind == FD_PIPE_W) {
+        u64 done = 0;
+        while (done < count) {
+            u64 chunk = count - done;
+            int n;
+            if (chunk > 512) chunk = 512;
+            if (copy_from_user(tmp, buf + done, chunk) != 0) {
+                return done > 0 ? done : ERR(EFAULT_);
+            }
+            n = pipe_write_fd(f->idx, tmp, (u32)chunk);
+            if (n < 0) return done > 0 ? done : ERR(-n);
+            done += (u64)n;
+        }
+        return done;
     }
     return ERR(EBADF_);
 }
@@ -207,40 +272,33 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
 static u64 sys_read(u64 fd, u64 buf, u64 count)
 {
     char tmp[512];
+    Fd *f;
 
     if (count == 0) return 0;
     if (count > 0x100000ULL) return (u64)-22;  /* absurd length: refuse */
     if (fd == 0) return 0;          /* no user keyboard input yet */
-    if (fd >= RAMFS_FD_BASE) {
-        int rf = (int)(fd - RAMFS_FD_BASE);
-        if (rf >= RAMFS_MAX_FDS) return ERR(EBADF_);
-
-        if (g_fd_tracked[rf]) {
-            const u8 *data = NULL;
-            u32 len = 0;
-            u64 pos = g_fd_pos[rf];
-            u64 take;
-
-            if (ramfs_lookup(g_fd_path[rf], &data, &len) != 0 || !data)
-                return ERR(EBADF_);
-            if (pos >= (u64)len) return 0;
-            take = (u64)len - pos;
-            if (take > count) take = count;
-            if (copy_to_user(buf, data + (usize)pos, take) != 0)
-                return ERR(EFAULT_);
-            g_fd_pos[rf] = pos + take;
-            return take;
-        }
-
-        /* Descriptor opened outside the syscall layer: use ramfs_read(). */
-        if (!user_range_ok(buf, count)) return ERR(EFAULT_);
+    f = cur_fd(fd);
+    if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_RAMFS) {
+        const u8 *data = NULL;
+        u32 len = 0;
+        u64 take;
+        if (ramfs_lookup(f->path, &data, &len) != 0 || !data) return ERR(EBADF_);
+        if (f->pos >= (u64)len) return 0;
+        take = (u64)len - f->pos;
+        if (take > count) take = count;
+        if (copy_to_user(buf, data + (usize)f->pos, take) != 0) return ERR(EFAULT_);
+        f->pos += take;
+        return take;
+    }
+    if (f->kind == FD_PIPE_R) {
+        int n;
         if (count > sizeof(tmp)) count = sizeof(tmp);
-        {
-            int n = ramfs_read(rf, tmp, (u32)count);
-            if (n <= 0) return (u64)(i64)n;
-            memcpy((void *)(usize)buf, tmp, (usize)n);
-            return (u64)n;
-        }
+        n = pipe_read_fd(f->idx, tmp, (u32)count);
+        if (n < 0) return ERR(-n);
+        if (n == 0) return 0;                       /* EOF */
+        if (copy_to_user(buf, tmp, (u64)n) != 0) return ERR(EFAULT_);
+        return (u64)n;
     }
     return ERR(EBADF_);
 }
@@ -251,7 +309,7 @@ static u64 sys_open(u64 path_ptr, u64 flags)
 {
     char path[RAMFS_MAX_NAME];
     u64 len = 0;
-    int rf;
+    int rf, slot;
 
     (void)flags;
     if (!user_range_ok(path_ptr, 1)) return ERR(EFAULT_);
@@ -263,37 +321,40 @@ static u64 sys_open(u64 path_ptr, u64 flags)
     }
     path[sizeof(path) - 1] = 0;
 
+    slot = fd_slot_alloc(3);
+    if (slot < 0) return ERR(EMFILE_);
     rf = ramfs_open(path, 0);
     if (rf < 0) return (u64)(i64)rf;
-    if (rf < RAMFS_MAX_FDS) {
+    {
+        Fd *f = &task_current()->fds[slot];
         u64 i;
-        for (i = 0; i < sizeof(g_fd_path[rf]); i++) {
-            g_fd_path[rf][i] = path[i];
+        f->kind = FD_RAMFS;
+        f->idx = (i16)rf;
+        f->pos = 0;
+        for (i = 0; i + 1 < sizeof(f->path); i++) {
+            f->path[i] = path[i];
             if (path[i] == 0) break;
         }
-        g_fd_path[rf][sizeof(g_fd_path[rf]) - 1] = 0;
-        g_fd_pos[rf] = 0;
-        g_fd_tracked[rf] = 1;
+        f->path[sizeof(f->path) - 1] = 0;
     }
-    return (u64)rf + RAMFS_FD_BASE;
+    return (u64)slot;
 }
 
 /* -------------------------------------------------------------- sys_close */
 
 static u64 sys_close(u64 fd)
 {
-    int rf, r;
+    Fd *f = cur_fd(fd);
 
-    if (fd < RAMFS_FD_BASE) return 0;     /* the 0/1/2 stdio slots are virtual */
-    rf = (int)(fd - RAMFS_FD_BASE);
-    if (rf >= RAMFS_MAX_FDS) return ERR(EBADF_);
-    r = ramfs_close(rf);
-    if (r == 0) {
-        g_fd_pos[rf] = 0;
-        g_fd_tracked[rf] = 0;
-        g_fd_path[rf][0] = 0;
+    if (f == NULL) {
+        if (fd < 3) return 0;     /* the 0/1/2 stdio slots are virtual */
+        return ERR(EBADF_);
     }
-    return (u64)(i64)r;
+    if (f->kind == FD_PIPE_R) pipe_close_end(f->idx, 0);
+    else if (f->kind == FD_PIPE_W) pipe_close_end(f->idx, 1);
+    else if (f->kind == FD_RAMFS) (void)ramfs_close(f->idx);
+    fd_release((int)fd);
+    return 0;
 }
 
 /* --------------------------------------------------------------- sys_lseek */
@@ -302,18 +363,17 @@ static u64 sys_lseek(u64 fd, u64 off, u64 whence)
 {
     i64 offset = (i64)off;
     i64 base, target;
-    int rf, size;
+    Fd *f = cur_fd(fd);
+    int size;
 
-    if (fd < RAMFS_FD_BASE) return ERR(ESPIPE_);
-    rf = (int)(fd - RAMFS_FD_BASE);
-    if (rf >= RAMFS_MAX_FDS) return ERR(EBADF_);
-    size = ramfs_size(rf);
+    if (f == NULL) return ERR(EBADF_);
+    if (f->kind != FD_RAMFS) return ERR(ESPIPE_);
+    size = ramfs_size(f->idx);
     if (size < 0) return ERR(EBADF_);
-    if (!g_fd_tracked[rf]) return ERR(ESPIPE_);
 
     switch (whence) {
     case 0: base = 0; break;                      /* SEEK_SET */
-    case 1: base = (i64)g_fd_pos[rf]; break;      /* SEEK_CUR */
+    case 1: base = (i64)f->pos; break;            /* SEEK_CUR */
     case 2: base = (i64)size; break;              /* SEEK_END */
     default: return ERR(EINVAL_);
     }
@@ -326,8 +386,91 @@ static u64 sys_lseek(u64 fd, u64 off, u64 whence)
     target = base + offset;
     if (target < 0 || target > (i64)size) return ERR(EINVAL_);
 
-    g_fd_pos[rf] = (u64)target;
+    f->pos = (u64)target;
     return (u64)target;
+}
+
+/* -------------------------------------------------------------- dup / dup2 */
+
+static u64 sys_dup(u64 fd)
+{
+    Fd *src = cur_fd(fd);
+    int slot;
+    if (src == NULL) return ERR(EBADF_);
+    slot = fd_slot_alloc(3);
+    if (slot < 0) return ERR(EMFILE_);
+    task_current()->fds[slot] = *src;
+    return (u64)slot;
+}
+
+static u64 sys_dup2(u64 oldfd, u64 newfd)
+{
+    Fd *src = cur_fd(oldfd);
+    Task *t = task_current();
+    if (src == NULL) return ERR(EBADF_);
+    if (newfd >= TASK_MAX_FDS) return ERR(EBADF_);
+    if (newfd == oldfd) return newfd;
+    t->fds[newfd] = *src;          /* replaces whatever was there */
+    return newfd;
+}
+
+/* --------------------------------------------------------------- sys_fcntl */
+
+#define F_DUPFD_  0
+#define F_GETFD_  1
+#define F_SETFD_  2
+#define F_GETFL_  3
+#define F_SETFL_  4
+
+static u64 sys_fcntl(u64 fd, u64 cmd, u64 arg)
+{
+    Fd *f = cur_fd(fd);
+    if (f == NULL) return ERR(EBADF_);
+    switch (cmd) {
+    case F_DUPFD_:
+        {
+            int slot = fd_slot_alloc((int)(arg < 3 ? 3 : arg));
+            if (slot < 0) return ERR(EMFILE_);
+            task_current()->fds[slot] = *f;
+            return (u64)slot;
+        }
+    case F_GETFD_:
+    case F_SETFD_:
+    case F_GETFL_:
+    case F_SETFL_:
+        return 0;
+    default:
+        return ERR(EINVAL_);
+    }
+}
+
+/* ------------------------------------------------------------------ pipes */
+
+static u64 sys_pipe2(u64 fds_u, u64 flags)
+{
+    int id, rd, wr;
+    u32 pair[2];
+    (void)flags;
+
+    id = pipe_alloc();
+    if (id < 0) return ERR(EMFILE_);
+    rd = fd_slot_alloc(3);
+    if (rd < 0) { pipe_close_end(id, 0); pipe_close_end(id, 1); return ERR(EMFILE_); }
+    task_current()->fds[rd].kind = FD_PIPE_R;
+    task_current()->fds[rd].idx = (i16)id;
+    wr = fd_slot_alloc(3);
+    if (wr < 0) { fd_release(rd); pipe_close_end(id, 0); pipe_close_end(id, 1); return ERR(EMFILE_); }
+    task_current()->fds[wr].kind = FD_PIPE_W;
+    task_current()->fds[wr].idx = (i16)id;
+
+    pair[0] = (u32)rd;
+    pair[1] = (u32)wr;
+    if (copy_to_user(fds_u, pair, sizeof(pair)) != 0) {
+        sys_close((u64)rd);
+        sys_close((u64)wr);
+        return ERR(EFAULT_);
+    }
+    return 0;
 }
 
 /* --------------------------------------------------------------- sys_fstat */
@@ -361,6 +504,7 @@ typedef struct {
 
 _Static_assert(sizeof(KernelStat) == 144, "Linux x86-64 struct stat is 144 bytes");
 
+#define S_IFIFO_ 0x1000u
 #define S_IFCHR_ 0x2000u
 #define S_IFDIR_ 0x4000u
 #define S_IFREG_ 0x8000u
@@ -374,24 +518,23 @@ static void stat_fill(KernelStat *st)
 
 static int stat_fd(KernelStat *st, u64 fd)
 {
-    if (fd > 2) {
-        int rf, sz;
+    Fd *f = cur_fd(fd);
 
-        if (fd < RAMFS_FD_BASE) return -EBADF_;
-        rf = (int)(fd - RAMFS_FD_BASE);
-        if (rf >= RAMFS_MAX_FDS) return -EBADF_;
-        sz = ramfs_size(rf);
-        if (sz < 0) return -EBADF_;
-        stat_fill(st);
-        st->st_ino = (u64)rf + 10;
-        st->st_mode = S_IFREG_ | 0444u;
-        st->st_size = (i64)sz;
-        st->st_blocks = ((i64)sz + 511) / 512;
-        return 0;
-    }
+    if (f == NULL) return -EBADF_;
     stat_fill(st);
-    st->st_ino = fd + 1;
-    st->st_mode = S_IFCHR_ | 0600u;
+    if (f->kind == FD_RAMFS) {
+        int sz = ramfs_size(f->idx);
+        st->st_ino = (u64)(f->idx + 10);
+        st->st_mode = S_IFREG_ | 0444u;
+        st->st_size = sz < 0 ? 0 : (i64)sz;
+        st->st_blocks = (st->st_size + 511) / 512;
+    } else if (f->kind == FD_PIPE_R || f->kind == FD_PIPE_W) {
+        st->st_ino = 100 + (u64)f->idx;
+        st->st_mode = S_IFIFO_ | 0600u;
+    } else {
+        st->st_ino = fd + 1;
+        st->st_mode = S_IFCHR_ | 0600u;
+    }
     return 0;
 }
 
@@ -580,8 +723,8 @@ static u64 sys_arch_prctl(u64 code, u64 addr)
 /* --------------------------------------------------------------- sys_mmap */
 #define BRK_BASE_   0x00600000ULL
 #define BRK_LIMIT_  0x01000000ULL
-#define MMAP_BASE_  0x01000000ULL
-#define MMAP_LIMIT_ 0x04000000ULL
+#define MMAP_BASE_  0x20000000ULL   /* above the physical frame pool */
+#define MMAP_LIMIT_ 0x24000000ULL
 
 #define MAP_FIXED_  0x10u
 #define MMAP_SLOTS  32
@@ -908,6 +1051,115 @@ static void log_unknown(u32 nr)
     kprintf("[user] unknown syscall %d\n", (int)nr);
 }
 
+/* readlink(): busybox resolves its own executable through /proc/self/exe before
+ * re-exec'ing an applet, so report the disk path we launched it from. */
+static u64 sys_readlink(u64 path_u, u64 buf_u, u64 bufsize)
+{
+    char path[RAMFS_MAX_NAME];
+    const char *target = "/bin/busybox";
+    u64 n;
+
+    if (path_from_user(path_u, path, sizeof(path)) != 0) return ERR(EFAULT_);
+    if (strcmp(path, "/proc/self/exe") != 0) return ERR(ENOENT_);
+    n = strlen(target);
+    if (n > bufsize) n = bufsize;
+    if (n > 0 && copy_to_user(buf_u, target, n) != 0) return ERR(EFAULT_);
+    return n;
+}
+/* ------------------------------------------------------- process creation */
+
+/* fork/vfork/clone/execve/wait4. fork copies the address space; clone with
+ * CLONE_VM (or vfork) shares it and the caller blocks until the child execs or
+ * exits; execve replaces the current image and the syscall return path lands in
+ * the new program; wait4 reaps a zombie child. */
+static u64 sys_fork(Regs *r, int share_vm, u64 child_stack)
+{
+    Task *t = task_current();
+    int pid;
+
+    if (t == NULL || !t->is_user) return ERR(EINVAL_);
+
+    pid = proc_fork(r->rip, r->rsp, share_vm, child_stack);
+    if (pid < 0) return ERR(ENOMEM_);
+    if (share_vm) task_block(WAIT_CHILD, pid);
+    return (u64)pid;
+}
+
+static u64 sys_clone(u64 flags, u64 child_stack, u64 ptid, u64 ctid, u64 tls)
+{
+    (void)ptid; (void)ctid; (void)tls;
+    if (flags & 0x00010000ULL) return ERR(EINVAL_);   /* CLONE_THREAD unsupported */
+    if (g_current_regs == NULL) return ERR(EINVAL_);
+    return sys_fork(g_current_regs, (flags & 0x00000100ULL) ? 1 : 0, child_stack);
+}
+
+static u64 sys_execve(u64 path_u, u64 argv_u, u64 envp_u)
+{
+    char path[RAMFS_MAX_NAME];
+    static char argbuf[16][64];
+    const char *av[16];
+    u64 entry = 0, rsp = 0;
+    int argc = 0, i, rc;
+
+    (void)envp_u;
+    if (path_from_user(path_u, path, sizeof(path)) != 0) return ERR(EFAULT_);
+    if (argv_u != 0) {
+        for (i = 0; i < 16; i++) {
+            u64 p = 0;
+            if (copy_from_user(&p, argv_u + (u64)i * 8, 8) != 0) return ERR(EFAULT_);
+            if (p == 0) break;
+            {
+                char c;
+                int n = 0;
+                while (n < 63) {
+                    if (copy_from_user(&c, p + (u64)n, 1) != 0) return ERR(EFAULT_);
+                    argbuf[i][n++] = c;
+                    if (c == 0) break;
+                }
+                argbuf[i][63] = 0;
+            }
+            av[i] = argbuf[i];
+            argc = i + 1;
+        }
+    }
+    if (argc == 0) { av[0] = path; argc = 1; }
+    rc = proc_execve_current(path, av, argc, &entry, &rsp);
+    if (rc != 0) return ERR(ENOENT_);
+    if (g_current_regs != NULL) {
+        g_current_regs->rip = entry;
+        g_current_regs->rsp = rsp;
+        g_current_regs->rax = 0;
+        g_current_regs->cs = 0x1B;
+        g_current_regs->ss = 0x23;
+        g_current_regs->rflags = 0x202;
+    }
+    return 0;
+}
+
+static u64 sys_wait4(u64 pid, u64 status_u, u64 options, u64 rusage)
+{
+    Task *me = task_current();
+    int target = (pid == (u64)-1) ? -1 : (int)pid;
+    int wno = (int)(options & 1u);
+    (void)rusage;
+
+    if (me == NULL || !me->is_user) return ERR(ECHILD_);
+    for (;;) {
+        Task *z = task_child_zombie(me->pid, target);
+        if (z != NULL) {
+            u32 st = (u32)(((u32)z->exit_code & 0xFFu) << 8);
+            int zpid = z->pid;
+            if (status_u != 0 && copy_to_user(status_u, &st, 4) != 0)
+                return ERR(EFAULT_);
+            task_reap(z);
+            return (u64)zpid;
+        }
+        if (!task_child_exists(me->pid, target)) return ERR(ECHILD_);
+        if (wno) return 0;
+        task_block(WAIT_CHILD, target);
+    }
+}
+
 /* --------------------------------------------------------------- dispatch */
 
 
@@ -1089,6 +1341,7 @@ static u64 sys_getdents64(u64 fd, u64 buf, u64 count)
 void syscall_dispatch(Regs *r)
 {
     u64 n = r->rax;
+    g_current_regs = r;
     u64 a1 = r->rdi, a2 = r->rsi, a3 = r->rdx;
     u64 a4 = r->r10, a5 = r->r8, a6 = r->r9;
 
@@ -1127,6 +1380,34 @@ void syscall_dispatch(Regs *r)
         proc_exit_current((int)(a1 & 0xFF));
         break;
 
+    /* ---- v0.4 process model ---- */
+    case SYS_FORK:
+        r->rax = sys_fork(r, 0, 0);
+        break;
+    case SYS_VFORK:
+        r->rax = sys_fork(r, 1, 0);
+        break;
+    case SYS_CLONE:
+        r->rax = sys_clone(a1, a2, a3, a4, a5);
+        break;
+    case SYS_EXECVE:
+        r->rax = sys_execve(a1, a2, a3);
+        break;
+    case SYS_WAIT4:
+        r->rax = sys_wait4(a1, a2, a3, a4);
+        break;
+    case SYS_DUP:
+        r->rax = sys_dup(a1);
+        break;
+    case SYS_DUP2:
+        r->rax = sys_dup2(a1, a2);
+        break;
+    case SYS_PIPE:
+        r->rax = sys_pipe2(a1, 0);
+        break;
+    case SYS_PIPE2:
+        r->rax = sys_pipe2(a1, a2);
+        break;
     /* ---- process / TLS ---- */
     case SYS_ARCH_PRCTL:
         r->rax = sys_arch_prctl(a1, a2);
@@ -1141,8 +1422,10 @@ void syscall_dispatch(Regs *r)
         r->rax = ERR(ENOSYS_);
         break;
     case SYS_GETTID:
+        r->rax = task_current() ? (u64)task_current()->pid : 1;
+        break;
     case SYS_GETPPID:
-        r->rax = 1;
+        r->rax = task_current() ? (u64)task_current()->ppid : 0;
         break;
     case SYS_GETUID:
     case SYS_GETEUID:
@@ -1180,8 +1463,10 @@ void syscall_dispatch(Regs *r)
     case SYS_GETDENTS64:
         r->rax = sys_getdents64(a1, a2, a3);
         break;
-    case SYS_FCNTL:
-        r->rax = 0;
+    case SYS_READLINK:
+        r->rax = sys_readlink(a1, a2, a3);
+        break;    case SYS_FCNTL:
+        r->rax = sys_fcntl(a1, a2, a3);
         break;
     case SYS_FSTAT:
         if (a1 == DIR_FD) { r->rax = sys_fstat_dir(a2); break; }

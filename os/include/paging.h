@@ -93,6 +93,10 @@ u64  paging_translate(u64 cr3, u64 vaddr);
  * kernel identity map with U/S cleared, so "present" alone is not enough. */
 int  paging_is_user(u64 cr3, u64 vaddr);
 
+/* Enumerate the user-accessible 2 MiB pages of a space: start with *vaddr =
+ * USER_BASE, advance by PAGING_2M after each hit. 0 = found, -1 = done. */
+int  paging_user_page_next(u64 cr3, u64 *vaddr);
+
 /* Install/remove a 2 MiB mapping for vaddr < 1 GiB. `phys` must be 2 MiB
  * aligned and vaddr 2 MiB aligned. User ranges (vaddr >= USER_BASE) get the
  * U/S bit on the PD entry and on the PML4/PDPT entries above it; kernel

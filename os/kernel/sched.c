@@ -52,9 +52,10 @@ void task_init(void)
     memset(g_stacks, 0, sizeof(g_stacks));
     for (i = 0; i < MAX_TASKS; i++) {
         g_tasks[i].state = TASK_FREE;
-        g_tasks[i].waiting_on = -1;
+        g_tasks[i].wait_kind = WAIT_NONE;
+        g_tasks[i].wait_arg = 0;
         g_tasks[i].cr3 = 0;
-        for (f = 0; f < 16; f++) g_tasks[i].fd[f] = -1;
+        for (f = 0; f < TASK_MAX_FDS; f++) g_tasks[i].fds[f].kind = FD_FREE;
     }
     g_current = &g_tasks[0];
     g_current->state = TASK_RUNNING;
@@ -95,21 +96,42 @@ Task *task_create(const char *name, TaskFn fn, void *arg)
     t->state = TASK_READY;
     t->pid = g_next_pid++;
     t->ppid = g_current ? g_current->pid : 0;
-    t->waiting_on = -1;
+    t->wait_kind = WAIT_NONE;
+    t->wait_arg = 0;
     t->cr3 = 0;
-    for (i = 0; i < 16; i++) t->fd[i] = -1;
+    for (i = 0; i < TASK_MAX_FDS; i++) t->fds[i].kind = FD_FREE;
+    for (i = 0; i < 3; i++) t->fds[i].kind = FD_STDIO;   /* stdin/out/err */
     t->fn = fn;
     t->arg = arg;
     strncpy(t->name, name, TASK_NAME_LEN - 1);
     return t;
 }
 
+/* FS base lives in an MSR, so it must be saved/restored per task: musl keeps
+ * errno and thread state behind %fs:0. */
+#define MSR_FS_BASE_S 0xC0000100u
+static inline u64 sched_rd_fs_base(void)
+{
+    u32 lo, hi;
+    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(MSR_FS_BASE_S));
+    return ((u64)hi << 32) | lo;
+}
+static inline void sched_wr_fs_base(u64 v)
+{
+    __asm__ volatile("wrmsr" :: "c"(MSR_FS_BASE_S), "a"((u32)v), "d"((u32)(v >> 32)));
+}
+
+/* Current CPU FS base; fork() copies it into the child. */
+u64 task_cpu_fs_base(void) { return sched_rd_fs_base(); }
 /* Point the CPU at the next task: its address space and its kernel stack (the
  * stack SYSCALL and ring-3 interrupts land on). Kernel tasks use the shared
  * syscall stack and the boot identity map. */
 static void switch_to(Task *next)
 {
     Task *cur = g_current;
+    if (cur != NULL && cur->is_user) {
+        cur->fs_base = sched_rd_fs_base();
+    }
     if (cur != NULL && cur->is_user && cur->cr3 != 0) {
         syscall_state_save(&cur->brk, &cur->mmap_next, &cur->first_ms);
     }
@@ -117,10 +139,12 @@ static void switch_to(Task *next)
         paging_space_load(next->cr3);
         tss_set_kernel_stack(next->kstack_top);
         syscall_state_load(next->brk, next->mmap_next, next->first_ms);
+        sched_wr_fs_base(next->fs_base);
     } else {
         paging_space_load(proc_kernel_cr3());
         tss_set_kernel_stack(tss_default_stack());
         syscall_state_load(0, 0, 0);
+        sched_wr_fs_base(0);
         /* A kernel task can resume from inside a syscall/blocking path where
          * FMASK (syscall) or the interrupt gate cleared IF. The boot task must
          * get its timer/network interrupts back or net_poll()/hlt stalls. */
@@ -144,25 +168,41 @@ void task_yield(void)
     cur->state = TASK_RUNNING;
 }
 
-/* Block the current task until the child `pid` exits. The scheduler runs other
- * ready tasks; when the child becomes a zombie it is woken (TASK_READY). */
-void task_block_wait(int pid)
+/* Block the current task until an event happens. The scheduler runs other ready
+ * tasks; task_exit_code()/task_wake_pipe() mark us READY again. */
+void task_block(int kind, int arg)
 {
     Task *cur = g_current;
     Task *next;
     if (cur == NULL) return;
     cur->state = TASK_BLOCKED;
-    cur->waiting_on = pid;
+    cur->wait_kind = kind;
+    cur->wait_arg = arg;
     next = pick_next();
     if (next == NULL) {
         cur->state = TASK_RUNNING;
-        cur->waiting_on = -1;
+        cur->wait_kind = WAIT_NONE;
         return;
     }
     switch_to(next);
     task_switch(&cur->saved_rsp, next->saved_rsp);
     cur->state = TASK_RUNNING;
-    cur->waiting_on = -1;
+    cur->wait_kind = WAIT_NONE;
+    cur->wait_arg = 0;
+}
+
+/* Wake every task blocked on this pipe in the given direction. */
+void task_wake_pipe(int pipe_id, int kind)
+{
+    int i;
+    for (i = 0; i < MAX_TASKS; i++) {
+        Task *t = &g_tasks[i];
+        if (t->state == TASK_BLOCKED && t->wait_kind == kind &&
+            t->wait_arg == pipe_id) {
+            t->wait_kind = WAIT_NONE;
+            t->state = TASK_READY;
+        }
+    }
 }
 
 void task_exit_code(int code)
@@ -175,10 +215,12 @@ void task_exit_code(int code)
     }
     self->exit_code = code;
     self->state = TASK_ZOMBIE;
-    self->waiting_on = -1;
+    self->wait_kind = WAIT_NONE;
     parent = task_get(self->ppid);
     if (parent != NULL && parent->state == TASK_BLOCKED &&
-        parent->waiting_on == self->pid) {
+        parent->wait_kind == WAIT_CHILD &&
+        (parent->wait_arg == -1 || parent->wait_arg == self->pid)) {
+        parent->wait_kind = WAIT_NONE;
         parent->state = TASK_READY;
     }
     next = pick_next();
@@ -216,7 +258,7 @@ void task_exit(void)
         for (;;) __asm__ volatile("hlt");
     }
     self->state = TASK_FREE;
-    self->waiting_on = -1;
+    self->wait_kind = WAIT_NONE;
     next = pick_next();
     if (next == NULL) {
         kprintf("[sched] no runnable task left; halting\n");
@@ -237,6 +279,31 @@ int task_count(void)
     return n;
 }
 
+/* Find a zombie child of `ppid` (target -1 = any). Used by wait4. */
+Task *task_child_zombie(int ppid, int target)
+{
+    int i;
+    for (i = 0; i < MAX_TASKS; i++) {
+        Task *t = &g_tasks[i];
+        if (t->state != TASK_ZOMBIE || t->ppid != ppid) continue;
+        if (target != -1 && t->pid != target) continue;
+        return t;
+    }
+    return NULL;
+}
+
+/* Does `ppid` still have a live (non-zombie) child matching target? */
+int task_child_exists(int ppid, int target)
+{
+    int i;
+    for (i = 0; i < MAX_TASKS; i++) {
+        Task *t = &g_tasks[i];
+        if (t->state == TASK_FREE || t->ppid != ppid) continue;
+        if (target != -1 && t->pid != target) continue;
+        return 1;
+    }
+    return 0;
+}
 Task *task_get(int pid)
 {
     int i;

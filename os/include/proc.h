@@ -23,6 +23,9 @@ int  proc_exec(const char *path, const char *const argv[], int argc);
 
 /* Block until the child exits and reap it; returns its exit code or -1. */
 int  proc_wait(int pid);
+int  proc_fork(u64 user_rip, u64 user_rsp, int share_vm, u64 child_stack);
+int  proc_execve_current(const char *path, const char *const argv[], int argc,
+                        u64 *entry_out, u64 *rsp_out);
 
 /* Terminate the current task (zombie) with the given status. Never returns. */
 void proc_exit_current(int code) __attribute__((noreturn));

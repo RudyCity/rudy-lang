@@ -181,7 +181,7 @@ int  ramfs_add_external(const char *path, const void *data, u32 len);
 #define USER_BASE       0x00400000ULL     /* first user code page */
 #define USER_IMAGE_LIMIT 0x08000000ULL    /* ELF segments must end below this */
 #define USER_LIMIT      0x80000000ULL     /* any user address (image + stack) */
-#define USER_STACK_TOP  0x07F00000ULL     /* user stack top (grows down, 127 MiB) */
+#define USER_STACK_TOP  0x30100000ULL     /* inside the 0x30000000 page: 1 MiB of downward stack room */
 #define USER_STACK_SIZE 0x00040000ULL
 
 #define SYS_READ    0
@@ -197,6 +197,7 @@ void tss_init(void);                 /* builds the TSS and loads it */
 void tss_set_kernel_stack(u64 rsp0); /* per-task kernel stack for ring3 entry */
 u64  tss_default_stack(void);        /* shared kernel/syscall stack top */
 void enter_user(u64 entry, u64 user_rsp) __attribute__((noreturn));
+void enter_user3(u64 entry, u64 user_rsp, u64 rax_value) __attribute__((noreturn));
 void syscall_init(void);             /* installs the DPL-3 int 0x80 gate */
 void syscall_dispatch(Regs *r);      /* int 0x80 handler, returns in rax */
 void syscall_user_begin(void);       /* reset per-process heap/mmap/watchdog */

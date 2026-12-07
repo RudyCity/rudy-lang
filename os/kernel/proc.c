@@ -1,10 +1,15 @@
-/* RudyOS v0.4 process creation: one address space per user task.
+/* RudyOS v0.4 process creation and address spaces.
  *
  * Every page space contains the full kernel identity map, so syscalls run with
  * the current task's CR3 and dereference user pointers directly; only the user
  * mappings differ per process. A task starts in ring 0 (task bootstrap), loads
  * its CR3, points the TSS/kernel-syscall stack at its own kernel stack and
- * iretq's into ring 3 via enter_user().
+ * iretq's into ring 3 via enter_user3().
+ *
+ * User virtual windows are kept outside the physical frame-pool range
+ * (16..128 MiB): image at 4 MiB, heap at 6..16 MiB, stack and mmap above
+ * 512 MiB. Otherwise the kernel's identity-map access to a frame would be
+ * shadowed by a user mapping at the same virtual address.
  */
 #include "rudyos.h"
 #include "task.h"
@@ -33,7 +38,7 @@ static void user_bootstrap(void *arg)
     if (t == NULL) return;
     paging_space_load(t->cr3);
     tss_set_kernel_stack(t->kstack_top);
-    enter_user(t->user_entry, t->user_rsp);
+    enter_user3(t->user_entry, t->user_rsp, t->user_rax);
 }
 
 int proc_exec(const char *path, const char *const argv[], int argc)
@@ -70,9 +75,11 @@ int proc_exec(const char *path, const char *const argv[], int argc)
     t->cr3 = cr3;
     t->user_entry = entry;
     t->user_rsp = rsp;
+    t->user_rax = 0;
     t->is_user = 1;
     t->brk = 0;
     t->mmap_next = 0;
+    t->fs_base = 0;
     t->first_ms = 0;
     t->nframes = nframes;
     for (i = 0; i < nframes; i++) t->frames[i] = frames[i];
@@ -93,7 +100,7 @@ int proc_wait(int pid)
             task_reap(c);
             return code;
         }
-        task_block_wait(pid);
+        task_block(WAIT_CHILD, pid);
     }
 }
 
@@ -108,8 +115,152 @@ void proc_exit_current(int code)
     for (;;) __asm__ volatile("hlt");
 }
 
-/* Map user pages for the current process. Kernel tasks keep the legacy
- * identity-map behaviour so the boot shell still works during the migration. */
+/* ------------------------------------------------------- fork / exec / clone */
+
+/* Copy every user page of `parent` into the child's fresh space. */
+static int copy_user_pages(Task *child, Task *parent)
+{
+    u64 va = USER_BASE;
+    u64 frames[16];
+    int nf = 0;
+    while (paging_user_page_next(parent->cr3, &va) == 0) {
+        u64 phys;
+        u64 src;
+        if (va >= USER_LIMIT) break;
+        phys = paging_alloc_2m();
+        if (phys == 0) return -1;
+        src = paging_translate(parent->cr3, va);
+        if (src == 0) { paging_free_2m(phys); return -1; }
+        memcpy((void *)(usize)phys, (void *)(usize)src, (usize)PAGING_2M);
+        if (paging_map_2m(child->cr3, va, phys, 1) != 0) {
+            paging_free_2m(phys);
+            return -1;
+        }
+        if (nf < 16) frames[nf++] = phys;
+        va += PAGING_2M;
+    }
+    child->nframes = nf;
+    {
+        int i;
+        for (i = 0; i < nf; i++) child->frames[i] = frames[i];
+    }
+    return 0;
+}
+
+/* fork(): private copy of the address space; child returns 0 from the syscall.
+ * clone(CLONE_VM)/vfork(): shared address space and stack (cr3_shared); the
+ * child must exec immediately and the caller blocks until it does. */
+int proc_fork(u64 user_rip, u64 user_rsp, int share_vm, u64 child_stack)
+{
+    Task *parent = task_current();
+    Task *child;
+    u64 cr3 = 0;
+    int i;
+
+    if (parent == NULL || parent->cr3 == 0) return -1;
+    if (!share_vm) {
+        if (paging_space_create(&cr3) != 0) return -2;
+    }
+    child = task_create("child", user_bootstrap, NULL);
+    if (child == NULL) {
+        if (!share_vm) paging_space_destroy(cr3);
+        return -3;
+    }
+    child->is_user = 1;
+    child->cr3 = share_vm ? parent->cr3 : cr3;
+    child->cr3_shared = share_vm ? 1 : 0;
+    child->user_entry = user_rip;
+    child->user_rsp = (share_vm && child_stack != 0) ? child_stack : user_rsp;
+    child->user_rax = 0;
+    child->brk = parent->brk;
+    child->mmap_next = parent->mmap_next;
+    child->fs_base = task_cpu_fs_base();   /* parent is the running task */
+    child->first_ms = 0;
+    child->ppid = parent->pid;
+    for (i = 0; i < TASK_MAX_FDS; i++) child->fds[i] = parent->fds[i];
+    if (!share_vm && copy_user_pages(child, parent) != 0) {
+        child->state = TASK_FREE;
+        paging_space_destroy(cr3);
+        return -4;
+    }
+    kprintf("[proc] fork pid %d -> %d%s\n", parent->pid, child->pid,
+            share_vm ? " (shared)" : "");
+    return child->pid;
+}
+
+/* execve() on the current process: build a new space, load the image, load the
+ * new CR3, free the old space (unless shared with a vfork parent), then let the
+ * syscall return path iretq into the new program. */
+int proc_execve_current(const char *path, const char *const argv[], int argc,
+                        u64 *entry_out, u64 *rsp_out)
+{
+    Task *t = task_current();
+    const u8 *blob = NULL;
+    u32 len = 0;
+    u64 cr3 = 0, entry = 0, rsp = 0;
+    u64 frames[16];
+    int nframes = 0, i;
+    u64 old_cr3;
+    u64 old_frames[16];
+    int old_nframes;
+
+    if (t == NULL || !t->is_user) return -1;
+    if (ramfs_lookup(path, &blob, &len) != 0 || blob == NULL) return -2;
+    if (paging_space_create(&cr3) != 0) return -3;
+    if (elf_load_space(blob, len, cr3, argv, argc,
+                       frames, 16, &nframes, &entry, &rsp) != 0) {
+        if (nframes > 0) {
+            for (i = 0; i < nframes; i++) paging_free_2m(frames[i]);
+        }
+        paging_space_destroy(cr3);
+        return -4;
+    }
+
+    old_cr3 = t->cr3;
+    old_nframes = t->nframes;
+    for (i = 0; i < old_nframes && i < 16; i++) old_frames[i] = t->frames[i];
+
+    t->cr3 = cr3;
+    t->cr3_shared = 0;
+    t->nframes = nframes;
+    for (i = 0; i < nframes; i++) t->frames[i] = frames[i];
+    t->user_entry = entry;
+    t->user_rsp = rsp;
+    t->user_rax = 0;
+    t->brk = 0;
+    t->mmap_next = 0;
+    t->fs_base = 0;
+    strncpy(t->name, path[0] == '/' ? path + 1 : path, TASK_NAME_LEN - 1);
+    paging_space_load(cr3);
+    tss_set_kernel_stack(t->kstack_top);
+
+    /* CR3 now points at the new space, so the old tables/frames are idle. */
+    if (old_cr3 != 0 && old_cr3 != g_kernel_cr3) {
+        for (i = 0; i < old_nframes && i < 16; i++) {
+            if (old_frames[i] != 0) paging_free_2m(old_frames[i]);
+        }
+        paging_space_destroy(old_cr3);
+    }
+
+    /* A vfork/clone(CLONE_VM) parent is blocked until the child execs. */
+    {
+        Task *parent = task_get(t->ppid);
+        if (parent != NULL && parent->state == TASK_BLOCKED &&
+            parent->wait_kind == WAIT_CHILD &&
+            (parent->wait_arg == -1 || parent->wait_arg == t->pid)) {
+            parent->wait_kind = WAIT_NONE;
+            parent->state = TASK_READY;
+        }
+    }
+    *entry_out = entry;
+    *rsp_out = rsp;
+    kprintf("[user] execve %s entry=%p (pid %d cr3=%x)\n", path,
+            (void *)(usize)entry, t->pid, (unsigned)cr3);
+    return 0;
+}
+
+/* Map user pages for the current process (brk/mmap). Kernel tasks keep the
+ * legacy identity-map behaviour so the boot shell still works. */
 int proc_user_map(u64 addr, u64 size, int writable)
 {
     Task *t = task_current();
