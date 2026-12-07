@@ -110,6 +110,7 @@ static u8 g_guest_result[64] __attribute__((aligned(64)));
 static u32 g_guest_fb[64] __attribute__((aligned(64)));
 static u8 g_guest_vbe[256] __attribute__((aligned(64)));
 static u32 g_vmm_pci_cfg;      /* last config address written by the guest */
+static u8 g_vmm_sector[512];   /* real disk sector 0 served to the guest */
 
 /* VMRUN saves host RSP and RIP into the VMCB before entering the guest and
  * resumes at svm_vmrun_resume after the intercept. The callee-saved registers
@@ -479,6 +480,8 @@ int vmm_svm_guest_demo(void)
      * (0xCF8..0xCFF). */
     g_iopm[0x60u / 8u] |= (u8)((1u << (0x60u % 8u)) | (1u << (0x64u % 8u)));
     g_iopm[0xCF8u / 8u] |= 0xFFu;
+    /* H19: ATA primary bus 0x1F0..0x1F7 (one full bitmap byte). */
+    g_iopm[0x1F0u / 8u] |= 0xFFu;
     /* H11: PIT ports 0x40..0x43. */
     g_iopm[0x40u / 8u] |= (u8)(0x0Fu << (0x40u % 8u));
     /* VMRUN | VMMCALL: QEMU's TCG SVM refuses a VMCB that does not intercept
@@ -607,6 +610,95 @@ int vmm_svm_guest_demo(void)
                             ? "keyboard emulated" : "unexpected");
             } else {
                 kprintf("vmm         : guest ps2 key step failed\n");
+            }
+        }
+
+        /* H19: emulated ATA PIO block device, 32-bit port I/O. The guest
+         * programs the drive and reads the first data dword; the host serves the
+         * real disk's sector 0 (read via ata_read_sectors) and verifies that the
+         * guest stored exactly its first four bytes. */
+        {
+            static const struct { u16 port; u32 val; } ata_wr[] = {
+                {0x1F6, 0xA0}, {0x1F2, 1}, {0x1F3, 0}, {0x1F4, 0},
+                {0x1F5, 0}, {0x1F7, 0x20}
+            };
+            u32 astub = (u32)(usize)g_guest_code + 0x240;
+            u64 astack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 104];
+            u8 *a = g_guest_code + 0x240;
+            u32 aslot = (u32)(usize)(g_guest_result + 24);
+            u32 expected = 0, got19 = 0;
+            u32 i19;
+            int ok19 = 1;
+            u64 bad_exit = 0;
+
+            a[0] = 0xEF;                                     /* out %eax,%dx */
+            a[1] = 0xED;                                     /* in %eax,%dx */
+            a[2] = 0xA3;                                     /* mov %eax,abs32 */
+            a[3] = (u8)(aslot & 0xFF);
+            a[4] = (u8)((aslot >> 8) & 0xFF);
+            a[5] = (u8)((aslot >> 16) & 0xFF);
+            a[6] = (u8)((aslot >> 24) & 0xFF);
+            a[7] = 0x0F; a[8] = 0x01; a[9] = 0xD9;          /* vmmcall */
+            a[10] = 0xF4;
+
+            if (ata_read_sectors(0, 1, g_vmm_sector) != 0) {
+                kprintf("vmm         : guest ata SKIP (host sector read failed)\n");
+            } else {
+                expected = (u32)g_vmm_sector[0] | ((u32)g_vmm_sector[1] << 8) |
+                           ((u32)g_vmm_sector[2] << 16) |
+                           ((u32)g_vmm_sector[3] << 24);
+                memset((u8 *)(usize)aslot, 0, 4);
+
+                for (i19 = 0; i19 < sizeof(ata_wr) / sizeof(ata_wr[0]); i19++) {
+                    *(u64 *)(g_vmcb + VMCB_RIP) = astub;
+                    *(u64 *)(g_vmcb + VMCB_RSP) = astack;
+                    *(u64 *)(g_vmcb + VMCB_RAX) = ata_wr[i19].val;
+                    svm_vmrun(g_vmcb, ata_wr[i19].port);
+                    if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) {
+                        ok19 = 0;
+                        bad_exit = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                        break;
+                    }
+                }
+                if (ok19) {
+                    *(u64 *)(g_vmcb + VMCB_RIP) = astub + 1;   /* poll status */
+                    *(u64 *)(g_vmcb + VMCB_RSP) = astack;
+                    *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                    svm_vmrun(g_vmcb, 0x1F7u);
+                    if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) {
+                        ok19 = 0;
+                        bad_exit = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                    }
+                }
+                if (ok19) {
+                    *(u64 *)(g_vmcb + VMCB_RAX) = 0x58;        /* DRQ|RDY */
+                    *(u64 *)(g_vmcb + VMCB_RIP) = astub + 1;   /* read data */
+                    *(u64 *)(g_vmcb + VMCB_RSP) = astack;
+                    svm_vmrun(g_vmcb, 0x1F0u);
+                    if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) {
+                        ok19 = 0;
+                        bad_exit = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                    }
+                }
+                if (ok19) {
+                    *(u64 *)(g_vmcb + VMCB_RAX) = expected;     /* dword value */
+                    *(u64 *)(g_vmcb + VMCB_RIP) = astub + 2;   /* store+vmmcall */
+                    *(u64 *)(g_vmcb + VMCB_RSP) = astack;
+                    svm_vmrun(g_vmcb, 0x1F0u);
+                    exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                    got19 = *(volatile u32 *)(usize)aslot;
+                    kprintf("vmm         : guest ata sector0 dword=%x expected=%x"
+                            " exit=%x (%s)\n", (unsigned)got19,
+                            (unsigned)expected, (unsigned)exit_code,
+                            (got19 == expected && exit_code == SVM_EXIT_VMMCALL)
+                                ? "disk device emulated" : "unexpected");
+                } else {
+                    kprintf("vmm         : guest ata step %u failed at port %x"
+                            " exit=%x\n", (unsigned)i19,
+                            (unsigned)(i19 < sizeof(ata_wr) / sizeof(ata_wr[0])
+                                       ? ata_wr[i19].port : 0x1F7u),
+                            (unsigned)bad_exit);
+                }
             }
         }
 

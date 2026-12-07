@@ -551,3 +551,29 @@ stored exactly that value. So the guest can discover the framebuffer through PCI
 (the real driver path) instead of only through the H17 mode-info block, and this
 also proves 32-bit port I/O reaches the IOIO intercept (unlike the 8-bit ATA
 attempt in H12).
+
+
+## H19 (2026-12-07): ATA PIO block device via 32-bit port I/O (H12 retry OK)
+
+H12 failed with 8-bit `in al,dx`/`out al,dx` on the primary-bus ports. H18 showed
+that 32-bit `inl`/`outl` reaches the IOIO intercept, so H19 retries the block
+device that way: the guest programs the drive (0x1F6, 0x1F2, 0x1F3..0x1F5, then
+READ SECTORS 0x20 on 0x1F7) with `out %eax,%dx`, polls status 0x1F7 and reads the
+data port 0x1F0 with `in %eax,%dx`, then stores the dword and VMMCALLs. The host
+serves the **real disk's sector 0** (read with ata_read_sectors) and verifies the
+guest stored its first four bytes:
+
+```
+vmm         : guest ata sector0 dword=8ec031fa expected=8ec031fa exit=81 (disk device emulated)
+vmm         : guest pci bar0=13b300 expected=13b300 (bar enumeration ok)
+```
+
+`8ec031fa` is the boot-sector jump instruction (`FA 31 C0 8E`) of the disk image,
+so the guest read genuine host disk data through the emulated ATA controller. The
+lesson from H12 is recorded: 8-bit port accesses to 0x1F0..0x1F7 were not
+delivered under QEMU TCG, 32-bit ones are.
+
+With this the guest has a block device, which (together with serial + framebuffer
++ keyboard + PIC/PIT + PCI config) is the device set a small guest kernel needs;
+a full Windows/Android boot still requires interrupt injection and nested paging,
+which QEMU TCG does not provide here.
