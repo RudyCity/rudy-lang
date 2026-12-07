@@ -1,5 +1,8 @@
 /* IDT installation and interrupt dispatch. */
 #include "rudyos.h"
+#include "task.h"
+#include "proc.h"
+#include "paging.h"
 
 typedef struct {
     u16 lo;
@@ -91,14 +94,17 @@ void isr_handler(Regs *r)
     }
     if (r->vec < 32) {
         /* A fault raised in ring 3 is a user-program bug, not a kernel bug:
-         * report it, kill the user task (single-task model) and resume the
-         * kernel shell instead of panicking the machine. */
+         * report it and kill that process (v0.4). The parent reaps the exit
+         * status through wait4/proc_wait. */
         if ((r->cs & 3) == 3) {
-            kprintf("[user] fault vec=%u err=%x rip=%p cs=%x -- killing user task\n",
+            u64 cr2;
+            __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
+            kprintf("[user] fault vec=%u err=%x rip=%p addr=%p cs=%x cr3=%x -- killing task\n",
                     (unsigned)r->vec, (unsigned)r->err,
-                    (void *)(usize)r->rip, (unsigned)r->cs);
+                    (void *)(usize)r->rip, (void *)(usize)cr2, (unsigned)r->cs,
+                    (unsigned)paging_space_current());
             g_user_exit_code = 128u + (u64)r->vec;
-            user_return(g_user_kernel_rsp, g_user_kernel_rip, 128u + (u64)r->vec);
+            proc_exit_current((int)(128u + (u64)r->vec));
         }
         kprintf("\n!! CPU exception %u err=%x rip=%p cs=%x\n",
                 (unsigned)r->vec, (unsigned)r->err, (void *)(usize)r->rip, (unsigned)r->cs);

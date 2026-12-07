@@ -194,8 +194,14 @@ int  ramfs_add_external(const char *path, const void *data, u32 len);
 #define SYS_EXIT    60
 
 void tss_init(void);                 /* builds the TSS and loads it */
+void tss_set_kernel_stack(u64 rsp0); /* per-task kernel stack for ring3 entry */
+u64  tss_default_stack(void);        /* shared kernel/syscall stack top */
+void enter_user(u64 entry, u64 user_rsp) __attribute__((noreturn));
 void syscall_init(void);             /* installs the DPL-3 int 0x80 gate */
 void syscall_dispatch(Regs *r);      /* int 0x80 handler, returns in rax */
+void syscall_user_begin(void);       /* reset per-process heap/mmap/watchdog */
+void syscall_state_save(u64 *brk, u64 *mmap_next, u64 *first_ms);
+void syscall_state_load(u64 brk, u64 mmap_next, u64 first_ms);
 void idt_set_gate(int vec, void *fn, u8 dpl);
 int  user_map(u64 addr, u64 size, int user); /* set/clear U/S on 2 MiB pages */
 int  elf_exec(const char *path);     /* run a static ELF64, return exit code */

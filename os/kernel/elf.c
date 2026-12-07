@@ -60,6 +60,8 @@
 
 #include "rudyos.h"
 #include "ramfs.h"
+#include "paging.h"
+#include "proc.h"
 
 #define ELF_MAX_PHNUM    32   /* program headers we will scan (any p_type) */
 #define ELF_MAX_SEGMENTS 8    /* PT_LOAD segments staged into the image */
@@ -287,29 +289,8 @@ int elf_image_from_blob(const u8 *blob, u32 len, ElfImage *out)
 
 /* -------------------------------------------------------------- loading */
 
-/* Map every segment as user-accessible and copy it into place, zeroing the
- * .bss tail. Runs in ring 0 with the identity map active, so the destination
- * addresses are writable directly. */
-static int elf_load_image(const ElfImage *img, const u8 *blob)
-{
-    u32 i;
-
-    for (i = 0; i < img->nsegments; i++) {
-        const ElfSegment *seg = &img->segments[i];
-
-        if (user_map(seg->vaddr, seg->memsz, 1) != 0) return -1;
-        if (seg->filesz != 0) {
-            memcpy((void *)(usize)seg->vaddr,
-                   blob + (usize)seg->file_off,
-                   (usize)seg->filesz);
-        }
-        if (seg->memsz > seg->filesz) {
-            memset((void *)(usize)(seg->vaddr + seg->filesz), 0,
-                   (usize)(seg->memsz - seg->filesz));
-        }
-    }
-    return 0;
-}
+/* v0.4: segments are mapped into the process's own page space by
+ * elf_load_space() below; the legacy identity-map loader is gone. */
 
 /* ------------------------------------------------------------- user stack */
 
@@ -336,13 +317,6 @@ typedef struct {
  * stack; the host test supplies a buffer-backed writer so it can assert the
  * exact qword layout of the initial stack. */
 typedef void (*ElfStackWriter)(void *ctx, u64 addr, const void *src, u32 len);
-
-/* Kernel sink for elf_build_user_stack(). */
-static void kernel_stack_write(void *ctx, u64 addr, const void *src, u32 len)
-{
-    (void)ctx;
-    memcpy((void *)(usize)addr, src, (usize)len);
-}
 
 /* Address at which the program header table is mapped, or 0 when no PT_LOAD
  * segment copies those file bytes into the image. The table is only visible to
@@ -438,91 +412,129 @@ static u64 build_user_stack(const ElfStackInfo *info,
     return sp;
 }
 
-/* ------------------------------------------------------------- elf_exec */
+/* ------------------------------------------------------- v0.4 page spaces */
 
-/* Load and run a static ELF64 executable from ramfs; returns its exit code.
- *
- * Both public entry points delegate here. The kernel-side handoff assumes that
- * after enter_user() the ring-3 program either exits through SYS_EXIT (which
- * calls user_return() with the two saved globals) or never returns. The resume
- * label below therefore must not touch any local variables: RSP is restored
- * from g_user_kernel_rsp, so only the exported globals and fresh locals are
- * valid there.
- *
- * noinline: the address of `resume` must stay a single physical label. */
-static __attribute__((noinline)) int elf_launch(const char *path,
-                                                const char *const argv[],
-                                                int argc)
+/* Stack writer that goes through the page tables of a private address space.
+ * ctx points at the cr3 value. */
+static void space_stack_write(void *ctx, u64 addr, const void *src, u32 len)
 {
-    const u8 *blob = NULL;
-    u32 len = 0;
+    u64 cr3 = *(const u64 *)ctx;
+    u64 phys = paging_translate(cr3, addr);
+    if (phys == 0 || len == 0) return;
+    memcpy((void *)(usize)phys, src, (usize)len);
+}
+
+/* Ensure every 2 MiB page covering [vaddr, vaddr+len) is mapped in cr3,
+ * allocating zeroed frames as needed and recording them for the reaper. */
+static int space_touch_range(u64 cr3, u64 vaddr, u64 len,
+                             u64 *frames, int max_frames, int *nframes)
+{
+    u64 start, end, va;
+    if (len == 0) return 0;
+    start = vaddr & ~(PAGING_2M - 1);
+    end = (vaddr + len + PAGING_2M - 1) & ~(PAGING_2M - 1);
+    for (va = start; va < end; va += PAGING_2M) {
+        u64 phys;
+        if (paging_is_user(cr3, va)) continue;
+        phys = paging_alloc_2m();
+        if (phys == 0) return -1;
+        memset((void *)(usize)phys, 0, (usize)PAGING_2M);
+        if (paging_map_2m(cr3, va, phys, 1) != 0) {
+            paging_free_2m(phys);
+            return -1;
+        }
+        if (frames != NULL && nframes != NULL && *nframes < max_frames) {
+            frames[*nframes] = phys;
+            *nframes += 1;
+        }
+    }
+    return 0;
+}
+
+/* Copy bytes into a space, splitting at 2 MiB page boundaries. */
+static int space_write(u64 cr3, u64 vaddr, const void *src, u64 len)
+{
+    const u8 *p = (const u8 *)src;
+    u64 off = 0;
+    while (off < len) {
+        u64 va = vaddr + off;
+        u64 phys = paging_translate(cr3, va);
+        u64 page_left = PAGING_2M - (va & (PAGING_2M - 1));
+        u64 chunk = len - off;
+        if (phys == 0) return -1;
+        if (chunk > page_left) chunk = page_left;
+        memcpy((void *)(usize)phys, p + off, (usize)chunk);
+        off += chunk;
+    }
+    return 0;
+}
+
+int elf_load_space(const u8 *blob, u32 len, u64 cr3,
+                   const char *const argv[], int argc,
+                   u64 *frames, int max_frames, int *nframes,
+                   u64 *entry_out, u64 *rsp_out)
+{
     ElfImage img;
     ElfStackInfo info;
     u64 user_rsp;
+    u32 i;
 
-    if (ramfs_lookup(path, &blob, &len) != 0 || !blob) {
-        kprintf("[user] exec %s: not found\n", path);
-        return -1;
-    }
-    if (elf_image_from_blob(blob, len, &img) != 0) {
-        kprintf("[user] exec %s: invalid ELF64 executable\n", path);
-        return -1;
-    }
-    if (elf_load_image(&img, blob) != 0) {
-        kprintf("[user] exec %s: cannot map image\n", path);
-        return -1;
-    }
-    if (user_map(USER_STACK_TOP - USER_STACK_SIZE, USER_STACK_SIZE, 1) != 0) {
-        kprintf("[user] exec %s: cannot map stack\n", path);
-        return -1;
+    if (!blob || !entry_out || !rsp_out) return -1;
+    if (argc < 0 || argc > ELF_MAX_ARGC) return -1;
+    if (elf_image_from_blob(blob, len, &img) != 0) return -1;
+
+    for (i = 0; i < img.nsegments; i++) {
+        const ElfSegment *seg = &img.segments[i];
+        if (space_touch_range(cr3, seg->vaddr, seg->memsz,
+                              frames, max_frames, nframes) != 0) {
+            return -1;
+        }
+        if (seg->filesz != 0 &&
+            space_write(cr3, seg->vaddr, blob + (usize)seg->file_off,
+                        seg->filesz) != 0) {
+            return -1;
+        }
+        if (seg->memsz > seg->filesz) {
+            /* bss tail: frames are already zeroed by space_touch_range */
+        }
     }
 
-    info.entry     = img.entry;
+    /* One 2 MiB page holds the whole 256 KiB user stack. The page that
+     * CONTAINS USER_STACK_TOP is the right one: the stack grows down from
+     * 0x07F00000, so 0x07E00000..0x08000000. */
+    {
+        u64 stack_page = USER_STACK_TOP & ~(PAGING_2M - 1);
+        u64 stack_phys;
+        if (space_touch_range(cr3, stack_page, PAGING_2M,
+                              frames, max_frames, nframes) != 0) {
+            return -1;
+        }
+        stack_phys = paging_translate(cr3, stack_page);
+        if (stack_phys == 0) return -1;
+        memset((void *)(usize)(stack_phys & ~(PAGING_2M - 1)), 0, (usize)PAGING_2M);
+    }
+
+    info.entry = img.entry;
     info.phdr_addr = elf_phdr_vaddr(&img);
-    info.phnum     = img.phnum;
+    info.phnum = img.phnum;
     info.phentsize = img.phentsize;
-
     user_rsp = build_user_stack(&info, argv, argc, USER_STACK_TOP,
-                                kernel_stack_write, NULL);
-    if (user_rsp == 0) {
-        kprintf("[user] exec %s: arguments do not fit\n", path);
-        return -1;
-    }
+                                space_stack_write, (void *)&cr3);
+    if (user_rsp == 0) return -1;
 
-    kprintf("[user] exec %s entry=%p\n", path, (void *)(usize)img.entry);
-
-    {
-        extern void syscall_user_begin(void);
-        syscall_user_begin();
-    }
-
-    g_user_exit_code = 0;
-    g_user_kernel_rsp = read_rsp();
-    g_user_kernel_rip = (u64)(usize)&&resume;
-    enter_user(img.entry, user_rsp);   /* iretq's; never returns */
-
-    /* Never taken at runtime. GCC resolves &&resume to the start of the basic
-     * block containing the label, and a call does not end a basic block, so
-     * without this unreachable fall-through `resume:` would share a block with
-     * the code above it and &&resume would point at the entry path instead of
-     * the exit printer. This guard forces the label to start its own block;
-     * user_return() jumps there with RSP already restored. */
-    if (g_user_kernel_rsp == 0) goto resume;
-    return -1;
-
-resume:
-    {
-        /* Reached through user_return() from the SYS_EXIT handler. */
-        u64 code = g_user_exit_code;
-        kprintf("[user] exited code=%d\n", (int)code);
-        return (int)code;
-    }
+    *entry_out = img.entry;
+    *rsp_out = user_rsp;
+    return 0;
 }
 
-/* Run a static ELF64 executable with a caller-supplied argv. */
+/* ------------------------------------------------------------- elf_exec */
+
+/* Run a static ELF64 executable with a caller-supplied argv.
+ * v0.4: every exec creates a real process with its own address space; the
+ * caller blocks in proc_wait() until that process exits. */
 int elf_exec_argv(const char *path, const char *const argv[], int argc)
 {
-    int i;
+    int pid, i;
 
     if (!path) return -1;
     if (argc < 0 || argc > ELF_MAX_ARGC) return -1;
@@ -530,7 +542,9 @@ int elf_exec_argv(const char *path, const char *const argv[], int argc)
     for (i = 0; i < argc; i++)
         if (!argv[i]) return -1;
 
-    return elf_launch(path, argv, argc);
+    pid = proc_exec(path, argv, argc);
+    if (pid < 0) return -1;
+    return proc_wait(pid);
 }
 
 /* Default entry point: argv[0] = "(app)", argc = 1. */
@@ -539,3 +553,4 @@ int elf_exec(const char *path)
     static const char *const app_argv[2] = { "(app)", NULL };
     return elf_exec_argv(path, app_argv, 1);
 }
+

@@ -115,3 +115,18 @@ void tss_init(void)
 
 void interrupts_enable(void) { __asm__ volatile("sti"); }
 void interrupts_disable(void) { __asm__ volatile("cli"); }
+
+/* v0.4: each user task gets its own kernel stack for SYSCALL/interrupt entry.
+ * g_kernel_rsp0 is what kernel/syscall_entry.S loads, g_tss.rsp0 is what the
+ * CPU loads on a ring-3 -> ring-0 interrupt. */
+void tss_set_kernel_stack(u64 rsp0)
+{
+    if (rsp0 == 0) rsp0 = tss_default_stack();
+    g_tss.rsp0 = rsp0;
+    g_kernel_rsp0 = rsp0;
+}
+
+u64 tss_default_stack(void)
+{
+    return (u64)(usize)&g_syscall_stack[sizeof(g_syscall_stack) - 16];
+}

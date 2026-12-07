@@ -2,6 +2,7 @@
 #include "rudyos.h"
 #include "ramfs.h"
 #include "task.h"
+#include "proc.h"
 
 extern const unsigned char hello_elf[] __attribute__((weak));
 extern const unsigned int hello_elf_len __attribute__((weak));
@@ -90,6 +91,13 @@ void kmain(BootInfo *bi)
     tss_init();
     syscall_init();
     task_init();
+    {
+        /* v0.4: frame pools from 16 MiB up to 128 MiB. RAM above that stays
+         * reserved for the ATA app image (physical 0x0C000000) and future
+         * buffers, so the allocator can never hand out an in-use frame. */
+        u64 top = g_mem_total < 0x08000000ULL ? g_mem_total : 0x08000000ULL;
+        proc_init(top);
+    }
     (void)task_selftest();
     ramfs_init();
     if (&hello_elf_len != 0 && hello_elf_len > 0) {

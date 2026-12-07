@@ -19,6 +19,8 @@
  */
 #include "rudyos.h"
 #include "ramfs.h"
+#include "task.h"
+#include "proc.h"
 
 extern u64 g_user_kernel_rsp;
 extern u64 g_user_kernel_rip;
@@ -576,7 +578,6 @@ static u64 sys_arch_prctl(u64 code, u64 addr)
 }
 
 /* --------------------------------------------------------------- sys_mmap */
-
 #define BRK_BASE_   0x00600000ULL
 #define BRK_LIMIT_  0x01000000ULL
 #define MMAP_BASE_  0x01000000ULL
@@ -607,6 +608,22 @@ void syscall_user_begin(void)
     }
 }
 
+/* v0.4: heap/mmap/watchdog cursors are per process. The cooperative scheduler
+ * saves the outgoing task's values and restores the incoming task's ones. */
+void syscall_state_save(u64 *brk, u64 *mmap_next, u64 *first_ms)
+{
+    *brk = g_brk;
+    *mmap_next = g_mmap_next;
+    *first_ms = g_user_first_ms;
+}
+
+void syscall_state_load(u64 brk, u64 mmap_next, u64 first_ms)
+{
+    g_brk = brk;
+    g_mmap_next = mmap_next;
+    g_user_first_ms = first_ms;
+}
+
 static u64 page_align(u64 v)
 {
     if (v > ~0ULL - 0xFFFu) return 0;
@@ -621,7 +638,7 @@ static u64 sys_brk(u64 req)
 
     if (req > g_brk) {
         /* user_map() rounds the range out to whole 2 MiB pages. */
-        if (user_map(g_brk, req - g_brk, 1) != 0) return g_brk;
+        if (proc_user_map(g_brk, req - g_brk, 1) != 0) return g_brk;
     }
     g_brk = req;                        /* shrinking just moves the break */
     return g_brk;
@@ -648,7 +665,7 @@ static u64 sys_mmap(u64 addr, u64 len, u64 prot, u64 flags, u64 fd, u64 off)
         if (addr < 0x00600000ULL || addr >= MMAP_LIMIT_ ||
             rlen > MMAP_LIMIT_ - addr)
             return ERR(ENOMEM_);
-        if (user_map(addr, rlen, 1) != 0) return ERR(ENOMEM_);
+        if (proc_user_map(addr, rlen, 1) != 0) return ERR(ENOMEM_);
         for (i = 0; i < MMAP_SLOTS; i++) {
             if (!g_map_used[i]) {
                 g_map_used[i] = 1;
@@ -662,8 +679,9 @@ static u64 sys_mmap(u64 addr, u64 len, u64 prot, u64 flags, u64 fd, u64 off)
 
     if (g_mmap_next > MMAP_LIMIT_ || rlen > MMAP_LIMIT_ - g_mmap_next)
         return ERR(ENOMEM_);
+    if (g_mmap_next < MMAP_BASE_) g_mmap_next = MMAP_BASE_;
     base = g_mmap_next;
-    if (user_map(base, rlen, 1) != 0) return ERR(ENOMEM_);
+    if (proc_user_map(base, rlen, 1) != 0) return ERR(ENOMEM_);
     g_mmap_next += rlen;
 
     for (i = 0; i < MMAP_SLOTS; i++) {
@@ -1099,12 +1117,14 @@ void syscall_dispatch(Regs *r)
         r->rax = sys_close(a1);
         break;
     case SYS_GETPID:
-        r->rax = 1;
+        r->rax = task_current() != NULL ? (u64)task_current()->pid : 1;
         break;
     case SYS_EXIT:
     case SYS_EXIT_GROUP:
         g_user_exit_code = a1 & 0xFF;
-        user_return(g_user_kernel_rsp, g_user_kernel_rip, g_user_exit_code);
+        /* v0.4: turn the current task into a zombie; the parent blocked in
+         * proc_wait() is woken and reaps it. Never returns. */
+        proc_exit_current((int)(a1 & 0xFF));
         break;
 
     /* ---- process / TLS ---- */
@@ -1260,6 +1280,8 @@ void syscall_dispatch(Regs *r)
         r->rax = ERR(ENOSYS_);
         break;
     }
+
+
 }
 
 void syscall_init(void)

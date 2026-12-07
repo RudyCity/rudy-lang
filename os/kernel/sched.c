@@ -8,6 +8,8 @@
  */
 #include "rudyos.h"
 #include "task.h"
+#include "paging.h"
+#include "proc.h"
 
 /* NOLOAD arena declared in kernel/linker.ld; zeroed by task_init(). */
 static u8 g_stacks[MAX_TASKS][TASK_STACK_SIZE]
@@ -102,6 +104,28 @@ Task *task_create(const char *name, TaskFn fn, void *arg)
     return t;
 }
 
+/* Point the CPU at the next task: its address space and its kernel stack (the
+ * stack SYSCALL and ring-3 interrupts land on). Kernel tasks use the shared
+ * syscall stack and the boot identity map. */
+static void switch_to(Task *next)
+{
+    Task *cur = g_current;
+    if (cur != NULL && cur->is_user && cur->cr3 != 0) {
+        syscall_state_save(&cur->brk, &cur->mmap_next, &cur->first_ms);
+    }
+    if (next->is_user && next->cr3 != 0) {
+        paging_space_load(next->cr3);
+        tss_set_kernel_stack(next->kstack_top);
+        syscall_state_load(next->brk, next->mmap_next, next->first_ms);
+    } else {
+        paging_space_load(proc_kernel_cr3());
+        tss_set_kernel_stack(tss_default_stack());
+        syscall_state_load(0, 0, 0);
+    }
+    next->state = TASK_RUNNING;
+    g_current = next;
+}
+
 void task_yield(void)
 {
     Task *cur = g_current;
@@ -110,11 +134,74 @@ void task_yield(void)
     next = pick_next();
     if (next == NULL || next == cur) return;
     if (cur->state == TASK_RUNNING) cur->state = TASK_READY;
-    next->state = TASK_RUNNING;
-    g_current = next;
+    switch_to(next);
     task_switch(&cur->saved_rsp, next->saved_rsp);
     /* Resumed: the scheduler that picked us marked us TASK_RUNNING. */
     cur->state = TASK_RUNNING;
+}
+
+/* Block the current task until the child `pid` exits. The scheduler runs other
+ * ready tasks; when the child becomes a zombie it is woken (TASK_READY). */
+void task_block_wait(int pid)
+{
+    Task *cur = g_current;
+    Task *next;
+    if (cur == NULL) return;
+    cur->state = TASK_BLOCKED;
+    cur->waiting_on = pid;
+    next = pick_next();
+    if (next == NULL) {
+        cur->state = TASK_RUNNING;
+        cur->waiting_on = -1;
+        return;
+    }
+    switch_to(next);
+    task_switch(&cur->saved_rsp, next->saved_rsp);
+    cur->state = TASK_RUNNING;
+    cur->waiting_on = -1;
+}
+
+void task_exit_code(int code)
+{
+    Task *self = g_current;
+    Task *next;
+    Task *parent;
+    if (self == NULL) {
+        for (;;) __asm__ volatile("hlt");
+    }
+    self->exit_code = code;
+    self->state = TASK_ZOMBIE;
+    self->waiting_on = -1;
+    parent = task_get(self->ppid);
+    if (parent != NULL && parent->state == TASK_BLOCKED &&
+        parent->waiting_on == self->pid) {
+        parent->state = TASK_READY;
+    }
+    next = pick_next();
+    if (next == NULL) {
+        kprintf("[sched] pid %d exited (%d); no runnable task, halting\n",
+                self->pid, code);
+        for (;;) __asm__ volatile("hlt");
+    }
+    switch_to(next);
+    task_switch(&self->saved_rsp, next->saved_rsp);
+    for (;;) __asm__ volatile("hlt");
+}
+
+void task_reap(Task *t)
+{
+    int i;
+    if (t == NULL) return;
+    if (t->cr3 != 0) {
+        for (i = 0; i < t->nframes && i < 16; i++) {
+            if (t->frames[i] != 0) paging_free_2m(t->frames[i]);
+        }
+        t->nframes = 0;
+        paging_space_destroy(t->cr3);
+        t->cr3 = 0;
+    }
+    t->state = TASK_FREE;
+    t->is_user = 0;
 }
 
 void task_exit(void)
