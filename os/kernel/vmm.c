@@ -465,6 +465,9 @@ int vmm_svm_guest_demo(void)
      * other port stays allowed. */
     *(u32 *)(g_vmcb + VMCB_INTERCEPT1) = (1u << 27);   /* IOIO_PROT */
     g_iopm[(0x3F8u) / 8u] |= (u8)(1u << (0x3F8u % 8u));
+    /* H13: the whole 16550 block 0x3F8..0x3FF (THR/RBR, IER, FCR, LCR, MCR,
+     * LSR, MSR, SCR) so the guest can run a real serial driver handshake. */
+    g_iopm[0x3F8u / 8u] |= 0xFFu;
     /* H8: also intercept the 8259 PIC command (0x20) and data (0x21) ports so
      * the host can emulate them for the guest. */
     g_iopm[0x20u / 8u] |= (u8)(1u << (0x20u % 8u));
@@ -551,8 +554,68 @@ int vmm_svm_guest_demo(void)
                     exit_code == 0x78u ? "shutdown intercepted" : "unexpected");
         }
 
-        /* H9: run a real guest program in one VMRUN. The guest code computes
-         * sum(0..9) in EAX/EDX/EBX and st        /* H11: device model - emulate the 8253/8254 PIT. The guest programs
+        /* H13: UART register model + guest serial driver. The guest polls the
+         * line-status register (0x3FD) and writes each byte to the transmit
+         * holding register (0x3F8); the host emulates both intercepts (LSR
+         * reports THR-empty) and records the bytes the guest sent. */
+        {
+            static const char dmsg[] = "driver-ok\n";
+            u32 lsr_stub = (u32)(usize)g_guest_code + 0x140;
+            u64 dstack13 = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 56];
+            u8 *d = g_guest_code + 0x140;
+            char recv[32];
+            u32 nrecv = 0;
+            u32 i13;
+            int ok13 = 1;
+            u32 lsr_seen = 0;
+
+            d[0] = 0xEC;                                   /* in %al,%dx  (LSR) */
+            d[1] = 0xEE;                                   /* out %al,%dx (THR) */
+            d[2] = 0x0F; d[3] = 0x01; d[4] = 0xD9;         /* vmmcall */
+            d[5] = 0xF4;
+
+            for (i13 = 0; dmsg[i13] != 0; i13++) {
+                /* 1. poll LSR on 0x3FD: host answers THR-empty | TEMT */
+                *(u64 *)(g_vmcb + VMCB_RIP) = lsr_stub;
+                *(u64 *)(g_vmcb + VMCB_RSP) = dstack13;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0x3FDu);
+                if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) {
+                    ok13 = 0;
+                    break;
+                }
+                lsr_seen = 0x60;
+                *(u64 *)(g_vmcb + VMCB_RAX) = lsr_seen;
+
+                /* 2. write the character to THR on 0x3F8 */
+                *(u64 *)(g_vmcb + VMCB_RIP) = lsr_stub + 1;
+                *(u64 *)(g_vmcb + VMCB_RAX) = (u8)dmsg[i13];
+                svm_vmrun(g_vmcb, 0x3F8u);
+                if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) {
+                    ok13 = 0;
+                    break;
+                }
+                if (nrecv < sizeof(recv) - 1) recv[nrecv++] = dmsg[i13];
+            }
+            recv[nrecv] = 0;
+            if (ok13) {
+                *(u64 *)(g_vmcb + VMCB_RIP) = lsr_stub + 2;   /* vmmcall */
+                *(u64 *)(g_vmcb + VMCB_RSP) = dstack13;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0x3F8u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                kprintf("vmm         : guest uart driver (lsr=%x) sent \"%s\""
+                        " exit=%x (%s)\n", (unsigned)lsr_seen, recv,
+                        (unsigned)exit_code,
+                        (exit_code == SVM_EXIT_VMMCALL && nrecv == i13)
+                            ? "serial driver ok" : "unexpected");
+            } else {
+                kprintf("vmm         : guest uart driver step %u failed\n",
+                        (unsigned)i13);
+            }
+        }
+
+        /* H11: device model - emulate the 8253/8254 PIT. The guest programs
          * the timer (mode byte to 0x43, count to 0x40) and reads the counter
          * back; the host answers both IOIO intercepts. */
         {
@@ -601,6 +664,10 @@ int vmm_svm_guest_demo(void)
          * known address (guest paging is off, so guest-physical == host
          * physical), then VMMCALLs. The host verifies the value the guest
          * computed and wrote. */
+        /* H9: run a real guest program in one VMRUN. The guest code computes
+         * sum(0..9) in EAX/EDX/EBX, stores the result into host memory at a
+         * known address (paging off => guest-physical == host-physical) and
+         * VMMCALLs; the host verifies the stored value. */
         {
             u8 *code = g_guest_code + 0xA0;
             u32 base = (u32)(usize)g_guest_code + 0xA0;

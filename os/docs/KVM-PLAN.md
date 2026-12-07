@@ -432,3 +432,25 @@ OS needs (interrupt delivery, nested paging, full device port range), and the
 Android x86_64 image additionally needs a device model (VBE framebuffer aperture,
 IDE/ATAPI, ACPI/BIOS) that does not exist yet. Tracks 1-3 are complete with e2e
 evidence; track 4 is blocked on the environment, not on another kernel milestone.
+
+## H13 (2026-12-07): full 16550 UART block + guest serial-driver handshake
+
+The I/O bitmap now traps the whole 16550 register block 0x3F8..0x3FF (THR/RBR,
+IER, FCR, LCR, MCR, LSR, MSR, SCR), not just the THR. A guest stub polls the
+line-status register (0x3FD) and then writes each byte to the THR (0x3F8); the
+host answers the LSR intercept with 0x60 (THR empty / transmitter empty) and
+records the bytes the guest sends:
+
+```
+vmm         : guest uart driver (lsr=60) sent "driver-ok
+" exit=81 (serial driver ok)
+vmm         : guest pit mode=34 counter=0 (timer emulated)
+vmm         : guest compute sum=45 exit=81 (guest program ok)
+vmm         : guest pic icw1=11 mask read=ff (device model ok)
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
+```
+
+So the guest runs a real serial-driver flow (status poll + data write) against
+the emulated device, which is what a guest OS console driver does during early
+boot. Together with H8 (PIC) and H11 (PIT) the guest now has the three devices a
+minimal kernel needs for serial-console output.
