@@ -1,0 +1,175 @@
+# android-gates.rdy -- run the v0.7 acceptance gates against an evidence folder.
+#
+# The plan (os/docs/V0.7-PLAN.md §5) defines A1-A7; this runner covers the ones
+# that are decidable from artifacts a VMM run leaves behind:
+#
+#   <dir>/android-serial.log   guest COM1 log   -> A1, A2, A3
+#   <dir>/*.ppm                guest frames     -> A4 (delegated to frameqa.rdy)
+#
+# It is deliberately independent of e2e.ps1: the v0.6 VMM owns that harness and
+# this one must not fail when Android artifacts are absent. Absent artifacts mean
+# SKIP, not PASS.
+#
+# Run:  rudy os/tools/android-gates.rdy os/build/android/run1
+#       rudy os/tools/android-gates.rdy --self-test
+# Exit: 0 gates passed (skips allowed), 1 a gate failed, 2 usage error.
+#
+# A5/A6/A7 need input, the guest NIC and an APK install; they are not decided
+# here (A6 needs a harness that shares the VMM's NAT).
+import sys, os, subprocess
+
+TOOL = os.path.join("os", "tools", "frameqa.rdy")
+
+A1_MARKERS = ["SeaBIOS"]
+A2_MARKERS = ["Linux version 4.19", "Run /init as init process"]
+A3_MARKERS = ["ro.build.version.release=9"]
+
+
+def read_text(path):
+    if not os.path.isfile(path):
+        return None
+    fh = open(path, "rb")
+    data = fh.read()
+    fh.close()
+    return data
+
+
+def has_all(text, markers):
+    for m in markers:
+        if text.find(m) < 0:
+            return False, m
+    return True, ""
+
+
+def gate_serial(name, markers, log_path):
+    text = read_text(log_path)
+    if text is None:
+        print("SKIP " + name + " (no " + log_path + ")")
+        return None
+    ok, missing = has_all(text, markers)
+    if ok:
+        print("PASS " + name + " (" + ", ".join(markers) + ")")
+    else:
+        print("FAIL " + name + " (missing marker: " + missing + ")")
+    return ok
+
+
+def ppms(directory):
+    out = []
+    for name in os.listdir(directory):
+        if name.endswith(".ppm"):
+            out.append(name)
+    return sorted(out)
+
+
+def gate_a4(directory, expect, min_colors):
+    if len(ppms(directory)) < 2:
+        print("SKIP A4 rendered UI (needs >=2 .ppm frames in " + directory + ")")
+        return None
+    cmd = [sys.executable, TOOL, directory,
+           "--expect", expect, "--settle-delta", "1.0", "--min-colors", str(min_colors)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode == 0:
+        print("PASS A4 rendered UI (" + expect + ", settled, >= " + str(min_colors) + " colours)")
+        return True
+    print("FAIL A4 rendered UI")
+    for line in r.stdout.split("\n"):
+        if line.startswith("FAIL") or line.startswith("frameqa"):
+            print("   | " + line)
+    return False
+
+
+def run_gates(directory, expect, min_colors, verbose_frames):
+    results = []
+    log = os.path.join(directory, "android-serial.log")
+    if verbose_frames and len(ppms(directory)) > 0:
+        cmd = [sys.executable, TOOL, directory]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        print(r.stdout.strip())
+    results.append(gate_serial("A1 guest entry", A1_MARKERS, log))
+    results.append(gate_serial("A2 Android kernel", A2_MARKERS, log))
+    results.append(gate_serial("A3 Android userspace", A3_MARKERS, log))
+    results.append(gate_a4(directory, expect, min_colors))
+    failed = 0
+    for r in results:
+        if r is False:
+            failed += 1
+    if failed > 0:
+        return 1
+    return 0
+
+
+# ------------------------------------------------------------------ fixtures
+FIXTURE = os.path.join("os", "build", "test", "android-gates")
+
+
+def write_ppm(path, w, h, rgb):
+    # Channel values stay <= 127: Rudy's "wb" encodes UTF-8, so >127 would be
+    # written as two bytes (see todo/RUDY_STR_BYTE_LEN.md).
+    body = ""
+    total = w * h
+    i = 0
+    while i < total:
+        body += chr(rgb[0]) + chr(rgb[1]) + chr(rgb[2])
+        i += 1
+    fh = open(path, "wb")
+    fh.write("P6\n" + str(w) + " " + str(h) + "\n255\n" + body)
+    fh.close()
+
+
+def write_serial(path, text):
+    fh = open(path, "wb")
+    fh.write(text)
+    fh.close()
+
+
+def self_test():
+    if not os.path.isdir(FIXTURE):
+        os.makedirs(FIXTURE)
+    for name in os.listdir(FIXTURE):
+        os.remove(os.path.join(FIXTURE, name))
+    write_serial(os.path.join(FIXTURE, "android-serial.log"),
+                 "SeaBIOS (version rel-1.16)\n"
+                 "Linux version 4.19.15 (builder@android-x86)\n"
+                 "Run /init as init process\n"
+                 "[    1.0] init: Parsing file /init.rc\n"
+                 "ro.build.version.release=9\n")
+    write_ppm(os.path.join(FIXTURE, "t010.ppm"), 4, 2, [100, 0, 0])
+    write_ppm(os.path.join(FIXTURE, "t020.ppm"), 4, 2, [100, 0, 0])
+
+    print("== self-test: expected all gates to pass")
+    rc1 = run_gates(FIXTURE, "4x2", 1, False)
+    print("== self-test: marker removed, A2 must fail")
+    write_serial(os.path.join(FIXTURE, "android-serial.log"),
+                 "SeaBIOS (version rel-1.16)\nro.build.version.release=9\n")
+    rc2 = run_gates(FIXTURE, "4x2", 1, False)
+    ok = (rc1 == 0 and rc2 == 1)
+    print("SELF-TEST: " + ("PASS" if ok else "FAIL"))
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------------- main
+args = sys.argv[1:]
+if len(args) == 0 or args[0] == "--self-test":
+    sys.exit(self_test())
+directory = args[0]
+expect = "1024x768"
+min_colors = 200
+verbose = False
+i = 1
+while i < len(args):
+    if args[i] == "--expect-res" and i + 1 < len(args):
+        expect = args[i + 1]
+        i += 2
+    elif args[i] == "--min-colors" and i + 1 < len(args):
+        min_colors = int(args[i + 1])
+        i += 2
+    elif args[i] == "--frames":
+        verbose = True
+        i += 1
+    else:
+        i += 1
+if not os.path.isdir(directory):
+    print("android-gates: not a directory: " + directory)
+    sys.exit(2)
+sys.exit(run_gates(directory, expect, min_colors, verbose))
