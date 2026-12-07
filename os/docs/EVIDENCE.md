@@ -44,13 +44,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File os\tools\e2e.ps1
   [PASS] ext2 marker: ext2        : mounted at LBA 4096
   [PASS] ext2 marker: Hello from the ext2 volume on RudyOS!
   [PASS] ext2 marker: /docs/readme.txt
+  [PASS] disk marker: disk        : wrote scratch LBA
+  [PASS] disk marker: write+flush OK
   [PASS] GET / -> HTTP 200
   [PASS] GET / -> Content-Length header
   [PASS] evidence: dashboard.html + http-headers.txt saved
   [PASS] GET /api/status -> JSON with ok:true
   [PASS] evidence: desktop.png captured via HMP screendump
   [PASS] evidence: boot-serial.log copied from os/build/serial.log
-  PASS 25    SKIP 0    FAIL 0
+  PASS 27    SKIP 0    FAIL 0
   RESULT: PASS
 ```
 
@@ -89,7 +91,7 @@ are aliases of the single busybox binary (stat + execve redirection), which is
 what lets ash's PATH search find `cat`/`uname`.
 
 Kernel `kernel.bin`: **340,132 bytes** (665 sectors, padded 340,480), still under
-the 448 KiB boot limit. e2e grew from 18 to **22 checks** (pipeline exit status,
+the 448 KiB boot limit. e2e grew from 18 to **27 checks** (pipeline exit
 the `hi` byte that travelled through the pipe, the chain exit status and
 `chain-ok`).
 
@@ -127,6 +129,76 @@ path, no file creation/deletion, no journal replay, no FAT, and `/bin/<applet>`
 names are still kernel aliases rather than files on the ext2 volume. The driver
 also scans directories linearly (`^dir_index`), does not follow symlinks and has
 no triple-indirect/extents support — see `docs/STORAGE.md` for the next steps.
+
+# v0.5 — real signal delivery: rt_sigaction, kill, rt_sigreturn, SIGCHLD (new)
+
+Verified 2026-12-07 with `os/tools/e2e.ps1` (**PASS 33 / SKIP 0 / FAIL 0**), which
+now asserts the whole signal path plus a negative check.
+
+The kernel stores the handler a musl binary installs with `rt_sigaction` (Linux
+x86-64 layout `{handler, flags, restorer, mask}`), queues signals from `kill`
+and from a child's exit (SIGCHLD), and on the next syscall return builds a
+440-byte Linux `rt_sigframe` on the user stack. The handler runs in ring 3 and
+`rt_sigreturn` restores the interrupted context through the user-supplied
+`SA_RESTORER` (musl's `__restore_rt`). Serial transcript:
+
+```
+[user] exec /bin/busybox entry=0x401eb9 (pid 19 cr3=c00000)
+trap-ok
+after-trap
+[user] exited code=0
+demo        : busybox sh trap exit=0
+[user] exec /bin/busybox entry=0x401eb9 (pid 20 cr3=c00000)
+[sig] pid 20 terminated by signal 15
+[user] exited code=143
+demo        : busybox sh sigterm exit=143
+```
+
+What this proves:
+
+* `busybox sh -c "trap 'echo trap-ok' TERM; kill -TERM $$; echo after-trap"`
+  installs a SIGTERM handler, sends the signal to itself, takes the handler in
+  ring 3, returns through `rt_sigreturn`, and continues with the next command —
+  exit status 0.
+* Without a handler, the default SIGTERM disposition terminates the process
+  (`143 = 128 + 15`) and the following `echo not-reached` never runs; e2e asserts
+  the absence of that string.
+* SIGCHLD is queued in the parent when a child exits, which the shell's own
+  handler path exercises during the pipeline demos.
+
+`kernel.bin` is **344,100 bytes** (673 sectors, padded to 344,576), still under
+the 448 KiB boot limit.
+
+What this does **not** prove: `EINTR` on blocking syscalls (delivery waits for
+the syscall to return), job-control stop/continue, `SA_ONSTACK` delivery,
+per-handler `sa_mask`, or sender `si_pid`. Signals are delivered once per syscall
+return. See [`V0.5-PLAN.md`](V0.5-PLAN.md) for the milestone and its limits.
+
+# v0.4 writable disk — persistent scratch sector (new)
+
+Verified 2026-12-07 by booting the same, un-rebuilt disk image twice with
+`os/tools/boot.ps1` and reading the serial logs. The build reserves 8 sectors
+right after the ext2 volume (LBA 6144) and pads the image to 4 MiB; the kernel
+reads that sector at boot, prints what the previous boot wrote, then writes a
+magic word plus an incremented counter back with ATA WRITE SECTORS + FLUSH
+CACHE:
+
+```
+boot N:    disk        : scratch persisted across boot: counter 2, seen 2 boots
+           disk        : wrote scratch LBA 6144, write+flush OK (counter 3)
+boot N+1:  disk        : scratch persisted across boot: counter 3, seen 3 boots
+           disk        : wrote scratch LBA 6144, write+flush OK (counter 4)
+```
+
+That is a real disk write surviving a reboot: the second boot read the first
+boot's data through the ATA read path, so the write path and the on-disk medium
+both work. `e2e.ps1`/`e2e-linux.sh` assert the write-path markers (2 new checks;
+27 in the committed harness).
+
+What this does **not** prove: ext2 itself is still mounted read-only — the write
+path is proven on a reserved raw sector, not through the filesystem. There is no
+file creation, no inode/bitmap update, no journaling and no FAT support yet;
+`docs/STORAGE.md` lays out the remaining writable-filesystem work.
 # v0.3 — a real static Linux binary from disk (busybox)
 
 ## What was added
@@ -405,15 +477,15 @@ bottom bar     bright=  1243/ 46080   2.70%
 ## Artifact hashes (SHA-256, current artifacts)
 
 ```
-802381C4FBF3066A4215225F41EE9BF2FE11C82094A3A8DCA3BE7C1B0A417976  api-status.json
-D8B784ECB10C0F83DB4A976348F419C76B732E7E484F720161DE3261984F7480  boot-serial.log
-87198EFF1616E046126C46E5718BDD4C7DBD9CA1C6257E692EF63A7DE29FEEA9  dashboard.html
-43DFA19D2E0BAA5ED09918937BEA9B3E423952E14E70ADF7300DC63AFE0C448D  desktop.png
-85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
+4F57F8791F59307BF6317227EA10EF4E4B61D42AD3CD8DE34ADD7443355F8916  api-status.json
+DAF285DD40177CAA4A56D9EB3C1CD0F43A28CC169B7393C5383D867E29EC84E2  boot-serial.log
+A8BD15CC0A0AE301A439DA884DE338232AFD7D3A194979CC5EB346F2FF1AB8E6  dashboard.html
+F890B64F0BD27635AAD8A5B850D20C53239A2F26C17BE11634D643889CB661A8  desktop.png
+D2275B0D5B32C94B6109DF78A9DDAB53E797FB174029C14821246D96C4F1D4D1  http-headers.txt
 ```
 
-Recomputed on 2026-12-07 with `sha256sum os/docs/evidence/*` after the v0.4
-e2e run (the run regenerates api-status/boot-serial/dashboard/desktop).
+Recomputed on 2026-12-07 with `sha256sum os/docs/evidence/*` after the v0.5 S1
+e2e run (33/33, which regenerates api-status/boot-serial/dashboard/desktop).
 
 ## What v0.2 still does not prove
 

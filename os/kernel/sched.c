@@ -223,6 +223,10 @@ void task_exit_code(int code)
         parent->wait_kind = WAIT_NONE;
         parent->state = TASK_READY;
     }
+    /* v0.5: a parent with a SIGCHLD handler must see the child's exit. The
+     * default SIGCHLD disposition is "ignore", so a parent that never installed
+     * a handler simply has the bit dropped at its next syscall return. */
+    if (parent != NULL) signal_notify_child_exit(parent, self->pid);
     next = pick_next();
     if (next == NULL) {
         kprintf("[sched] pid %d exited (%d); no runnable task, halting\n",
@@ -311,6 +315,14 @@ Task *task_get(int pid)
         if (g_tasks[i].state != TASK_FREE && g_tasks[i].pid == pid) return &g_tasks[i];
     }
     return NULL;
+}
+
+/* Direct slot access for callers that must walk every live task (kill(-1)). */
+Task *task_at(int idx)
+{
+    if (idx < 0 || idx >= MAX_TASKS) return NULL;
+    if (g_tasks[idx].state == TASK_FREE) return NULL;
+    return &g_tasks[idx];
 }
 
 Task *task_find_by_name(const char *name)

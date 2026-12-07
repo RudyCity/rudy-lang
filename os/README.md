@@ -11,18 +11,19 @@ a live dashboard over TCP/IP on port 80 from inside the kernel. It also drops
 two static Linux ELF64 demos into ring 3 at boot and gets them back through a
 syscall exit.
 
-> **Status.** 0.3.0 is the current version: ring 3, a Linux syscall ABI, a
+> **Status.** 0.3.0 is the current release: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 25/25 checks, including a busybox shell pipeline
-> and a real ext2 volume read from disk).
+> QEMU (`os/tools/e2e.ps1`, 33/33 checks, including busybox shell pipelines,
+> a real ext2 volume read from disk).
 > Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in
 > [`docs/EVIDENCE.md`](docs/EVIDENCE.md). Section 1 records the verified
-> **0.1.0** baseline. The **v0.4 process model** has landed its process core:
-> cooperative scheduler, per-task address spaces (CR3), fork/clone/vfork,
-> execve, wait4 and pipes. Still open in v0.4: preemption, SIGCHLD delivery,
-> a writable filesystem — see §8 and
-> [`docs/V0.4-PLAN.md`](docs/V0.4-PLAN.md).
+> **0.1.0** baseline. The **v0.4 process model is done**: cooperative scheduler,
+> per-task address spaces (CR3), fork/clone/vfork, execve, wait4 and pipes.
+> **v0.5 has started**: real signal delivery (rt_sigaction/kill/rt_sigreturn and
+> SIGCHLD) is verified; sockets, futex, `/proc` and a writable filesystem are
+> next — see §8, [`docs/V0.4-PLAN.md`](docs/V0.4-PLAN.md) and
+> [`docs/V0.5-PLAN.md`](docs/V0.5-PLAN.md).
 
 ```
    ______           _    ____  _____
@@ -35,7 +36,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 340,996 B (667 sectors, padded to 341,504) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 344,132 B (673 sectors, padded to 344,576) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |
@@ -92,9 +93,10 @@ produce real output on the RudyOS console. A watchdog bounds user execution to
 3 seconds, and a ring-3 fault now kills only the user task; the kernel shell,
 the framebuffer desktop and the HTTP dashboard survive.
 
-Disk layout (3 MiB image): boot sector, stage 2, kernel at LBA 64 (340,996
-bytes = 667 sectors, padded to 341,504), busybox at LBA 2048 (2,004 sectors),
-ext2 volume at LBA 4096 (2,048 sectors = 1 MiB).
+Disk layout (4 MiB image): boot sector, stage 2, kernel at LBA 64 (344,132
+bytes = 673 sectors, padded to 344,576), busybox at LBA 2048 (2,004 sectors),
+ext2 volume at LBA 4096 (2,048 sectors = 1 MiB) and a writable scratch area at
+LBA 6144 (8 sectors, persistence proven across a reboot).
 
 Verified serial output in QEMU:
 
@@ -494,8 +496,8 @@ the same numbers and defer to this table when they disagree.
 | 0.1.0 | framebuffer desktop, e1000, ARP/IPv4/ICMP/TCP, kernel HTTP server | done, verified in QEMU |
 | 0.2.0 | ring 3, `int 0x80` + `syscall`, static ELF64 loader, read-only ramfs | done, verified in QEMU |
 | 0.3.0 | ATA PIO disk loading of a real static Linux binary (Alpine busybox), VFS-lite for `ls`, syscall return-path fix | done, verified in QEMU |
-| v0.4 | **process model**: scheduler (M2 scaffolding landed), one address space per task (own CR3), `fork`/`execve`/`wait4`, pipes + `dup2` | **in progress — not done** |
-| v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working; writable storage (read-only ext2 volume already in v0.4) | planned |
+| v0.4 | **process model**: round-robin scheduler, one address space per task (own CR3), `fork`/`execve`/`wait4`, pipes + `dup2`; read-only ext2 volume | done, verified in QEMU |
+| v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working; writable storage | **in progress — signals delivered (S1)** |
 | v0.6 | KVM guest (real Windows and Linux VMs inside RudyOS) | planned |
 | v0.7 | Android VM image on the same hypervisor | planned |
 | v0.8 | (optional) Wine port on the Linux ABI | optional |
@@ -534,10 +536,30 @@ chain-ok                       (busybox sh -c 'uname -s && echo chain-ok')
 and `os/tools/e2e.ps1` asserts both. The image also contains a 1 MiB ext2
 volume at LBA 4096 that the kernel mounts and reads (`/hello.txt`,
 `/docs/readme.txt`) — see [`docs/STORAGE.md`](docs/STORAGE.md). e2e asserts
-25/25 checks. Known limits, still real:
-the scheduler does not preempt a CPU-bound user task, SIGCHLD is not delivered
-(signal handlers remain stubs), there is no writable filesystem, and
-`/bin/<applet>` names are kernel aliases of `/bin/busybox` rather than files.
+33/33 checks (v0.4 markers plus the v0.5 signal demos). Known limits, still real:
+the scheduler does not preempt a CPU-bound user task, there is no writable
+filesystem yet (only the read-only ext2 volume and a raw scratch-sector write
+test), and `/bin/<applet>` names are kernel aliases of `/bin/busybox` rather
+than files.
+
+### v0.5 — ABI breadth (in progress; signals S1 done)
+
+v0.5 widens the Linux ABI from "processes run" to "libc can start": signals,
+sockets, futex and `/proc`. The working plan, milestone order and honest limits
+are in [`docs/V0.5-PLAN.md`](docs/V0.5-PLAN.md). The first slice is verified:
+
+* `rt_sigaction`/`rt_sigprocmask`/`rt_sigreturn`, `kill`/`tgkill` and
+  SIGCHLD-on-child-exit are real (`os/kernel/signal.c`); a handler runs in ring 3
+  through a Linux-compatible 440-byte `rt_sigframe` and the user-supplied
+  `SA_RESTORER` is honoured.
+* Serial proof: `busybox sh -c "trap 'echo trap-ok' TERM; kill -TERM $$; echo
+  after-trap"` prints `trap-ok` then `after-trap` and exits 0, while a shell
+  without a handler dies from the default SIGTERM disposition with status 143 and
+  never reaches its next command. e2e asserts all of it.
+* Still open in S1: `EINTR` on blocking syscalls, job-control stop/continue,
+  `SA_ONSTACK` delivery, per-handler `sa_mask`.
+
+Next: S2 `AF_UNIX` sockets, S3 futex, S4 `/proc` stubs.
 
 Application compatibility is discussed in detail — including why Windows and
 Android binaries cannot run on a fresh kernel without enormous compatibility

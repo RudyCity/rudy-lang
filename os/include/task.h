@@ -9,6 +9,7 @@
 #define TASK_H
 
 #include "rudyos.h"
+#include "signal.h"
 
 #define MAX_TASKS        8
 #define TASK_STACK_SIZE  16384
@@ -68,6 +69,7 @@ typedef struct Task {
     Fd  fds[TASK_MAX_FDS];
     int wait_kind;              /* WAIT_* while TASK_BLOCKED */
     int wait_arg;
+    SigState sig;               /* v0.5: handlers, pending and blocked masks */
     char name[TASK_NAME_LEN];
     TaskFn fn;
     void *arg;
@@ -76,6 +78,7 @@ typedef struct Task {
 void    task_init(void);
 Task   *task_current(void);
 Task   *task_get(int pid);
+Task   *task_at(int idx);       /* 0 <= idx < MAX_TASKS, or NULL when free */
 Task   *task_child_zombie(int ppid, int target);
 int     task_child_exists(int ppid, int target);
 u64     task_cpu_fs_base(void);

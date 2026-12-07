@@ -178,6 +178,10 @@ int proc_fork(u64 user_rip, u64 user_rsp, int share_vm, u64 child_stack)
     child->first_ms = 0;
     child->ppid = parent->pid;
     for (i = 0; i < TASK_MAX_FDS; i++) child->fds[i] = parent->fds[i];
+    /* v0.5: handlers and the blocked mask are inherited, pending signals are
+     * not (they belong to the process they were sent to). */
+    child->sig = parent->sig;
+    child->sig.pending = 0;
     if (!share_vm && copy_user_pages(child, parent) != 0) {
         child->state = TASK_FREE;
         paging_space_destroy(cr3);
@@ -231,6 +235,16 @@ int proc_execve_current(const char *path, const char *const argv[], int argc,
     t->mmap_next = 0;
     t->fs_base = 0;
     strncpy(t->name, path[0] == '/' ? path + 1 : path, TASK_NAME_LEN - 1);
+    /* v0.5: execve resets caught handlers to SIG_DFL and drops pending signals
+     * (Linux keeps SIG_IGN and the blocked mask). */
+    t->sig.pending = 0;
+    for (i = 1; i < RUDY_NSIG; i++) {
+        if (t->sig.act[i].handler != 1ULL) {
+            t->sig.act[i].handler = 0;
+            t->sig.act[i].flags = 0;
+            t->sig.act[i].restorer = 0;
+        }
+    }
     paging_space_load(cr3);
     tss_set_kernel_stack(t->kstack_top);
 

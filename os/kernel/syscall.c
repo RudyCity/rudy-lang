@@ -22,6 +22,7 @@
 #include "task.h"
 #include "proc.h"
 #include "pipe.h"
+#include "signal.h"
 
 extern u64 g_user_kernel_rsp;
 extern u64 g_user_kernel_rip;
@@ -62,6 +63,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_SCHED_YIELD     24
 #define SYS_NANOSLEEP       35
 #define SYS_KILL            62
+#define SYS_TGKILL          234
 #define SYS_UNAME           63
 #define SYS_GETCWD          79
 #define SYS_GETTIMEOFDAY    96
@@ -850,41 +852,11 @@ static u64 sys_mprotect(u64 addr, u64 len, u64 prot)
     return 0;
 }
 
-/* --------------------------------------------------------- sigaction family */
-
-static u64 sys_rt_sigaction(u64 sig, u64 act, u64 oldact, u64 setsize)
-{
-    (void)sig;
-    (void)act;
-    (void)setsize;
-    if (oldact != 0) {
-        /* struct kernel_sigaction is 32 bytes; report "no handler". */
-        if (user_zero(oldact, 32) != 0) return ERR(EFAULT_);
-    }
-    return 0;
-}
-
-static u64 sys_rt_sigprocmask(u64 how, u64 set, u64 oldset, u64 setsize)
-{
-    u64 n = setsize;
-
-    (void)how;
-    (void)set;
-    if (oldset != 0) {
-        if (n == 0 || n > 8) n = 8;     /* sigset_t is 8 bytes on x86-64 */
-        if (user_zero(oldset, n) != 0) return ERR(EFAULT_);
-    }
-    return 0;
-}
-
-static u64 sys_sigaltstack(u64 ss, u64 old_ss)
-{
-    (void)ss;
-    if (old_ss != 0) {
-        if (user_zero(old_ss, 24) != 0) return ERR(EFAULT_); /* stack_t */
-    }
-    return 0;
-}
+/* --------------------------------------------------------- sigaction family
+ *
+ * v0.5: real implementations live in kernel/signal.c (per-task handlers, frame
+ * building and rt_sigreturn). These thin wrappers disappeared with the stubs.
+ */
 
 /* ----------------------------------------------------------- readv / writev */
 
@@ -1537,7 +1509,7 @@ void syscall_dispatch(Regs *r)
         r->rax = sys_writev(a1, a2, a3);
         break;
 
-    /* ---- signals (no delivery yet) ---- */
+    /* ---- signals (v0.5: real delivery, kernel/signal.c) ---- */
     case SYS_RT_SIGACTION:
         r->rax = sys_rt_sigaction(a1, a2, a3, a4);
         break;
@@ -1545,7 +1517,8 @@ void syscall_dispatch(Regs *r)
         r->rax = sys_rt_sigprocmask(a1, a2, a3, a4);
         break;
     case SYS_RT_SIGRETURN:
-        r->rax = 0;
+        /* Restores the interrupted context and returns its RAX. */
+        r->rax = sys_rt_sigreturn(r);
         break;
     case SYS_SIGALTSTACK:
         r->rax = sys_sigaltstack(a1, a2);
@@ -1574,8 +1547,13 @@ void syscall_dispatch(Regs *r)
         r->rax = sys_nanosleep(a1, a2);
         break;
 
-    /* ---- trivial success ---- */
+    /* ---- process signalling / scheduling ---- */
     case SYS_KILL:
+        r->rax = sys_kill(a1, a2);
+        break;
+    case SYS_TGKILL:
+        r->rax = sys_tgkill(a1, a2, a3);
+        break;
     case SYS_SCHED_YIELD:
         r->rax = 0;
         break;
@@ -1586,7 +1564,9 @@ void syscall_dispatch(Regs *r)
         break;
     }
 
-
+    /* v0.5: one pending unblocked signal is delivered on the way back to ring
+     * 3 by rewriting this return frame (RIP/RSP/arg registers). */
+    signal_deliver_pending(r);
 }
 
 void syscall_init(void)
