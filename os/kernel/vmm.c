@@ -473,6 +473,10 @@ int vmm_svm_guest_demo(void)
      * the host can emulate them for the guest. */
     g_iopm[0x20u / 8u] |= (u8)(1u << (0x20u % 8u));
     g_iopm[0x21u / 8u] |= (u8)(1u << (0x21u % 8u));
+    /* H15/H16: PS/2 keyboard (0x60/0x64) and PCI config mechanism #1
+     * (0xCF8..0xCFF). */
+    g_iopm[0x60u / 8u] |= (u8)((1u << (0x60u % 8u)) | (1u << (0x64u % 8u)));
+    g_iopm[0xCF8u / 8u] |= 0xFFu;
     /* H11: PIT ports 0x40..0x43. */
     g_iopm[0x40u / 8u] |= (u8)(0x0Fu << (0x40u % 8u));
     /* VMRUN | VMMCALL: QEMU's TCG SVM refuses a VMCB that does not intercept
@@ -553,6 +557,102 @@ int vmm_svm_guest_demo(void)
             kprintf("vmm         : guest hlt exit=%x (%s)\n",
                     (unsigned)exit_code,
                     exit_code == 0x78u ? "shutdown intercepted" : "unexpected");
+        }
+
+        /* H15: PS/2 keyboard emulation. The guest reads the controller status
+         * (0x64) and then the data register (0x60); the host supplies "output
+         * buffer full" and a scancode ('a' = 0x1E) and checks the byte the guest
+         * stored. */
+        {
+            u32 kstub = (u32)(usize)g_guest_code + 0x1C0;
+            u64 kstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 72];
+            u8 *ks = g_guest_code + 0x1C0;
+            u8 *kslot = g_guest_result;
+            int ok15 = 1;
+
+            memset(kslot, 0, 8);
+            ks[0] = 0xEC;                                  /* in %al,%dx (status) */
+            ks[1] = 0xEC;                                  /* in %al,%dx (data)   */
+            ks[2] = 0xA2;                                  /* mov %al, moffs32    */
+            ks[3] = (u8)((u32)(usize)kslot & 0xFF);
+            ks[4] = (u8)(((u32)(usize)kslot >> 8) & 0xFF);
+            ks[5] = (u8)(((u32)(usize)kslot >> 16) & 0xFF);
+            ks[6] = (u8)(((u32)(usize)kslot >> 24) & 0xFF);
+            ks[7] = 0x0F; ks[8] = 0x01; ks[9] = 0xD9;      /* vmmcall */
+            ks[10] = 0xF4;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = kstub;
+            *(u64 *)(g_vmcb + VMCB_RSP) = kstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x64u);
+            if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) ok15 = 0;
+            if (ok15) {
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0x01;         /* output buffer full */
+                *(u64 *)(g_vmcb + VMCB_RIP) = kstub + 1;
+                *(u64 *)(g_vmcb + VMCB_RSP) = kstack;
+                svm_vmrun(g_vmcb, 0x60u);
+                if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) ok15 = 0;
+            }
+            if (ok15) {
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0x1E;         /* scancode 'a' */
+                *(u64 *)(g_vmcb + VMCB_RIP) = kstub + 2;    /* store + vmmcall */
+                *(u64 *)(g_vmcb + VMCB_RSP) = kstack;
+                svm_vmrun(g_vmcb, 0x60u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                kprintf("vmm         : guest ps2 key scancode=%x exit=%x (%s)\n",
+                        (unsigned)kslot[0], (unsigned)exit_code,
+                        (kslot[0] == 0x1E && exit_code == SVM_EXIT_VMMCALL)
+                            ? "keyboard emulated" : "unexpected");
+            } else {
+                kprintf("vmm         : guest ps2 key step failed\n");
+            }
+        }
+
+        /* H16: PCI config-space emulation (mechanism #1). The guest writes a
+         * config address to 0xCF8 and reads the vendor-id low byte from 0xCFC;
+         * the host emulates both intercepts (vendor 0x1234 -> low byte 0x34). */
+        {
+            u32 pstub = (u32)(usize)g_guest_code + 0x1E0;
+            u64 pstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 80];
+            u8 *ps = g_guest_code + 0x1E0;
+            u8 *pslot = g_guest_result + 8;
+            int ok16 = 1;
+
+            memset(pslot, 0, 8);
+            ps[0] = 0xEC;                                  /* in %al,%dx */
+            ps[1] = 0xA2;                                  /* mov %al, moffs32 */
+            ps[2] = (u8)((u32)(usize)pslot & 0xFF);
+            ps[3] = (u8)(((u32)(usize)pslot >> 8) & 0xFF);
+            ps[4] = (u8)(((u32)(usize)pslot >> 16) & 0xFF);
+            ps[5] = (u8)(((u32)(usize)pslot >> 24) & 0xFF);
+            ps[6] = 0x0F; ps[7] = 0x01; ps[8] = 0xD9;
+            ps[9] = 0xF4;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code; /* out %al,%dx */
+            *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x00;            /* config address low */
+            svm_vmrun(g_vmcb, 0xCF8u);
+            if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) ok16 = 0;
+            if (ok16) {
+                *(u64 *)(g_vmcb + VMCB_RIP) = pstub;        /* read config data */
+                *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0xCFCu);
+                if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) != SVM_EXIT_IOIO) ok16 = 0;
+            }
+            if (ok16) {
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0x34;         /* vendor 0x1234 low */
+                *(u64 *)(g_vmcb + VMCB_RIP) = pstub + 1;
+                *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+                svm_vmrun(g_vmcb, 0xCFCu);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                kprintf("vmm         : guest pci vendor byte=%x exit=%x (%s)\n",
+                        (unsigned)pslot[0], (unsigned)exit_code,
+                        (pslot[0] == 0x34 && exit_code == SVM_EXIT_VMMCALL)
+                            ? "config space emulated" : "unexpected");
+            } else {
+                kprintf("vmm         : guest pci step failed\n");
+            }
         }
 
         /* H14: guest framebuffer aperture. The guest writes 16 pixels into a

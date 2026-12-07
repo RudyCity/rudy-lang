@@ -480,3 +480,37 @@ Honest limit: with guest paging/NPT off (TCG cannot run NPT here) the aperture i
 a host buffer reached through the identity map, not an isolated MMIO region - the
 guest could address any host RAM. On real hardware or Linux KVM the same test
 would be pointed at the VBE framebuffer aperture behind NPT.
+
+
+## H15 (2026-12-07): emulated PS/2 keyboard ports
+
+The I/O bitmap traps the keyboard controller status (0x64) and data (0x60)
+ports. A guest stub reads the status (host answers 0x01, output-buffer-full) and
+then the data register (host supplies scancode 0x1E = 'a'); the guest stores the
+byte and VMMCALLs:
+
+```
+vmm         : guest ps2 key scancode=1e exit=81 (keyboard emulated)
+```
+
+So the guest console can receive keyboard input through the emulated controller.
+
+## H16 (2026-12-07): PCI config space (mechanism #1)
+
+Ports 0xCF8..0xCFF are trapped too. The guest writes a config address to 0xCF8
+and reads the vendor-id low byte from 0xCFC; the host emulates both intercepts
+(emulated vendor 0x1234, so the low byte is 0x34):
+
+```
+vmm         : guest pci vendor byte=34 exit=81 (config space emulated)
+```
+
+That is the enumeration path a guest kernel needs to discover devices on the PCI
+bus before driver binding. With PIC (H8), PIT (H11), UART (H13), framebuffer
+aperture (H14), keyboard (H15) and PCI config space (H16) the emulated device
+set now covers serial/graphics console, timer, interrupt controller, input and
+bus enumeration.
+
+Still environment-blocked for a real Windows/Android boot: interrupt *delivery*
+(H10 fails under QEMU TCG), nested paging (H3 SKIP under TCG), and a CHS/LBA
+ATA-ATAPI block device whose IOIO intercepts TCG did not deliver (H12).
