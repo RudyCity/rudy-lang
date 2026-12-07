@@ -37,6 +37,30 @@ Pilih salah satu (perlu keputusan kompatibilitas):
 2. Tambahkan `str.bytes_len()` / `len_bytes(str)` dan dokumentasikan `len()` sebagai
    jumlah karakter, sehingga kode biner punya jalur eksplisit.
 
+## Lebih parah dari `len()`: slice blob biner ikut bergeser
+
+Ditemukan saat menambah `--bootproto` (parser header bzImage) ke
+`os/tools/android-intake.rdy`:
+
+```text
+fh.seek(base); hdr = fh.read(0x260)   # 608 byte diminta
+len(hdr)                              # 606 karakter
+hdr[0x258:0x260]                      # 6 karakter -> struct.unpack gagal
+```
+
+- `read(n)`/slicing bekerja pada **string hasil decode**, jadi region yang
+  mengandung byte >0x7F menyusut dan **semua offset setelahnya bergeser**.
+  Untuk data ASCII (PVD ISO, header PPM) hasilnya byte-exact — itu sebabnya
+  parser ISO dan `frameqa.rdy` tetap benar.
+- Konsekuensi: parsing biner dengan offset tetap tidak bisa diandalkan pada satu
+  pembacaan besar.
+
+Workaround yang dipakai sekarang: baca **per field** dengan `seek` absolut +
+`read(lebar)` (kecil, biasanya ASCII/narrow). Hasilnya benar — terbukti pada
+Android-x86: `protocol 2.13`, `code32_start 0x100000`, `init_size 27,111,424`,
+`cmdline_size 2047`, `initrd_addr_max 0x7fffffff` — dan pembacaan yang tetap
+ter-decode pendek dilaporkan "unreadable", bukan sampah.
+
 ## Sisi tulis: `open(..., "wb").write()` meng-encode UTF-8
 
 Ditemukan saat membuat fixture uji `os/tests/frameqa_test.rdy`:

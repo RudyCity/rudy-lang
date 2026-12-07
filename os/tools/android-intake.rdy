@@ -88,7 +88,146 @@ def parse_menu(cfg):
     return default, timeout, labels, appends
 
 
-def main(path, show_cfg):
+def le64(blob, off):
+    return struct.unpack("<Q", blob[off:off + 8])[0]
+
+
+def cstr(blob, off, maxlen):
+    out = ""
+    i = 0
+    while i < maxlen:
+        c = ord(blob[off + i])
+        if c == 0:
+            break
+        out += blob[off + i]
+        i += 1
+    return out
+
+
+# Linux/x86 boot protocol (Documentation/x86/boot.rst) fields the VMM needs.
+#
+# Every field is read with its own seek+read at the absolute file offset rather
+# than sliced out of one big blob: Rudy's binary reads are text-decoded, so a
+# blob containing non-UTF8 bytes can come back shorter and shift every later
+# offset (measured: a 0x260-byte read returned 606 characters). Single small
+# reads of an ASCII/narrow range are exact; a short read is reported as
+# unreadable instead of being printed as garbage.
+def read_field(fh, base, off, n):
+    fh.seek(base + off)
+    raw = fh.read(n)
+    if len(raw) != n:
+        return None
+    return raw
+
+
+def fld16(fh, base, off):
+    raw = read_field(fh, base, off, 2)
+    return None if raw is None else struct.unpack("<H", raw)[0]
+
+
+def fld32(fh, base, off):
+    raw = read_field(fh, base, off, 4)
+    return None if raw is None else struct.unpack("<I", raw)[0]
+
+
+def fld64(fh, base, off):
+    raw = read_field(fh, base, off, 8)
+    return None if raw is None else struct.unpack("<Q", raw)[0]
+
+
+def fld8(fh, base, off):
+    raw = read_field(fh, base, off, 1)
+    return None if raw is None else ord(raw)
+
+
+def parse_bootproto(fh, base):
+    out = {}
+    raw = read_field(fh, base, 0x202, 4)
+    out["hdr_magic"] = raw if raw is not None else "????"
+    out["boot_flag"] = fld16(fh, base, 0x1FE)
+    out["protocol"] = fld16(fh, base, 0x206)
+    out["setup_sects"] = fld8(fh, base, 0x1F1)
+    out["loadflags"] = fld8(fh, base, 0x211)
+    out["code32_start"] = fld32(fh, base, 0x214)
+    out["initrd_addr_max"] = fld32(fh, base, 0x22C)
+    out["kernel_alignment"] = fld32(fh, base, 0x230)
+    out["relocatable"] = fld8(fh, base, 0x234)
+    out["xloadflags"] = fld16(fh, base, 0x236)
+    out["cmdline_size"] = fld32(fh, base, 0x238)
+    out["hardware_subarch"] = fld32(fh, base, 0x23C)
+    out["payload_offset"] = fld32(fh, base, 0x248)
+    out["payload_length"] = fld32(fh, base, 0x24C)
+    out["pref_address"] = fld64(fh, base, 0x258)
+    out["init_size"] = fld32(fh, base, 0x260)
+    voff = fld16(fh, base, 0x20E)
+    out["version_string"] = ""
+    if voff is not None and voff > 0:
+        raw = read_field(fh, base, voff, 48)
+        if raw is not None:
+            i = raw.find("\x00")
+            out["version_string"] = raw if i < 0 else raw[:i]
+    return out
+
+
+HEX = "0123456789abcdef"
+
+
+def hexstr(value, width):
+    s = ""
+    v = value
+    if v == 0:
+        s = "0"
+    while v > 0:
+        s = HEX[v % 16] + s
+        v = v // 16
+    while len(s) < width:
+        s = "0" + s
+    return "0x" + s
+
+
+def show_num(value, fmt):
+    if value is None:
+        return "unreadable (binary range)"
+    if fmt == "x":
+        return hexstr(value, 0)
+    if fmt == "02x":
+        return hexstr(value, 2)
+    if fmt == "04x":
+        return hexstr(value, 4)
+    return str(value)
+
+
+def print_bootproto(path, b):
+    print("== boot protocol: " + path)
+    print("   boot_flag      : " + ("0xAA55 present" if b["boot_flag"] == 0xAA55 else "MISSING/unknown (" + show_num(b["boot_flag"], "04x") + ")"))
+    print("   header magic   : " + b["hdr_magic"] + (" (HdrS)" if b["hdr_magic"] == "HdrS" else " (unexpected)"))
+    if b["protocol"] is None:
+        print("   protocol       : unreadable")
+    else:
+        print("   protocol       : " + str(b["protocol"] >> 8) + "." + str(b["protocol"] & 0xFF))
+    print("   version string : " + (b["version_string"] if b["version_string"] else "<none>"))
+    print("   setup_sects    : " + show_num(b["setup_sects"], "d"))
+    print("   loadflags      : " + show_num(b["loadflags"], "02x"))
+    print("   code32_start   : " + show_num(b["code32_start"], "x"))
+    print("   pref_address   : " + show_num(b["pref_address"], "x"))
+    print("   relocatable    : " + show_num(b["relocatable"], "d"))
+    print("   kernel_align   : " + show_num(b["kernel_alignment"], "x"))
+    print("   xloadflags     : " + show_num(b["xloadflags"], "04x"))
+    if b["init_size"] is None:
+        print("   init_size      : unreadable")
+    else:
+        print("   init_size      : " + str(b["init_size"]) + " bytes (" + str(b["init_size"] // 1048576) + " MiB)")
+    print("   initrd_addr_max: " + show_num(b["initrd_addr_max"], "x"))
+    print("   cmdline_size   : " + show_num(b["cmdline_size"], "d") + " bytes")
+    print("   payload        : offset " + show_num(b["payload_offset"], "d") + ", length " + show_num(b["payload_length"], "d"))
+    print("   subarch        : " + show_num(b["hardware_subarch"], "d"))
+    ok = (b["boot_flag"] == 0xAA55 and b["hdr_magic"] == "HdrS"
+          and b["protocol"] is not None and b["protocol"] >= 0x0200)
+    print("   verdict        : " + ("valid bzImage, fields usable" if ok else "NOT a bootable bzImage header"))
+    return 0 if ok else 1
+
+
+def main(path, show_cfg, bootproto):
     if not os.path.isfile(path):
         print("intake: missing file " + path)
         return 2
@@ -165,6 +304,16 @@ def main(path, show_cfg):
     if len(payloads) > 24:
         print("     ... " + str(len(payloads) - 24) + " more")
 
+    rc_bp = 0
+    if bootproto:
+        print("")
+        if "kernel" in files:
+            bp = parse_bootproto(fh, files["kernel"][0] * pvd["block_size"])
+            rc_bp = print_bootproto("kernel", bp)
+        else:
+            print("== boot protocol: no /kernel at the ISO root")
+            rc_bp = 1
+
     print("")
     print("manifest row for docs/evidence/android-image-manifest.txt:")
     print("  image        : " + os.path.basename(path))
@@ -175,7 +324,7 @@ def main(path, show_cfg):
           + " timeout=" + (timeout if timeout else "<none>"))
     print("  cmdline      : " + (appends[0] if len(appends) > 0 else "<none>"))
     fh.close()
-    return 0 if android else 1
+    return 0 if android and rc_bp == 0 else 1
 
 
 if len(sys.argv) < 2:
@@ -183,7 +332,10 @@ if len(sys.argv) < 2:
     sys.exit(2)
 root = sys.argv[1]
 show_cfg = False
+bootproto = False
 for arg in sys.argv[2:]:
     if arg == "--cfg":
         show_cfg = True
-sys.exit(main(root, show_cfg))
+    elif arg == "--bootproto":
+        bootproto = True
+sys.exit(main(root, show_cfg, bootproto))
