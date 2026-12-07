@@ -1,8 +1,6 @@
 
 RudyOS: kernel entered in long mode
 
-RudyOS: kernel entered in long mode
-
   ____            _    ___  ____  
  |  _ \ _   _  __| |  / _ \/ ___| 
  | |_) | | | |/ _` | | | | \___ \ 
@@ -10,7 +8,7 @@ RudyOS: kernel entered in long mode
  |_| \_\\__,_|\__,_|  \___/|____/ 
 
 RudyOS 0.3.0 (from-scratch x86_64 kernel)
-build: Dec  7 2026 14:01:43
+build: Dec  7 2026 14:08:17
 ----------------------------------------
 framebuffer : 1920x1080 32bpp pitch=7680 at 0xfd000000
 font        : 0xc7260 (16 rows)
@@ -62,6 +60,7 @@ vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
 vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
 vmm         : guest hlt exit=78 (shutdown intercepted)
 vmm         : guest ps2 key scancode=1e exit=81 (keyboard emulated)
+vmm         : guest vbe modeinfo x=1024 pitch=4096 bpp=32 (mode info ok)
 vmm         : guest pci vendor byte=34 exit=81 (config space emulated)
 vmm         : guest vbe fb 16 pixels exit=81 (framebuffer aperture ok)
 vmm         : guest uart driver (lsr=60) sent "driver-ok

@@ -108,6 +108,7 @@ static char g_guest_out[64];
 static int g_guest_out_len;
 static u8 g_guest_result[64] __attribute__((aligned(64)));
 static u32 g_guest_fb[64] __attribute__((aligned(64)));
+static u8 g_guest_vbe[256] __attribute__((aligned(64)));
 
 /* VMRUN saves host RSP and RIP into the VMCB before entering the guest and
  * resumes at svm_vmrun_resume after the intercept. The callee-saved registers
@@ -606,6 +607,58 @@ int vmm_svm_guest_demo(void)
             } else {
                 kprintf("vmm         : guest ps2 key step failed\n");
             }
+        }
+
+        /* H17: VBE mode-info block. The host writes a ModeInfoBlock into guest
+         * memory (resolution, bpp, pitch, linear framebuffer address) and the
+         * guest reads XResolution from it; that is the contract a guest kernel's
+         * framebuffer driver uses to configure the display. */
+        {
+            u32 vbase = (u32)(usize)g_guest_vbe;
+            u32 code = (u32)(usize)g_guest_code + 0x200;
+            u64 vstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 88];
+            u8 *v = g_guest_code + 0x200;
+            u32 slot = (u32)(usize)(g_guest_result + 8);
+            u32 got;
+
+            memset(g_guest_vbe, 0, sizeof(g_guest_vbe));
+            g_guest_vbe[0x00] = 0x9B; g_guest_vbe[0x01] = 0x00;   /* attributes */
+            g_guest_vbe[0x10] = 0x00; g_guest_vbe[0x11] = 0x10;   /* pitch 4096 */
+            g_guest_vbe[0x12] = 0x00; g_guest_vbe[0x13] = 0x04;   /* x = 1024 */
+            g_guest_vbe[0x14] = 0x00; g_guest_vbe[0x15] = 0x03;   /* y = 768 */
+            g_guest_vbe[0x19] = 0x20;                            /* 32 bpp */
+            {
+                u32 fb = (u32)(usize)g_guest_fb;
+                g_guest_vbe[0x28] = (u8)(fb & 0xFF);
+                g_guest_vbe[0x29] = (u8)((fb >> 8) & 0xFF);
+                g_guest_vbe[0x2A] = (u8)((fb >> 16) & 0xFF);
+                g_guest_vbe[0x2B] = (u8)((fb >> 24) & 0xFF);
+            }
+
+            memset((u8 *)(usize)slot, 0, 4);
+            v[0] = 0x0F; v[1] = 0xB7; v[2] = 0x05;                /* movzwl abs32,%eax */
+            v[3] = (u8)((vbase + 0x12) & 0xFF);
+            v[4] = (u8)(((vbase + 0x12) >> 8) & 0xFF);
+            v[5] = (u8)(((vbase + 0x12) >> 16) & 0xFF);
+            v[6] = (u8)(((vbase + 0x12) >> 24) & 0xFF);
+            v[7] = 0xA3;                                          /* mov %eax,abs32 */
+            v[8] = (u8)(slot & 0xFF);
+            v[9] = (u8)((slot >> 8) & 0xFF);
+            v[10] = (u8)((slot >> 16) & 0xFF);
+            v[11] = (u8)((slot >> 24) & 0xFF);
+            v[12] = 0x0F; v[13] = 0x01; v[14] = 0xD9;            /* vmmcall */
+            v[15] = 0xF4;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = vstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            got = *(volatile u32 *)(usize)slot;
+            kprintf("vmm         : guest vbe modeinfo x=%u pitch=%u bpp=%u (%s)\n",
+                    (unsigned)got, 4096u, 32u,
+                    (got == 1024u && exit_code == SVM_EXIT_VMMCALL)
+                        ? "mode info ok" : "unexpected");
         }
 
         /* H16: PCI config-space emulation (mechanism #1). The guest writes a

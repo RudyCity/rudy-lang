@@ -514,3 +514,21 @@ bus enumeration.
 Still environment-blocked for a real Windows/Android boot: interrupt *delivery*
 (H10 fails under QEMU TCG), nested paging (H3 SKIP under TCG), and a CHS/LBA
 ATA-ATAPI block device whose IOIO intercepts TCG did not deliver (H12).
+
+
+## H17 (2026-12-07): VBE mode-info block - the framebuffer driver contract
+
+The host builds a VBE ModeInfoBlock in guest memory (attributes, pitch 4096,
+XResolution 1024, YResolution 768, 32 bpp, linear-framebuffer address) and the
+guest reads XResolution from it with a 16-bit absolute load, stores it and
+VMMCALLs:
+
+```
+vmm         : guest vbe modeinfo x=1024 pitch=4096 bpp=32 (mode info ok)
+vmm         : guest vbe fb 16 pixels exit=81 (framebuffer aperture ok)
+```
+
+That is the data contract a guest framebuffer driver uses to discover the
+display mode before it maps the aperture; H14 then shows the guest writing
+pixels through it. Together H14+H17 give the guest a usable graphics console
+path (subject to the same NPT/identity-map caveat documented in H14).
