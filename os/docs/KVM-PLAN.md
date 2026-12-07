@@ -398,3 +398,20 @@ vmm         : selftest PASS (svm vmrun/vmmcall round trip)
 
 With H8 (PIC) this gives the guest a programmable timer and interrupt
 controller; actual interrupt *delivery* remains open (see H10).
+
+## H12 (attempted, negative): ATA PIO intercepts under QEMU TCG
+
+Attempt: emulate a minimal ATA PIO disk behind the primary-bus ports 0x1F0..0x1F7
+(one full IOPM byte), let the guest program the drive and read a sector, and
+verify the byte it stored. Result: the very first guest OUT to 0x1F6 did not
+produce the expected IOIO exit (the run reported step 0 failed; no data path was
+reached). QEMU's TCG SVM does not appear to deliver extended-port intercepts the
+way the UART (0x3F8), PIC (0x20/0x21) and PIT (0x40..0x43) do. The experiment was
+removed from the tree; this note records the measured failure.
+
+Consequence for track 4: a bootable Windows/Android guest needs (a) an
+environment whose SVM supports interrupt injection, nested paging and the full
+port range (hardware KVM or equivalent - the WHPX attempt here produced no
+serial), and (b) a device model (VBE framebuffer aperture, IDE/ATAPI, ACPI/BIOS).
+Neither exists in this QEMU-TCG-only setup, so the guest-OS goal is blocked on
+the environment rather than on another kernel milestone.
