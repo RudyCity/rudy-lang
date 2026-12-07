@@ -197,6 +197,7 @@ void kmain(BootInfo *bi)
 
     net_init();
     ext2_demo();
+    disk_scratch_demo();
     kprintf("network     : %s (mac ", net_ready() ? net_ip_str() : "not ready");
     char macbuf[24] = "00:00:00:00:00:00";
     net_mac_str(macbuf);
@@ -266,6 +267,23 @@ void kmain(BootInfo *bi)
                                       "uname -s && echo chain-ok", NULL};
             code = elf_exec_argv("/bin/busybox", sh_chain, 4);
             kprintf("demo        : busybox sh chain exit=%d\n", code);
+        }
+        {
+            /* v0.5 M1: real signal delivery. `sh` installs a SIGTERM handler
+             * through rt_sigaction, sends the signal to itself with kill(), the
+             * kernel builds an rt_sigframe and runs the handler in ring 3, and
+             * rt_sigreturn() resumes the interrupted shell. */
+            const char *sh_trap[] = {"busybox", "sh", "-c",
+                                     "trap 'echo trap-ok' TERM; kill -TERM $$; "
+                                     "echo after-trap", NULL};
+            code = elf_exec_argv("/bin/busybox", sh_trap, 4);
+            kprintf("demo        : busybox sh trap exit=%d\n", code);
+            /* The default SIGTERM disposition must terminate the process:
+             * 128 + 15 = 143, and `echo not-reached` never runs. */
+            const char *sh_term[] = {"busybox", "sh", "-c",
+                                     "kill -TERM $$; echo not-reached", NULL};
+            code = elf_exec_argv("/bin/busybox", sh_term, 4);
+            kprintf("demo        : busybox sh sigterm exit=%d\n", code);
         }
     }
     shell_run();

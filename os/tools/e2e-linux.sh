@@ -196,6 +196,22 @@ if marker_present 'ext2        : mounted'; then
 else
     check SKIP 'ext2 volume mounted from disk' 'image built without an ext2 volume'
 fi
+# ------------------------------------------- writable scratch disk sector
+disk_markers=(
+    'disk        : wrote scratch LBA'
+    'write+flush OK'
+)
+if marker_present 'disk        : wrote scratch LBA'; then
+    for m in "${disk_markers[@]}"; do
+        if marker_present "$m"; then
+            check PASS "disk marker: $m"
+        else
+            check FAIL "disk marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'writable scratch sector' 'image built without a scratch area'
+fi
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -224,6 +240,11 @@ if marker_present 'apps        : /bin/busybox'; then
         'demo        : busybox ls /apps exit=0'
         'demo        : busybox sh pipeline exit=0'
         'demo        : busybox sh chain exit=0'
+        'trap-ok'
+        'after-trap'
+        'demo        : busybox sh trap exit=0'
+        'terminated by signal 15'
+        'demo        : busybox sh sigterm exit=143'
     )
     for m in "${busybox_markers[@]}"; do
         if marker_present "$m"; then
@@ -232,6 +253,12 @@ if marker_present 'apps        : /bin/busybox'; then
             check FAIL "busybox marker: $m" 'not in os/build/serial.log'
         fi
     done
+    if marker_present 'not-reached'; then
+        check FAIL 'signal: default SIGTERM stopped the shell' \
+            'not-reached appeared in os/build/serial.log'
+    else
+        check PASS 'signal: default SIGTERM stopped the shell'
+    fi
 else
     check SKIP 'busybox demo (/bin/busybox from raw disk)' \
         'image built without os/build/busybox'

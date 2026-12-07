@@ -40,6 +40,7 @@ def main():
     app_path = None
     ext2_path = None
     ext2_lba = 4096
+    pad_bytes = 0
     out_path = None
 
     i = 1
@@ -60,6 +61,8 @@ def main():
             ext2_path = val
         elif key == "--ext2-lba":
             ext2_lba = int(val)
+        elif key == "--pad-bytes":
+            pad_bytes = int(val)
         elif key == "--out":
             out_path = val
         else:
@@ -108,6 +111,8 @@ def main():
         pad(image, ext2_lba * SECTOR)
         image.extend(readFileBytes(ext2_path))
 
+    if len(image) < pad_bytes:
+        image.extend(bytes(pad_bytes - len(image)))
     pad(image, MIB)
 
     parent = os.path.dirname(out_path)

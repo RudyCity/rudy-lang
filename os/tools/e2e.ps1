@@ -198,7 +198,12 @@ try {
         'demo        : busybox sh pipeline exit=0',
         'hi',
         'demo        : busybox sh chain exit=0',
-        'chain-ok'
+        'chain-ok',
+        'trap-ok',
+        'after-trap',
+        'demo        : busybox sh trap exit=0',
+        'terminated by signal 15',
+        'demo        : busybox sh sigterm exit=143'
     )
     $ext2Markers = @(
         'ext2        : mounted at LBA 4096',
@@ -218,6 +223,22 @@ try {
     } else {
         Write-Check 'SKIP' 'ext2 volume mounted from disk' 'image built without an ext2 volume'
     }
+    $diskMarkers = @(
+        'disk        : wrote scratch LBA',
+        'write+flush OK'
+    )
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('disk        : wrote scratch LBA', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $diskMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('disk marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('disk marker: ' + $marker) 'scratch write marker missing from serial log'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'writable scratch sector' 'image built without a scratch area'
+    }
     $null = Wait-ForMarkers -Markers $ringMarkers -TimeoutSec 30
     $serialText = Get-SerialText
     foreach ($marker in $ringMarkers) {
@@ -226,6 +247,13 @@ try {
         } else {
             Write-Check 'FAIL' ('ring-3 marker: ' + $marker) 'boot demo marker missing from serial log'
         }
+    }
+    # A default-disposition SIGTERM must stop the shell: the `echo not-reached`
+    # after `kill -TERM $$` must never run.
+    if ($serialText.IndexOf('not-reached', [System.StringComparison]::Ordinal) -lt 0) {
+        Write-Check 'PASS' 'signal: default SIGTERM stopped the shell before the next command'
+    } else {
+        Write-Check 'FAIL' 'signal: default SIGTERM stopped the shell before the next command' 'not-reached appeared in serial log'
     }
 
     # ----------------------------------------------------------------- HTTP

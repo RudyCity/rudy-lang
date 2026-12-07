@@ -36,6 +36,7 @@ kernel=
 app=
 ext2=
 ext2_lba=4096
+pad_bytes=0
 out=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -45,6 +46,7 @@ while [ $# -gt 0 ]; do
         --app) app=$2; shift 2 ;;
         --ext2) ext2=$2; shift 2 ;;
         --ext2-lba) ext2_lba=$2; shift 2 ;;
+        --pad-bytes) pad_bytes=$2; shift 2 ;;
         --out) out=$2; shift 2 ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -85,6 +87,10 @@ if [ -n "$ext2" ]; then
     e_size=$(stat -c %s "$ext2")
     [ "$total" -le "$e_off" ] || die "ext2 volume overlaps the app image"
     total=$(( e_off + e_size ))
+fi
+# reserve any requested trailing space (scratch sectors after the ext2 volume)
+if [ "$pad_bytes" -gt 0 ] && [ "$total" -lt "$pad_bytes" ]; then
+    total=$pad_bytes
 fi
 # keep the image at a multiple of 1 MiB
 total=$(pad_len "$total" "$MIB")

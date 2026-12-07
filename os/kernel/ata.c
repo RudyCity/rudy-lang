@@ -85,6 +85,42 @@ int ata_read_sectors(u32 lba, u32 count, void *dst)
     return 0;
 }
 
+
+/* ------------------------------------------------------------- write path */
+
+static int ata_write_sector(u32 lba, const void *src)
+{
+    const u8 *p = (const u8 *)src;
+    int i;
+
+    outb(ATA_DRIVE, (u8)(0xE0 | ((lba >> 24) & 0x0F)));
+    if (ata_poll(0, 100000) != 0) return -1;
+
+    outb(ATA_SECCOUNT, 1);
+    outb(ATA_LBA0, (u8)lba);
+    outb(ATA_LBA1, (u8)(lba >> 8));
+    outb(ATA_LBA2, (u8)(lba >> 16));
+    outb(ATA_COMMAND, 0x30);            /* WRITE SECTORS */
+
+    if (ata_poll(1, 1000000) != 0) return -1;
+    for (i = 0; i < 256; i++) {
+        u16 w = (u16)((u16)p[i * 2] | ((u16)p[i * 2 + 1] << 8));
+        outw(ATA_DATA, w);
+    }
+    outb(ATA_COMMAND, 0xE7);            /* FLUSH CACHE */
+    if (ata_poll(0, 1000000) != 0) return -1;
+    return 0;
+}
+
+int ata_write_sectors(u32 lba, u32 count, const void *src)
+{
+    const u8 *p = (const u8 *)src;
+    u32 i;
+    for (i = 0; i < count; i++) {
+        if (ata_write_sector(lba + i, p + i * 512u) != 0) return -1;
+    }
+    return 0;
+}
 /* Load the optional app image from the disk. Returns image length or 0. */
 u32 ata_load_app_image(void)
 {
