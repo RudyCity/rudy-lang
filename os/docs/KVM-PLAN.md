@@ -623,3 +623,25 @@ guest DMA/PIO read from a real disk image.
 
 Still missing for Windows/Android: interrupt injection and nested paging (QEMU TCG
 limitations, H3/H10) and a real ACPI/BIOS environment.
+
+## H22 (attempted, negative): exception injection also fails under QEMU TCG
+
+H10 showed that injecting an external interrupt (VMCB eventinj) ends in SVM exit
+0x7F (guest shutdown) with the guest handler never running. H22 generalised the
+test to exception injection (vector 13, type 3, with and without the
+error-code-valid bit) using a valid 32-bit guarded IDT loaded through VMCB IDTR:
+
+```
+vmm         : guest inject v0 exit=7f isr=0 (unexpected)
+vmm         : guest inject v1 exit=7f isr=0 (unexpected)
+```
+
+Both variants still shut the guest down and never enter the handler, while all
+non-injection gates (IOIO, VMMCALL, HLT, H9/H19/H20/H21 guest programs) pass. So
+QEMU's TCG SVM implementation does not deliver injected events; this is an
+environment limit, not a RudyOS bug. The experiment was removed from the tree and
+no injection marker is asserted by e2e.
+
+Consequence: interrupt delivery - required for timer/device interrupts in a real
+guest OS - cannot be exercised here. On a host with working nested SVM (Linux KVM)
+the same VMCB eventinj sequence should be retried first.

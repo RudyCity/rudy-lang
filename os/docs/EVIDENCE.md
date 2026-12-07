@@ -559,10 +559,10 @@ bottom bar     bright=  1243/ 46080   2.70%
 ## Artifact hashes (SHA-256, current artifacts)
 
 ```
-C19F59C2A65D1D4FD21E1285AE1050CBE3E056249876D40221FAEB8F142AD4E4  api-status.json
-296B3A3210720BC63F7166DF80DBA26D7E35C0909593CAF56182BD9CFD0830F1  boot-serial.log
+7E898226A85A8D21837C01E428AC65495E487FA914E896919CC0029369A2EE5A  api-status.json
+96DCB8F96A182A03E22A9F8DD76CDD26544366471EDC2C7388B2C93449946B17  boot-serial.log
 5F4F7CBFC26E5068277DF03B31FB141A63832D735C52F23B6AD22F375DF8CD7  dashboard.html
-6ADCB9118FB81AD983B09BA0654D537ABEFCC56155A3C98014DF9AE8373C414E  desktop.png
+D4BBE575D8F86605872F82BE25A8BFDF54074EB06A5B8287D2E01A8520B37E54  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 
@@ -966,3 +966,19 @@ The kernel writes a stage2 payload to disk LBA 2; the guest issues an ATA READ
 SECTORS command, the host emulates the device transfer into guest memory, and the
 guest jumps to the loaded payload, which computes sum(1..20)=210 and VMMCALLs. The
 full guest-side boot path (disk -> load -> jump -> execute) is exercised.
+
+# H22 - exception injection negative result (new)
+
+Verified 2026-12-07. H10 (interrupt injection) was generalized to exception
+injection (vector 13, type 3, with and without EV) using a valid 32-bit guarded
+IDT via VMCB IDTR:
+
+```
+vmm         : guest inject v0 exit=7f isr=0 (unexpected)
+vmm         : guest inject v1 exit=7f isr=0 (unexpected)
+```
+
+Both variants end in guest shutdown (0x7F) and the handler never runs, while every
+non-injection gate passes (e2e PASS 92 / SKIP 1 / FAIL 0 after the experiment was
+reverted). Conclusion recorded in KVM-PLAN.md: QEMU TCG SVM does not deliver
+injected events; retry on hardware KVM.
