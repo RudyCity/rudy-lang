@@ -61,6 +61,32 @@ Android-x86: `protocol 2.13`, `code32_start 0x100000`, `init_size 27,111,424`,
 `cmdline_size 2047`, `initrd_addr_max 0x7fffffff` — dan pembacaan yang tetap
 ter-decode pendek dilaporkan "unreadable", bukan sampah.
 
+## Nilai balik fungsi jadi 0 → gate lolos diam-diam (paling berbahaya)
+
+Ditemukan pada `os/tools/android-intake.rdy --check` (fixture golden):
+
+```text
+check_golden()  -> fails=1, checks=14   (tercetak "1 mismatch")
+rc_bp = check_golden(...)               # rc_bp == 0   <-- salah
+proses exit 0                           # gate FAIL dilaporkan sebagai sukses
+```
+
+- Nilai balik helper dengan `return 0 if <kondisi> else 1` (dan juga bentuk
+  `if/else` + `return rc`) teramati menjadi **0** walaupun kondisinya gagal,
+  ketika helper dipanggil dari `main()`. Di skrip terpisah bentuk yang sama
+  berfungsi benar, jadi ini bergantung konteks (fungsi + perulangan).
+- Dampaknya bukan kosmetik: alat gate bisa melaporkan FAIL namun keluar dengan
+  status 0, sehingga CI/agent menganggapnya lulus.
+
+Workaround yang dipakai: panggil `sys.exit(1)` **di dalam** helper saat gagal
+(tidak bergantung pada nilai balik). Sudah diverifikasi: kasus gagal exit 1,
+kasus benar exit 0.
+
+Terkait: aritmetika indeks string di dalam loop juga tidak dapat dipercaya —
+`parse_int("32")` sempat menghasilkan `50` (base 16) walau guard base-16 tidak
+terpenuhi. Karena itu perbandingan golden dibuat **tekstual** (render heksadesimal
+di kedua sisi), bukan numerik.
+
 ## Sisi tulis: `open(..., "wb").write()` meng-encode UTF-8
 
 Ditemukan saat membuat fixture uji `os/tests/frameqa_test.rdy`:

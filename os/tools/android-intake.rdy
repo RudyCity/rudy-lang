@@ -172,6 +172,94 @@ def parse_bootproto(fh, base):
 HEX = "0123456789abcdef"
 
 
+def digit_value(c):
+    # ord() arithmetic, not str.find(): find() inside an indexed loop returned
+    # wrong digits under Rudy 7.256.1 (measured: parse_int("32") came out 50).
+    code = ord(c)
+    if code >= 48 and code <= 57:
+        return code - 48
+    if code >= 97 and code <= 102:
+        return code - 87
+    if code >= 65 and code <= 70:
+        return code - 55
+    return -1
+
+
+def parse_int(text):
+    s = text.strip()
+    base = 10
+    n = len(s)
+    start = 0
+    if n >= 2 and s[0] == "0" and (s[1] == "x" or s[1] == "X"):
+        base = 16
+        start = 2
+    value = 0
+    digits = 0
+    j = start
+    while j < n:
+        d = digit_value(s[j])
+        if d < 0 or d >= base:
+            return None
+        value = value * base + d
+        digits += 1
+        j += 1
+    if digits == 0:
+        return None
+    return value
+
+
+def load_golden(path):
+    fh = open(path, "rb")
+    text = fh.read()
+    fh.close()
+    out = {}
+    for line in text.split("\n"):
+        line = line.strip()
+        if len(line) == 0 or line[0] == "#":
+            continue
+        parts = line.split("=")
+        if len(parts) < 2:
+            continue
+        out[parts[0].strip()] = parts[1].strip()
+    return out
+
+
+# Compare the parsed header against a committed fixture. This is what stops the
+# tool and the documented contract from drifting apart: the VMM can load the
+# same fixture in its own unit test.
+#
+# Comparison is textual on purpose. Rendering both sides through hexstr() avoids
+# any numeric parsing, which matters because Rudy 7.256.1 misbehaved on
+# string-index arithmetic in a loop (measured: parsing "32" produced 50).
+def check_golden(path, b):
+    golden = load_golden(path)
+    checks = 0
+    fails = 0
+    names = []
+    for key in golden:
+        names.append(key)
+    names = sorted(names)
+    for key in names:
+        if key in b:
+            checks += 1
+            got = "unreadable" if b[key] is None else hexstr(b[key], 0)
+            want = golden[key].strip().lower()
+            if got == want:
+                print("PASS " + key + " = " + got)
+            else:
+                print("FAIL " + key + ": golden " + want + " != measured " + got)
+                fails += 1
+    print("golden: " + str(checks) + " key(s) checked, " + str(fails) + " mismatch")
+    # Exit inside the function: the returned value from a helper was observed to
+    # turn into 0 on a failing comparison under Rudy 7.256.1, which would make a
+    # gate silently pass. sys.exit() at this point does not.
+    if fails > 0:
+        sys.exit(1)
+    if checks == 0:
+        sys.exit(1)
+    return 0
+
+
 def hexstr(value, width):
     s = ""
     v = value
@@ -303,7 +391,7 @@ def print_payloads(fh, files, block_size):
     return 0
 
 
-def main(path, show_cfg, bootproto, payloads):
+def main(path, show_cfg, bootproto, payloads, check):
     if not os.path.isfile(path):
         print("intake: missing file " + path)
         return 2
@@ -381,11 +469,14 @@ def main(path, show_cfg, bootproto, payloads):
         print("     ... " + str(len(payloads) - 24) + " more")
 
     rc_bp = 0
-    if bootproto:
+    if bootproto or check != "":
         print("")
         if "kernel" in files:
             bp = parse_bootproto(fh, files["kernel"][0] * pvd["block_size"])
-            rc_bp = print_bootproto("kernel", bp)
+            if bootproto:
+                rc_bp = print_bootproto("kernel", bp)
+            if check != "":
+                rc_bp = check_golden(check, bp)
         else:
             print("== boot protocol: no /kernel at the ISO root")
             rc_bp = 1
@@ -404,7 +495,10 @@ def main(path, show_cfg, bootproto, payloads):
           + " timeout=" + (timeout if timeout else "<none>"))
     print("  cmdline      : " + (appends[0] if len(appends) > 0 else "<none>"))
     fh.close()
-    return 0 if android and rc_bp == 0 else 1
+    rc = 1
+    if android and rc_bp == 0:
+        rc = 0
+    return rc
 
 
 if len(sys.argv) < 2:
@@ -414,11 +508,22 @@ root = sys.argv[1]
 show_cfg = False
 bootproto = False
 payloads = False
-for arg in sys.argv[2:]:
+check = ""
+i = 2
+while i < len(sys.argv):
+    arg = sys.argv[i]
     if arg == "--cfg":
         show_cfg = True
+        i += 1
     elif arg == "--bootproto":
         bootproto = True
+        i += 1
     elif arg == "--payloads":
         payloads = True
-sys.exit(main(root, show_cfg, bootproto, payloads))
+        i += 1
+    elif arg == "--check" and i + 1 < len(sys.argv):
+        check = sys.argv[i + 1]
+        i += 2
+    else:
+        i += 1
+sys.exit(main(root, show_cfg, bootproto, payloads, check))

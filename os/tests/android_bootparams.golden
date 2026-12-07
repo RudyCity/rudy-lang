@@ -1,0 +1,25 @@
+# Golden boot-protocol fields for RudyOS v0.7 (Android-x86 9.0-r2 kernel).
+#
+# Measured from the intaken image and cross-checked with an independent parser;
+# see os/docs/evidence/android-image-manifest.txt. The VMM can load this file in
+# its own unit test and assert that its loader computes the same numbers:
+#
+#   rudy os/tools/android-intake.rdy <iso> --check os/tests/android_bootparams.golden
+#
+# Values are lowercase hex with a 0x prefix, exactly as the tool renders them
+# (string comparison, so no numeric parsing is involved). Do not "fix" this file
+# to match a different image: pin a new image with a new manifest instead.
+protocol = 0x20d
+setup_sects = 0x20
+loadflags = 0x1
+code32_start = 0x100000
+pref_address = 0x1000000
+relocatable = 0x1
+kernel_alignment = 0x200000
+xloadflags = 0x1f
+init_size = 0x19db000
+initrd_addr_max = 0x7fffffff
+cmdline_size = 0x7ff
+payload_offset = 0x3b1
+payload_length = 0x7193b1
+hardware_subarch = 0x0
