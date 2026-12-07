@@ -251,3 +251,53 @@ rewrite of the interpreter.
   a listed gap), or that a run is time-bounded: the 3 s watchdog in `EVIDENCE.md`
   (v0.3 bullet) is absent from the current source, so a hung interpreter hangs
   the kernel shell loop.
+
+## R1 experiment, 2026-12-07 — static musl interpreter builds and starts
+
+Work done:
+
+* `os/tools/build_rdy_static.sh` builds a **fully static (musl) Rudy
+  interpreter** from the repo's own sources: 275 translation units + bundled
+  QuickJS (with the JS std/os helpers replaced by no-op stubs, since RudyOS
+  only needs the language runtime). Result:
+  `ELF 64-bit LSB executable, x86-64, statically linked`, **5,182,144 bytes**.
+* Native sanity run (WSL): a script with `print(1 + 1)` and
+  `print("hello from static rudy")` prints `2` and `hello from static rudy`,
+  exit 0; `--version` reports `Rudy 7.256.1 (Linux x86_64)`.
+* RudyOS integration attempt (experiment, reverted before commit): the image
+  gained a second app slot (`--app2`, LBA 8192, loaded by `ata_load_second_app`
+  into `0x0D000000`), the kernel registered it as `/bin/rudy` plus an embedded
+  `/apps/hello.rdy`, and ran `rudy /apps/hello.rdy` in ring 3. Serial evidence:
+
+  ```
+  [user] exec /bin/rudy entry=0x4024a9 (pid 20 cr3=c00000)
+  Out of memory in Rudy runtime!
+  demo        : rudy static script exit=1
+  ```
+
+  So the static interpreter **loads from disk and starts** (correct entry point,
+  own address space), but its allocator gives up immediately.
+
+Root cause of the failure, as far as the experiment got:
+
+* The static binary's last LOAD has `memsz 0x13b0108` — a **20.7 MB BSS**, so
+  the image spans vaddr `0x400000..~0x1B66000` and needs a heap after it. The
+  kernel's brk window used to start at a fixed 6 MiB (inside that image), which
+  corrupted the interpreter; making the brk base image-relative worked, but the
+  resulting user heap window overlapped the kernel's **frame-pool identity-map
+  range** (frames live at 16..160 MiB of physical/virtual address). Once user
+  vaddrs overlapped that range, kernel accesses to frames were shadowed, and
+  task-table corruption appeared (`[fork] no task slot`, busybox `can't fork`).
+* The correct fix is an **alias window for kernel frame access** (e.g. map
+  physical RAM at a high virtual base such as `0xF0000000` in every page space
+  and have the kernel touch frames through it), so user vaddr ranges and the
+  physical frame pool may overlap freely. That is a paging-layer change and was
+  not attempted in this round; the experiment was reverted to keep the tree
+  buildable.
+
+What remains for a real "`.rdy` runs on RudyOS" claim: (a) the alias window +
+per-process heap layout above, (b) re-integration of the second app slot and
+`/bin/rudy`, (c) a script that needs only the syscalls RudyOS implements
+(R1: no imports, no threads), (d) e2e assertions on the expected stdout. Until
+those exist, the honest status is: **static Rudy interpreter builds and starts,
+but has not yet completed a script on RudyOS.**
