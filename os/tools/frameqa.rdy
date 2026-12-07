@@ -1,0 +1,121 @@
+# frameqa.rdy -- quantitative frame stats for QEMU screenshots (RudyOS v0.7 A4).
+#
+# Consumes the PPM files that os/tools/screenshot.py writes next to each PNG, so
+# it needs no image library. A screenshot alone is not evidence: "the guest
+# rendered a frame" has to be measured. The five numbers printed here separate an
+# isolinux menu from a black kernel screen from a full-screen Android UI:
+# resolution (a mode switch is how a guest kernel takes the display over), mean
+# brightness, non-black fraction, colour count, and mean per-pixel delta against
+# the previous frame.
+#
+# Run:  rudy os/tools/frameqa.rdy os/build/android/preboot
+# Exit: 0 frames measured, 1 no frames found or unparsable.
+#
+# Two Rudy specifics this relies on (measured on Rudy 7.256.1, 2026-12-07):
+#   * len() on a string counts decoded characters, not bytes, so byte counts come
+#     from os.path.getsize() or from the PPM header (w*h*3) -- never len().
+#   * struct.unpack("<N B", ...) over a binary read string returns ints at C
+#     speed; a per-character ord() loop is ~40x slower and was unusable.
+import sys, os, struct
+
+
+def is_space(c):
+    return c == " " or c == "\t" or c == "\r" or c == "\n"
+
+
+def read_ppm(path):
+    fh = open(path, "rb")
+    data = fh.read()
+    fh.close()
+    parts = []
+    idx = 0
+    n = len(data)
+    while len(parts) < 4:
+        while idx < n and is_space(data[idx]):
+            idx += 1
+        if idx < n and data[idx:idx + 1] == "#":
+            while idx < n and data[idx:idx + 1] != "\n":
+                idx += 1
+            continue
+        start = idx
+        while idx < n and not is_space(data[idx]):
+            idx += 1
+        parts.append(data[start:idx])
+    idx += 1
+    if parts[0] != "P6" or parts[3] != "255":
+        return None
+    return [int(parts[1]), int(parts[2]), data[idx:]]
+
+
+def stats(px, w, h):
+    want = w * h * 3
+    vals = struct.unpack("<" + str(want) + "B", px)
+    total = 0
+    nonblack = 0
+    colors = {}
+    k = 0
+    while k < want:
+        r = vals[k]
+        g = vals[k + 1]
+        b = vals[k + 2]
+        total += r + g + b
+        if r + g + b > 24:
+            nonblack += 1
+        colors[r * 65536 + g * 256 + b] = 1
+        k += 3
+    npx = want // 3
+    return [total / (3.0 * npx), nonblack * 100.0 / npx, len(colors), vals]
+
+
+def mean_delta(a, b):
+    if a is None or len(a) != len(b) or len(a) == 0:
+        return -1.0
+    total = 0
+    for i in range(len(a)):
+        total += abs(a[i] - b[i])
+    return total / (3.0 * len(a))
+
+
+def frames(root):
+    out = []
+    for name in os.listdir(root):
+        if name.endswith(".ppm"):
+            out.append(name)
+    return sorted(out)
+
+
+def main(root):
+    names = frames(root)
+    if len(names) == 0:
+        print("frameqa: no .ppm frames in " + root)
+        return 1
+    print("frame      resolution    bright  nonblack   colors     delta")
+    prev = None
+    rc = 0
+    for name in names:
+        path = os.path.join(root, name)
+        parsed = read_ppm(path)
+        if parsed is None:
+            print("frameqa: " + path + " is not a P6/255 PPM")
+            rc = 1
+            continue
+        w = parsed[0]
+        h = parsed[1]
+        s = stats(parsed[2], w, h)
+        delta = "    -"
+        if prev is not None:
+            d = mean_delta(prev, s[3])
+            delta = ("n/a" if d < 0 else str(round(d, 2))).rjust(9)
+        print(name.ljust(10) + " " + (str(w) + "x" + str(h)).ljust(11)
+              + " " + str(round(s[0], 2)).rjust(8)
+              + " " + (str(round(s[1], 1)) + "%").rjust(9)
+              + " " + str(s[2]).rjust(8)
+              + " " + delta)
+        prev = s[3]
+    return rc
+
+
+if len(sys.argv) < 2:
+    print("usage: rudy os/tools/frameqa.rdy <dir-with-ppm-frames>")
+    sys.exit(2)
+sys.exit(main(sys.argv[1]))

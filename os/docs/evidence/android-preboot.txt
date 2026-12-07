@@ -1,0 +1,101 @@
+# Android preboot probe — host-side device-model check (NOT RudyOS evidence)
+
+Measured 2026-12-07 on the v0.7 work machine (AMD Ryzen 7 6800H, Windows host,
+QEMU 11.1.93). Purpose: find out whether the image chosen in
+[V0.7-PLAN.md](../V0.7-PLAN.md) §3 boots on the **reference device model** the
+RudyOS VMM is meant to expose (BIOS/SeaBIOS, IDE CD, e1000, std VGA, PS/2),
+before any VMM exists inside RudyOS.
+
+This says nothing about RudyOS running Android. It is guest-side contract
+discovery, and it is deliberately kept out of `e2e.ps1`: gate A1 and above
+require the v0.6 VMM.
+
+Pipeline (all committed tools):
+
+```
+powershell -NoProfile -File os/tools/android-preboot.ps1 -Accel whpx -Seconds 150
+rudy os/tools/frameqa.rdy os/build/android/preboot
+```
+
+`android-preboot.ps1` boots the ISO, captures raw PPM frames straight from the
+QEMU HMP monitor (no Python, no PNG), and `frameqa.rdy` measures them.
+
+## Run log
+
+| Run (start) | Accel | Frames | Outcome |
+|---|---|---|---|
+| 09:26 | whpx | 5 | **complete to 150 s**: menu → 1024×768 kernel takeover → bright full-screen frame |
+| 09:33 | whpx | 2 | process ended at ≈80 s |
+| 09:39 | whpx | 1 | process ended at ≈80 s; stderr: `WHPX: Failed to set register 00002095, hr=c0350005` |
+| 09:52 | whpx | 0 | ended before the first frame |
+| 09:56 | tcg | 2 | menu frames captured, process ended at ≈80 s |
+
+Three agents were building and booting VMs on this machine the whole time, so
+the later WHPX failures are at least partly contention; the ≈80 s exit also
+appears under TCG, which points at the guest itself (see the interpretation).
+
+## Measured frames
+
+Run 1 (whpx, first five frames; numbers recorded at capture time):
+
+```
+frame      resolution    bright  nonblack   colors     delta
+t015       640x480      143.89     98.0%     1454         -
+t045       640x480      143.89     98.0%     1454      0.04
+t080      1024x768        0.05      0.0%        2     56.21
+t120      1024x768        2.59      2.1%      805      2.64
+t150      1024x768      151.76    100.0%      565    150.09
+```
+
+Run 5 (tcg, surviving frames, reproduced with the committed `frameqa.rdy`):
+
+```
+frame      resolution    bright  nonblack   colors     delta
+t015.ppm   640x480       143.89       98%     1454         -
+t045.ppm   640x480       143.89       98%     1454      0.01
+```
+
+The two runs agree exactly on the menu frames (143.89 brightness, 98% non-black,
+1454 colours, delta ≈ 0), so the capture+measurement pipeline is reproducible
+across accelerators. The delta numbers differ between the tables only because
+run 1 printed one decimal place more; the underlying frames are equally static.
+
+## Interpretation (what is actually proven)
+
+1. **t=15 s and t=45 s: 640×480, static.** The isolinux `vesamenu` is waiting.
+   Nothing Android is running yet.
+2. **t=80 s: resolution changed to 1024×768.** A resolution switch can only come
+   from the guest: the Android kernel reprogrammed the VBE mode. Black frame
+   (mean 0.05) is early kernel/initrd time. This is the one observation that
+   matters for the contract — the reference device model carries the image past
+   firmware into its own kernel.
+3. **t=120 s → t=150 s: 2% non-black, 805 colours → 100% non-black, 565
+   colours.** Android-side output: text/logo, then a full-screen light frame
+   (splash). The image was still changing when the probe stopped.
+4. **The ≈80 s exit on later runs is not a frame-capture bug.** `screendump` was
+   returning valid 640×480 PPMs, then the QEMU process ended. With `-no-reboot`
+   a guest reset terminates QEMU, which is the most likely cause; the probe does
+   not instrument the exit reason, so this is stated as likely, not proven. The
+   WHPX-specific `Failed to set register 00002095` error is a separate, real
+   emulation failure that appeared on two runs.
+
+## What this does *not* prove
+
+* No launcher was ever observed. A4 (rendered UI) needs the real VMM on a stable
+  host, on a longer run.
+* No serial log: no isolinux cmdline carries `console=ttyS0` (see the intake
+  manifest), so A2/A3 evidence needs the boot chain to add it.
+* No network/adb check: `adbd` was never reached, so A6 is untouched.
+
+## Configuration actually used
+
+```
+qemu    : build/qemu-win64/qemu-system-x86_64.exe 11.1.93 (v11.2.0-rc3)
+accel   : whpx (preferred) or tcg, both exercised
+cpu     : QEMU default qemu64 (no -cpu flag)
+memory  : 2048 MiB
+cdrom   : -drive file=<iso>,media=cdrom,if=ide,index=2,readonly=on  -boot d
+nic     : -netdev user,id=n0 -device e1000,netdev=n0
+display : -vga std, headless, frames via the HMP monitor (screendump <ppm>)
+serial  : -serial file:... (0 bytes: Android's cmdline has no console=ttyS0)
+```

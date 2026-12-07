@@ -1,0 +1,178 @@
+# android-intake.rdy -- Android VM image intake for RudyOS v0.7 (gate A0).
+#
+# Measures an ISO9660 image without mounting it and without third-party
+# modules: the primary volume descriptor and the root directory are parsed
+# straight out of the file, and the manifest row that docs/V0.7-PLAN.md §3
+# requires is printed at the end.
+#
+# Run:  rudy os/tools/android-intake.rdy os/build/android/android-x86_64-9.0-r2.iso
+# Exit: 0 measured, 1 not an ISO9660/Android image, 2 file missing.
+#
+# Hashing note: hashlib.sha256() in Rudy returns the hex digest of the raw bytes
+# read in "rb" mode (verified byte-for-byte against certutil and sha256sum on a
+# 921 MiB image), so no external hash tool is needed.
+import sys, os, struct, hashlib
+
+SECTOR = 2048
+
+
+def le16(blob, off):
+    return struct.unpack("<H", blob[off:off + 2])[0]
+
+
+def le32(blob, off):
+    return struct.unpack("<I", blob[off:off + 4])[0]
+
+
+def read_at(fh, off, n):
+    fh.seek(off)
+    return fh.read(n)
+
+
+def parse_pvd(fh):
+    pvd = read_at(fh, 16 * SECTOR, SECTOR)
+    if len(pvd) < SECTOR or pvd[1:6] != "CD001":
+        return None
+    return {
+        "label": pvd[40:72].strip(),
+        "system": pvd[8:40].strip(),
+        "blocks": le32(pvd, 80),
+        # ISO9660 9.3: logical block size is a 16-bit both-endian field at 128.
+        "block_size": le16(pvd, 128),
+        "root_lba": le32(pvd, 158),
+        "root_size": le32(pvd, 166),
+    }
+
+
+def walk_dir(fh, lba, size, block_size, prefix, depth, out):
+    if depth > 6:
+        return
+    data = read_at(fh, lba * block_size, size)
+    i = 0
+    n = len(data)
+    while i + 34 <= n:
+        rec_len = ord(data[i])
+        if rec_len == 0:
+            i = ((i // block_size) + 1) * block_size
+            continue
+        extent = le32(data, i + 2)
+        dsize = le32(data, i + 10)
+        flags = ord(data[i + 25])
+        name_len = ord(data[i + 32])
+        name = data[i + 33:i + 33 + name_len]
+        if name != "\x00" and name != "\x01" and name_len > 0:
+            clean = name.split(";")[0].lower()
+            path = prefix + "/" + clean if prefix else clean
+            is_dir = (flags & 2) != 0
+            out.append([path, extent, dsize, is_dir])
+            if is_dir:
+                walk_dir(fh, extent, dsize, block_size, path, depth + 1, out)
+        i += rec_len
+
+
+def parse_menu(cfg):
+    default, timeout, labels, appends = None, None, [], []
+    for raw in cfg.split("\n"):
+        line = raw.strip()
+        low = line.lower()
+        if low.startswith("default "):
+            default = line.split()[1]
+        elif low.startswith("timeout "):
+            timeout = line.split()[1]
+        elif low.startswith("label "):
+            labels.append(line.split()[1])
+        elif low.startswith("append "):
+            appends.append(line[7:].strip())
+    return default, timeout, labels, appends
+
+
+def main(path):
+    if not os.path.isfile(path):
+        print("intake: missing file " + path)
+        return 2
+    size = os.path.getsize(path)
+    fh = open(path, "rb")
+    pvd = parse_pvd(fh)
+    if pvd is None:
+        print("intake: " + path + " is not an ISO9660 image (no CD001 at LBA 16)")
+        fh.close()
+        return 1
+
+    entries = []
+    walk_dir(fh, pvd["root_lba"], pvd["root_size"], pvd["block_size"], "", 0, entries)
+    files = {}
+    for e in entries:
+        if not e[3]:
+            files[e[0]] = [e[1], e[2]]
+
+    cfg_path = None
+    for p in files:
+        if p.endswith("isolinux.cfg"):
+            cfg_path = p
+            break
+    default, timeout, labels, appends = None, None, [], []
+    if cfg_path is not None:
+        lba = files[cfg_path][0]
+        csize = files[cfg_path][1]
+        cfg = read_at(fh, lba * pvd["block_size"], csize)
+        default, timeout, labels, appends = parse_menu(cfg)
+
+    payloads = []
+    for p in files:
+        if p.endswith(".img") or p.endswith(".sfs") or p.endswith(".cfg") or p.endswith(".iso") or p == "kernel":
+            payloads.append(p)
+    payloads = sorted(payloads)
+
+    android = False
+    for p in files:
+        if "system.sfs" in p or "ramdisk.img" in p or "initrd.img" in p:
+            android = True
+    for a in appends:
+        if "android" in a.lower():
+            android = True
+
+    fh.seek(0)
+    digest = hashlib.sha256(fh.read())
+
+    print("== intake: " + path)
+    print("   size        : " + str(size) + " bytes (" + str(size // 1048576) + " MiB)")
+    print("   sha256      : " + digest)
+    print("   iso label   : " + (pvd["label"] if pvd["label"] else "<none>"))
+    print("   volume      : " + str(pvd["blocks"]) + " blocks x " + str(pvd["block_size"]) + " bytes")
+    print("   files       : " + str(len(files)))
+    if cfg_path is not None:
+        print("   isolinux    : " + cfg_path + " (default=" + (default if default else "<none>")
+              + ", timeout=" + (timeout if timeout else "<none>") + ")")
+        print("   boot labels : " + ", ".join(labels))
+        for i in range(len(appends)):
+            print("   cmdline[" + str(i) + "]  : " + appends[i])
+    else:
+        print("   isolinux    : not found")
+    print("   android     : " + ("yes" if android else "NO - not an Android image"))
+    print("   payloads    :")
+    shown = 0
+    for p in payloads:
+        if shown >= 24:
+            break
+        print("     " + p.ljust(42) + " " + str(files[p][1]) + " bytes")
+        shown += 1
+    if len(payloads) > 24:
+        print("     ... " + str(len(payloads) - 24) + " more")
+
+    print("")
+    print("manifest row for docs/evidence/android-image-manifest.txt:")
+    print("  image        : " + os.path.basename(path))
+    print("  bytes        : " + str(size))
+    print("  sha256       : " + digest)
+    print("  iso label    : " + (pvd["label"] if pvd["label"] else "<none>"))
+    print("  boot path    : isolinux/default=" + (default if default else "<none>")
+          + " timeout=" + (timeout if timeout else "<none>"))
+    print("  cmdline      : " + (appends[0] if len(appends) > 0 else "<none>"))
+    fh.close()
+    return 0 if android else 1
+
+
+if len(sys.argv) < 2:
+    print("usage: rudy os/tools/android-intake.rdy <iso>")
+    sys.exit(2)
+sys.exit(main(sys.argv[1]))

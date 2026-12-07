@@ -1,0 +1,71 @@
+# Android VM image intake — RudyOS v0.7, gate A0
+
+Measured 2026-12-07 (Asia/Jakarta) on the v0.7 work machine. This file is the
+A0 artifact for [V0.7-PLAN.md](../V0.7-PLAN.md): it records *what* image v0.7
+targets, with numbers measured from the actual bytes, not copied from a release
+page. The image itself lives in `os/build/android/` (git-ignored) and is never
+committed.
+
+```
+image        : android-x86_64-9.0-r2.iso
+source       : https://sourceforge.net/projects/android-x86/files/Release%209.0/android-x86_64-9.0-r2.iso/download
+vendor size  : 965.7 MB (release page, matches the measured byte count)
+bytes        : 965738496
+sha256       : f7eb8fc56f29ad5432335dc054183acf086c539f3990f0b6e9ff58bd6df4604e
+```
+
+Measured with:
+
+```
+rudy os/tools/android-intake.rdy os/build/android/android-x86_64-9.0-r2.iso
+```
+
+## Filesystem and boot path
+
+```
+iso label    : Android-x86 9.0-r2 (x86_64)
+volume       : 471412 blocks x 2048 bytes
+iso files    : 95
+boot path    : isolinux/isolinux.cfg, default trampoline vesamenu.c32, timeout 600
+boot labels  : livem, debug, install, vulkan, nosetup, vesa, auto_install,
+               auto_update, local, mainmenu
+cmdline[0]   : initrd=/initrd.img root=/dev/ram0 quiet SRC= DATA=      (livem)
+cmdline[2]   : initrd=/initrd.img root=/dev/ram0 INSTALL=1 DEBUG=     (install)
+cmdline[3]   : initrd=/initrd.img root=/dev/ram0 quiet VULKAN=1 SRC= DATA=
+cmdline[5]   : initrd=/initrd.img root=/dev/ram0 nomodeset vga=ask SRC= DATA=
+```
+
+## Payload sizes (bytes, as stored in the ISO)
+
+| File | Bytes |
+|---|---|
+| `kernel` | 7,511,040 |
+| `initrd.img` | 1,358,743 |
+| `ramdisk.img` | 1,914,143 |
+| `install.img` | 3,521,895 |
+| `system.sfs` | 942,682,112 |
+| `boot/grub/efi.img` | 4,194,304 |
+| `efi/boot/android.cfg` | 3,179 |
+| `boot/grub/grub.cfg` | 92 |
+
+## Notes that change the v0.7 contract
+
+1. **No vendor checksum is published.** The Release 9.0 folder lists only the
+   `.iso` files (checked 2026-12-07); the sha256 above is measured from our
+   download. The measured byte count equals the vendor-listed "965.7 MB", which
+   is the only cross-check available. Re-verify the hash whenever the image is
+   re-downloaded.
+2. **The image is hybrid, not UEFI-only.** It carries both BIOS `isolinux/` and
+   EFI (`boot/grub/efi.img`, `efi/boot/android.cfg`), so a BIOS-only VMM can boot
+   it — this is why it is the primary target in `V0.7-PLAN.md` §3.
+3. **A first boot needs no writable disk.** Live mode is `root=/dev/ram0`; the
+   8 GiB writable target is only needed for `INSTALL=1`. Gates A1–A4 therefore
+   do not depend on the H6 writable block backend.
+4. **`system.sfs` is 942,682,112 bytes (~899 MiB).** In live mode that payload
+   is read through the initrd/ram0 path, so the guest's RAM budget must hold the
+   system image plus a working set: 2 GiB is the vendor's floor and is tight;
+   budget 3–4 GiB.
+5. **No `console=ttyS0` in any isolinux cmdline.** Android's own boot evidence
+   is therefore framebuffer-only unless the boot chain adds the parameter. A VMM
+   owns the virtual platform and can add it when it hands the kernel the cmdline
+   (`V0.7-PLAN.md` §5, A2/A3).
