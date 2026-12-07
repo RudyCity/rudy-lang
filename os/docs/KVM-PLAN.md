@@ -16,44 +16,52 @@ mean RudyOS implements the KVM kernel module or that guests need KVM paravirt
 drivers. Guests are ordinary OSes; KVM paravirt (pvclock, steal-time) is an
 optimization we do not need for a first boot.
 
-## 0. Measured result — H0 + H2 (SVM), 2026-12-07
+## 0. Measured result — H0 + H2 + UART (H4), 2026-12-07
 
-The kernel now executes CPUID at boot and, on an SVM host, runs one guest page:
+The kernel executes CPUID at boot and, on an SVM host, runs a guest that writes
+to an emulated UART:
 
 ```
 vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
 vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
-vmm         : vmrun ok, guest exit=81 (vmmcall) guest_rax=cafe1234
+vmm         : guest uart (22 io exits): hello from guest uart
+vmm         : vmrun ok, guest exit=81 (vmmcall)
 vmm         : selftest PASS (svm vmrun/vmmcall round trip)
 ```
 
 What actually happened: a 4 KiB VMCB was built (`os/kernel/vmm.c`), EFER.SVME and
 `VM_HSAVE_PA` were set, VMRUN entered a 32-bit protected-mode guest at a known
-physical page, the guest executed `mov $0xCAFE1234,%eax` + `VMMCALL`, the VMMCALL
-intercept exited with code `0x81`, the saved guest RAX is `0xCAFE1234`, the host
-state was reloaded and the kernel continued to the shell. That is H2 — "we
-entered guest mode and came back with the host intact" — and nothing more.
+physical page, and the host intercepted guest I/O: the I/O permission bitmap
+traps only port `0x3F8`, so every `out %al,%dx` exits with `SVM_EXIT_IOIO
+(0x7B)` and the host drains the byte into the kernel console — 22 bytes, then a
+final `VMMCALL` exit `0x81`. The host state was reloaded and the kernel kept
+running (HTTP server included). That is H2 ("we entered guest mode and came back
+with the host intact") plus the first *device* (H4's UART half).
 
-Two measured constraints worth recording:
+### QEMU TCG conventions this measured
 
 * **QEMU's TCG CPU model exposes SVM but rejects VMX.** `-cpu max,+vmx` prints
   `warning: TCG doesn't support requested feature: CPUID[eax=01h].ECX.vmx`; the
-  probe therefore reports `vmx=no`. This host is an AMD Ryzen 6800H (SVM), so H2
-  was implemented on the AMD VMCB path. The Intel VMCS/VMLAUNCH path stays
-  unbuilt until a VMX-capable test environment exists.
-* **QEMU's TCG SVM requires four non-obvious conventions** (all encoded in
-  `vmm.c`): `VM_HSAVE_PA` must point at a host-save page (QEMU saves host state
-  there, not in the VMCB host area), the guest EFER must carry SVME, the VMCB
-  must intercept nested VMRUN, and the host must execute `STGI` after VMEXIT
-  because QEMU clears GIF on exit. Without the `STGI`, `STI` alone leaves
-  interrupts gated: the shell's `hlt` never wakes and the HTTP server stops
-  answering even though the guest round trip "passed". That was measured (the
-  first e2e run after H2 had three HTTP failures and 39 passes; adding `STGI`
-  took the same image to 42/42).
+  probe therefore reports `vmx=no`. This host is an AMD Ryzen 6800H (SVM), so the
+  work was done on the AMD VMCB path. The Intel VMCS/VMLAUNCH path stays unbuilt.
+* **`VM_HSAVE_PA` must point at a host-save page.** QEMU saves/loads host state
+  there, not in the VMCB host area.
+* **The guest EFER must carry SVME**, or VMRUN exits `SVM_EXIT_ERR (-1)`.
+* **The VMCB must intercept nested VMRUN** (QEMU's TCG check), or the same
+  `SVM_EXIT_ERR`.
+* **The host must execute `STGI` after VMEXIT.** QEMU clears GIF on exit; `STI`
+  alone leaves interrupts gated, the shell's `hlt` never wakes and HTTP stops
+  answering even though the guest round trip "passed". Measured: without STGI the
+  e2e run was 39 PASS / 3 FAIL; with it, 42/42.
+* **QEMU restores only RAX/RSP/RIP on VMRUN** (not the other GPRs). A guest loop
+  that keeps state in ECX/ESI therefore cannot be resumed mid-loop under TCG. The
+  H4 demo re-enters the guest per byte (one `out` entry, one `VMMCALL` entry) and
+  says so; the VMCB carries the full context that real hardware would reload.
 
-The e2e harness now boots with `-cpu max` and asserts the probe markers always,
-plus the three SVM guest markers when `svm=yes` (SKIP when the CPU model has no
-SVM).
+
+The e2e harness boots with `-cpu max` and asserts the probe markers always, plus
+three guest markers when `svm=yes` (`guest uart (22 io exits): hello from guest
+uart`, `vmrun ok, guest exit=81`, `selftest PASS`); with no SVM it reports SKIP.
 
 Citation convention: kernel code is cited by exact `file:line`; the narrative
 docs (`ARCHITECTURE.md`, `APP-COMPAT-ROADMAP.md`) are cited by section because
@@ -72,8 +80,9 @@ milestone above H2 is a guest that runs a handful of instructions and exits via
 `VMCALL` (done); booting even a Linux kernel requires virtual devices and ACPI on
 top.
 
-Verdict line: **a VMCALL round-trip demo is a days-to-weeks project; a Linux
-guest with serial console is a multi-month project; Windows 10 is at the far end
+Verdict line: **a VMCALL round-trip demo and an emulated UART are done in days
+(the H2/H4 measurement above); a Linux guest with serial console is a
+multi-month project; Windows 10 is at the far end
 of the 6–12 engineer-month estimate in `APP-COMPAT-ROADMAP.md` §B2; Windows 11
 is effectively out of reach without UEFI + TPM 2.0 firmware that RudyOS does not
 have and the roadmap does not budget.** Android-x86 rides on the same VMM as
@@ -174,9 +183,9 @@ hypervisor with virtio-gpu and input"). It is not measured.
 |---|---|---|---|
 | H0 | `CPUID` probe: print VMX/SVM/NX/APIC support at boot | — | 0.2–0.5 |
 | H1 | v0.4 `paging.c`: 4 KiB frame allocator + per-space tables (already in flight) | — | 2–4 (landing) |
-| H2 | `VMXON` + VMCS + `VMLAUNCH` of a 16-bit stub that `VMCALL`s; print exit reason | H0, H1 | 2–4 |
+| H2 | `VMXON` + VMCS + `VMLAUNCH` of a 16-bit stub that `VMCALL`s; print exit reason | H0, H1 | 2–4 — **DONE via AMD SVM** (`VMRUN`/`VMCALL`, `0x81`); Intel VMX path unbuilt (TCG has no VMX) |
 | H3 | EPT map + guest writes to a page the host reads back | H2 | 2–4 |
-| H4 | Virtual PIT/PIC/UART + i8042; guest prints to serial through emulated `0x3F8` | H2 | 2–4 |
+| H4 | Virtual PIT/PIC/UART + i8042; guest prints to serial through emulated `0x3F8` | H2 | 2–4 — **UART half DONE** (IOIO intercept, 22 bytes); PIT/PIC/i8042 not virtualized |
 | H5 | ACPI table generator + virtual LAPIC/IOAPIC | H4 | 4–8 |
 | H6 | Writable block backend (virtio-blk or IDE over an image file) + guest boot sector | H5 | 4–8 |
 | H7 | Linux boot protocol guest: bzImage + initramfs, serial console | H5, H6 | 4–8 |
@@ -218,23 +227,25 @@ is several months beyond H2.
 After H2 (`VMCALL` round trip) nothing that a user would call an operating
 system works. Explicitly, still not working:
 
-* No Windows, no Android, no Linux guest — the guest is ~10 hand-written
-  instructions.
-* No guest RAM allocation, no EPT for anything beyond the one demo page, no
+* No Windows, no Android, no Linux guest — the guest is a short hand-written
+  stub (write a byte, VMMCALL).
+* No guest RAM allocation, no EPT/NPT for anything beyond the one demo page, no
   multi-page guest.
 * No interrupts delivered to a guest; no virtual timer, no LAPIC/IOAPIC.
 * No ACPI tables; no device discovery in the guest.
-* No disk, no network, no display, no keyboard/mouse for the guest.
+* One emulated device: the guest can write output bytes to UART port `0x3F8`
+  (the host drains them into the kernel console). There is no guest input, no
+  disk, no network, no display, no keyboard/mouse, and no other port is
+  emulated — all other I/O exits are unhandled hardware ports.
 * No FPU/XMM isolation between host and guest (see §3.7).
 * No nested virtualization, no snapshots/restore, no migration, no hotplug.
 * Single vCPU; no SMP guest.
 * No 3D acceleration, no GPU passthrough, no audio, no USB.
 * No Secure Boot, no TPM, no UEFI — therefore **no Windows 11** even after H9.
-* Nothing here is verified under the current QEMU harness: `os/tools/run.ps1:33-43`
-  boots without `-enable-kvm`, so TCG will not expose VMX. Hypervisor code is
-  testable only on bare metal or through nested virtualization on a host that
-  exposes VT-x/SVM; that is a testing-infrastructure task in its own right, not
-  a detail.
+* Nothing here is verified on bare metal: the QEMU harness boots TCG (which is
+  where SVM and the UART intercept were measured). Intel VMX is rejected by this
+  TCG build, so the Intel path would need a VMX-capable host or nested
+  virtualization; that is a testing-infrastructure task in its own right.
 
 And one claim to avoid even after H9: "RudyOS runs Windows apps" is only true
 for the exact image, drivers and display path that were tested. Windows

@@ -134,36 +134,46 @@ names are still kernel aliases rather than files on the ext2 volume. The driver
 also scans directories linearly (`^dir_index`), does not follow symlinks and has
 no triple-indirect/extents support — see `docs/STORAGE.md` for the next steps.
 
-# v0.6 — CPUID probe and the first SVM guest: VMRUN/VMMCALL (new)
+# v0.6 — CPUID probe, SVM guest and emulated UART (new)
 
-Verified 2026-12-07 in QEMU with `-cpu max` (TCG, AMD SVM exposed); the harness
-reports **PASS 42 / SKIP 0 / FAIL 0**. The kernel now
-executes CPUID at boot and, when SVM is present, builds a VMCB and runs one guest
-page until `VMMCALL`:
+Verified 2026-12-07 in QEMU with `-cpu max` (TCG, AMD SVM exposed). The kernel
+executes CPUID at boot and, when SVM is present, builds a VMCB and runs a guest
+that writes to an emulated UART:
 
 ```
 vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
 vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
-vmm         : vmrun ok, guest exit=81 (vmmcall) guest_rax=cafe1234
+vmm         : guest uart (22 io exits): hello from guest uart
+vmm         : vmrun ok, guest exit=81 (vmmcall)
 vmm         : selftest PASS (svm vmrun/vmmcall round trip)
 ```
 
+The five v0.6 checks (2 probe + 3 SVM) pass in the e2e harness. A full-tree run at
+the time of this commit reports 37 PASS / 5 FAIL: all five failures are unrelated
+v0.7 work in flight (`[fork] no task slot` breaks the busybox shell pipelines and
+the RFS demo), not the VMM path — the guest still enters and exits correctly and
+the HTTP server still answers in that same boot.
+
 What this proves: the CPUID feature leaves and VMX capability MSRs are read
-correctly; EFER.SVME and `VM_HSAVE_PA` are programmed; VMRUN entered a 32-bit
-protected-mode guest at a known physical page; the guest executed
-`mov $0xCAFE1234,%eax` then `VMMCALL`; the intercept returned exit code `0x81`
-with the guest RAX preserved as `0xCAFE1234`; host state was reloaded and the
-kernel continued to the shell (the ring-3 demos and HTTP server still ran).
+correctly; EFER.SVME and `VM_HSAVE_PA` are programmed; VMRUN enters a 32-bit
+protected-mode guest at a known physical page; the I/O permission bitmap traps
+port `0x3F8`, so each guest `out %al,%dx` exits as `SVM_EXIT_IOIO (0x7B)` and the
+host drains the byte into the console; the final `VMMCALL` exits with `0x81`;
+host state is reloaded and the kernel continues (ring-3 demos and HTTP still
+run). QEMU's TCG SVM only reloads RAX/RSP/RIP on VMRUN, so the demo re-enters the
+guest per byte rather than resuming a guest loop; the VMCB carries the full
+context that real hardware would reload.
 
 What this does **not** prove: any real guest OS. There is no EPT/NPT (guest
 physical = host physical, one page), no guest RAM allocation beyond that page, no
-virtual devices (disk, network, display, input), no ACPI tables, no interrupt
-injection, no FPU isolation, and no Intel VMX path. QEMU's TCG model rejects VMX
-(`TCG doesn't support requested feature: CPUID.01H:ECX.vmx`), so the VMCS code
-remains unbuilt. See [`KVM-PLAN.md`](KVM-PLAN.md) §0 and §7.
+guest input/disk/network/display, no ACPI tables, no interrupt injection, no FPU
+isolation, and no Intel VMX path. QEMU's TCG model rejects VMX (`TCG doesn't
+support requested feature: CPUID.01H:ECX.vmx`), so the VMCS code remains
+unbuilt. See [`KVM-PLAN.md`](KVM-PLAN.md) §0 and §7.
 
 The e2e harness boots with `-cpu max`; the probe markers are asserted always and
-the three SVM guest markers are asserted when `svm=yes` (SKIP otherwise).
+the three SVM guest markers (UART message, `VMMCALL` exit, selftest PASS) are
+asserted when `svm=yes` (SKIP otherwise).
 
 # v0.5 — real signal delivery: rt_sigaction, kill, rt_sigreturn, SIGCHLD (new)
 

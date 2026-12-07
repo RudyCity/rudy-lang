@@ -274,8 +274,8 @@ try {
     }
     if ($serialText.IndexOf('svm=yes', [System.StringComparison]::Ordinal) -ge 0) {
         $svmMarkers = @(
+            'guest uart (22 io exits): hello from guest uart',
             'vmrun ok, guest exit=81 (vmmcall)',
-            'guest_rax=cafe1234',
             'selftest PASS (svm vmrun/vmmcall round trip)'
         )
         $null = Wait-ForMarkers -Markers $svmMarkers -TimeoutSec 10

@@ -67,8 +67,9 @@
 #define VMCB_RSP          0x5D8
 #define VMCB_RAX          0x5F8
 
-/* SVM exit code for VMMCALL (AMD APM Table B-3). */
+/* SVM exit codes (AMD APM Table B-3). */
 #define SVM_EXIT_VMMCALL  0x81u
+#define SVM_EXIT_IOIO     0x7Bu
 
 /* 32-bit protected-mode segment attribute words (AMD encoding: type[3:0],
  * S[4], DPL[6:5], P[7], AVL[8], L[9], DB[10], G[11]). */
@@ -93,14 +94,26 @@ static u8 g_iopm[3 * 4096]    __attribute__((aligned(4096)));
 static u8 g_msrpm[2 * 4096]   __attribute__((aligned(4096)));
 static u8 g_guest_code[4096]  __attribute__((aligned(4096)));
 static u8 g_guest_stack[4096] __attribute__((aligned(4096)));
+static char g_guest_out[64];
+static int g_guest_out_len;
 
 /* VMRUN saves host RSP and RIP into the VMCB before entering the guest and
- * resumes at svm_vmrun_resume after the intercept. */
+ * resumes at svm_vmrun_resume after the intercept. The callee-saved registers
+ * are preserved around the guest because QEMU's TCG SVM does not restore them
+ * (it only reloads RAX/RSP/RIP from the VMCB); EDX is loaded with the guest's
+ * port right before VMRUN, which the instruction itself does not touch. */
 __asm__(
     ".text\n\t"
     ".global svm_vmrun\n\t"
     ".type svm_vmrun,@function\n"
     "svm_vmrun:\n\t"
+    "pushq %rbx\n\t"
+    "pushq %rbp\n\t"
+    "pushq %r12\n\t"
+    "pushq %r13\n\t"
+    "pushq %r14\n\t"
+    "pushq %r15\n\t"
+    "movl %esi, %edx\n\t"
     "cli\n\t"
     "movq %rsp, 0x9d8(%rdi)\n\t"          /* host RSP: 0x400 + 0x5D8 */
     "leaq svm_vmrun_resume(%rip), %rax\n\t"
@@ -110,11 +123,17 @@ __asm__(
     "svm_vmrun_resume:\n\t"
     "stgi\n\t"                            /* QEMU clears GIF on VMEXIT */
     "sti\n\t"
+    "popq %r15\n\t"
+    "popq %r14\n\t"
+    "popq %r13\n\t"
+    "popq %r12\n\t"
+    "popq %rbp\n\t"
+    "popq %rbx\n\t"
     "xorl %eax, %eax\n\t"
     "ret\n\t"
     ".size svm_vmrun, .-svm_vmrun\n");
 
-extern int svm_vmrun(void *vmcb);
+extern int svm_vmrun(void *vmcb, u32 guest_port);
 
 static inline void cpuid_leaf(u32 leaf, u32 *a, u32 *b, u32 *c, u32 *d)
 {
@@ -275,13 +294,23 @@ static void read_tss(u64 *base_out, u32 *limit_out)
 
 static void guest_program(void)
 {
-    static const u8 code[] = {
-        0xB8, 0x34, 0x12, 0xFE, 0xCA,   /* mov $0xCAFE1234, %eax */
-        0x0F, 0x01, 0xD9,               /* vmmcall              */
-        0xF4,                           /* hlt                  */
-        0xEB, 0xFE                      /* jmp .                 */
-    };
-    memcpy(g_guest_code, code, sizeof(code));
+    u8 *c = g_guest_code;
+
+    /* Guest stub: EDX is preloaded by svm_vmrun with 0x3F8 and AL with the
+     * byte to send (the host sets save.rax before entry).
+     *
+     *   EE             out %al,%dx
+     *   0F 01 D9       vmmcall
+     *   F4             hlt
+     *
+     * Each character is one IOIO intercept; the host then re-enters at +1 so
+     * the guest executes VMMCALL and exits. Re-entering per byte is a QEMU TCG
+     * limitation (it reloads only RAX/RSP/RIP from the VMCB on VMRUN, not the
+     * full guest context); the VMCB itself carries the full state for real
+     * hardware. */
+    c[0] = 0xEE;
+    c[1] = 0x0F; c[2] = 0x01; c[3] = 0xD9;
+    c[4] = 0xF4;
 }
 
 /* Build a VMCB for a 32-bit protected-mode guest, run it until VMMCALL and print
@@ -291,7 +320,8 @@ int vmm_svm_guest_demo(void)
     Dtr gdtr, idtr;
     u64 tss_base;
     u32 tss_limit;
-    u64 exit_code, info1, info2;
+    u64 exit_code;
+    int io_exits = 0;
 
     memset(g_vmcb, 0, sizeof(g_vmcb));
     memset(g_hsave, 0, sizeof(g_hsave));
@@ -348,7 +378,12 @@ int vmm_svm_guest_demo(void)
     g_vmcb[VMCB_VMPL] = 0;
 
     /* ---- controls: intercept VMMCALL, no ASID flush, no nested paging ---- */
-    *(u32 *)(g_vmcb + VMCB_INTERCEPT1) = 0;
+    /* ---- controls: intercept VMMCALL and guest I/O to the emulated UART ----
+     * Intercept word3 bit 27 is IOIO_PROT. The I/O permission bitmap uses one
+     * bit per port, and bit=1 means "intercept"; only 0x3F8 is trapped, every
+     * other port stays allowed. */
+    *(u32 *)(g_vmcb + VMCB_INTERCEPT1) = (1u << 27);   /* IOIO_PROT */
+    g_iopm[(0x3F8u) / 8u] |= (u8)(1u << (0x3F8u % 8u));
     /* VMRUN | VMMCALL: QEMU's TCG SVM refuses a VMCB that does not intercept
      * nested VMRUN (SVM_EXIT_ERR otherwise); our guest never executes it. */
     *(u32 *)(g_vmcb + VMCB_INTERCEPT2) = (1u << 0) | (1u << 1);
@@ -361,27 +396,68 @@ int vmm_svm_guest_demo(void)
     *(u32 *)(g_vmcb + VMCB_CLEAN) = 0;         /* every field dirty */
 
     /* Enable SVM in the host and point it at the host-save page (QEMU's TCG
-     * SVM reloads host state from VM_HSAVE_PA, not from the VMCB host area),
-     * then enter the guest. */
+     * SVM reloads host state from VM_HSAVE_PA, not from the VMCB host area).
+     *
+     * H4: the guest writes its message to the emulated UART (port 0x3F8). Each
+     * byte is one IOIO intercept; the host then re-enters at stub+1 so the
+     * guest executes VMMCALL and exits. QEMU's TCG SVM only reloads
+     * RAX/RSP/RIP from the VMCB on VMRUN (not the other GPRs), so the guest is
+     * re-entered per byte instead of resuming mid-loop like on real hardware;
+     * the VMCB itself carries the full context. */
     wrmsr64(MSR_VM_HSAVE_PA, (u64)(usize)g_hsave);
     wrmsr64(MSR_EFER, rdmsr64(MSR_EFER) | EFER_SVME);
-    svm_vmrun(g_vmcb);
 
-    exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
-    info1 = *(u64 *)(g_vmcb + VMCB_EXIT_INFO1);
-    info2 = *(u64 *)(g_vmcb + VMCB_EXIT_INFO2);
-    if (exit_code == SVM_EXIT_VMMCALL) {
-        /* The guest executed `mov $0xCAFE1234,%eax` before VMMCALL; the VMCB
-         * save area proves the guest register state reached the intercept. */
-        kprintf("vmm         : vmrun ok, guest exit=%x (vmmcall) guest_rax=%x\n",
-                (unsigned)exit_code,
-                (unsigned)(*(u64 *)(g_vmcb + VMCB_RAX) & 0xFFFFFFFFu));
-        return 0;
+    {
+        static const char msg[] = "hello from guest uart\n";
+        u32 base = (u32)(usize)g_guest_code;
+        u64 stack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 16];
+        int i, failed = 0;
+
+        g_guest_out_len = 0;
+        g_guest_out[0] = 0;
+
+        for (i = 0; msg[i] != 0; i++) {
+            u8 ch = (u8)msg[i];
+
+            /* Entry 1: guest executes `out %al,%dx` and traps on 0x3F8. */
+            *(u64 *)(g_vmcb + VMCB_RIP) = base;
+            *(u64 *)(g_vmcb + VMCB_RSP) = stack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = ch;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            if (exit_code != SVM_EXIT_IOIO) {
+                failed = 1;
+                break;
+            }
+            io_exits++;
+
+            /* Entry 2: resume after the OUT, guest executes VMMCALL. */
+            *(u64 *)(g_vmcb + VMCB_RIP) = base + 1;
+            *(u64 *)(g_vmcb + VMCB_RSP) = stack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = ch;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            if (exit_code != SVM_EXIT_VMMCALL) {
+                failed = 1;
+                break;
+            }
+            if (g_guest_out_len < (int)sizeof(g_guest_out) - 1)
+                g_guest_out[g_guest_out_len++] = (char)ch;
+            g_guest_out[g_guest_out_len] = 0;
+        }
+
+        if (failed) {
+            kprintf("vmm         : guest uart failed at byte %d, exit=%x\n",
+                    i, (unsigned)exit_code);
+            return -1;
+        }
+        kprintf("vmm         : guest uart (%d io exits): %s", io_exits,
+                g_guest_out);
     }
-    kprintf("vmm         : vmrun returned exit=%x info1=%x info2=%x "
-            "(expected %x vmmcall)\n", (unsigned)exit_code, (unsigned)info1,
-            (unsigned)info2, (unsigned)SVM_EXIT_VMMCALL);
-    return -1;
+
+    kprintf("vmm         : vmrun ok, guest exit=%x (vmmcall)\n",
+            (unsigned)exit_code);
+    return 0;
 }
 
 /* Called at boot: probe, and when SVM is present run the H2 guest demo. */

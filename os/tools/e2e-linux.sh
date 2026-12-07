@@ -240,8 +240,8 @@ for m in 'vmm         : cpu ' 'vmm         : vmx='; do
 done
 if marker_present 'svm=yes'; then
     svm_markers=(
+        'guest uart (22 io exits): hello from guest uart'
         'vmrun ok, guest exit=81 (vmmcall)'
-        'guest_rax=cafe1234'
         'selftest PASS (svm vmrun/vmmcall round trip)'
     )
     for m in "${svm_markers[@]}"; do
