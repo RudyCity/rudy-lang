@@ -30,6 +30,7 @@ QEMU HMP monitor (no Python, no PNG), and `frameqa.rdy` measures them.
 | 09:52 | whpx | 0 | ended before the first frame |
 | 09:56 | tcg | 2 | menu frames captured, process ended at ≈80 s |
 | 10:0x | tcg + injected `console=ttyS0` | 0 | QEMU ended before the first frame; guest serial stayed 0 bytes |
+| 10:20 | tcg 600 s | 8 | menu → 1024×768 → **black and static for 6 min**; QEMU ended before 600 s |
 
 Three agents were building and booting VMs on this machine the whole time, so
 the later WHPX failures are at least partly contention; the ≈80 s exit also
@@ -48,18 +49,38 @@ t120      1024x768        2.59      2.1%      805      2.64
 t150      1024x768      151.76    100.0%      565    150.09
 ```
 
-Run 5 (tcg, surviving frames, reproduced with the committed `frameqa.rdy`):
+Run 7 (tcg, 600 s, the clearest accelerator comparison):
 
 ```
 frame      resolution    bright  nonblack   colors     delta
 t015.ppm   640x480       143.89       98%     1454         -
 t045.ppm   640x480       143.89       98%     1454      0.01
+t080.ppm  1024x768            0        0%        1       n/a
+t120.ppm  1024x768            0        0%        1         0
+t180.ppm  1024x768            0        0%        1         0
+t240.ppm  1024x768            0        0%        1         0
+t300.ppm  1024x768            0        0%        1         0
+t360.ppm  1024x768            0        0%        1         0
 ```
 
-The two runs agree exactly on the menu frames (143.89 brightness, 98% non-black,
-1454 colours, delta ≈ 0), so the capture+measurement pipeline is reproducible
-across accelerators. The delta numbers differ between the tables only because
-run 1 printed one decimal place more; the underlying frames are equally static.
+Under TCG the kernel takes the display over at ≈80 s and then leaves the screen
+**exactly black and static** (bright 0, one colour, delta 0.00) for the next
+five minutes — no text, no logo, no progress. Under WHPX the same image reached
+a 100%-bright splash frame at 150 s. Two honest readings, both worth recording:
+TCG may simply be 50–100× slower than WHPX (so 6 min of TCG ≈ a few seconds of
+WHPX), or the kernel is stuck on something TCG does not provide. This probe
+cannot distinguish them — it has no guest serial log — which is exactly why
+A2/A3 need `console=ttyS0` from the VMM.
+
+Practical consequence for A4: a stalled black screen is *settled* (delta 0), so a
+settle-only check would wrongly pass it. The pinned gate therefore also requires
+≥200 colours, which a black screen cannot satisfy. That is why A4 is defined as
+resolution + settled + colour floor, not "the frame stopped changing".
+
+Reproducibility: the menu frames of run 1 and run 7 agree to the last displayed
+digit (143.89 brightness, 98% non-black, 1454 colours), so the capture +
+`frameqa.rdy` pipeline is accelerator-independent for identical content. Only the
+frames *after* the mode switch differ, and that difference is the finding above.
 
 ## Interpretation (what is actually proven)
 
