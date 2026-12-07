@@ -8,16 +8,16 @@ RudyOS: kernel entered in long mode
  |_| \_\\__,_|\__,_|  \___/|____/ 
 
 RudyOS 0.3.0 (from-scratch x86_64 kernel)
-build: Dec  7 2026 02:14:10
+build: Dec  7 2026 04:09:41
 ----------------------------------------
 framebuffer : 1920x1080 32bpp pitch=7680 at 0xfd000000
 font        : 0xc7260 (16 rows)
 memory      : 255 MB total, 255 MB usable
-boot drive  : 0x80  kernel: 685 sectors
+boot drive  : 0x80  kernel: 693 sectors
 ----------------------------------------
 interrupts  : enabled (PIT 100Hz)
 [sched] task 1 'kinit' running (max 8 tasks, 16 KiB stacks)
-[proc] paging: kernel cr3=1000, pools 12-16 MiB tables + 16 MiB..128 MiB frames
+[proc] paging: kernel cr3=1000, pools 12-16 MiB tables + 16 MiB..192 MiB frames
 [sched] A step 0 (pid 2)
 [sched] B step 0 (pid 3)
 [sched] A step 1 (pid 2)
@@ -26,14 +26,17 @@ interrupts  : enabled (PIT 100Hz)
 [sched] B step 2 (pid 3)
 [sched] selftest PASS: done=2 A=3 B=3 yields=4
 userland    : ring 3 + int 0x80 syscalls (/apps/hello, 4560 bytes)
+apps        : /bin/rudy (5182464 bytes from disk)
 apps        : /bin/busybox (1026048 bytes from disk)
-[ramfs] count=7
+[ramfs] count=9
 [ramfs] '/apps/hello' len=4560
 [ramfs] '/apps/capp' len=4688
 [ramfs] '/apps/musl_ret' len=36592
 [ramfs] '/apps/musl_printf' len=123376
 [ramfs] '/apps/musl_write' len=33064
 [ramfs] '/apps/musl_unbuf' len=68424
+[ramfs] '/bin/rudy' len=5182464
+[ramfs] '/apps/hello.rdy' len=45
 [ramfs] '/bin/busybox' len=1026048
 ext2        : mounted at LBA 4096: 1024 blocks x 1024 bytes, 128 inodes
 [ext2] entry: lost+found
@@ -50,7 +53,9 @@ mouse       : PS/2 detected
 desktop     : framebuffer UI online
 vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
 vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
-vmm         : vmrun ok, guest exit=81 (vmmcall) guest_rax=cafe1234
+vmm         : guest uart (22 io exits): hello from guest uart
+vmm         : npt SKIP (TCG SVM nested paging: nested-page-fault exit=400 info1=7)
+vmm         : vmrun ok, guest exit=81 (vmmcall)
 vmm         : selftest PASS (svm vmrun/vmmcall round trip)
 [user] exec /apps/hello entry=0x400000 (pid 4 cr3=c00000)
 Hello from a static Linux ELF on RudyOS!
@@ -94,6 +99,7 @@ demo        : busybox ls / exit=0
 [user] exec /bin/busybox entry=0x401eb9 (pid 13 cr3=c00000)
 capp
 hello
+hello.rdy
 musl_printf
 musl_ret
 musl_unbuf
@@ -104,6 +110,7 @@ demo        : busybox ls /apps exit=0
 [proc] fork pid 14 -> 15
 [proc] fork pid 14 -> 16
 [user] execve /bin/busybox entry=0x401eb9 (pid 16 cr3=c12000)
+[user] unknown syscall 40
 hi
 [user] exited code=0
 demo        : busybox sh pipeline exit=0
@@ -131,6 +138,10 @@ demo        : busybox sh trap exit=0
 [sig] pid 22 terminated by signal 15
 [user] exited code=143
 demo        : busybox sh sigterm exit=143
+[user] exec /bin/rudy entry=0x4024a9 (pid 23 cr3=c00000)
+Out of memory in Rudy runtime!
+[user] exited code=1
+demo        : rudy static script exit=1
 xterm-style console ready
 rudyos> httpd: served GET request
 httpd: served GET request

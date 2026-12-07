@@ -301,3 +301,30 @@ per-process heap layout above, (b) re-integration of the second app slot and
 (R1: no imports, no threads), (d) e2e assertions on the expected stdout. Until
 those exist, the honest status is: **static Rudy interpreter builds and starts,
 but has not yet completed a script on RudyOS.**
+## Round-7 update (2026-12-07): task table relocated, executor still blocked
+
+Two kernel fixes landed while chasing the static-Rudy run:
+
+1. **Task table moved out of the low BSS.** The `Task` array had grown to ~21 KiB
+   (v0.5 signal state) and lived around `0x9EA20`, i.e. right under the
+   `0xA0000..0xBFFFF` legacy VGA aperture. Something in the current workspace
+   writes that aperture (the symptom was `g_tasks[3..7]` filled with a repeating
+   32-bit colour value), which corrupted every task slot above the third and made
+   `fork()` fail with ENOMEM. `g_tasks` now lives in the `.kernel_data` NOLOAD
+   section at 2 MiB (`linker.ld` already had the section; `sched.c` now uses it).
+   After the move the full e2e suite is green again (42 PASS / 1 SKIP / 0 FAIL).
+2. **Per-process heap window** now starts right after the loaded image and ends
+   at the frame-pool base (64 MiB); the 2 MiB frame pool was moved to
+   `[64 MiB, 192 MiB)`. Large images (the 27 MB static Rudy layout) therefore
+   fit without any user virtual address overlapping a frame.
+
+With those fixes the static Rudy interpreter loads from LBA 8192, is exec'd at
+`0x4024a9` in its own address space, and starts running; it still aborts in its
+allocator (`Out of memory in Rudy runtime!`). The trace at that point shows the
+first post-exec `mmap`/`brk` calls failing because `paging_walk()` on the
+process CR3 reads an **empty PML4[0] entry**. The image itself is mapped and
+executes, so the space is valid at entry; the top-level entry is observed as
+zero later, i.e. either the PML4 frame read is not the live table for that CR3
+or the table is being cleared after `enter_user3`. That is the next concrete
+thing to instrument. No claim is made that a `.rdy` program has completed on
+RudyOS yet.

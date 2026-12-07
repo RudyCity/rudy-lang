@@ -20,6 +20,26 @@
 
 static u64 g_kernel_cr3;
 
+/* First heap page: right after the loaded image, 2 MiB aligned so the paging
+ * layer can map whole pages. The heap window ends at the frame-pool base
+ * (64 MiB), so user virtual addresses never overlap the frames the kernel
+ * reaches through the identity map. */
+static u64 brk_base_for(u64 image_end)
+{
+    u64 base = (image_end + PAGING_2M - 1) & ~(PAGING_2M - 1);
+    if (base < 0x00800000ULL) base = 0x00800000ULL;
+    return base;
+}
+
+static void set_heap_window(Task *t, u64 image_end)
+{
+    t->brk = 0;
+    t->brk_base = brk_base_for(image_end);
+    t->brk_limit = PAGING_2M_BASE;
+    if (t->brk_limit <= t->brk_base) t->brk_limit = t->brk_base + 0x01000000ULL;
+}
+
+
 void proc_init(u64 usable_top)
 {
     if (usable_top > PAGING_IDENTITY_TOP) usable_top = PAGING_IDENTITY_TOP;
@@ -48,6 +68,7 @@ int proc_exec(const char *path, const char *const argv[], int argc)
     u32 len = 0;
     u64 cr3 = 0, entry = 0, rsp = 0;
     u64 frames[16];
+    u64 image_end = 0;
     int nframes = 0, i;
     Task *t;
 
@@ -60,7 +81,7 @@ int proc_exec(const char *path, const char *const argv[], int argc)
         return -2;
     }
     if (elf_load_space(blob, len, cr3, argv, argc,
-                       frames, 16, &nframes, &entry, &rsp) != 0) {
+                       frames, 16, &nframes, &entry, &rsp, &image_end) != 0) {
         kprintf("[user] exec %s: load failed\n", path);
         if (nframes > 0) {
             for (i = 0; i < nframes; i++) paging_free_2m(frames[i]);
@@ -78,7 +99,7 @@ int proc_exec(const char *path, const char *const argv[], int argc)
     t->user_rsp = rsp;
     t->user_rax = 0;
     t->is_user = 1;
-    t->brk = 0;
+    set_heap_window(t, image_end);
     t->mmap_next = 0;
     t->fs_base = 0;
     t->first_ms = 0;
@@ -175,6 +196,8 @@ int proc_fork(u64 user_rip, u64 user_rsp, int share_vm, u64 child_stack)
     child->user_rsp = (share_vm && child_stack != 0) ? child_stack : user_rsp;
     child->user_rax = 0;
     child->brk = parent->brk;
+    child->brk_base = parent->brk_base;
+    child->brk_limit = parent->brk_limit;
     child->mmap_next = parent->mmap_next;
     child->fs_base = task_cpu_fs_base();   /* parent is the running task */
     child->first_ms = 0;
@@ -209,6 +232,7 @@ int proc_execve_current(const char *path, const char *const argv[], int argc,
     u32 len = 0;
     u64 cr3 = 0, entry = 0, rsp = 0;
     u64 frames[16];
+    u64 image_end = 0;
     int nframes = 0, i;
     u64 old_cr3;
     u64 old_frames[16];
@@ -218,7 +242,7 @@ int proc_execve_current(const char *path, const char *const argv[], int argc,
     if (ramfs_lookup(path, &blob, &len) != 0 || blob == NULL) return -2;
     if (paging_space_create(&cr3) != 0) return -3;
     if (elf_load_space(blob, len, cr3, argv, argc,
-                       frames, 16, &nframes, &entry, &rsp) != 0) {
+                       frames, 16, &nframes, &entry, &rsp, &image_end) != 0) {
         if (nframes > 0) {
             for (i = 0; i < nframes; i++) paging_free_2m(frames[i]);
         }
@@ -237,7 +261,7 @@ int proc_execve_current(const char *path, const char *const argv[], int argc,
     t->user_entry = entry;
     t->user_rsp = rsp;
     t->user_rax = 0;
-    t->brk = 0;
+    set_heap_window(t, image_end);
     t->mmap_next = 0;
     t->fs_base = 0;
     strncpy(t->name, path[0] == '/' ? path + 1 : path, TASK_NAME_LEN - 1);
@@ -295,7 +319,6 @@ int proc_user_map(u64 addr, u64 size, int writable)
         if (paging_is_user(t->cr3, va)) continue;
         {
             u64 phys = paging_alloc_2m();
-
             if (phys == 0) return -1;
             memset((void *)(usize)phys, 0, (usize)PAGING_2M);
             if (paging_map_2m(t->cr3, va, phys, writable) != 0) {

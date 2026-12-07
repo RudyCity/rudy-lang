@@ -13,6 +13,7 @@
  */
 #include "rudyos.h"
 #include "app_image.h"
+#include "app2_image.h"
 
 #define ATA_DATA     0x1F0
 #define ATA_ERROR    0x1F1
@@ -31,9 +32,12 @@
 #define ST_ERR 0x01
 
 #define APP_IMAGE_ADDR 0x0C000000u
+#define APP2_IMAGE_ADDR 0x0D000000u
 
 static int g_app_ready = 0;
 static u32 g_app_len = 0;
+static int g_app2_ready = 0;
+static u32 g_app2_len = 0;
 
 u8 inb(u16 port);
 u16 inw(u16 port);
@@ -134,6 +138,32 @@ u32 ata_load_app_image(void)
     g_app_ready = 1;
     g_app_len = APP_IMAGE_SECTORS * 512u;
     return g_app_len;
+}
+
+/* Second app slot: the static Rudy interpreter, loaded from LBA 8192 into its
+ * own fixed buffer so it coexists with the busybox app image. */
+u32 ata_load_second_app(void)
+{
+    if (APP2_IMAGE_SECTORS == 0) return 0;
+    if (ata_read_sectors(APP2_IMAGE_LBA, APP2_IMAGE_SECTORS,
+                         (void *)(usize)APP2_IMAGE_ADDR) != 0) {
+        kprintf("ata         : rudy image read failed (lba=%u sectors=%u)\n",
+                (unsigned)APP2_IMAGE_LBA, (unsigned)APP2_IMAGE_SECTORS);
+        return 0;
+    }
+    g_app2_ready = 1;
+    g_app2_len = APP2_IMAGE_SECTORS * 512u;
+    return g_app2_len;
+}
+
+const void *ata_second_app(void)
+{
+    return g_app2_ready ? (const void *)(usize)APP2_IMAGE_ADDR : NULL;
+}
+
+u32 ata_second_app_len(void)
+{
+    return g_app2_ready ? g_app2_len : 0;
 }
 
 const void *ata_app_image(void)

@@ -838,9 +838,13 @@ static u64 page_align(u64 v)
 
 static u64 sys_brk(u64 req)
 {
-    if (g_brk == 0) g_brk = BRK_BASE_;
+    Task *t = task_current();
+    u64 base = (t != NULL && t->brk_base != 0) ? t->brk_base : BRK_BASE_;
+    u64 limit = (t != NULL && t->brk_limit != 0) ? t->brk_limit : BRK_LIMIT_;
+
+    if (g_brk == 0) g_brk = base;
     if (req == 0) return g_brk;
-    if (req < BRK_BASE_ || req > BRK_LIMIT_) return g_brk;
+    if (req < base || req > limit) return g_brk;
 
     if (req > g_brk) {
         /* user_map() rounds the range out to whole 2 MiB pages. */

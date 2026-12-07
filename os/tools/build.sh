@@ -69,6 +69,8 @@ fi
 echo "== [0b/4] ext2 root volume"
 FS_ARGS=()
 PAD_ARGS=()
+APP2_ARGS=()
+PAD_BYTES=0
 FS_LBA=4096
 FS_SIZE=1048576
 if command -v mke2fs >/dev/null 2>&1; then
@@ -89,7 +91,7 @@ if command -v mke2fs >/dev/null 2>&1; then
   RFS_LBA=$FS_END_LBA
   RFS_SECTORS=2048
   FS_SCRATCH_LBA=$(( RFS_LBA + RFS_SECTORS - 1 ))
-  PAD_ARGS=(--pad-bytes $(( (RFS_LBA + RFS_SECTORS) * 512 )))
+  PAD_BYTES=$(( (RFS_LBA + RFS_SECTORS) * 512 ))
   cat > "$BUILD/fs_image.h" <<EOF
 #define FS_IMAGE_LBA $FS_LBA
 #define FS_IMAGE_SECTORS $(( (FS_BYTES + 511) / 512 ))
@@ -109,6 +111,31 @@ else
 #define FS_SCRATCH_SECTORS 0
 EOF
   echo "   mke2fs not found; ext2 volume disabled"
+fi
+# Second app slot: the static Rudy interpreter (built by
+# os/tools/build_rdy_static.sh) at LBA 8192, loaded from disk like busybox.
+if [ -f "$BUILD/rdy_static/rudy_static" ]; then
+  APP2_BYTES=$(stat -c %s "$BUILD/rdy_static/rudy_static")
+  APP2_LBA=8192
+  APP2_SECTORS=$(( (APP2_BYTES + 511) / 512 ))
+  APP2_ARGS=(--app2 "$BUILD/rdy_static/rudy_static" --app2-lba "$APP2_LBA")
+  cat > "$BUILD/app2_image.h" <<EOF
+#define APP2_IMAGE_LBA $APP2_LBA
+#define APP2_IMAGE_SECTORS $APP2_SECTORS
+EOF
+  if [ $(( (APP2_LBA + APP2_SECTORS) * 512 )) -gt "$PAD_BYTES" ]; then
+    PAD_BYTES=$(( (APP2_LBA + APP2_SECTORS) * 512 ))
+  fi
+  echo "   rudy_static: $APP2_BYTES bytes -> LBA $APP2_LBA"
+else
+  cat > "$BUILD/app2_image.h" <<EOF
+#define APP2_IMAGE_LBA 0
+#define APP2_IMAGE_SECTORS 0
+EOF
+  echo "   no os/build/rdy_static/rudy_static; static Rudy slot disabled"
+fi
+if [ "$PAD_BYTES" -gt 0 ]; then
+  PAD_ARGS=(--pad-bytes "$PAD_BYTES")
 fi
 echo "== [1/4] kernel"
 OBJS=()
@@ -204,6 +231,7 @@ echo "== [4/4] disk image"
   --kernel "$BUILD/kernel.bin" \
   "${APP_ARGS[@]}" \
   "${FS_ARGS[@]}" \
+  "${APP2_ARGS[@]}" \
   "${PAD_ARGS[@]}" \
   --out "$BUILD/rudyos.img"
 

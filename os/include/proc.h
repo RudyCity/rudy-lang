@@ -40,6 +40,6 @@ int  proc_user_map(u64 addr, u64 size, int writable);
 int  elf_load_space(const u8 *blob, u32 len, u64 cr3,
                     const char *const argv[], int argc,
                     u64 *frames, int max_frames, int *nframes,
-                    u64 *entry_out, u64 *rsp_out);
+                    u64 *entry_out, u64 *rsp_out, u64 *image_end_out);
 
 #endif

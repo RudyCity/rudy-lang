@@ -157,7 +157,7 @@ void kmain(BootInfo *bi)
         /* v0.4: frame pools from 16 MiB up to 128 MiB. RAM above that stays
          * reserved for the ATA app image (physical 0x0C000000) and future
          * buffers, so the allocator can never hand out an in-use frame. */
-        u64 top = g_mem_total < 0x08000000ULL ? g_mem_total : 0x08000000ULL;
+        u64 top = g_mem_total < 0x0C000000ULL ? g_mem_total : 0x0C000000ULL;
         proc_init(top);
     }
     (void)task_selftest();
@@ -181,6 +181,18 @@ void kmain(BootInfo *bi)
         ramfs_add("/apps/musl_unbuf", musl_unbuf_elf, (u32)musl_unbuf_elf_len);
 
     /* v0.3: load real static Linux binaries from the raw disk via ATA PIO. */
+    {
+        u32 rdy_len = ata_load_second_app();
+        static const char hello_rdy[] =
+            "print(1 + 1)\n"
+            "print(\"hello from static rudy\")\n";
+        if (rdy_len > 0) {
+            if (ramfs_add_external("/bin/rudy", ata_second_app(), rdy_len) == 0)
+                kprintf("apps        : /bin/rudy (%u bytes from disk)\n",
+                        (unsigned)rdy_len);
+            ramfs_add("/apps/hello.rdy", hello_rdy, (u32)sizeof(hello_rdy) - 1);
+        }
+    }
     {
         u32 applen = ata_load_app_image();
         if (applen > 0) {
@@ -311,6 +323,11 @@ void kmain(BootInfo *bi)
             code = elf_exec_argv("/bin/busybox", sh_term, 4);
             kprintf("demo        : busybox sh sigterm exit=%d\n", code);
         }
+    }
+    if (ata_second_app_len() > 0) {
+        const char *rdy_argv[] = {"rudy", "/apps/hello.rdy", NULL};
+        int code = elf_exec_argv("/bin/rudy", rdy_argv, 2);
+        kprintf("demo        : rudy static script exit=%d\n", code);
     }
     shell_run();
 }

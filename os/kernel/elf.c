@@ -472,7 +472,7 @@ static int space_write(u64 cr3, u64 vaddr, const void *src, u64 len)
 int elf_load_space(const u8 *blob, u32 len, u64 cr3,
                    const char *const argv[], int argc,
                    u64 *frames, int max_frames, int *nframes,
-                   u64 *entry_out, u64 *rsp_out)
+                   u64 *entry_out, u64 *rsp_out, u64 *image_end_out)
 {
     ElfImage img;
     ElfStackInfo info;
@@ -522,6 +522,15 @@ int elf_load_space(const u8 *blob, u32 len, u64 cr3,
                                 space_stack_write, (void *)&cr3);
     if (user_rsp == 0) return -1;
 
+    if (image_end_out != NULL) {
+        u64 end = 0;
+        u32 k;
+        for (k = 0; k < img.nsegments; k++) {
+            u64 e = img.segments[k].vaddr + img.segments[k].memsz;
+            if (e > end) end = e;
+        }
+        *image_end_out = end;
+    }
     *entry_out = img.entry;
     *rsp_out = user_rsp;
     return 0;

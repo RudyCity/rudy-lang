@@ -56,6 +56,8 @@ typedef struct Task {
     u64 user_rsp;               /* ring-3 initial stack pointer */
     u64 user_rax;               /* RAX the task starts with (fork child = 0) */
     u64 brk;                    /* per-process heap break (sys_brk state) */
+    u64 brk_base;               /* first heap page: right after the image */
+    u64 brk_limit;              /* end of the heap window (frame pool base) */
     u64 mmap_next;              /* per-process mmap cursor */
     u64 fs_base;                /* MSR FS base (musl TLS) for this task */
     u64 first_ms;               /* watchdog start for this process */

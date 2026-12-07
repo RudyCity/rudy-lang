@@ -15,7 +15,10 @@
 static u8 g_stacks[MAX_TASKS][TASK_STACK_SIZE]
     __attribute__((section(".task_stacks"), aligned(16)));
 
-static Task g_tasks[MAX_TASKS];
+/* Kept out of the low BSS on purpose: something in this workspace still
+ * writes the 0xA0000..0xBFFFF legacy VGA aperture, which overlapped the
+ * old address of this table. */
+static Task g_tasks[MAX_TASKS] __attribute__((section(".kernel_data")));
 static Task *g_current;
 static int g_next_pid = 1;
 
@@ -337,6 +340,7 @@ Task *task_find_by_name(const char *name)
 
 void task_dump(void)
 {
+
     static const char *names[] = { "free", "ready", "running", "blocked", "zombie" };
     int i;
     kprintf("[sched] %-4s %-10s %-8s %s\n", "pid", "name", "state", "cr3");

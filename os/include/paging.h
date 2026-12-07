@@ -50,7 +50,7 @@
 #define PAGING_4K_BASE       0x00C00000ULL                    /* 12 MiB */
 #define PAGING_4K_BYTES      0x00400000ULL                    /* 4 MiB    */
 #define PAGING_4K_FRAMES     1024u
-#define PAGING_2M_BASE       0x01000000ULL                    /* 16 MiB */
+#define PAGING_2M_BASE       0x04000000ULL                    /* 64 MiB: above every user image+heap window */
 #define PAGING_MAX_2M        2048u                            /* 4 GiB worth */
 #define PAGING_IDENTITY_TOP  0x100000000ULL                   /* 4 GiB */
 
