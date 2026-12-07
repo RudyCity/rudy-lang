@@ -415,3 +415,20 @@ port range (hardware KVM or equivalent - the WHPX attempt here produced no
 serial), and (b) a device model (VBE framebuffer aperture, IDE/ATAPI, ACPI/BIOS).
 Neither exists in this QEMU-TCG-only setup, so the guest-OS goal is blocked on
 the environment rather than on another kernel milestone.
+## Measured environment blocker (2026-12-07, round 21)
+
+Attempts to move track 4 past the QEMU-TCG SVM limits have all failed on this
+machine, each with a concrete measurement:
+
+* QEMU TCG SVM: nested paging SKIP (`nested-page-fault exit=400 info1=7`, H3),
+  interrupt injection -> guest shutdown 0x7F (H10), ATA PIO IOIO intercept for
+  0x1F0..0x1F7 not delivered (H12).
+* Windows Hypervisor Platform (`-accel whpx -cpu host`): QEMU aborts with
+  `WHPX: Failed to set register 00002095, hr=c0350005` and
+  `WHPX: Unexpected VP exit code 4` - no serial output at all.
+
+So this environment cannot run a nested SV guest with the features a real guest
+OS needs (interrupt delivery, nested paging, full device port range), and the
+Android x86_64 image additionally needs a device model (VBE framebuffer aperture,
+IDE/ATAPI, ACPI/BIOS) that does not exist yet. Tracks 1-3 are complete with e2e
+evidence; track 4 is blocked on the environment, not on another kernel milestone.
