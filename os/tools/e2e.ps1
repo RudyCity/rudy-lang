@@ -194,7 +194,11 @@ try {
         'demo        : busybox ls / exit=0',
         'demo        : busybox ls /apps exit=0',
         'demo        : busybox uname exit=0',
-        'demo        : busybox echo exit=0'
+        'demo        : busybox echo exit=0',
+        'demo        : busybox sh pipeline exit=0',
+        'hi',
+        'demo        : busybox sh chain exit=0',
+        'chain-ok'
     )
     $null = Wait-ForMarkers -Markers $ringMarkers -TimeoutSec 30
     $serialText = Get-SerialText

@@ -30,6 +30,8 @@ extern volatile u64 g_user_exit_code;
 static u64 g_syscalls = 0;
 static Regs *g_current_regs;
 static int path_from_user(u64 ptr, char *out, u64 outsz);
+static u64 stat_path_kernel(const char *path, u64 st_ptr);
+static int applet_alias_path(const char *path);
 
 /* Saved by syscall_entry.S on SYSCALL (user stack pointer). */
 u64 g_user_entry_rsp;
@@ -556,14 +558,14 @@ static u64 sys_fstat(u64 fd, u64 st_u)
 
 static u64 sys_newfstatat(u64 dirfd, u64 path_u, u64 st_u, u64 flags)
 {
+    char path[RAMFS_MAX_NAME];
     KernelStat st;
-    char c0, c1;
 
     if (!user_range_ok(st_u, sizeof(st))) return ERR(EFAULT_);
     if (!user_range_ok(path_u, 1)) return ERR(EFAULT_);
-    if (copy_from_user(&c0, path_u, 1) != 0) return ERR(EFAULT_);
+    if (path_from_user(path_u, path, sizeof(path)) != 0) return ERR(EFAULT_);
 
-    if (c0 == 0) {
+    if (path[0] == 0) {
         int rc;
         if ((flags & AT_EMPTY_PATH_) == 0) return ERR(ENOENT_);
         rc = stat_fd(&st, dirfd);
@@ -571,20 +573,7 @@ static u64 sys_newfstatat(u64 dirfd, u64 path_u, u64 st_u, u64 flags)
         if (copy_to_user(st_u, &st, sizeof(st)) != 0) return ERR(EFAULT_);
         return 0;
     }
-
-    /* ramfs is flat and has no directories except the synthetic root. */
-    if (c0 == '/' && user_range_ok(path_u, 2) &&
-        copy_from_user(&c1, path_u + 1, 1) == 0 && c1 == 0) {
-        stat_fill(&st);
-        st.st_ino = 1;
-        st.st_nlink = 2;
-        st.st_mode = S_IFDIR_ | 0755u;
-        st.st_size = 0;
-        if (copy_to_user(st_u, &st, sizeof(st)) != 0) return ERR(EFAULT_);
-        return 0;
-    }
-    if (!user_range_ok(path_u, 2)) return ERR(EFAULT_);
-    return ERR(ENOENT_);
+    return stat_path_kernel(path, st_u);
 }
 
 /* ------------------------------------------------------------ sys_clock_gettime */
@@ -1103,6 +1092,14 @@ static u64 sys_execve(u64 path_u, u64 argv_u, u64 envp_u)
 
     (void)envp_u;
     if (path_from_user(path_u, path, sizeof(path)) != 0) return ERR(EFAULT_);
+    if (applet_alias_path(path)) {
+        const u8 *d = NULL;
+        u32 dlen = 0;
+        if (ramfs_lookup(path, &d, &dlen) != 0) {
+            strncpy(path, "/bin/busybox", sizeof(path) - 1);
+            path[sizeof(path) - 1] = 0;
+        }
+    }
     if (argv_u != 0) {
         for (i = 0; i < 16; i++) {
             u64 p = 0;
@@ -1268,11 +1265,30 @@ static u64 dir_open(const char *path)
     return DIR_FD;
 }
 
+/* "/bin/<name>" for a name that is not a real ramfs file: RudyOS maps those to
+ * the single static busybox binary so ash's PATH search finds applets
+ * (`cat`, `uname`, ...) exactly like a normal Linux rootfs. */
+static int applet_alias_path(const char *path)
+{
+    const char *name;
+    const char *p;
+
+    if (strncmp(path, "/bin/", 5) != 0) return 0;
+    name = path + 5;
+    if (*name == 0) return 0;
+    for (p = name; *p; p++) {
+        if (*p == '/') return 0;
+    }
+    return 1;
+}
+
 /* stat/lstat by a kernel string path. */
 static u64 stat_path_kernel(const char *path, u64 st_ptr)
 {
     u8 st[144];
     int kind;
+    const u8 *data;
+    u32 len;
 
     kind = dir_kind_of(path);
     if (kind != 0) {
@@ -1280,14 +1296,18 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
         if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
         return 0;
     }
-    {
-        const u8 *data;
-        u32 len;
-        if (ramfs_lookup(path, &data, &len) != 0) return ERR(ENOENT_);
+    if (ramfs_lookup(path, &data, &len) == 0) {
         fill_stat(st, 0x81A4u, (i64)len);   /* S_IFREG | 0644 */
         if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
         return 0;
     }
+    if (applet_alias_path(path) &&
+        ramfs_lookup("/bin/busybox", &data, &len) == 0) {
+        fill_stat(st, 0x81EDu, (i64)len);   /* S_IFREG | 0755, executable */
+        if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+        return 0;
+    }
+    return ERR(ENOENT_);
 }
 
 /* user-pointer wrapper for stat(4)/lstat(6) */

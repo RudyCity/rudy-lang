@@ -205,6 +205,8 @@ if marker_present 'apps        : /bin/busybox'; then
         'demo        : busybox echo exit=0'
         'demo        : busybox ls / exit=0'
         'demo        : busybox ls /apps exit=0'
+        'demo        : busybox sh pipeline exit=0'
+        'demo        : busybox sh chain exit=0'
     )
     for m in "${busybox_markers[@]}"; do
         if marker_present "$m"; then
