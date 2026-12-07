@@ -90,3 +90,59 @@ Recorded so the next attempt does not repeat it:
 Until step 4 passes, the honest claim stays: *the static Rudy interpreter builds
 and starts on RudyOS but has not completed a script there* (see
 `RUDY-ON-RUDYOS.md`).
+
+
+## Round-8 attempt (2026-12-07): root cause confirmed, alias still not landed
+
+The failure of the static Rudy runtime was reproduced with direct evidence. The
+interpreter's image spans `0x400000..0x1C00000`, which **covers the physical
+page-table pool addresses (12..16 MiB) and the low part of the frame pool**. The
+kernel was reading page tables through the identity map, so it read the
+interpreter's zero-filled BSS instead of the tables:
+
+```
+[user] exec /bin/rudy entry=0x4024a9 (pid 23 cr3=c00000)
+[brkdiag] pid 23 req=0 t->cr3=c00000 act=c00000 pml4(t)=0 pml4(act)=0
+```
+
+So `t->cr3 == actual CR3`, and the PML4 frame is real (the image executes), but
+`paging_phys_ptr()` dereferences the identity virtual address `0x00C00000`, which
+the process maps to its own data. Every `brk`/`mmap` then fails and Rudy exits
+with "Out of memory in Rudy runtime!". This confirms the design in this note:
+kernel frame/page-table access must go through the alias window.
+
+A second alias implementation attempt was made and reverted. It failed in a new,
+instructive way:
+
+1. `PDPT[2]` (vaddr 2..3 GiB, where `0x80000000` lives) is **absent** in this
+   boot chain — not a 1 GiB leaf, just missing. The alias code allocated a PD
+   frame and installed it. `paging_space_create()` then failed for every exec
+   (`[pgc] pml4[0]=0`, "no page space").
+2. The likely chain: `kernel_pml4` is a **cached identity pointer** captured in
+   `paging_init()` before the alias exists; once the alias is installed and
+   `paging_phys_ptr()` switches to alias addresses, that cached identity pointer
+   is no longer the live table (or is read through a mapping that changed), so
+   page-space creation sees an empty top-level entry.
+3. `paging_alloc_frame4k()` zeroes frames through `paging_zero_frame()`, which
+   itself will use the alias after the change. Calling it *before* the alias is
+   installed (to allocate the alias PD) is a chicken-and-egg problem.
+
+### Checklist for the next attempt
+
+1. Install the alias PD **without** allocating a frame through the new
+   alias-using allocator: reuse a statically reserved 4 KiB page, or zero the PD
+   through identity bytes explicitly.
+2. Do not cache identity pointers across `paging_init()`: store only physical
+   addresses (`kernel_cr3`) and always convert with `paging_map_phys()` at the
+   point of use (`kernel_pml4`, `kernel_pdpt`, PD copies in
+   `paging_space_create`).
+3. Keep `paging_phys_ptr()`/`paging_zero_frame()` using the alias only after the
+   alias is fully installed, or make them alias-aware from the first call by
+   constructing the alias from the static PD.
+4. Audit `vmm.c` (SVM H2/H3) for identity-map assumptions: it runs in the kernel
+   CR3 at boot, where identity still works, but VMCB/NPT frames must be addressed
+   by physical address if anything dereferences them from a user space.
+5. Then run the test plan above (e2e green before rudy, then `print(1+1)`).
+
+The experiment was reverted; the tree is back to the round-7 state (e2e PASS 42 /
+SKIP 1 / FAIL 0, static Rudy loads and starts but its allocator still fails).
