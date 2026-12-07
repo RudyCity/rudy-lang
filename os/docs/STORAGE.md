@@ -17,6 +17,13 @@
   `/docs/readme.txt` contents (asserted by `e2e.ps1`/`e2e-linux.sh`).
 - **Linear scan only**: the volume is created with `^dir_index`, symlinks are not
   followed, extents/triple-indirect are unsupported.
+- **ATA write path** (`ata_write_sectors`: WRITE SECTORS + FLUSH CACHE) and a
+  reserved **8-sector scratch area at LBA 6144**, right after the ext2 volume.
+  `kernel/scratch.c` reads it at boot, prints whether the previous boot's write
+  survived, then writes a magic word + incrementing counter back. Two boots of
+  the same un-rebuilt image prove the write path and persistence:
+  `scratch persisted across boot: counter N` followed by `wrote scratch LBA
+  6144 ... (counter N+1)`. `e2e.ps1`/`e2e-linux.sh` assert the write markers.
 
 Disk layout of the 3 MiB image:
 
@@ -44,7 +51,11 @@ next step is to make the syscall layer serve paths from it:
    removes the 1 MB ATA preload hack and lets an arbitrary number of programs
    live on disk.
 
-## Writable storage (after ext2 read-only)
+## Writable storage (in progress)
+
+**Done:** raw-sector writes and cross-reboot persistence (above). **Not done:**
+writing *through a filesystem* - no create/unlink, no inode/bitmap updates, no
+journal, no FAT.
 
 Honest scope: ext2 write support is a substantial subsystem (block allocation,
 bitmaps, inode/directory updates, journaling or explicit ordering, crash
