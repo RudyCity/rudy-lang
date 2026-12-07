@@ -48,6 +48,28 @@ cmdline[5]   : initrd=/initrd.img root=/dev/ram0 nomodeset vga=ask SRC= DATA=
 | `efi/boot/android.cfg` | 3,179 |
 | `boot/grub/grub.cfg` | 92 |
 
+## Boot protocol of `/kernel` (measured, cross-checked twice)
+
+`kernel` sits at **ISO LBA 4510**, 7,511,040 bytes. Its bzImage setup header
+(parsed by `rudy os/tools/android-intake.rdy <iso> --bootproto`) reads:
+
+```
+boot_flag        0xAA55 present            header magic   HdrS
+protocol         2.13                      setup_sects    32  (16 KiB setup)
+loadflags        0x01 (LOADED_HIGH)        code32_start   0x100000  (1 MiB)
+pref_address     0x1000000 (16 MiB)        relocatable    1
+kernel_align     0x200000 (2 MiB)          xloadflags     0x001f
+init_size        27,111,424 B (25 MiB)     initrd_addr_max 0x7fffffff
+cmdline_size     2047 B                    payload        offset 945, len 7,443,377
+hardware_subarch 0 (x86)
+```
+
+Cross-check: the same fields were re-read by an independent Python parser (own
+ISO9660 walk, own `struct` reads) and agree exactly — magic `HdrS`,
+protocol 2.13, `code32_start 0x100000`, `init_size 27,111,424`,
+`initrd_addr_max 0x7fffffff`, `cmdline_size 2047`, payload 945/7,443,377. Two
+implementations agreeing is evidence; one agreeing with itself is not.
+
 ## Notes that change the v0.7 contract
 
 1. **No vendor checksum is published.** The Release 9.0 folder lists only the
