@@ -438,7 +438,7 @@ static int space_touch_range(u64 cr3, u64 vaddr, u64 len,
         if (paging_is_user(cr3, va)) continue;
         phys = paging_alloc_2m();
         if (phys == 0) return -1;
-        memset((void *)(usize)phys, 0, (usize)PAGING_2M);
+        memset(paging_map_phys(phys), 0, (usize)PAGING_2M);
         if (paging_map_2m(cr3, va, phys, 1) != 0) {
             paging_free_2m(phys);
             return -1;
@@ -463,7 +463,7 @@ static int space_write(u64 cr3, u64 vaddr, const void *src, u64 len)
         u64 chunk = len - off;
         if (phys == 0) return -1;
         if (chunk > page_left) chunk = page_left;
-        memcpy((void *)(usize)phys, p + off, (usize)chunk);
+        memcpy(paging_map_phys(phys), p + off, (usize)chunk);
         off += chunk;
     }
     return 0;
@@ -511,7 +511,7 @@ int elf_load_space(const u8 *blob, u32 len, u64 cr3,
         }
         stack_phys = paging_translate(cr3, stack_page);
         if (stack_phys == 0) return -1;
-        memset((void *)(usize)(stack_phys & ~(PAGING_2M - 1)), 0, (usize)PAGING_2M);
+        memset(paging_map_phys(stack_phys & ~(PAGING_2M - 1)), 0, (usize)PAGING_2M);
     }
 
     info.entry = img.entry;

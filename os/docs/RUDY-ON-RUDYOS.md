@@ -328,3 +328,49 @@ zero later, i.e. either the PML4 frame read is not the live table for that CR3
 or the table is being cleared after `enter_user3`. That is the next concrete
 thing to instrument. No claim is made that a `.rdy` program has completed on
 RudyOS yet.
+
+## Round 9 (2026-12-07): a .rdy program runs on RudyOS (milestone reached)
+
+Two fixes together made it work:
+
+1. **Kernel physical alias window** (`0x80000000`, above USER_LIMIT and below the
+   MMIO BARs). `paging_map_phys()` now converts every physical frame/page-table
+   address the kernel touches, so a process may map the identity address of a
+   frame to its own data. Implemented with a **static** 4 KiB PD (no allocation)
+   installed first in `paging_init`, so the allocator chicken-and-egg problem is
+   gone; `paging_phys_ptr`/`paging_zero_frame`, the ELF segment/stack copies and
+   the fork page copies all go through it.
+2. **`.bss` moved out of the legacy VGA/BIOS/ROM-shadow area.** The kernel had
+   grown past `0xA0000`: the tail of `.bss` (including `g_current` and ramfs
+   state) was being served by VGA memory, which showed up as garbage
+   (`ramfs_count()==857120`, #GP in `task_create`, `fork` ENOMEM). `.bss` now
+   starts at 1 MiB (NOLOAD, zeroed by `kentry`) and the ramfs arena moved to
+   1.25 MiB; `0xC0000..0xFFFFF` is ROM shadow and must stay unused.
+
+Verified serial output in QEMU with the 5,182,144-byte static musl interpreter
+loaded from LBA 8192:
+
+```
+apps        : /bin/rudy (5182464 bytes from disk)
+[user] exec /bin/rudy entry=0x4024a9 (pid 23 cr3=c00000)
+2
+hello from static rudy
+[user] exited code=0
+demo        : rudy static script exit=0
+```
+
+The script is the embedded `/apps/hello.rdy`:
+
+```python
+print(1 + 1)
+print("hello from static rudy")
+```
+
+`e2e.ps1`/`e2e-linux.sh` assert the markers (`apps : /bin/rudy`,
+`[user] exec /bin/rudy entry=`, `demo : rudy static script exit=0`,
+`hello from static rudy`). Full suite: **PASS 46 / SKIP 1 / FAIL 0**.
+
+Honest scope: this is the R1 milestone - a script that needs no imports, no
+threads, no filesystem and no sockets, run on a static interpreter with the real
+Rudy compiler/VM. Imports, `-c` eval, sockets, threads and the rest of the
+runtime remain future work (see the earlier gap list).

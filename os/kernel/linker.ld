@@ -18,7 +18,12 @@ SECTIONS
         *(.data*)
     }
 
-    .bss : {
+    /* Keep .bss out of the 0xA0000..0xFFFFF legacy VGA/BIOS/ROM-shadow area:
+     * the kernel outgrew 0xA0000 and accesses to the tail of .bss were served
+     * by VGA memory (garbage task/ramfs state). 0xC0000..0xFFFFF is ROM shadow,
+     * so .bss goes to 1 MiB and the ramfs arena moves up behind it. */
+    . = 0x100000;
+    .bss (NOLOAD) : {
         __bss_start = .;
         *(.bss*)
         *(COMMON)
@@ -31,7 +36,7 @@ SECTIONS
      * bootloader's 4 GiB identity map already covers. NOLOAD keeps it out of
      * the flat kernel binary. */
     . = ALIGN(16);
-    . = 0x100000;
+    . = 0x140000;
     .ramfs_arena (NOLOAD) : {
         __ramfs_arena_start = .;
         *(.ramfs_arena)

@@ -146,3 +146,26 @@ instructive way:
 
 The experiment was reverted; the tree is back to the round-7 state (e2e PASS 42 /
 SKIP 1 / FAIL 0, static Rudy loads and starts but its allocator still fails).
+
+
+## Round-9 resolution (landed)
+
+The alias was finally installed with these decisions:
+
+* **Static 4 KiB PD** (`g_alias_pd[512]`, `__attribute__((aligned(4096)))` in
+  `.bss`) referenced by `PDPT[2]`. No frame allocation, so it can run at the very
+  start of `paging_init`; `g_alias_ready` only enables alias pointer conversion
+  after that.
+* `paging_map_phys(phys) = 0x80000000 + phys` for phys < 1 GiB (covers the
+  12..16 MiB table pool and the 64..192 MiB frame pool). All kernel frame and
+  page-table dereferences go through it.
+* `0x80000000` sits above `USER_LIMIT` (1 GiB) and below the framebuffer/e1000
+  BARs (>3.75 GiB), so neither userspace nor MMIO is disturbed.
+* The bigger surprise was outside paging: **`.bss` had grown into the legacy VGA
+  hole**. `.bss` now lives at 1 MiB and the ramfs arena at 1.25 MiB - `0xA0000`
+  to `0xFFFFF` must never host kernel data (VGA and BIOS ROM shadow).
+* SVM selftest still passes with the alias (e2e `svm guest` checks green), so
+  `vmm.c`'s identity usage at boot is compatible.
+
+Result: the static Rudy interpreter runs a `.rdy` script on RudyOS (see
+RUDY-ON-RUDYOS.md) and the full e2e suite is green: 46 PASS / 1 SKIP / 0 FAIL.

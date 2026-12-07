@@ -559,11 +559,11 @@ bottom bar     bright=  1243/ 46080   2.70%
 ## Artifact hashes (SHA-256, current artifacts)
 
 ```
-4F57F8791F59307BF6317227EA10EF4E4B61D42AD3CD8DE34ADD7443355F8916  api-status.json
-919C8934A582E61B1DA1EE8A161A6B30D6C60D93A7718135119DE8D6C81FE617  boot-serial.log
-A8BD15CC0A0AE301A439DA884DE338232AFD7D3A194979CC5EB346F2FF1AB8E6  dashboard.html
-491E2B7362C1936C8A9865AE1A9B9482775CDB4FFA7ED474DD233E92CC7628BC  desktop.png
-D2275B0D5B32C94B6109DF78A9DDAB53E797FB174029C14821246D96C4F1D4D1  http-headers.txt
+0AC8F5659E3042331EAD3BFF38834D2C9C460186A0E5C53D523FE4626BA64528  api-status.json
+DB7FDCA27BE8886CED4A6E979A92A8F5E09D360A3A88E0FAD5A267D834B232DA  boot-serial.log
+5F4F7CBFC26E5068277DF03B31FB141A63832D735C52F23B6AD22F375DF8CD7  dashboard.html
+CB268B222CD36942EDA71537EFA388558AEC2CBED485E6F28DFFE129BF406CB0  desktop.png
+85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 
 Recomputed on 2026-12-07 with `sha256sum os/docs/evidence/*` after the v0.6
@@ -594,3 +594,29 @@ The v0.1 serial log, dashboard and screenshot were superseded by the v0.2
 artifacts above, which in turn were superseded by the v0.3.0 artifacts at the
 top of this file; the v0.1 implementation notes live in
 [ARCHITECTURE.md](ARCHITECTURE.md) and the v0.1 record in git history.
+
+
+# v0.4/track-3 milestone - a .rdy program runs on RudyOS (new)
+
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 46 / SKIP 1 / FAIL 0**,
+including the four new static-Rudy checks. The serial log of that run shows the
+5,182,144-byte static musl Rudy interpreter loaded from disk (LBA 8192), exec'd in
+ring 3 and running the embedded `/apps/hello.rdy`:
+
+```
+apps        : /bin/rudy (5182464 bytes from disk)
+[user] exec /bin/rudy entry=0x4024a9 (pid 23 cr3=c00000)
+2
+hello from static rudy
+[user] exited code=0
+demo        : rudy static script exit=0
+```
+
+How it became possible: the kernel now reaches physical frames/page tables
+through a supervisor alias window at 2 GiB (`paging_map_phys`, static PD, no
+allocation) instead of the identity map, and `.bss` was moved from the legacy
+VGA hole to 1 MiB (ramfs arena to 1.25 MiB). Details in `PAGING-ALIAS.md` and
+`RUDY-ON-RUDYOS.md`.
+
+Scope of the claim: the script uses only `print` and arithmetic; imports,
+threads, sockets and filesystem access are still unimplemented gaps.

@@ -78,14 +78,48 @@ static void paging_irq_restore(u64 flags)
 
 /* ------------------------------------------------------ physical accessors */
 
+/* Kernel alias for physical RAM. PDPT[2] (vaddr 2..3 GiB, above USER_LIMIT
+ * and below the MMIO window) points at this static PD whose 512 entries map
+ * physical 0..1 GiB with 2 MiB supervisor pages. A static PD avoids allocating
+ * a frame through allocators that already go through this alias. */
+static int g_alias_ready;
+static u64 g_alias_pd[512] __attribute__((aligned(PAGING_FRAME_SIZE)));
+
+void *paging_map_phys(u64 phys)
+{
+    if (!g_alias_ready) return (void *)(usize)phys;   /* before paging_init */
+    if (phys >= PAGING_ALIAS_PHYS_MAX) return NULL;
+    return (void *)(usize)(PAGING_ALIAS_BASE + phys);
+}
+
 static u64 *paging_phys_ptr(u64 phys)
 {
-    return (u64 *)(usize)phys;
+    return (u64 *)paging_map_phys(phys);
 }
 
 static void paging_zero_frame(u64 phys)
 {
-    memset((void *)(usize)phys, 0, (usize)PAGING_FRAME_SIZE);
+    memset(paging_map_phys(phys), 0, (usize)PAGING_FRAME_SIZE);
+}
+
+/* Install the alias from the boot page tables. Runs first in paging_init, so it
+ * must not allocate: it reads the live tables through the identity map (valid
+ * at boot) and points PDPT[2] at the static PD. */
+static void paging_alias_init(void)
+{
+    u64 cr3 = paging_space_current();
+    u64 *pml4 = (u64 *)(usize)(cr3 & PTE_ADDR);
+    u64 *pdpt;
+    u32 k;
+
+    if (cr3 == 0 || (pml4[0] & PTE_PRESENT) == 0) return;
+    pdpt = (u64 *)(usize)(pml4[0] & PTE_ADDR);
+    for (k = 0; k < 512; k++) {
+        g_alias_pd[k] = ((u64)k * PAGING_2M) | PTE_PRESENT | PTE_RW | PTE_PS;
+    }
+    pdpt[2] = ((u64)(usize)g_alias_pd) | PTE_PRESENT | PTE_RW;
+    g_alias_ready = 1;
+    paging_space_load(cr3 & PTE_ADDR);            /* flush the new entries */
 }
 
 /* --------------------------------------------------------------- paging_init */
@@ -96,6 +130,8 @@ void paging_init(u64 usable_top)
     u64 pool_end;
 
     if (top > PAGING_IDENTITY_TOP) top = PAGING_IDENTITY_TOP;
+
+    paging_alias_init();
 
     /* 2 MiB pool: [16 MiB, top) rounded down to a 2 MiB multiple. */
     g_2m_base  = PAGING_2M_BASE;

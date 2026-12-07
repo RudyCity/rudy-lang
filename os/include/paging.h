@@ -50,7 +50,9 @@
 #define PAGING_4K_BASE       0x00C00000ULL                    /* 12 MiB */
 #define PAGING_4K_BYTES      0x00400000ULL                    /* 4 MiB    */
 #define PAGING_4K_FRAMES     1024u
-#define PAGING_2M_BASE       0x04000000ULL                    /* 64 MiB: above every user image+heap window */
+#define PAGING_2M_BASE       0x04000000ULL                    /* 64 MiB */
+#define PAGING_ALIAS_BASE    0x80000000ULL   /* kernel alias: ALIAS_BASE+phys */
+#define PAGING_ALIAS_PHYS_MAX 0x40000000ULL  /* alias covers physical 0..1 GiB */
 #define PAGING_MAX_2M        2048u                            /* 4 GiB worth */
 #define PAGING_IDENTITY_TOP  0x100000000ULL                   /* 4 GiB */
 
@@ -102,6 +104,12 @@ int  paging_user_page_next(u64 cr3, u64 *vaddr);
  * U/S bit on the PD entry and on the PML4/PDPT entries above it; kernel
  * ranges always stay supervisor-only. writable=0 creates a read-only page. */
 int  paging_map_2m(u64 cr3, u64 vaddr, u64 phys, int writable);
+
+/* Kernel pointer for a physical RAM address (alias window at 2 GiB). Kernel
+ * code must use this instead of the identity address for every frame or page
+ * table: a process may map the identity address of that frame to its own data
+ * (the 27 MB static-Rudy image does exactly that). */
+void *paging_map_phys(u64 phys);
 int  paging_unmap_2m(u64 cr3, u64 vaddr);  /* 0 ok, -1 out of range/absent */
 
 #endif /* PAGING_H */

@@ -154,7 +154,7 @@ static int copy_user_pages(Task *child, Task *parent)
         if (phys == 0) return -1;
         src = paging_translate(parent->cr3, va);
         if (src == 0) { paging_free_2m(phys); return -1; }
-        memcpy((void *)(usize)phys, (void *)(usize)src, (usize)PAGING_2M);
+        memcpy(paging_map_phys(phys), paging_map_phys(src), (usize)PAGING_2M);
         if (paging_map_2m(child->cr3, va, phys, 1) != 0) {
             paging_free_2m(phys);
             return -1;
@@ -320,7 +320,7 @@ int proc_user_map(u64 addr, u64 size, int writable)
         {
             u64 phys = paging_alloc_2m();
             if (phys == 0) return -1;
-            memset((void *)(usize)phys, 0, (usize)PAGING_2M);
+            memset(paging_map_phys(phys), 0, (usize)PAGING_2M);
             if (paging_map_2m(t->cr3, va, phys, writable) != 0) {
                 paging_free_2m(phys);
                 return -1;

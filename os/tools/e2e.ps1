@@ -247,6 +247,30 @@ try {
         'hello.txt',
         'demo        : busybox sh rfs exit=0'
     )
+    $rdyMarkers = @(
+        'apps        : /bin/rudy',
+        '[user] exec /bin/rudy entry=',
+        'demo        : rudy static script exit=0'
+    )
+    $null = Wait-ForMarkers -Markers $rdyMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('apps        : /bin/rudy', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $rdyMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('rudy marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('rudy marker: ' + $marker) 'static Rudy marker missing from serial log'
+            }
+        }
+        if ($serialText -match 'hello from static rudy') {
+            Write-Check 'PASS' 'rudy .rdy script printed its output on RudyOS'
+        } else {
+            Write-Check 'FAIL' 'rudy .rdy script printed its output on RudyOS' 'hello line missing'
+        }
+    } else {
+        Write-Check 'SKIP' 'static Rudy app slot' 'image built without os/build/rdy_static/rudy_static'
+    }
+
     $null = Wait-ForMarkers -Markers $rfsMarkers -TimeoutSec 15
     $serialText = Get-SerialText
     if ($serialText.IndexOf('rfs         : mounted at LBA', [System.StringComparison]::Ordinal) -ge 0) {

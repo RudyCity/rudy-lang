@@ -212,6 +212,22 @@ if marker_present 'disk        : wrote scratch LBA'; then
 else
     check SKIP 'writable scratch sector' 'image built without a scratch area'
 fi
+# --------------------------------------------- static Rudy app slot (.rdy)
+if marker_present 'apps        : /bin/rudy'; then
+    for m in 'apps        : /bin/rudy' \
+             '[user] exec /bin/rudy entry=' \
+             'demo        : rudy static script exit=0' \
+             'hello from static rudy'; do
+        if marker_present "$m"; then
+            check PASS "rudy marker: $m"
+        else
+            check FAIL "rudy marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'static Rudy app slot' 'image built without os/build/rdy_static/rudy_static'
+fi
+
 # --------------------------------------------- writable RFS volume (VFS)
 rfs_markers=(
     'rfs         : mounted at LBA 6144'
