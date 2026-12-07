@@ -70,6 +70,23 @@ protocol 2.13, `code32_start 0x100000`, `init_size 27,111,424`,
 `initrd_addr_max 0x7fffffff`, `cmdline_size 2047`, payload 945/7,443,377. Two
 implementations agreeing is evidence; one agreeing with itself is not.
 
+## Payload formats (measured, cross-checked)
+
+`rudy os/tools/android-intake.rdy <iso> --payloads`:
+
+```
+initrd.img    1,358,743 B  gzip        -> 2,759,936 B raw
+ramdisk.img   1,914,143 B  gzip        -> 4,651,264 B raw
+install.img   3,521,895 B  gzip        -> 9,643,520 B raw   (INSTALL path only)
+system.sfs  942,682,112 B  squashfs v4.0, 128 KiB blocks, gzip
+kernel        7,511,040 B  bzImage
+```
+
+Independent check (Python `gzip.decompress` + squashfs superblock read):
+`initrd.img` decompresses to exactly **2,759,936** bytes, `ramdisk.img` to
+**4,651,264**, and `system.sfs` reports major/minor **4.0**, block size
+**131,072**, compression id **1 (gzip)** — all matching the Rudy tool.
+
 ## Notes that change the v0.7 contract
 
 1. **No vendor checksum is published.** The Release 9.0 folder lists only the

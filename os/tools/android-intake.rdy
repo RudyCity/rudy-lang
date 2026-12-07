@@ -227,7 +227,83 @@ def print_bootproto(path, b):
     return 0 if ok else 1
 
 
-def main(path, show_cfg, bootproto):
+def sniff_payload(fh, base, size):
+    # Read only the magic width the format needs: a wider read pulls in binary
+    # bytes that Rudy decodes lossily and the whole field becomes unreadable.
+    out = {"kind": "unknown", "magic": "", "usize": None, "compressed": False}
+    head4 = read_field(fh, base, 0, 4)
+    if head4 is None:
+        return out
+    if head4 == "hsqs":
+        out["kind"] = "squashfs"
+        out["magic"] = "hsqs"
+        # Superblock fields the guest kernel must support to mount this image.
+        out["sq_major"] = fld16(fh, base, 28)
+        out["sq_minor"] = fld16(fh, base, 30)
+        out["sq_block"] = fld32(fh, base, 12)
+        out["sq_comp"] = fld16(fh, base, 20)
+        return out
+    if ord(head4[0]) == 0x1F and ord(head4[1]) == 0x8B:
+        out["kind"] = "gzip"
+        out["magic"] = "1f 8b"
+        out["compressed"] = True
+        # gzip trailer: ISIZE = uncompressed size mod 2^32.
+        if size >= 4:
+            trailer = base + size - 4
+            raw = read_field(fh, trailer, 0, 4)
+            if raw is not None:
+                out["usize"] = struct.unpack("<I", raw)[0]
+        return out
+    if head4 == "0707":
+        head6 = read_field(fh, base, 0, 6)
+        if head6 == "070701":
+            out["kind"] = "cpio-newc"
+            out["magic"] = "070701"
+        return out
+    if ord(head4[0]) == 0xFD and head4[1:4] == "7zX":
+        out["kind"] = "xz"
+        out["compressed"] = True
+        return out
+    if ord(head4[0]) == 0x28 and ord(head4[1]) == 0xB5 and ord(head4[2]) == 0x2F and ord(head4[3]) == 0xFD:
+        out["kind"] = "zstd"
+        out["compressed"] = True
+        return out
+    return out
+
+
+def print_payloads(fh, files, block_size):
+    print("== payload formats")
+    print("   file                          bytes        format       uncompressed")
+    names = []
+    for key in files:
+        names.append(key)
+    names = sorted(names)
+    for name in names:
+        if not (name.endswith(".img") or name.endswith(".sfs") or name == "kernel"):
+            continue
+        base = files[name][0] * block_size
+        size = files[name][1]
+        s = sniff_payload(fh, base, size)
+        extra = "" if s["usize"] is None else str(s["usize"]) + " B"
+        if s["kind"] == "squashfs":
+            comp = {1: "gzip", 2: "lzma", 3: "lzo", 4: "xz", 5: "lz4", 6: "zstd"}
+            major = s["sq_major"]
+            minor = s["sq_minor"]
+            ver = "unreadable" if major is None else (str(major) + "." + str(minor))
+            blk = "?" if s["sq_block"] is None else (str(s["sq_block"] // 1024) + " KiB blocks")
+            if s["sq_comp"] is None:
+                cname = "?"
+            elif s["sq_comp"] in comp:
+                cname = comp[s["sq_comp"]]
+            else:
+                cname = "id " + str(s["sq_comp"])
+            extra = "v" + ver + ", " + blk + ", " + cname
+        print("   " + name.ljust(28) + " " + str(size).rjust(10) + "  "
+              + s["kind"].ljust(12) + " " + extra)
+    return 0
+
+
+def main(path, show_cfg, bootproto, payloads):
     if not os.path.isfile(path):
         print("intake: missing file " + path)
         return 2
@@ -314,6 +390,10 @@ def main(path, show_cfg, bootproto):
             print("== boot protocol: no /kernel at the ISO root")
             rc_bp = 1
 
+    if payloads:
+        print("")
+        rc_bp = print_payloads(fh, files, pvd["block_size"])
+
     print("")
     print("manifest row for docs/evidence/android-image-manifest.txt:")
     print("  image        : " + os.path.basename(path))
@@ -333,9 +413,12 @@ if len(sys.argv) < 2:
 root = sys.argv[1]
 show_cfg = False
 bootproto = False
+payloads = False
 for arg in sys.argv[2:]:
     if arg == "--cfg":
         show_cfg = True
     elif arg == "--bootproto":
         bootproto = True
-sys.exit(main(root, show_cfg, bootproto))
+    elif arg == "--payloads":
+        payloads = True
+sys.exit(main(root, show_cfg, bootproto, payloads))
