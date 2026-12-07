@@ -8,7 +8,7 @@ RudyOS: kernel entered in long mode
  |_| \_\\__,_|\__,_|  \___/|____/ 
 
 RudyOS 0.3.0 (from-scratch x86_64 kernel)
-build: Dec  7 2026 15:22:07
+build: Dec  7 2026 15:31:47
 ----------------------------------------
 framebuffer : 1920x1080 32bpp pitch=7680 at 0xfd000000
 font        : 0xc7260 (16 rows)
