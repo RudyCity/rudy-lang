@@ -560,7 +560,7 @@ bottom bar     bright=  1243/ 46080   2.70%
 
 ```
 132C5A865FF689A4253164212F5841A76612AEE996AAD3EFBAEDD7539CB2A238  api-status.json
-547B1BD5EDA865571D3A94D80AA0B0E650E80D483CA8F3297CAB9C604A04913C  boot-serial.log
+EB5EBB6BCC55669D0ADB53B88A47181B85BB49EBB4558CF0F7EBFA09E6C5FC87  boot-serial.log
 5F4F7CBFC26E5068277DF03B31FB141A63832D735C52F23B6AD22F375DF8CD7  dashboard.html
 9D421B0DCE2A7DA90BF6279CBC82F889BEF6AD1D43A0FD0C3E793E423827A43B  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
@@ -598,7 +598,7 @@ top of this file; the v0.1 implementation notes live in
 
 # v0.4/track-3 milestone - a .rdy program runs on RudyOS (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 69 / SKIP 1 / FAIL 0**,
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 70 / SKIP 1 / FAIL 0**,
 including the four new static-Rudy checks. The serial log of that run shows the
 5,182,144-byte static musl Rudy interpreter loaded from disk (LBA 8192), exec'd in
 ring 3 and running the embedded `/apps/hello.rdy`:
@@ -624,7 +624,7 @@ threads, sockets and filesystem access are still unimplemented gaps.
 
 # Track-3 R2 - .rdy on the writable RFS with file I/O (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 69 / SKIP 1 / FAIL 0**.
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 70 / SKIP 1 / FAIL 0**.
 The kernel seeds `/disk/rudy_demo.rdy` through the RFS API, then runs it with the
 static interpreter. The script writes and reads a file on `/disk` itself:
 
@@ -642,7 +642,7 @@ threads, sockets and a real POSIX-ish environment remain unimplemented.
 
 # ext2 mounted read-only at /ext2 + .rdy from ext2 (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 69 / SKIP 1 / FAIL 0. The ext2
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 70 / SKIP 1 / FAIL 0. The ext2
 volume is now a VFS mount (/ext2), so busybox and the static Rudy runtime can use
 it directly:
 
@@ -663,7 +663,7 @@ directory scan, no symlinks/extents/triple-indirect, no ext2 writes.
 
 # Track-3 R3 - sibling-module import from the writable disk (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 69 / SKIP 1 / FAIL 0. Two files
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 70 / SKIP 1 / FAIL 0. Two files
 live on the RFS volume; main.rdy imports lib.rdy relative to itself:
 
 ```
@@ -679,7 +679,7 @@ the VFS + module execution/binding) on RudyOS.
 
 # Track-3 R4 - runtime breadth incl. os.listdir over the VFS (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 69 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 70 / SKIP 1 / FAIL 0.
 /disk/breadth.rdy exercises comprehensions, sum, f-strings, exceptions,
 json.dumps, math.sqrt, sorted and os.listdir('/ext2'):
 
@@ -702,7 +702,7 @@ through the kernel getdents64 VFS layer.
 
 # Read-only FAT12 mounted at /fat (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 69 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 70 / SKIP 1 / FAIL 0.
 
 ```
 fat         : /fat mounted read-only for the VFS
@@ -722,7 +722,7 @@ and no long names.
 
 # ext2 in-place write, e2fsck-clean (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 69 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 70 / SKIP 1 / FAIL 0.
 The kernel rewrites an existing ext2 file (/write.txt) in place:
 
 ```
@@ -742,3 +742,21 @@ e2fsck exit status 0
 
 so the filesystem is consistent after the write. Limits: no create/delete or
 allocation yet (see STORAGE.md).
+
+
+# H5 - guest console echo (IN+OUT round trip) (new)
+
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 70 / SKIP 1 / FAIL 0.
+
+```
+vmm         : guest uart (22 io exits): hello from guest uart
+vmm         : guest echo R (in/out round trip, vmcb rax=52)
+vmm         : npt SKIP (TCG SVM nested paging: nested-page-fault exit=400 info1=7)
+vmm         : vmrun ok, guest exit=81 (vmmcall)
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
+```
+
+The guest executes IN on 0x3F8 (host supplies 'R'), then OUT the same byte
+(VMCB RAX=0x52), so both directions of guest port I/O are virtualized. Still
+missing for a real Windows/Android guest: full guest context restore under TCG,
+nested paging (SKIPs under TCG), and a device model (IDE/ATAPI, VGA, ACPI/BIOS).

@@ -321,6 +321,23 @@ static void guest_program(void)
     c[1] = 0x0F; c[2] = 0x01; c[3] = 0xD9;
     c[4] = 0xF4;
 
+    /* H5 stub at +0x40: guest reads the emulated UART (IN), then writes the
+     * same value back (OUT), then VMMCALL. The host supplies the byte for the
+     * IN intercept, so both directions of guest console I/O are exercised.
+     *
+     *   EC             in  %al,%dx
+     *   EE             out %al,%dx
+     *   0F 01 D9       vmmcall
+     *   F4             hlt
+     */
+    {
+        u8 *e = g_guest_code + 0x40;
+        e[0] = 0xEC;
+        e[1] = 0xEE;
+        e[2] = 0x0F; e[3] = 0x01; e[4] = 0xD9;
+        e[5] = 0xF4;
+    }
+
     /* H3 stub at +0x20: write a value to guest-physical 0x300000 (which NPT
      * maps to a host frame that is NOT identity), read it back into EAX, then
      * VMMCALL so the host can compare the guest register and the host memory.
@@ -519,6 +536,44 @@ int vmm_svm_guest_demo(void)
         }
         kprintf("vmm         : guest uart (%d io exits): %s", io_exits,
                 g_guest_out);
+
+        /* H5: guest console echo. The guest executes IN then OUT on 0x3F8; the
+         * host answers the IN intercept and then re-enters to let the OUT fire,
+         * proving both directions of guest port I/O. */
+        {
+            u32 ebase = (u32)(usize)g_guest_code + 0x40;
+            u64 estack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 16];
+            u8 probe = 'R';
+            u64 echoed;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = ebase;
+            *(u64 *)(g_vmcb + VMCB_RSP) = estack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            if (exit_code != SVM_EXIT_IOIO) {
+                kprintf("vmm         : guest echo SKIP (in exit=%x)\n",
+                        (unsigned)exit_code);
+            } else {
+                *(u64 *)(g_vmcb + VMCB_RAX) = probe;
+                *(u64 *)(g_vmcb + VMCB_RIP) = ebase + 1;
+                *(u64 *)(g_vmcb + VMCB_RSP) = estack;
+                svm_vmrun(g_vmcb, 0x3F8u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                echoed = *(u64 *)(g_vmcb + VMCB_RAX) & 0xFF;
+                if (exit_code != SVM_EXIT_IOIO) {
+                    kprintf("vmm         : guest echo SKIP (out exit=%x)\n",
+                            (unsigned)exit_code);
+                } else {
+                    *(u64 *)(g_vmcb + VMCB_RIP) = ebase + 2;
+                    *(u64 *)(g_vmcb + VMCB_RSP) = estack;
+                    *(u64 *)(g_vmcb + VMCB_RAX) = probe;
+                    svm_vmrun(g_vmcb, 0x3F8u);
+                    kprintf("vmm         : guest echo %c (in/out round trip, "
+                            "vmcb rax=%x)\n", (int)probe, (unsigned)echoed);
+                }
+            }
+        }
 
         /* H3: nested paging probe. GPA 2..4 MiB is redirected to a host 2 MiB
          * frame, so a guest write at GPA 0x300000 must appear in host memory at

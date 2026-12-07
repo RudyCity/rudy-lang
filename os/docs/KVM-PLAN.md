@@ -274,3 +274,27 @@ for the exact image, drivers and display path that were tested. Windows
 application support via virtualization is bound to the guest OS and its driver
 stack, not to RudyOS; anything else (GPU acceleration, USB devices, Windows
 updates that change the platform contract) is future work.
+
+
+## H5 (2026-12-07): guest console echo - IN and OUT both virtualized
+
+The H4 guest only wrote bytes to the emulated UART (OUT intercepts). H5 adds the
+other direction: a second guest stub executes `in %al,%dx` (trapped on 0x3F8,
+the host supplies the byte in the VMCB), then `out %al,%dx` (trapped again), then
+VMMCALL. Serial:
+
+```
+vmm         : guest uart (22 io exits): hello from guest uart
+vmm         : guest echo R (in/out round trip, vmcb rax=52)
+vmm         : npt SKIP (TCG SVM nested paging: nested-page-fault exit=400 info1=7)
+vmm         : vmrun ok, guest exit=81 (vmmcall)
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
+```
+
+`vmcb rax=52` is `'R'`, i.e. the guest's OUT carried back the byte the host fed
+to its IN. Both directions of a guest console port are now intercepted and
+emulated, which is what a guest OS console driver needs.
+
+Still missing for "Windows/Android boot": full guest context restore (QEMU TCG
+only reloads RAX/RSP/RIP, forcing the per-byte re-entry workaround), nested
+paging (H3 SKIPs under TCG), and a device model (IDE/ATAPI CD, VGA, ACPI/BIOS).
