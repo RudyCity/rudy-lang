@@ -252,12 +252,15 @@ void vmm_probe(void)
     }
 
     {
-        u64 fc = rdmsr64(MSR_FEATURE_CONTROL);
+        /* MSR 0x3A (IA32_FEATURE_CONTROL) is Intel-only; on AMD it is
+         * reserved and raises #GP, so only read it when VMX is advertised. */
+        u64 fc = 0;
+        if (g_vmx) fc = rdmsr64(MSR_FEATURE_CONTROL);
         kprintf("vmm         : vmx=%s svm=%s nx=%s apic=%s feature_control=%s"
                 " (outside-smx=%s inside-smx=%s)\n",
                 g_vmx ? "yes" : "no", g_svm ? "yes" : "no",
                 g_nx ? "yes" : "no", g_apic ? "yes" : "no",
-                (fc & 1u) ? "locked" : "unlocked",
+                g_vmx ? ((fc & 1u) ? "locked" : "unlocked") : "n/a",
                 ((fc >> 1) & 1u) ? "yes" : "no",
                 ((fc >> 2) & 1u) ? "yes" : "no");
         if (g_vmx && (fc & 1u) && !((fc >> 1) & 1u)) {

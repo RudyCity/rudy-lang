@@ -15,7 +15,7 @@
 .equ E820_CNT,   0x77F0
 .equ VBE_CTRL,   0x0800
 .equ VBE_MODE,   0x0A00
-.equ DAP_ADDR,   0x0500
+.equ DAP_ADDR,   0x7A00
 
 .equ KERNEL_ADDR, 0x10000
 
@@ -30,7 +30,33 @@ _start:
     movw $0x7C00, %sp
     sti
 
+    /* Save the BIOS boot drive before the COM1 init below clobbers DL (the
+     * stage2 kernel loader must pass the correct drive to INT13 AH=0x42). */
     movb %dl, boot_drive
+
+    /* COM1 115200 8N1: stage2 diagnostics also go to the serial log so a boot
+     * failure on any emulator/host is visible without a screen. */
+    movw $0x3F9, %dx
+    movb $0x00, %al
+    outb %al, %dx
+    movw $0x3FB, %dx
+    movb $0x80, %al
+    outb %al, %dx
+    movw $0x3F8, %dx
+    movb $0x01, %al
+    outb %al, %dx
+    movw $0x3F9, %dx
+    movb $0x00, %al
+    outb %al, %dx
+    movw $0x3FB, %dx
+    movb $0x03, %al
+    outb %al, %dx
+    movw $0x3FA, %dx
+    movb $0xC7, %al
+    outb %al, %dx
+    movw $0x3FC, %dx
+    movb $0x03, %al
+    outb %al, %dx
 
     movw $msg_boot, %si
     call puts
@@ -342,6 +368,10 @@ puts:
     lodsb
     testb %al, %al
     jz 5f
+    pushw %dx
+    movw $0x3F8, %dx
+    outb %al, %dx
+    popw %dx
     movb $0x0E, %ah
     movw $0x0007, %bx
     int $0x10
@@ -353,10 +383,45 @@ puts:
     ret
 
 kload_err:
+    pushw %ax
     movw $msg_kerr, %si
+    call puts
+    movw $msg_errhex, %si
+    call puts
+    popw %ax
+    movb %ah, %al
+    call puthex8
+    movw $msg_nl, %si
     call puts
 6:  hlt
     jmp 6b
+
+/* Hex byte to COM1: keeps the disk error code visible in the serial log. */
+puthex8:
+    pushw %ax
+    pushw %bx
+    pushw %dx
+    movb %al, %bl
+    shrb $4, %al
+    call 8f
+    movb %bl, %al
+    andb $0x0F, %al
+    call 8f
+    popw %dx
+    popw %bx
+    popw %ax
+    ret
+8:
+    cmpb $10, %al
+    jb 9f
+    addb $0x57, %al
+    jmp 11f
+9:  addb $0x30, %al
+11: pushw %dx
+    movw $0x3F8, %dx
+    outb %al, %dx
+    popw %dx
+    ret
 
 .align 4
 gdt:
@@ -390,3 +455,5 @@ msg_vbe_fail: .asciz "vbe: no 32bpp mode\r\n"
 msg_load:     .asciz "load: kernel\r\n"
 msg_kok:      .asciz "load: ok\r\n"
 msg_kerr:     .asciz "load: error\r\n"
+msg_errhex:   .asciz "load: int13 ah="
+msg_nl:       .asciz "\r\n"
