@@ -42,6 +42,7 @@
 #define VMCB_MISC_CTL     0x090
 #define VMCB_NESTED_CR3   0x0B0
 #define VMCB_CLEAN        0x0C0
+#define VMCB_EVENTINJ     0x0A8
 
 /* Save area starts at 0x400; each segment record is
  * {u16 selector, u16 attrib, u32 limit, u64 base}. */
@@ -468,6 +469,8 @@ int vmm_svm_guest_demo(void)
      * the host can emulate them for the guest. */
     g_iopm[0x20u / 8u] |= (u8)(1u << (0x20u % 8u));
     g_iopm[0x21u / 8u] |= (u8)(1u << (0x21u % 8u));
+    /* H11: PIT ports 0x40..0x43. */
+    g_iopm[0x40u / 8u] |= (u8)(0x0Fu << (0x40u % 8u));
     /* VMRUN | VMMCALL: QEMU's TCG SVM refuses a VMCB that does not intercept
      * nested VMRUN (SVM_EXIT_ERR otherwise); our guest never executes it. */
     *(u32 *)(g_vmcb + VMCB_INTERCEPT2) = (1u << 0) | (1u << 1);
@@ -546,6 +549,51 @@ int vmm_svm_guest_demo(void)
             kprintf("vmm         : guest hlt exit=%x (%s)\n",
                     (unsigned)exit_code,
                     exit_code == 0x78u ? "shutdown intercepted" : "unexpected");
+        }
+
+        /* H9: run a real guest program in one VMRUN. The guest code computes
+         * sum(0..9) in EAX/EDX/EBX and st        /* H11: device model - emulate the 8253/8254 PIT. The guest programs
+         * the timer (mode byte to 0x43, count to 0x40) and reads the counter
+         * back; the host answers both IOIO intercepts. */
+        {
+            u32 tbase = (u32)(usize)g_guest_code;
+            u64 tstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 24];
+            u32 pit_mode = 0, pit_count = 0x00;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = tbase;              /* out %al,%dx */
+            *(u64 *)(g_vmcb + VMCB_RSP) = tstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x34;               /* mode 2, lo/hi */
+            svm_vmrun(g_vmcb, 0x43u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            if (exit_code == SVM_EXIT_IOIO) {
+                pit_mode = 0x34;
+
+                *(u64 *)(g_vmcb + VMCB_RIP) = tbase + 0x40;    /* in %al,%dx */
+                *(u64 *)(g_vmcb + VMCB_RSP) = tstack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0x40u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                if (exit_code == SVM_EXIT_IOIO) {
+                    u64 seen;
+
+                    *(u64 *)(g_vmcb + VMCB_RAX) = pit_count;
+                    *(u64 *)(g_vmcb + VMCB_RIP) = tbase + 1;   /* vmmcall */
+                    *(u64 *)(g_vmcb + VMCB_RSP) = tstack;
+                    svm_vmrun(g_vmcb, 0x40u);
+                    exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                    seen = *(u64 *)(g_vmcb + VMCB_RAX) & 0xFF;
+                    kprintf("vmm         : guest pit mode=%x counter=%x (%s)\n",
+                            (unsigned)pit_mode, (unsigned)seen,
+                            (exit_code == SVM_EXIT_VMMCALL && seen == pit_count)
+                                ? "timer emulated" : "unexpected");
+                } else {
+                    kprintf("vmm         : guest pit read exit=%x\n",
+                            (unsigned)exit_code);
+                }
+            } else {
+                kprintf("vmm         : guest pit write exit=%x\n",
+                        (unsigned)exit_code);
+            }
         }
 
         /* H9: run a real guest program in one VMRUN. The guest code computes

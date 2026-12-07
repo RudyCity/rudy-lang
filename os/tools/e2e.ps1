@@ -384,6 +384,7 @@ try {
             'guest hlt exit=78 (shutdown intercepted)',
             'guest pic icw1=11 mask read=ff (device model ok)',
             'guest compute sum=45 exit=81 (guest program ok)',
+            'guest pit mode=34 counter=0 (timer emulated)',
             'vmrun ok, guest exit=81 (vmmcall)',
             'selftest PASS (svm vmrun/vmmcall round trip)'
         )

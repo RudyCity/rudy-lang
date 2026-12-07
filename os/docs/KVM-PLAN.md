@@ -369,3 +369,32 @@ of 0..9) the guest computed itself. So the guest can execute real code with
 control flow, register state and memory writes; the remaining steps towards a
 guest OS are interrupt injection (PIC/PIT), the rest of the device model, and
 full context restore / nested paging on hardware other than QEMU TCG.
+
+
+## H10 (attempted, negative): interrupt injection under QEMU TCG
+
+Attempt: build a guest IDT with a 32-bit gate for vector 0x20 pointing at a
+handler that bumps a counter and VMMCALLs, set IF=1, then ask the VMM to deliver
+an external interrupt either through VMCB eventinj (0x0A8, V=1, type=0,
+vector=0x20) or through the legacy V_IRQ/V_INTR_VECTOR fields in the intercept
+control word. Both variants ended with SVM exit 0x7F (guest shutdown / triple
+fault) and the handler never ran (`isr=0`). The block was removed from the tree;
+QEMU's TCG SVM does not appear to support interrupt injection the way real
+hardware does. Recorded so the next attempt targets hardware (KVM/WHPX) or
+emulates interrupts inside the guest instead of injecting them.
+
+## H11 (2026-12-07): emulated 8253/8254 PIT
+
+The I/O bitmap now also traps the PIT ports 0x40..0x43. The guest writes a mode
+byte (0x34) to 0x43 and reads the counter from 0x40; the host emulates both
+intercepts and checks the value it supplied reached the guest:
+
+```
+vmm         : guest pit mode=34 counter=0 (timer emulated)
+vmm         : guest compute sum=45 exit=81 (guest program ok)
+vmm         : guest pic icw1=11 mask read=ff (device model ok)
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
+```
+
+With H8 (PIC) this gives the guest a programmable timer and interrupt
+controller; actual interrupt *delivery* remains open (see H10).
