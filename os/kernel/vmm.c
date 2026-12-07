@@ -107,6 +107,7 @@ static u8 g_guest_pd[4096]    __attribute__((aligned(4096)));  /* must be in the
 static char g_guest_out[64];
 static int g_guest_out_len;
 static u8 g_guest_result[64] __attribute__((aligned(64)));
+static u32 g_guest_fb[64] __attribute__((aligned(64)));
 
 /* VMRUN saves host RSP and RIP into the VMCB before entering the guest and
  * resumes at svm_vmrun_resume after the intercept. The callee-saved registers
@@ -552,6 +553,47 @@ int vmm_svm_guest_demo(void)
             kprintf("vmm         : guest hlt exit=%x (%s)\n",
                     (unsigned)exit_code,
                     exit_code == 0x78u ? "shutdown intercepted" : "unexpected");
+        }
+
+        /* H14: guest framebuffer aperture. The guest writes 16 pixels into a
+         * host-backed aperture (identity guest-physical here) and the host
+         * verifies the pixel values. With guest paging/NPT this is the real VBE
+         * framebuffer aperture; today a host buffer stands in for it. */
+        {
+            u32 fb = (u32)(usize)g_guest_fb;
+            u32 fbase = (u32)(usize)g_guest_code + 0x180;
+            u64 fstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 64];
+            u8 *f = g_guest_code + 0x180;
+            u32 k14;
+            int ok14 = 1;
+
+            for (k14 = 0; k14 < 64; k14++) g_guest_fb[k14] = 0xEEEEEEEEu;
+            f[0] = 0x31; f[1] = 0xC9;                       /* xor %ecx,%ecx */
+            f[2] = 0xB8; f[3] = 0xDD; f[4] = 0xCC; f[5] = 0xBB; f[6] = 0xAA; /* mov $0xAABBCCDD,%eax */
+            f[7] = 0xC7; f[8] = 0x04; f[9] = 0x8D;          /* movl $imm,disp32(,ecx,4) */
+            f[10] = (u8)(fb & 0xFF);
+            f[11] = (u8)((fb >> 8) & 0xFF);
+            f[12] = (u8)((fb >> 16) & 0xFF);
+            f[13] = (u8)((fb >> 24) & 0xFF);
+            f[14] = 0xDD; f[15] = 0xCC; f[16] = 0xBB; f[17] = 0xAA;
+            f[18] = 0xFF; f[19] = 0xC1;                     /* inc %ecx */
+            f[20] = 0x83; f[21] = 0xF9; f[22] = 0x10;       /* cmp $16,%ecx */
+            f[23] = 0x75; f[24] = 0xEE;                     /* jne -18 -> 7 */
+            f[25] = 0x0F; f[26] = 0x01; f[27] = 0xD9;       /* vmmcall */
+            f[28] = 0xF4;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = fbase;
+            *(u64 *)(g_vmcb + VMCB_RSP) = fstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            for (k14 = 0; k14 < 16; k14++) {
+                if (g_guest_fb[k14] != 0xAABBCCDDu) ok14 = 0;
+            }
+            kprintf("vmm         : guest vbe fb %u pixels exit=%x (%s)\n",
+                    16u, (unsigned)exit_code,
+                    (ok14 && exit_code == SVM_EXIT_VMMCALL)
+                        ? "framebuffer aperture ok" : "unexpected");
         }
 
         /* H13: UART register model + guest serial driver. The guest polls the

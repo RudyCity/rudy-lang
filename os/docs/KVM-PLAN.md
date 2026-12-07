@@ -454,3 +454,29 @@ So the guest runs a real serial-driver flow (status poll + data write) against
 the emulated device, which is what a guest OS console driver does during early
 boot. Together with H8 (PIC) and H11 (PIT) the guest now has the three devices a
 minimal kernel needs for serial-console output.
+
+
+## H14 (2026-12-07): guest framebuffer aperture - indexed pixel writes
+
+The guest runs a loop that writes 16 pixels (0xAABBCCDD) into a host-backed
+VBE-style aperture with indexed addressing
+
+```
+xor %ecx,%ecx ; mov $0xAABBCCDD,%eax
+loop: movl $0xAABBCCDD, disp32(,%ecx,4) ; inc %ecx ; cmp $16,%ecx ; jne loop
+vmmcall
+```
+
+and the host verifies every pixel value:
+
+```
+vmm         : guest vbe fb 16 pixels exit=81 (framebuffer aperture ok)
+vmm         : guest uart driver (lsr=60) sent "driver-ok
+" exit=81 (serial driver ok)
+vmm         : guest compute sum=45 exit=81 (guest program ok)
+```
+
+Honest limit: with guest paging/NPT off (TCG cannot run NPT here) the aperture is
+a host buffer reached through the identity map, not an isolated MMIO region - the
+guest could address any host RAM. On real hardware or Linux KVM the same test
+would be pointed at the VBE framebuffer aperture behind NPT.

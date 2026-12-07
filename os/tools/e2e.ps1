@@ -385,6 +385,8 @@ try {
             'guest pic icw1=11 mask read=ff (device model ok)',
             'guest compute sum=45 exit=81 (guest program ok)',
             'guest pit mode=34 counter=0 (timer emulated)',
+            'guest vbe fb 16 pixels',
+            '(framebuffer aperture ok)',
             'guest uart driver (lsr=60)',
             '(serial driver ok)',
             'vmrun ok, guest exit=81 (vmmcall)',
