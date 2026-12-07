@@ -234,6 +234,21 @@ void kmain(BootInfo *bi)
             u32 sidx;
             if (rfs_open("rudy_demo.rdy", 1, 1, &sidx) == 0)
                 (void)rfs_write(sidx, 0, rdy_script, (u32)sizeof(rdy_script) - 1);
+
+            /* R3: main imports a sibling module from the same directory. */
+            static const char rdy_lib[] =
+                "value = 41\n"
+                "def add(a, b):\n"
+                "    return a + b\n";
+            static const char rdy_main[] =
+                "import lib\n"
+                "print(lib.value)\n"
+                "print(lib.add(2, 3))\n"
+                "print(\"rdy-import-ok\")\n";
+            if (rfs_open("lib.rdy", 1, 1, &sidx) == 0)
+                (void)rfs_write(sidx, 0, rdy_lib, (u32)sizeof(rdy_lib) - 1);
+            if (rfs_open("main.rdy", 1, 1, &sidx) == 0)
+                (void)rfs_write(sidx, 0, rdy_main, (u32)sizeof(rdy_main) - 1);
         }
     } else {
         kprintf("rfs         : mount failed\n");
@@ -357,6 +372,12 @@ void kmain(BootInfo *bi)
             const char *rdy_argv2[] = {"rudy", "/disk/rudy_demo.rdy", NULL};
             int code2 = elf_exec_argv("/bin/rudy", rdy_argv2, 2);
             kprintf("demo        : rudy rfs script exit=%d\n", code2);
+        }
+        {
+            /* R3: import of a sibling module from the same disk directory. */
+            const char *rdy_argv4[] = {"rudy", "/disk/main.rdy", NULL};
+            int code4 = elf_exec_argv("/bin/rudy", rdy_argv4, 2);
+            kprintf("demo        : rudy import script exit=%d\n", code4);
         }
         {
             /* Track 2/3: .rdy stored on the read-only ext2 volume. */

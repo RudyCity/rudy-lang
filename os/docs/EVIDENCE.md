@@ -559,10 +559,10 @@ bottom bar     bright=  1243/ 46080   2.70%
 ## Artifact hashes (SHA-256, current artifacts)
 
 ```
-0AC8F5659E3042331EAD3BFF38834D2C9C460186A0E5C53D523FE4626BA64528  api-status.json
-EA5D1CC8A9EDF63222A7C7F0E73348795675E71439F5BBDBC2C92F69759D0C15  boot-serial.log
+181C224A93FD9C5015E2D42BFF4C33D7329B38919AC020E4BA8DDC27492C1B92  api-status.json
+78F0CD0A9C6040E269E95BCD10F70BCFA77837D8AD34A814789873B9CEF658DC  boot-serial.log
 5F4F7CBFC26E5068277DF03B31FB141A63832D735C52F23B6AD22F375DF8CD7  dashboard.html
-A46AB23A50C3292304960D9C897EC8E7F0CFBF5DA429DA1AB1E7860DA4C8AC2F  desktop.png
+A0943C5C4F06705F573C838FA308A501442937774D0B5FE20F789D5845B619DA  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 
@@ -598,7 +598,7 @@ top of this file; the v0.1 implementation notes live in
 
 # v0.4/track-3 milestone - a .rdy program runs on RudyOS (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 54 / SKIP 1 / FAIL 0**,
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 56 / SKIP 1 / FAIL 0**,
 including the four new static-Rudy checks. The serial log of that run shows the
 5,182,144-byte static musl Rudy interpreter loaded from disk (LBA 8192), exec'd in
 ring 3 and running the embedded `/apps/hello.rdy`:
@@ -624,7 +624,7 @@ threads, sockets and filesystem access are still unimplemented gaps.
 
 # Track-3 R2 - .rdy on the writable RFS with file I/O (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 54 / SKIP 1 / FAIL 0**.
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 56 / SKIP 1 / FAIL 0**.
 The kernel seeds `/disk/rudy_demo.rdy` through the RFS API, then runs it with the
 static interpreter. The script writes and reads a file on `/disk` itself:
 
@@ -642,7 +642,7 @@ threads, sockets and a real POSIX-ish environment remain unimplemented.
 
 # ext2 mounted read-only at /ext2 + .rdy from ext2 (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 54 / SKIP 1 / FAIL 0. The ext2
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 56 / SKIP 1 / FAIL 0. The ext2
 volume is now a VFS mount (/ext2), so busybox and the static Rudy runtime can use
 it directly:
 
@@ -659,3 +659,20 @@ demo        : rudy ext2 script exit=0
 sendfile(2) is implemented (bounded read/write loop) so cat does not trip over an
 unknown syscall. Writes to /ext2 return EROFS. Limits: single ext2 mount, linear
 directory scan, no symlinks/extents/triple-indirect, no ext2 writes.
+
+
+# Track-3 R3 - sibling-module import from the writable disk (new)
+
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 56 / SKIP 1 / FAIL 0. Two files
+live on the RFS volume; main.rdy imports lib.rdy relative to itself:
+
+```
+[user] exec /bin/rudy entry=0x4024a9 (pid 27 cr3=c00000)
+41
+5
+rdy-import-ok
+demo        : rudy import script exit=0
+```
+
+That exercises Rudy's module loader (path resolution + open/read/stat through
+the VFS + module execution/binding) on RudyOS.

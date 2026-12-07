@@ -427,3 +427,35 @@ demo        : rudy ext2 script exit=0
 So the static interpreter opens/reads a script from a read-only filesystem and
 then opens/reads another file on the same filesystem through the VFS. e2e
 asserts all of it (PASS 54 / SKIP 1 / FAIL 0).
+
+### R3: imports - a sibling module loaded from the writable disk
+
+The kernel seeds two files on the RFS volume and runs the first:
+
+```python
+# /disk/lib.rdy
+value = 41
+def add(a, b):
+    return a + b
+
+# /disk/main.rdy
+import lib
+print(lib.value)
+print(lib.add(2, 3))
+print("rdy-import-ok")
+```
+
+Serial:
+
+```
+[user] exec /bin/rudy entry=0x4024a9 (pid 27 cr3=c00000)
+41
+5
+rdy-import-ok
+[user] exited code=0
+demo        : rudy import script exit=0
+```
+
+So Rudy's module loader resolves `import lib` relative to the running script,
+reads `/disk/lib.rdy` through the VFS, executes it and binds the module. e2e
+asserts `demo : rudy import script exit=0` and `rdy-import-ok`.

@@ -220,7 +220,9 @@ if marker_present 'apps        : /bin/rudy'; then
              'hello from static rudy' \
              'demo        : rudy rfs script exit=0' \
              'written-by-rudy' \
-             'rdy-io-ok'; do
+             'rdy-io-ok' \
+             'demo        : rudy import script exit=0' \
+             'rdy-import-ok'; do
         if marker_present "$m"; then
             check PASS "rudy marker: $m"
         else

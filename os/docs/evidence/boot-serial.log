@@ -8,7 +8,7 @@ RudyOS: kernel entered in long mode
  |_| \_\\__,_|\__,_|  \___/|____/ 
 
 RudyOS 0.3.0 (from-scratch x86_64 kernel)
-build: Dec  7 2026 05:12:51
+build: Dec  7 2026 05:26:13
 ----------------------------------------
 framebuffer : 1920x1080 32bpp pitch=7680 at 0xfd000000
 font        : 0xc7260 (16 rows)
@@ -138,6 +138,8 @@ demo        : busybox sh chain exit=0
 rfs-data
 [user] execve /bin/busybox entry=0x401eb9 (pid 21 cr3=c06000)
 hello.txt
+lib.rdy
+main.rdy
 rudy_demo.rdy
 [user] exited code=0
 demo        : busybox sh rfs exit=0
@@ -161,6 +163,12 @@ rdy-io-ok
 [user] exited code=0
 demo        : rudy rfs script exit=0
 [user] exec /bin/rudy entry=0x4024a9 (pid 27 cr3=c00000)
+41
+5
+rdy-import-ok
+[user] exited code=0
+demo        : rudy import script exit=0
+[user] exec /bin/rudy entry=0x4024a9 (pid 28 cr3=c00000)
 ext2-rdy-ok
 Hello from the ext2 volume on RudyOS!
 
