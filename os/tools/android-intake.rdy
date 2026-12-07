@@ -5,7 +5,9 @@
 # straight out of the file, and the manifest row that docs/V0.7-PLAN.md §3
 # requires is printed at the end.
 #
-# Run:  rudy os/tools/android-intake.rdy os/build/android/android-x86_64-9.0-r2.iso
+# Run:  rudy os/tools/android-intake.rdy <iso> [--cfg]
+#       --cfg also prints the bootloader config, so the cmdline contract in
+#       docs/V0.7-PLAN.md §4 is copied from the image, never guessed.
 # Exit: 0 measured, 1 not an ISO9660/Android image, 2 file missing.
 #
 # Hashing note: hashlib.sha256() in Rudy returns the hex digest of the raw bytes
@@ -86,7 +88,7 @@ def parse_menu(cfg):
     return default, timeout, labels, appends
 
 
-def main(path):
+def main(path, show_cfg):
     if not os.path.isfile(path):
         print("intake: missing file " + path)
         return 2
@@ -116,6 +118,10 @@ def main(path):
         csize = files[cfg_path][1]
         cfg = read_at(fh, lba * pvd["block_size"], csize)
         default, timeout, labels, appends = parse_menu(cfg)
+        if show_cfg:
+            print("== " + cfg_path + " (" + str(csize) + " bytes)")
+            for line in cfg.split("\n"):
+                print("   " + line.strip())
 
     payloads = []
     for p in files:
@@ -175,4 +181,9 @@ def main(path):
 if len(sys.argv) < 2:
     print("usage: rudy os/tools/android-intake.rdy <iso>")
     sys.exit(2)
-sys.exit(main(sys.argv[1]))
+root = sys.argv[1]
+show_cfg = False
+for arg in sys.argv[2:]:
+    if arg == "--cfg":
+        show_cfg = True
+sys.exit(main(root, show_cfg))
