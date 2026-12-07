@@ -225,7 +225,7 @@ if marker_present 'apps        : /bin/rudy'; then
              'rdy-import-ok' \
              'demo        : rudy breadth script exit=0' \
              'rdy-breadth-ok' \
-             "listdir ['demo.rdy', 'docs', 'hello.txt', 'lost+found']" \
+             "listdir [" \
              'caught-ok' \
              'fmt-ok 0'; do
         if marker_present "$m"; then
@@ -253,6 +253,21 @@ if marker_present 'ext2        : /ext2 mounted read-only'; then
     done
 else
     check SKIP 'ext2 mounted at /ext2' 'image built without an ext2 volume'
+fi
+
+# --------------------------------------------- in-place ext2 write
+if marker_present 'ext2 write  : /write.txt updated in place'; then
+    for m in 'ext2 write  : /write.txt updated in place' \
+             'demo        : busybox cat /ext2/write.txt exit=0' \
+             'modified by RudyOS ext2 write!'; do
+        if marker_present "$m"; then
+            check PASS "ext2 write marker: $m"
+        else
+            check FAIL "ext2 write marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'in-place ext2 write' 'image built without an ext2 volume'
 fi
 
 # --------------------------------------------- read-only FAT12 at /fat

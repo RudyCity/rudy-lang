@@ -81,6 +81,7 @@ if command -v mke2fs >/dev/null 2>&1; then
   mkdir -p "$ROOTDIR/docs"
   printf 'Hello from the ext2 volume on RudyOS!\n' > "$ROOTDIR/hello.txt"
   printf 'RudyOS ext2 rootfs - docs/readme.txt\n' > "$ROOTDIR/docs/readme.txt"
+  printf 'original ext2 write target\n' > "$ROOTDIR/write.txt"
   cat > "$ROOTDIR/demo.rdy" <<'RDY'
 print("ext2-rdy-ok")
 print(open("/ext2/hello.txt").read())

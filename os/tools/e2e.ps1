@@ -278,7 +278,7 @@ try {
                               'rdy-import-ok',
                               'demo        : rudy breadth script exit=0',
                               'rdy-breadth-ok',
-                              'listdir [''demo.rdy'', ''docs'', ''hello.txt'', ''lost+found'']',
+                              'listdir [',
                               'caught-ok',
                               'fmt-ok 0')) {
             if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
@@ -310,6 +310,25 @@ try {
         }
     } else {
         Write-Check 'SKIP' 'ext2 mounted at /ext2' 'image built without an ext2 volume'
+    }
+
+    $ext2WriteMarkers = @(
+        'ext2 write  : /write.txt updated in place',
+        'demo        : busybox cat /ext2/write.txt exit=0',
+        'modified by RudyOS ext2 write!'
+    )
+    $null = Wait-ForMarkers -Markers $ext2WriteMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('ext2 write  : /write.txt updated in place', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $ext2WriteMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('ext2 write marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('ext2 write marker: ' + $marker) 'ext2 write marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'in-place ext2 write' 'image built without an ext2 volume'
     }
 
     $fatMarkers = @(

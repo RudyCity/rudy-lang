@@ -79,6 +79,26 @@ demo        : rudy ext2 script exit=0
 not fall back to an unknown syscall. Limits unchanged: single mounted ext2,
 linear directory scan, no symlinks, no extents/triple-indirect, no writes.
 
+## ext2 in-place write (done, verified with e2fsck)
+
+ext2 is no longer strictly read-only: `ext2_write_file_inplace()` overwrites an
+existing regular file's first direct data block and updates the inode size, then
+flushes both through `ata_write_sectors`. It deliberately touches no bitmaps and
+no directory entries, so the volume stays consistent.
+
+Verified 2026-12-07:
+* boot serial - `ext2 write : /write.txt updated in place`, the follow-up read
+  shows `31 bytes: modified by RudyOS ext2 write!`, and busybox
+  `cat /ext2/write.txt` prints the new content;
+* host-side `e2fsck -fn` on the ext2 partition extracted from the booted image:
+  `16/128 files (0.0% non-contiguous), 39/1024 blocks`, **exit status 0** -
+  the filesystem is clean after the write.
+
+Limits: no file creation/deletion, no block or inode allocation, no growth past
+the first direct block, no directory changes. Those (bitmaps + inode table +
+directory entries) remain the next write milestone; the RFS driver already does
+full create/append/unlink on its own volume.
+
 ## FAT12 mounted read-only at /fat (done, verified through the VFS)
 
 `kernel/fat.c` mounts a 1.44 MB FAT12 image the build places at LBA 18432 and

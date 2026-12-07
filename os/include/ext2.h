@@ -32,6 +32,7 @@
 typedef struct {
     /* ---- supplied by the caller (e.g. ata_read_sectors) ---- */
     int (*read_sectors)(u32 lba, u32 count, void *dst);
+    int (*write_sectors)(u32 lba, u32 count, const void *src);
 
     /* ---- geometry filled in by ext2_mount() ---- */
     u32 block_size;
@@ -68,6 +69,13 @@ int ext2_lookup(Ext2Fs *fs, const char *path, u32 *inode_out);
  * EOF, or -1 on error (bad inode, not a regular file, I/O error). Sparse
  * file regions read back as zeroes. */
 int ext2_read_file(Ext2Fs *fs, u32 inode, u64 offset, void *dst, u32 len);
+
+/* Overwrite the data of an existing regular file in place: the file's first
+ * direct block is rewritten (len <= block_size) and the inode size is updated,
+ * then both are flushed through write_sectors. No bitmap/allocation changes,
+ * so this cannot corrupt the volume; it is the deliberate first write step.
+ * Returns 0 on success, -1 otherwise. */
+int ext2_write_file_inplace(Ext2Fs *fs, u32 inode, const void *data, u32 len);
 
 /* Byte size of an inode's data. Returns 0 for an invalid inode or an empty
  * file; the return type is u64 because ext2 files can exceed 4 GiB. */

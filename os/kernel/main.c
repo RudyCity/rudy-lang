@@ -216,6 +216,16 @@ void kmain(BootInfo *bi)
         kprintf("ext2        : /ext2 mounted read-only for the VFS\n");
     if (fat_mount() == 0)
         kprintf("fat         : /fat mounted read-only for the VFS\n");
+    {
+        /* Track 2: in-place ext2 write (data block + inode size, e2fsck-clean). */
+        static const char ext2_msg[] =
+            "modified by RudyOS ext2 write!\n";
+        if (ext2_vfs_rewrite("/write.txt", ext2_msg,
+                             (u32)sizeof(ext2_msg) - 1) == 0)
+            kprintf("ext2 write  : /write.txt updated in place\n");
+        else
+            kprintf("ext2 write  : FAILED\n");
+    }
     ext2_demo();
     disk_scratch_demo();
     if (FS_RFS_LBA && rfs_mount() == 0) {
@@ -355,6 +365,11 @@ void kmain(BootInfo *bi)
                 kprintf("demo        : busybox ls /fat exit=%d\n", code);
                 code = elf_exec_argv("/bin/busybox", fat_cat, 3);
                 kprintf("demo        : busybox cat /fat/HELLO.TXT exit=%d\n", code);
+                {
+                    const char *wr_cat[] = {"busybox", "cat", "/ext2/write.txt", NULL};
+                    code = elf_exec_argv("/bin/busybox", wr_cat, 3);
+                    kprintf("demo        : busybox cat /ext2/write.txt exit=%d\n", code);
+                }
             }
             kprintf("demo        : busybox ls /apps exit=%d\n", code);
         }

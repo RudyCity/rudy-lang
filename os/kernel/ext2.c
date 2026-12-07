@@ -71,6 +71,13 @@ static u32 rd32(const u8 *p)
 }
 
 /* Read `count` 512-byte sectors at `lba` into dst. */
+static int dev_write(Ext2Fs *fs, u32 lba, u32 count, const void *src)
+{
+    if (fs == NULL || fs->write_sectors == NULL || src == NULL) return -1;
+    if (count == 0) return -1;
+    return fs->write_sectors(lba, count, src) == 0 ? 0 : -1;
+}
+
 static int dev_read(Ext2Fs *fs, u32 lba, u32 count, void *dst)
 {
     if (fs == NULL || fs->read_sectors == NULL || dst == NULL) return -1;
@@ -427,4 +434,68 @@ int ext2_readdir(Ext2Fs *fs, u32 inode, u32 index, char *name_out,
         }
     }
     return -1;
+}
+
+/* Minimal in-place write: overwrite the first direct block of a regular file and
+ * update its size in the inode table. Bitmaps and directory entries are not
+ * modified, so the on-disk structure stays consistent (e2fsck-clean). */
+int ext2_write_file_inplace(Ext2Fs *fs, u32 inode, const void *data, u32 len)
+{
+    Ext2Inode in;
+    u64 gd_off, byte_off, blk, table_block;
+    u32 group, index, table_lba, in_blk_index, in_off, per;
+    u8 *p;
+    u64 lba;
+
+    if (fs == NULL || data == NULL || !fs->mounted) return -1;
+    if (fs->block_size == 0 || len == 0 || len > fs->block_size) return -1;
+    if (load_inode(fs, inode, &in) != 0) return -1;
+    if ((in.mode & S_IFMT) != S_IFREG) return -1;
+    if (in.block[0] == 0) return -1;             /* no direct block allocated */
+    if (in.block[0] >= fs->blocks_count) return -1;
+
+    /* 1. write the file's first data block */
+    per = fs->block_size / EXT2_SECTOR;
+    lba = (u64)in.block[0] * per;
+    if (lba > 0xFFFFFFFFu) return -1;
+    memset(s_io, 0, fs->block_size);
+    memcpy(s_io, data, len);
+    if (dev_write(fs, (u32)lba, per, s_io) != 0) return -1;
+
+    /* 2. update the inode's size field in the inode table. The group
+     * descriptor holds bg_inode_table at +0x08 (block bitmap +0x00, inode
+     * bitmap +0x04), so the table byte offset inside the descriptor is 8. */
+    group = (inode - 1) / fs->inodes_per_group;
+    index = (inode - 1) % fs->inodes_per_group;
+    gd_off = (u64)group * EXT2_GD_ENTRY_SIZE;
+    {
+        u64 gdblk = fs->gd_block + gd_off / fs->block_size;
+        u32 gdoff = (u32)(gd_off % fs->block_size);
+        if (gdblk >= fs->blocks_count) return -1;
+        if (read_block(fs, (u32)gdblk, NULL) != 0) return -1;
+        table_block = rd32(s_io + gdoff + 8);
+    }
+    byte_off = (u64)index * fs->inode_size;
+    table_block += byte_off / fs->block_size;
+    in_off = (u32)(byte_off % fs->block_size);
+    if (in_off + fs->inode_size > fs->block_size) return -1;
+    if (table_block >= fs->blocks_count) return -1;
+    if (read_block(fs, (u32)table_block, NULL) != 0) return -1;
+    (void)table_lba;
+    (void)in_blk_index;
+    p = s_io + in_off;
+    p[IN_SIZE + 0] = (u8)(len & 0xFF);
+    p[IN_SIZE + 1] = (u8)((len >> 8) & 0xFF);
+    p[IN_SIZE + 2] = (u8)((len >> 16) & 0xFF);
+    p[IN_SIZE + 3] = (u8)((len >> 24) & 0xFF);
+    p[IN_SIZE_H + 0] = 0;
+    p[IN_SIZE_H + 1] = 0;
+    p[IN_SIZE_H + 2] = 0;
+    p[IN_SIZE_H + 3] = 0;
+    {
+        u64 tbl_lba = (u64)table_block * per;
+        if (tbl_lba > 0xFFFFFFFFu) return -1;
+        if (dev_write(fs, (u32)tbl_lba, per, s_io) != 0) return -1;
+    }
+    return 0;
 }
