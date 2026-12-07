@@ -121,6 +121,10 @@ static void switch_to(Task *next)
         paging_space_load(proc_kernel_cr3());
         tss_set_kernel_stack(tss_default_stack());
         syscall_state_load(0, 0, 0);
+        /* A kernel task can resume from inside a syscall/blocking path where
+         * FMASK (syscall) or the interrupt gate cleared IF. The boot task must
+         * get its timer/network interrupts back or net_poll()/hlt stalls. */
+        interrupts_enable();
     }
     next->state = TASK_RUNNING;
     g_current = next;
