@@ -559,10 +559,10 @@ bottom bar     bright=  1243/ 46080   2.70%
 ## Artifact hashes (SHA-256, current artifacts)
 
 ```
-181C224A93FD9C5015E2D42BFF4C33D7329B38919AC020E4BA8DDC27492C1B92  api-status.json
-BC6D653661E90C59992A9C3CEA573288D22A8A89FCFF56C70652112CBE567541  boot-serial.log
+FCBC6424896579D21FA020C3C2597C7B8580B08EF1930C1A482B9CC1A1EDEBCD  api-status.json
+4B7F14C0C7EE4F557D547771D4140DEB1C80D0CF5662E557C7A12721C8423FC4  boot-serial.log
 5F4F7CBFC26E5068277DF03B31FB141A63832D735C52F23B6AD22F375DF8CD7  dashboard.html
-9D9C37FD8290D5C615D70389F1D0CE2BF3EBD9062B6B785BB5FAC842CC8AE787  desktop.png
+53D1429F55CB62C00BFE32207C85C71426FA25A3F59B0FEDAA525D5D7CA8BB14  desktop.png
 85DBE135007E71A3AC90B3FB2D480B1EB13B89184816F711AF695561CADFF824  http-headers.txt
 ```
 
@@ -598,7 +598,7 @@ top of this file; the v0.1 implementation notes live in
 
 # v0.4/track-3 milestone - a .rdy program runs on RudyOS (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 72 / SKIP 1 / FAIL 0**,
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 73 / SKIP 1 / FAIL 0**,
 including the four new static-Rudy checks. The serial log of that run shows the
 5,182,144-byte static musl Rudy interpreter loaded from disk (LBA 8192), exec'd in
 ring 3 and running the embedded `/apps/hello.rdy`:
@@ -624,7 +624,7 @@ threads, sockets and filesystem access are still unimplemented gaps.
 
 # Track-3 R2 - .rdy on the writable RFS with file I/O (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 72 / SKIP 1 / FAIL 0**.
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 73 / SKIP 1 / FAIL 0**.
 The kernel seeds `/disk/rudy_demo.rdy` through the RFS API, then runs it with the
 static interpreter. The script writes and reads a file on `/disk` itself:
 
@@ -642,7 +642,7 @@ threads, sockets and a real POSIX-ish environment remain unimplemented.
 
 # ext2 mounted read-only at /ext2 + .rdy from ext2 (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 72 / SKIP 1 / FAIL 0. The ext2
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0. The ext2
 volume is now a VFS mount (/ext2), so busybox and the static Rudy runtime can use
 it directly:
 
@@ -663,7 +663,7 @@ directory scan, no symlinks/extents/triple-indirect, no ext2 writes.
 
 # Track-3 R3 - sibling-module import from the writable disk (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 72 / SKIP 1 / FAIL 0. Two files
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0. Two files
 live on the RFS volume; main.rdy imports lib.rdy relative to itself:
 
 ```
@@ -679,7 +679,7 @@ the VFS + module execution/binding) on RudyOS.
 
 # Track-3 R4 - runtime breadth incl. os.listdir over the VFS (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 72 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0.
 /disk/breadth.rdy exercises comprehensions, sum, f-strings, exceptions,
 json.dumps, math.sqrt, sorted and os.listdir('/ext2'):
 
@@ -702,7 +702,7 @@ through the kernel getdents64 VFS layer.
 
 # Read-only FAT12 mounted at /fat (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 72 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0.
 
 ```
 fat         : /fat mounted read-only for the VFS
@@ -722,7 +722,7 @@ and no long names.
 
 # ext2 in-place write, e2fsck-clean (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 72 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0.
 The kernel rewrites an existing ext2 file (/write.txt) in place:
 
 ```
@@ -746,7 +746,7 @@ allocation yet (see STORAGE.md).
 
 # H5 - guest console echo (IN+OUT round trip) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 72 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest uart (22 io exits): hello from guest uart
@@ -764,7 +764,7 @@ nested paging (SKIPs under TCG), and a device model (IDE/ATAPI, VGA, ACPI/BIOS).
 
 # H7 - guest shutdown path (HLT intercept) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 72 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest hlt exit=78 (shutdown intercepted)
@@ -783,7 +783,7 @@ framebuffer, ACPI/BIOS).
 
 # H8 - emulated 8259 PIC behind the IOIO intercepts (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 72 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest hlt exit=78 (shutdown intercepted)
@@ -795,3 +795,20 @@ vmm         : selftest PASS (svm vmrun/vmmcall round trip)
 The guest writes ICW1 to port 0x20 and reads the mask back from 0x21; the host
 emulates both intercepts and verifies the guest saw 0xFF. First real device
 beyond the UART; next: PIT + interrupt injection, VBE framebuffer aperture.
+
+
+# H9 - a real guest program (loop + memory store + VMMCALL) (new)
+
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 73 / SKIP 1 / FAIL 0.
+
+```
+vmm         : guest compute sum=45 exit=81 (guest program ok)
+vmm         : guest pic icw1=11 mask read=ff (device model ok)
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
+```
+
+The guest executes a ten-iteration 32-bit loop in one VMRUN, computes sum(0..9) in
+registers, stores 45 into host memory (paging off => guest-physical ==
+host-physical) and exits with VMMCALL. The host checks both the exit code and the
+memory value. Remaining for a real guest OS: interrupt injection, more devices,
+and full context restore / nested paging outside QEMU TCG.

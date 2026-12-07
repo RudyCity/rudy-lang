@@ -343,3 +343,29 @@ So the guest can program an interrupt controller and read it back, which is the
 first real device behind the port intercepts (the UART from H4/H5 is the other).
 Next device-model pieces: PIT (0x40-0x43), PIT/PIC interrupt injection, then a
 VBE framebuffer aperture for the guest console.
+
+
+## H9 (2026-12-07): a real guest program - loop, registers, memory store, VMMCALL
+
+Until now the guest stubs were single IOIO/VMMCALL steps. H9 runs a real program
+in one VMRUN: 32-bit protected-mode code with a ten-iteration loop
+
+```
+mov $10,%edx ; xor %eax,%eax ; xor %ebx,%ebx
+loop: add %eax,%ebx ; inc %eax ; dec %edx ; jnz loop
+mov %ebx, <abs32>   ; store the result into host memory
+vmmcall ; hlt
+```
+
+Guest paging is off, so guest-physical == host-physical and the store lands in a
+host buffer the kernel can read. Result:
+
+```
+vmm         : guest compute sum=45 exit=81 (guest program ok)
+```
+
+The host verified both the VMMCALL exit (0x81) and the memory value (45, the sum
+of 0..9) the guest computed itself. So the guest can execute real code with
+control flow, register state and memory writes; the remaining steps towards a
+guest OS are interrupt injection (PIC/PIT), the rest of the device model, and
+full context restore / nested paging on hardware other than QEMU TCG.

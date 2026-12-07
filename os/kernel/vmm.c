@@ -105,6 +105,7 @@ static u8 g_guest_pd[4096]    __attribute__((aligned(4096)));  /* must be in the
                                         * NPT-visible low window */
 static char g_guest_out[64];
 static int g_guest_out_len;
+static u8 g_guest_result[64] __attribute__((aligned(64)));
 
 /* VMRUN saves host RSP and RIP into the VMCB before entering the guest and
  * resumes at svm_vmrun_resume after the intercept. The callee-saved registers
@@ -545,6 +546,46 @@ int vmm_svm_guest_demo(void)
             kprintf("vmm         : guest hlt exit=%x (%s)\n",
                     (unsigned)exit_code,
                     exit_code == 0x78u ? "shutdown intercepted" : "unexpected");
+        }
+
+        /* H9: run a real guest program in one VMRUN. The guest code computes
+         * sum(0..9) in EAX/EDX/EBX and stores the result into host memory at a
+         * known address (guest paging is off, so guest-physical == host
+         * physical), then VMMCALLs. The host verifies the value the guest
+         * computed and wrote. */
+        {
+            u8 *code = g_guest_code + 0xA0;
+            u32 base = (u32)(usize)g_guest_code + 0xA0;
+            u64 stack9 = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 32];
+            u32 target = (u32)(usize)g_guest_result;
+            u32 got;
+
+            memset(g_guest_result, 0xEE, sizeof(g_guest_result));
+            code[0] = 0xBA; code[1] = 0x0A; code[2] = 0x00; code[3] = 0x00; code[4] = 0x00; /* mov $10,%edx */
+            code[5] = 0x31; code[6] = 0xC0;             /* xor %eax,%eax */
+            code[7] = 0x31; code[8] = 0xDB;             /* xor %ebx,%ebx */
+            code[9] = 0x01; code[10] = 0xC3;            /* add %eax,%ebx   */
+            code[11] = 0xFF; code[12] = 0xC0;           /* inc %eax        */
+            code[13] = 0xFF; code[14] = 0xCA;           /* dec %edx        */
+            code[15] = 0x75; code[16] = 0xF8;           /* jnz -9 (-> 9)   */
+            code[17] = 0x89; code[18] = 0x1D;           /* mov %ebx, abs32 */
+            code[19] = (u8)(target & 0xFF);
+            code[20] = (u8)((target >> 8) & 0xFF);
+            code[21] = (u8)((target >> 16) & 0xFF);
+            code[22] = (u8)((target >> 24) & 0xFF);
+            code[23] = 0x0F; code[24] = 0x01; code[25] = 0xD9;   /* vmmcall */
+            code[26] = 0xF4;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = base;
+            *(u64 *)(g_vmcb + VMCB_RSP) = stack9;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            got = *(volatile u32 *)(usize)g_guest_result;
+            kprintf("vmm         : guest compute sum=%u exit=%x (%s)\n",
+                    (unsigned)got, (unsigned)exit_code,
+                    (got == 45u && exit_code == SVM_EXIT_VMMCALL)
+                        ? "guest program ok" : "unexpected");
         }
 
         /* H8: device model step - emulate the 8259 PIC ports. The guest writes

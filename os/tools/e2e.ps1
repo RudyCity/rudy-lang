@@ -383,6 +383,7 @@ try {
             'guest echo R (in/out round trip',
             'guest hlt exit=78 (shutdown intercepted)',
             'guest pic icw1=11 mask read=ff (device model ok)',
+            'guest compute sum=45 exit=81 (guest program ok)',
             'vmrun ok, guest exit=81 (vmmcall)',
             'selftest PASS (svm vmrun/vmmcall round trip)'
         )
