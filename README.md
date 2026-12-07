@@ -20,7 +20,7 @@
 - **Security** — [SECURITY.md](SECURITY.md) publishes the disclosure policy, the model-loader threat model and the trusted boundary (running a script *is* code execution; `.rmdl` files are data). Audit remediation evidence lives in [docs/security/](docs/security/).
 - **Governance & license** — Apache-2.0 for Rudy-authored code, maintained by Rudy Hermawan ([@RudyCity](https://github.com/RudyCity)); semantic/syntax/API/format changes go through [rfcs/](rfcs/README.md).
 
-## ✨ Key Features of Rudy v7.256.1 (release line)
+## ✨ Key Features of Rudy v7.257.0 (release line)
 
 The complete curated catalog lives in **[FEATURES.md](FEATURES.md)**; the exhaustive historical lists are preserved in [docs/showcase.md](docs/showcase.md). Development on `master` also carries unreleased work tracked under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 
