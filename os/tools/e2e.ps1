@@ -381,6 +381,7 @@ try {
         $svmMarkers = @(
             'guest uart (22 io exits): hello from guest uart',
             'guest echo R (in/out round trip',
+            'guest hlt exit=78 (shutdown intercepted)',
             'vmrun ok, guest exit=81 (vmmcall)',
             'selftest PASS (svm vmrun/vmmcall round trip)'
         )

@@ -525,6 +525,24 @@ int vmm_svm_guest_demo(void)
             g_guest_out[g_guest_out_len] = 0;
         }
 
+        /* H7: guest shutdown path. Enable the HLT intercept and point the guest
+         * at the `hlt` instruction of the stub; the host must observe
+         * SVM_EXIT_HLT (0x78), i.e. the guest can ask to stop. */
+        {
+            u32 hbase = (u32)(usize)g_guest_code + 4;      /* hlt */
+            u64 hstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 16];
+
+            *(u32 *)(g_vmcb + VMCB_INTERCEPT1) |= (1u << 24);   /* HLT */
+            *(u64 *)(g_vmcb + VMCB_RIP) = hbase;
+            *(u64 *)(g_vmcb + VMCB_RSP) = hstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            kprintf("vmm         : guest hlt exit=%x (%s)\n",
+                    (unsigned)exit_code,
+                    exit_code == 0x78u ? "shutdown intercepted" : "unexpected");
+        }
+
         if (failed) {
             u64 npf = *(u64 *)(g_vmcb + VMCB_EXIT_INFO1);
             kprintf("vmm         : guest uart failed at byte %d, exit=%x "

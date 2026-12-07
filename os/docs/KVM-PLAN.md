@@ -298,3 +298,31 @@ emulated, which is what a guest OS console driver needs.
 Still missing for "Windows/Android boot": full guest context restore (QEMU TCG
 only reloads RAX/RSP/RIP, forcing the per-byte re-entry workaround), nested
 paging (H3 SKIPs under TCG), and a device model (IDE/ATAPI CD, VGA, ACPI/BIOS).
+
+
+## H6 (attempted, negative): legacy VGA text buffer is not observable
+
+Attempt: have the guest store bytes to the legacy text buffer at 0xB8000 and read
+them back from the host. Result: the guest stores executed (each entry reached
+VMMCALL, no unexpected exit) but the host read back did not match, because the
+GPU is in a VBE graphics mode and QEMU's std-VGA does not expose the legacy text
+framebuffer semantics there. Removed from the tree; recorded here so the device
+model targets a memory-mapped register page of our own (or a real VBE
+framebuffer aperture) instead of 0xB8000.
+
+## H7 (2026-12-07): guest shutdown path - HLT intercepted
+
+With the HLT intercept enabled in the VMCB, pointing the guest at the stub's
+`hlt` instruction produces SVM exit 0x78:
+
+```
+vmm         : guest hlt exit=78 (shutdown intercepted)
+vmm         : guest uart (22 io exits): hello from guest uart
+vmm         : guest echo R (in/out round trip, vmcb rax=52)
+vmm         : selftest PASS (svm vmrun/vmmcall round trip)
+```
+
+So a guest can request shutdown and the host observes it - a guest OS power
+path. e2e asserts the marker. Still missing for a real guest: full context
+restore under TCG, nested paging (SKIPs under TCG), and a device model
+(IDE/ATAPI CD, VBE framebuffer, ACPI/BIOS).
