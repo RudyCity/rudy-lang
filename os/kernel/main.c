@@ -6,6 +6,7 @@
 #include "ext2.h"
 #include "fs_image.h"
 #include "rfs.h"
+#include "ext2_vfs.h"
 #include "vmm.h"
 
 extern const unsigned char hello_elf[] __attribute__((weak));
@@ -210,6 +211,8 @@ void kmain(BootInfo *bi)
 
 
     net_init();
+    if (ext2_vfs_mount() == 0)
+        kprintf("ext2        : /ext2 mounted read-only for the VFS\n");
     ext2_demo();
     disk_scratch_demo();
     if (FS_RFS_LBA && rfs_mount() == 0) {
@@ -298,6 +301,14 @@ void kmain(BootInfo *bi)
             kprintf("demo        : busybox ls / exit=%d\n", code);
             const char *ls2_argv[] = {"busybox", "ls", "/apps", NULL};
             code = elf_exec_argv("/bin/busybox", ls2_argv, 3);
+        }
+        {
+            const char *ext2_ls[] = {"busybox", "ls", "/ext2", NULL};
+            const char *ext2_cat[] = {"busybox", "cat", "/ext2/hello.txt", NULL};
+            code = elf_exec_argv("/bin/busybox", ext2_ls, 3);
+            kprintf("demo        : busybox ls /ext2 exit=%d\n", code);
+            code = elf_exec_argv("/bin/busybox", ext2_cat, 3);
+            kprintf("demo        : busybox cat /ext2/hello.txt exit=%d\n", code);
             kprintf("demo        : busybox ls /apps exit=%d\n", code);
         }
         {
@@ -346,6 +357,12 @@ void kmain(BootInfo *bi)
             const char *rdy_argv2[] = {"rudy", "/disk/rudy_demo.rdy", NULL};
             int code2 = elf_exec_argv("/bin/rudy", rdy_argv2, 2);
             kprintf("demo        : rudy rfs script exit=%d\n", code2);
+        }
+        {
+            /* Track 2/3: .rdy stored on the read-only ext2 volume. */
+            const char *rdy_argv3[] = {"rudy", "/ext2/demo.rdy", NULL};
+            int code3 = elf_exec_argv("/bin/rudy", rdy_argv3, 2);
+            kprintf("demo        : rudy ext2 script exit=%d\n", code3);
         }
     }
     shell_run();

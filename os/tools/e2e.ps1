@@ -281,6 +281,27 @@ try {
         Write-Check 'SKIP' 'static Rudy app slot' 'image built without os/build/rdy_static/rudy_static'
     }
 
+    $ext2VfsMarkers = @(
+        'ext2        : /ext2 mounted read-only',
+        'demo        : busybox ls /ext2 exit=0',
+        'demo        : busybox cat /ext2/hello.txt exit=0',
+        'demo        : rudy ext2 script exit=0',
+        'ext2-rdy-ok'
+    )
+    $null = Wait-ForMarkers -Markers $ext2VfsMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('ext2        : /ext2 mounted read-only', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $ext2VfsMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('ext2 VFS marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('ext2 VFS marker: ' + $marker) 'ext2 VFS marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'ext2 mounted at /ext2' 'image built without an ext2 volume'
+    }
+
     $null = Wait-ForMarkers -Markers $rfsMarkers -TimeoutSec 15
     $serialText = Get-SerialText
     if ($serialText.IndexOf('rfs         : mounted at LBA', [System.StringComparison]::Ordinal) -ge 0) {

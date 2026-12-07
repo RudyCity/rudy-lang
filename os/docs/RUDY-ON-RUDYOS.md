@@ -404,3 +404,26 @@ against the RFS-backed `/disk`, and the e2e suite asserts
 `demo : rudy rfs script exit=0`, `written-by-rudy` and `rdy-io-ok`
 (**PASS 49 / SKIP 1 / FAIL 0**). This closes the "filesystem I/O" gap for the
 subset that the kernel implements; imports, threads and sockets remain gaps.
+
+### R2b: the script and its input live on the read-only ext2 volume
+
+The build now puts `demo.rdy` into the ext2 image:
+
+```python
+print("ext2-rdy-ok")
+print(open("/ext2/hello.txt").read())
+```
+
+RudyOS mounts that volume read-only at `/ext2` (VFS integration, not just the
+kernel demo) and runs `rudy /ext2/demo.rdy`:
+
+```
+[user] exec /bin/rudy entry=0x4024a9 (pid 27 cr3=c00000)
+ext2-rdy-ok
+Hello from the ext2 volume on RudyOS!
+demo        : rudy ext2 script exit=0
+```
+
+So the static interpreter opens/reads a script from a read-only filesystem and
+then opens/reads another file on the same filesystem through the VFS. e2e
+asserts all of it (PASS 54 / SKIP 1 / FAIL 0).

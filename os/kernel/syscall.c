@@ -23,6 +23,7 @@
 #include "proc.h"
 #include "pipe.h"
 #include "rfs.h"
+#include "ext2_vfs.h"
 #include "signal.h"
 
 extern u64 g_user_kernel_rsp;
@@ -110,6 +111,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define ENOMEM_  12
 #define EFAULT_  14
 #define EINVAL_  22
+#define EROFS_   30
 #define ENOTTY_  25
 #define ESPIPE_  29
 #define ERANGE_  34
@@ -256,6 +258,7 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
         if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
         return (u64)(i64)ramfs_write(f->idx, tmp, (u32)count);
     }
+    if (f->kind == FD_EXT2) return ERR(EROFS_);
     if (f->kind == FD_RFS) {
         int n;
         if (!user_range_ok(buf, count)) return ERR(EFAULT_);
@@ -306,6 +309,14 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
         f->pos += take;
         return take;
     }
+    if (f->kind == FD_EXT2) {
+        int n;
+        if (!user_range_ok(buf, count)) return ERR(EFAULT_);
+        n = ext2_vfs_read((u32)f->idx, f->pos, (void *)(usize)buf, (u32)count);
+        if (n < 0) return ERR(EIO_);
+        f->pos += (u64)n;
+        return (u64)n;
+    }
     if (f->kind == FD_RFS) {
         int n;
         if (!user_range_ok(buf, count)) return ERR(EFAULT_);
@@ -344,9 +355,22 @@ static u64 sys_open(u64 path_ptr, u64 flags)
     }
     path[sizeof(path) - 1] = 0;
 
-    {   /* /disk lives on the writable RFS volume */
+    {   /* /ext2 is the read-only ext2 mount */
         int k = dir_kind_of(path);
         if (k != 0) return dir_open(path);
+        if (strncmp(path, "/ext2/", 6) == 0) {
+            u32 einode;
+            if (!ext2_vfs_ready() || ext2_vfs_lookup(path + 5, &einode) != 0)
+                return ERR(ENOENT_);
+            if (flags & (0x1u | 0x2u | 0x40u | 0x200u)) return ERR(EROFS_);
+            slot = fd_slot_alloc(3);
+            if (slot < 0) return ERR(EMFILE_);
+            task_current()->fds[slot].kind = FD_EXT2;
+            task_current()->fds[slot].idx = (i16)(einode & 0x7FFF);
+            task_current()->fds[slot].pos = 0;
+            task_current()->fds[slot].path[0] = 0;
+            return (u64)slot;
+        }
         if (strncmp(path, "/disk/", 6) == 0) {
             u32 ridx;
             int cr = (flags & 0x40) ? 1 : 0;
@@ -391,7 +415,8 @@ static u64 sys_close(u64 fd)
         if (fd < 3) return 0;     /* the 0/1/2 stdio slots are virtual */
         return ERR(EBADF_);
     }
-    if (f->kind == FD_RFS) { /* entry stays on disk; only the fd is released */ }
+    if (f->kind == FD_EXT2) { /* read-only mount: nothing to release */ }
+    else if (f->kind == FD_RFS) { /* entry stays on disk; only the fd is released */ }
     else if (f->kind == FD_PIPE_R) pipe_close_end(f->idx, 0);
     else if (f->kind == FD_PIPE_W) pipe_close_end(f->idx, 1);
     else if (f->kind == FD_RAMFS) (void)ramfs_close(f->idx);
@@ -420,6 +445,19 @@ static u64 sys_lseek(u64 fd, u64 off, u64 whence)
     int size;
 
     if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_EXT2) {
+        size = (int)ext2_vfs_size((u32)f->idx);
+        switch (whence) {
+        case 0: base = 0; break;
+        case 1: base = (i64)f->pos; break;
+        case 2: base = (i64)size; break;
+        default: return ERR(EINVAL_);
+        }
+        target = base + offset;
+        if (target < 0 || target > (i64)size) return ERR(EINVAL_);
+        f->pos = (u64)target;
+        return (u64)target;
+    }
     if (f->kind == FD_RFS) {
         size = (int)rfs_size((u32)f->idx);
         switch (whence) {
@@ -598,6 +636,11 @@ static int stat_fd(KernelStat *st, u64 fd)
         st->st_ino = (u64)(f->idx + 10);
         st->st_mode = S_IFREG_ | 0444u;
         st->st_size = sz < 0 ? 0 : (i64)sz;
+        st->st_blocks = (st->st_size + 511) / 512;
+    } else if (f->kind == FD_EXT2) {
+        st->st_ino = 300 + (u64)f->idx;
+        st->st_mode = S_IFREG_ | 0644u;
+        st->st_size = (i64)ext2_vfs_size((u32)f->idx);
         st->st_blocks = (st->st_size + 511) / 512;
     } else if (f->kind == FD_RFS) {
         st->st_ino = 200 + (u64)f->idx;
@@ -1239,6 +1282,7 @@ static int dir_kind_of(const char *path)
     if (!strcmp(path, "/apps")) return 2;
     if (!strcmp(path, "/bin")) return 3;
     if (!strcmp(path, "/disk")) return 4;
+    if (!strcmp(path, "/ext2")) return 5;
     return 0;
 }
 
@@ -1257,6 +1301,17 @@ static int dir_entries(int kind, const char **out, int max)
     if (kind == 1) {
         if (n < max) out[n++] = "apps";
         if (n < max) out[n++] = "bin";
+        return n;
+    }
+    if (kind == 5) {
+        /* Read-only ext2 mounted at /ext2; index 0/1 are "." and "..". */
+        static char ext2_names[24][64];
+        u32 ino;
+        while (n - 2 < 24 && n < max &&
+               ext2_vfs_readdir(2, (u32)(n - 2), ext2_names[n - 2], 64, &ino) == 0) {
+            out[n] = ext2_names[n - 2];
+            n++;
+        }
         return n;
     }
     if (kind == 4) {
@@ -1370,6 +1425,15 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
         }
         return ERR(ENOENT_);
     }
+    if (strncmp(path, "/ext2/", 6) == 0) {
+        u32 einode;
+        if (ext2_vfs_ready() && ext2_vfs_lookup(path + 5, &einode) == 0) {
+            fill_stat(st, 0x81A4u, (i64)ext2_vfs_size(einode));
+            if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+            return 0;
+        }
+        return ERR(ENOENT_);
+    }
     if (applet_alias_path(path) &&
         ramfs_lookup("/bin/busybox", &data, &len) == 0) {
         fill_stat(st, 0x81EDu, (i64)len);   /* S_IFREG | 0755, executable */
@@ -1393,6 +1457,30 @@ static u64 sys_fstat_dir(u64 st_ptr)
     fill_stat(st, 0x41EDu, 0);
     if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
     return 0;
+}
+
+/* sendfile(out, in, offset, count): busybox uses it to copy a file to stdout.
+ * Implemented as a bounded read/write loop over the descriptor table, which
+ * works for ramfs, ext2 and RFS files alike. The offset pointer is ignored
+ * (callers may pass NULL) because the read position lives in the fd. */
+static u64 sys_sendfile(u64 out_fd, u64 in_fd, u64 offset_ptr, u64 count)
+{
+    u8 buf[512];
+    u64 total = 0;
+    (void)offset_ptr;
+    while (total < count) {
+        u64 want = count - total;
+        int r, w;
+        if (want > sizeof(buf)) want = sizeof(buf);
+        r = (int)sys_read(in_fd, (u64)(usize)buf, want);
+        if (r < 0) return total > 0 ? total : (u64)r;
+        if (r == 0) break;
+        w = (int)sys_write(out_fd, (u64)(usize)buf, (u64)r);
+        if (w < 0) return total > 0 ? total : (u64)w;
+        total += (u64)w;
+        if ((u64)w < (u64)r) break;
+    }
+    return total;
 }
 
 static u64 sys_getdents64(u64 fd, u64 buf, u64 count)
@@ -1552,6 +1640,9 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETDENTS64:
         r->rax = sys_getdents64(a1, a2, a3);
+        break;
+    case 40:                                  /* sendfile */
+        r->rax = sys_sendfile(a1, a2, a3, a4);
         break;
     case SYS_READLINK:
         r->rax = sys_readlink(a1, a2, a3);

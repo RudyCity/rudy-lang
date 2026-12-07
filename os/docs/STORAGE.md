@@ -52,6 +52,33 @@ next step is to make the syscall layer serve paths from it:
    live on disk.
 
 
+## ext2 mounted read-only at /ext2 (done, verified through the VFS)
+
+`kernel/ext2_vfs.c` owns the one mounted `Ext2Fs` and exposes it to user space as
+`/ext2` (read-only). `open`/`read`/`close`/`lseek`/`fstat`/`stat`/`getdents64`
+work on ext2 files, writes return `EROFS`, and busybox can use it directly:
+
+```
+ext2        : /ext2 mounted read-only for the VFS
+demo        : busybox ls /ext2 exit=0            -> hello.txt, lost+found
+demo        : busybox cat /ext2/hello.txt exit=0 -> Hello from the ext2 volume on RudyOS!
+```
+
+The kernel-side demo also seeds a `.rdy` script into the volume at build time;
+the static Rudy runtime reads it from `/ext2` and the script reads
+`/ext2/hello.txt` again through the VFS:
+
+```
+[user] exec /bin/rudy entry=0x4024a9 (pid 27 cr3=c00000)
+ext2-rdy-ok
+Hello from the ext2 volume on RudyOS!
+demo        : rudy ext2 script exit=0
+```
+
+`sendfile(2)` is implemented as a bounded read/write loop so busybox `cat` does
+not fall back to an unknown syscall. Limits unchanged: single mounted ext2,
+linear directory scan, no symlinks, no extents/triple-indirect, no writes.
+
 ## Writable filesystem: RFS (done, verified through the VFS)
 
 `kernel/rfs.c` implements a deliberately small writable filesystem on the 1 MiB

@@ -231,6 +231,23 @@ else
     check SKIP 'static Rudy app slot' 'image built without os/build/rdy_static/rudy_static'
 fi
 
+# --------------------------------------------- read-only ext2 at /ext2
+if marker_present 'ext2        : /ext2 mounted read-only'; then
+    for m in 'ext2        : /ext2 mounted read-only' \
+             'demo        : busybox ls /ext2 exit=0' \
+             'demo        : busybox cat /ext2/hello.txt exit=0' \
+             'demo        : rudy ext2 script exit=0' \
+             'ext2-rdy-ok'; do
+        if marker_present "$m"; then
+            check PASS "ext2 VFS marker: $m"
+        else
+            check FAIL "ext2 VFS marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'ext2 mounted at /ext2' 'image built without an ext2 volume'
+fi
+
 # --------------------------------------------- writable RFS volume (VFS)
 rfs_markers=(
     'rfs         : mounted at LBA 6144'

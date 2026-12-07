@@ -79,6 +79,10 @@ if command -v mke2fs >/dev/null 2>&1; then
   mkdir -p "$ROOTDIR/docs"
   printf 'Hello from the ext2 volume on RudyOS!\n' > "$ROOTDIR/hello.txt"
   printf 'RudyOS ext2 rootfs - docs/readme.txt\n' > "$ROOTDIR/docs/readme.txt"
+  cat > "$ROOTDIR/demo.rdy" <<'RDY'
+print("ext2-rdy-ok")
+print(open("/ext2/hello.txt").read())
+RDY
   E2FSPROGS_FAKE_TIME="$SOURCE_DATE_EPOCH" mke2fs -q -F -t ext2 -b 1024 -I 128 \
     -O ^has_journal,^resize_inode,^dir_index \
     -U 00000000-0000-0000-0000-000000000000 -L RUDYOS \
