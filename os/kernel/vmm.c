@@ -463,6 +463,10 @@ int vmm_svm_guest_demo(void)
      * other port stays allowed. */
     *(u32 *)(g_vmcb + VMCB_INTERCEPT1) = (1u << 27);   /* IOIO_PROT */
     g_iopm[(0x3F8u) / 8u] |= (u8)(1u << (0x3F8u % 8u));
+    /* H8: also intercept the 8259 PIC command (0x20) and data (0x21) ports so
+     * the host can emulate them for the guest. */
+    g_iopm[0x20u / 8u] |= (u8)(1u << (0x20u % 8u));
+    g_iopm[0x21u / 8u] |= (u8)(1u << (0x21u % 8u));
     /* VMRUN | VMMCALL: QEMU's TCG SVM refuses a VMCB that does not intercept
      * nested VMRUN (SVM_EXIT_ERR otherwise); our guest never executes it. */
     *(u32 *)(g_vmcb + VMCB_INTERCEPT2) = (1u << 0) | (1u << 1);
@@ -541,6 +545,51 @@ int vmm_svm_guest_demo(void)
             kprintf("vmm         : guest hlt exit=%x (%s)\n",
                     (unsigned)exit_code,
                     exit_code == 0x78u ? "shutdown intercepted" : "unexpected");
+        }
+
+        /* H8: device model step - emulate the 8259 PIC ports. The guest writes
+         * ICW1 (0x11) to the command port 0x20 and then reads the mask from the
+         * data port 0x21; the host emulates both IOIO intercepts (0xFF = no
+         * interrupts pending) and verifies the guest saw its value. */
+        {
+            u32 pbase = (u32)(usize)g_guest_code;
+            u64 pstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 16];
+            u32 pic_cmd = 0, pic_mask = 0xFF;
+
+            *(u64 *)(g_vmcb + VMCB_RIP) = pbase;          /* out %al,%dx */
+            *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x11;           /* ICW1 */
+            svm_vmrun(g_vmcb, 0x20u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            if (exit_code == SVM_EXIT_IOIO) {
+                pic_cmd = (u32)*(u64 *)(g_vmcb + VMCB_RAX) & 0xFF;
+
+                *(u64 *)(g_vmcb + VMCB_RIP) = pbase + 0x40;   /* in %al,%dx */
+                *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                svm_vmrun(g_vmcb, 0x21u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                if (exit_code == SVM_EXIT_IOIO) {
+                    u64 seen;
+
+                    *(u64 *)(g_vmcb + VMCB_RAX) = pic_mask;
+                    *(u64 *)(g_vmcb + VMCB_RIP) = pbase + 1;  /* vmmcall */
+                    *(u64 *)(g_vmcb + VMCB_RSP) = pstack;
+                    svm_vmrun(g_vmcb, 0x21u);
+                    exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                    seen = *(u64 *)(g_vmcb + VMCB_RAX) & 0xFF;
+                    kprintf("vmm         : guest pic icw1=%x mask read=%x (%s)\n",
+                            (unsigned)pic_cmd, (unsigned)seen,
+                            (exit_code == SVM_EXIT_VMMCALL && seen == pic_mask)
+                                ? "device model ok" : "unexpected");
+                } else {
+                    kprintf("vmm         : guest pic read exit=%x\n",
+                            (unsigned)exit_code);
+                }
+            } else {
+                kprintf("vmm         : guest pic write exit=%x\n",
+                        (unsigned)exit_code);
+            }
         }
 
         if (failed) {

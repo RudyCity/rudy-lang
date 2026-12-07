@@ -326,3 +326,20 @@ So a guest can request shutdown and the host observes it - a guest OS power
 path. e2e asserts the marker. Still missing for a real guest: full context
 restore under TCG, nested paging (SKIPs under TCG), and a device model
 (IDE/ATAPI CD, VBE framebuffer, ACPI/BIOS).
+
+
+## H8 (2026-12-07): device model step - emulated 8259 PIC
+
+The VMM's I/O bitmap now also traps the 8259 command (0x20) and data (0x21)
+ports. The guest writes ICW1 (0x11) to 0x20 and then reads the mask from 0x21;
+the host emulates both IOIO intercepts (0xFF: no interrupt pending) and checks
+that the value it fed back reached the guest:
+
+```
+vmm         : guest pic icw1=11 mask read=ff (device model ok)
+```
+
+So the guest can program an interrupt controller and read it back, which is the
+first real device behind the port intercepts (the UART from H4/H5 is the other).
+Next device-model pieces: PIT (0x40-0x43), PIT/PIC interrupt injection, then a
+VBE framebuffer aperture for the guest console.

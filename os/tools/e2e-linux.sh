@@ -318,6 +318,7 @@ if marker_present 'svm=yes'; then
         'guest uart (22 io exits): hello from guest uart'
         'guest echo R (in/out round trip'
         'guest hlt exit=78 (shutdown intercepted)'
+        'guest pic icw1=11 mask read=ff (device model ok)'
         'vmrun ok, guest exit=81 (vmmcall)'
         'selftest PASS (svm vmrun/vmmcall round trip)'
     )

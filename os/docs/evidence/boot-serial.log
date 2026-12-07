@@ -8,7 +8,7 @@ RudyOS: kernel entered in long mode
  |_| \_\\__,_|\__,_|  \___/|____/ 
 
 RudyOS 0.3.0 (from-scratch x86_64 kernel)
-build: Dec  7 2026 06:16:05
+build: Dec  7 2026 06:28:13
 ----------------------------------------
 framebuffer : 1920x1080 32bpp pitch=7680 at 0xfd000000
 font        : 0xc7260 (16 rows)
@@ -59,6 +59,7 @@ desktop     : framebuffer UI online
 vmm         : cpu AuthenticAMD family 6 model 6 stepping 3
 vmm         : vmx=no svm=yes nx=yes apic=yes feature_control=unlocked (outside-smx=no inside-smx=no)
 vmm         : guest hlt exit=78 (shutdown intercepted)
+vmm         : guest pic icw1=11 mask read=ff (device model ok)
 vmm         : guest uart (22 io exits): hello from guest uart
 vmm         : guest echo R (in/out round trip, vmcb rax=52)
 vmm         : npt SKIP (TCG SVM nested paging: nested-page-fault exit=400 info1=7)
