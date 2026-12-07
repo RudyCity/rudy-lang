@@ -1,0 +1,386 @@
+/* RudyOS v0.6 — hardware-virtualization probe and first guest (KVM-PLAN H0/H2).
+ *
+ * H0 (probe): the kernel never executed CPUID before v0.6, so the VMM dependency
+ * chain starts with "does this CPU even do VMX/SVM". This module reads the
+ * vendor/feature leaves and the VMX capability MSRs and prints one honest line.
+ *
+ * H2 (first guest): on a CPU that exposes AMD SVM, the kernel builds a VMCB and
+ * runs a 32-bit protected-mode guest page that executes VMMCALL. The intercept
+ * returns to the host, which prints the SVM exit code. Nothing is displayed by
+ * the guest, no device exists and no guest RAM beyond one page is used: this is
+ * the "we entered guest mode and came back with the host intact" gate, not
+ * "RudyOS runs a VM".
+ *
+ * Why SVM and not Intel VMX: the host is an AMD Ryzen (SVM) and the QEMU build
+ * used for the e2e harness is TCG, which reports svm=yes but rejects vmx
+ * ("TCG doesn't support requested feature: CPUID.01H:ECX.vmx"). The Intel path
+ * (VMXON/VMCS/VMLAUNCH/EPT) stays in KVM-PLAN H2-H3 for hardware that exposes
+ * VMX; the kernel refuses to touch VMX when the feature bit is clear.
+ */
+#include "rudyos.h"
+#include "vmm.h"
+
+#define MSR_FEATURE_CONTROL 0x0000003Au
+#define MSR_VMX_BASIC       0x00000480u
+#define MSR_EFER            0xC0000080u
+#define EFER_SVME           (1ull << 12)
+
+/* --------------------------------------------------------- VMCB offsets */
+/* Control area (AMD APM Vol 2, Appendix B). */
+#define VMCB_INTERCEPT1   0x00C
+#define VMCB_INTERCEPT2   0x010
+#define VMCB_IOPM_BASE    0x040
+#define VMCB_MSRPM_BASE   0x048
+#define VMCB_ASID         0x058
+#define VMCB_TLB_CTL      0x05C
+#define VMCB_INT_CTL      0x060
+#define VMCB_EXIT_CODE    0x070
+#define VMCB_EXIT_INFO1   0x078
+#define VMCB_EXIT_INFO2   0x080
+#define VMCB_MISC_CTL     0x090
+#define VMCB_CLEAN        0x0C0
+
+/* Save area starts at 0x400; each segment record is
+ * {u16 selector, u16 attrib, u32 limit, u64 base}. */
+#define VMCB_SAVE         0x400
+#define VMCB_SEG_ES       (VMCB_SAVE + 0x000)
+#define VMCB_SEG_CS       (VMCB_SAVE + 0x010)
+#define VMCB_SEG_SS       (VMCB_SAVE + 0x020)
+#define VMCB_SEG_DS       (VMCB_SAVE + 0x030)
+#define VMCB_SEG_FS       (VMCB_SAVE + 0x040)
+#define VMCB_SEG_GS       (VMCB_SAVE + 0x050)
+#define VMCB_SEG_GDTR     (VMCB_SAVE + 0x060)
+#define VMCB_SEG_LDTR     (VMCB_SAVE + 0x070)
+#define VMCB_SEG_IDTR     (VMCB_SAVE + 0x080)
+#define VMCB_SEG_TR       (VMCB_SAVE + 0x090)
+#define VMCB_VMPL         0x4CA
+#define VMCB_CPL          0x4CB
+#define VMCB_EFER         0x4D0
+#define VMCB_CR4          0x548
+#define VMCB_CR3          0x550
+#define VMCB_CR0          0x558
+#define VMCB_DR7          0x560
+#define VMCB_DR6          0x568
+#define VMCB_RFLAGS       0x570
+#define VMCB_RIP          0x578
+#define VMCB_RSP          0x5D8
+#define VMCB_RAX          0x5F8
+
+/* SVM exit code for VMMCALL (AMD APM Table B-3). */
+#define SVM_EXIT_VMMCALL  0x81u
+
+/* 32-bit protected-mode segment attribute words (AMD encoding: type[3:0],
+ * S[4], DPL[6:5], P[7], AVL[8], L[9], DB[10], G[11]). */
+#define ATTR_CODE32       0xC9Bu
+#define ATTR_DATA32       0xC93u
+#define ATTR_CODE64       0x29Bu
+#define ATTR_TSS          0x08Bu
+
+/* Host state must survive the exit, including the real TSS: after VMEXIT the
+ * CPU reloads TR from the VMCB, so a bogus base would break every later ring-3
+ * entry. */
+typedef struct {
+    u16 limit;
+    u64 base;
+} __attribute__((packed)) Dtr;
+
+/* VMCB, I/O bitmap (3 pages), MSR bitmap (2 pages) and the guest page/stack.
+ * All are in .bss, identity-mapped, so virtual == physical for VMRUN. */
+static u8 g_vmcb[4096]        __attribute__((aligned(4096)));
+static u8 g_iopm[3 * 4096]    __attribute__((aligned(4096)));
+static u8 g_msrpm[2 * 4096]   __attribute__((aligned(4096)));
+static u8 g_guest_code[4096]  __attribute__((aligned(4096)));
+static u8 g_guest_stack[4096] __attribute__((aligned(4096)));
+
+/* VMRUN saves host RSP and RIP into the VMCB before entering the guest and
+ * resumes at svm_vmrun_resume after the intercept. */
+__asm__(
+    ".text\n\t"
+    ".global svm_vmrun\n\t"
+    ".type svm_vmrun,@function\n"
+    "svm_vmrun:\n\t"
+    "cli\n\t"
+    "movq %rsp, 0x9d8(%rdi)\n\t"          /* host RSP: 0x400 + 0x5D8 */
+    "leaq svm_vmrun_resume(%rip), %rax\n\t"
+    "movq %rax, 0x978(%rdi)\n\t"          /* host RIP: 0x400 + 0x578 */
+    "movq %rdi, %rax\n\t"
+    "vmrun\n"
+    "svm_vmrun_resume:\n\t"
+    "sti\n\t"
+    "xorl %eax, %eax\n\t"
+    "ret\n\t"
+    ".size svm_vmrun, .-svm_vmrun\n");
+
+extern int svm_vmrun(void *vmcb);
+
+static inline void cpuid_leaf(u32 leaf, u32 *a, u32 *b, u32 *c, u32 *d)
+{
+    __asm__ volatile("cpuid"
+                     : "=a"(*a), "=b"(*b), "=c"(*c), "=d"(*d)
+                     : "a"(leaf), "c"(0));
+}
+
+static inline u64 rdmsr64(u32 msr)
+{
+    u32 lo, hi;
+    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr));
+    return ((u64)hi << 32) | lo;
+}
+
+static inline void wrmsr64(u32 msr, u64 val)
+{
+    __asm__ volatile("wrmsr" :: "c"(msr), "a"((u32)val), "d"((u32)(val >> 32)));
+}
+
+static inline u64 read_cr0(void)
+{
+    u64 v;
+    __asm__ volatile("mov %%cr0, %0" : "=r"(v));
+    return v;
+}
+
+static inline u64 read_cr3(void)
+{
+    u64 v;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(v));
+    return v;
+}
+
+static inline u64 read_cr4(void)
+{
+    u64 v;
+    __asm__ volatile("mov %%cr4, %0" : "=r"(v));
+    return v;
+}
+
+static void read_gdtr(Dtr *d) { __asm__ volatile("sgdt %0" : "=m"(*d)); }
+static void read_idtr(Dtr *d) { __asm__ volatile("sidt %0" : "=m"(*d)); }
+
+/* ------------------------------------------------------- probe (H0) */
+
+static int g_vmx = -1;
+static int g_svm = -1;
+static int g_nx = -1;
+static int g_apic = -1;
+
+int vmm_vmx_supported(void)
+{
+    if (g_vmx < 0) vmm_probe();
+    return g_vmx == 1;
+}
+
+int vmm_svm_supported(void)
+{
+    if (g_svm < 0) vmm_probe();
+    return g_svm == 1;
+}
+
+int vmm_nx_supported(void)
+{
+    if (g_nx < 0) vmm_probe();
+    return g_nx == 1;
+}
+
+void vmm_probe(void)
+{
+    u32 a, b, c, d;
+    char vendor[13];
+    u64 ext_max;
+
+    cpuid_leaf(0, &a, &b, &c, &d);
+    memcpy(vendor + 0, &b, 4);
+    memcpy(vendor + 4, &d, 4);
+    memcpy(vendor + 8, &c, 4);
+    vendor[12] = 0;
+
+    cpuid_leaf(1, &a, &b, &c, &d);
+    g_vmx = (c & (1u << 5)) ? 1 : 0;              /* ECX[5]  VMX */
+    g_apic = (d & (1u << 9)) ? 1 : 0;             /* EDX[9]  APIC */
+    kprintf("vmm         : cpu %s family %u model %u stepping %u\n",
+            vendor, (unsigned)((a >> 8) & 0xFu),
+            (unsigned)((a >> 4) & 0xFu), (unsigned)(a & 0xFu));
+
+    cpuid_leaf(0x80000000u, &a, &b, &c, &d);
+    ext_max = a;
+    if (ext_max >= 0x80000001u) {
+        cpuid_leaf(0x80000001u, &a, &b, &c, &d);
+        g_svm = (c & (1u << 2)) ? 1 : 0;          /* ECX[2]  SVM */
+        g_nx  = (d & (1u << 20)) ? 1 : 0;         /* EDX[20] NX */
+    } else {
+        g_svm = 0;
+        g_nx = 0;
+    }
+
+    {
+        u64 fc = rdmsr64(MSR_FEATURE_CONTROL);
+        kprintf("vmm         : vmx=%s svm=%s nx=%s apic=%s feature_control=%s"
+                " (outside-smx=%s inside-smx=%s)\n",
+                g_vmx ? "yes" : "no", g_svm ? "yes" : "no",
+                g_nx ? "yes" : "no", g_apic ? "yes" : "no",
+                (fc & 1u) ? "locked" : "unlocked",
+                ((fc >> 1) & 1u) ? "yes" : "no",
+                ((fc >> 2) & 1u) ? "yes" : "no");
+        if (g_vmx && (fc & 1u) && !((fc >> 1) & 1u)) {
+            kprintf("vmm         : firmware locked VMXON outside SMX; "
+                    "Intel hypervisor disabled\n");
+            g_vmx = 0;
+        }
+    }
+
+    if (g_vmx) {
+        u64 basic = rdmsr64(MSR_VMX_BASIC);
+        kprintf("vmm         : vmcs revision=%u size=%u bytes\n",
+                (unsigned)(basic & 0x7FFFFFFFu),
+                (unsigned)((basic >> 32) & 0xFFFFu));
+    }
+    if (!g_vmx && !g_svm)
+        kprintf("vmm         : no hardware virtualization; VMM stays off\n");
+}
+
+/* -------------------------------------------------------- guest (H2) */
+
+static void vmcb_seg(u32 off, u16 sel, u16 attr, u32 limit, u64 base)
+{
+    *(u16 *)(g_vmcb + off) = sel;
+    *(u16 *)(g_vmcb + off + 2) = attr;
+    *(u32 *)(g_vmcb + off + 4) = limit;
+    *(u64 *)(g_vmcb + off + 8) = base;
+}
+
+/* Read the real TSS base/limit out of the live GDT (selector 0x28). */
+static void read_tss(u64 *base_out, u32 *limit_out)
+{
+    Dtr gdtr;
+    const u8 *e;
+
+    read_gdtr(&gdtr);
+    if (gdtr.base == 0 || gdtr.limit < 0x2F) {
+        *base_out = 0;
+        *limit_out = 0xFFFF;
+        return;
+    }
+    e = (const u8 *)(usize)gdtr.base + 0x28;
+    {
+        u32 limit = (u32)e[0] | ((u32)e[1] << 8) |
+                    (((u32)e[6] & 0x0Fu) << 16);
+        u64 base = (u64)e[2] | ((u64)e[3] << 8) | ((u64)e[4] << 16) |
+                   ((u64)e[7] << 24) | ((u64)*(const u32 *)(e + 8) << 32);
+        *base_out = base;
+        *limit_out = limit;
+    }
+}
+
+static void guest_program(void)
+{
+    static const u8 code[] = {
+        0xB8, 0x34, 0x12, 0xFE, 0xCA,   /* mov $0xCAFE1234, %eax */
+        0x0F, 0x01, 0xD9,               /* vmmcall              */
+        0xF4,                           /* hlt                  */
+        0xEB, 0xFE                      /* jmp .                 */
+    };
+    memcpy(g_guest_code, code, sizeof(code));
+}
+
+/* Build a VMCB for a 32-bit protected-mode guest, run it until VMMCALL and print
+ * the intercept. Returns 0 on the expected exit code, -1 otherwise. */
+int vmm_svm_guest_demo(void)
+{
+    Dtr gdtr, idtr;
+    u64 tss_base;
+    u32 tss_limit;
+    u64 exit_code, info1, info2;
+
+    memset(g_vmcb, 0, sizeof(g_vmcb));
+    memset(g_iopm, 0, sizeof(g_iopm));
+    memset(g_msrpm, 0, sizeof(g_msrpm));
+    memset(g_guest_stack, 0, sizeof(g_guest_stack));
+    guest_program();
+
+    read_gdtr(&gdtr);
+    read_idtr(&idtr);
+    read_tss(&tss_base, &tss_limit);
+
+    /* ---- host state: what the CPU reloads after the intercept ---- */
+    vmcb_seg(VMCB_SEG_ES, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_CS, 0x08, ATTR_CODE64, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_SS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_DS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_FS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_GS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_GDTR, 0, 0, gdtr.limit, gdtr.base);
+    vmcb_seg(VMCB_SEG_IDTR, 0, 0, idtr.limit, idtr.base);
+    vmcb_seg(VMCB_SEG_LDTR, 0, 0, 0, 0);
+    vmcb_seg(VMCB_SEG_TR, 0x28, ATTR_TSS, tss_limit, tss_base);
+    *(u64 *)(g_vmcb + VMCB_EFER) = rdmsr64(MSR_EFER) | EFER_SVME;
+    *(u64 *)(g_vmcb + VMCB_CR0) = read_cr0();
+    *(u64 *)(g_vmcb + VMCB_CR3) = read_cr3();
+    *(u64 *)(g_vmcb + VMCB_CR4) = read_cr4();
+    *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;     /* IF=0: svm_vmrun did cli */
+
+    /* ---- guest state: 32-bit protected mode, flat, paging off ---- */
+    vmcb_seg(VMCB_SEG_ES, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_CS, 0x08, ATTR_CODE32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_SS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_DS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_FS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_GS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+    vmcb_seg(VMCB_SEG_GDTR, 0, 0, 0xFFFF, 0);
+    vmcb_seg(VMCB_SEG_IDTR, 0, 0, 0xFFFF, 0);
+    vmcb_seg(VMCB_SEG_LDTR, 0, 0, 0, 0);
+    vmcb_seg(VMCB_SEG_TR, 0x28, ATTR_TSS, 0xFFFF, 0);
+    *(u64 *)(g_vmcb + VMCB_EFER) = 0;          /* 32-bit guest, no LME */
+    *(u64 *)(g_vmcb + VMCB_CR0) = 0x11;        /* PE | ET */
+    *(u64 *)(g_vmcb + VMCB_CR3) = 0;
+    *(u64 *)(g_vmcb + VMCB_CR4) = 0;
+    *(u64 *)(g_vmcb + VMCB_DR7) = 0x400;
+    *(u64 *)(g_vmcb + VMCB_DR6) = 0xFFFF0FF0;
+    *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
+    *(u64 *)(g_vmcb + VMCB_RIP) = (u64)(usize)g_guest_code;
+    *(u64 *)(g_vmcb + VMCB_RSP) = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 16];
+    *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+    g_vmcb[VMCB_CPL] = 0;
+    g_vmcb[VMCB_VMPL] = 0;
+
+    /* ---- controls: intercept VMMCALL, no ASID flush, no nested paging ---- */
+    *(u32 *)(g_vmcb + VMCB_INTERCEPT1) = 0;
+    *(u32 *)(g_vmcb + VMCB_INTERCEPT2) = (1u << 1);    /* VMMCALL */
+    *(u64 *)(g_vmcb + VMCB_IOPM_BASE) = (u64)(usize)g_iopm;
+    *(u64 *)(g_vmcb + VMCB_MSRPM_BASE) = (u64)(usize)g_msrpm;
+    *(u32 *)(g_vmcb + VMCB_ASID) = 1;
+    g_vmcb[VMCB_TLB_CTL] = 0;
+    *(u32 *)(g_vmcb + VMCB_INT_CTL) = 0;
+    *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
+    *(u32 *)(g_vmcb + VMCB_CLEAN) = 0;         /* every field dirty */
+
+    /* Enable SVM in the host, then enter the guest. */
+    wrmsr64(MSR_EFER, rdmsr64(MSR_EFER) | EFER_SVME);
+    svm_vmrun(g_vmcb);
+
+    exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+    info1 = *(u64 *)(g_vmcb + VMCB_EXIT_INFO1);
+    info2 = *(u64 *)(g_vmcb + VMCB_EXIT_INFO2);
+    if (exit_code == SVM_EXIT_VMMCALL) {
+        kprintf("vmm         : vmrun ok, guest exit=%x (vmmcall) info1=%x"
+                " info2=%x\n", (unsigned)exit_code, (unsigned)info1,
+                (unsigned)info2);
+        return 0;
+    }
+    kprintf("vmm         : vmrun returned exit=%x info1=%x info2=%x "
+            "(expected %x vmmcall)\n", (unsigned)exit_code, (unsigned)info1,
+            (unsigned)info2, (unsigned)SVM_EXIT_VMMCALL);
+    return -1;
+}
+
+/* Called at boot: probe, and when SVM is present run the H2 guest demo. */
+void vmm_selftest(void)
+{
+    if (!vmm_svm_supported()) {
+        kprintf("vmm         : svm guest demo SKIP (no svm)\n");
+        return;
+    }
+    if (vmm_svm_guest_demo() == 0)
+        kprintf("vmm         : selftest PASS (svm vmrun/vmmcall round trip)\n");
+    else
+        kprintf("vmm         : selftest FAIL (svm vmrun did not exit on "
+                "vmmcall)\n");
+}
