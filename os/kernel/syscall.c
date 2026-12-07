@@ -24,6 +24,7 @@
 #include "pipe.h"
 #include "rfs.h"
 #include "ext2_vfs.h"
+#include "fat.h"
 #include "signal.h"
 
 extern u64 g_user_kernel_rsp;
@@ -258,7 +259,7 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
         if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
         return (u64)(i64)ramfs_write(f->idx, tmp, (u32)count);
     }
-    if (f->kind == FD_EXT2) return ERR(EROFS_);
+    if (f->kind == FD_FAT || f->kind == FD_EXT2) return ERR(EROFS_);
     if (f->kind == FD_RFS) {
         int n;
         if (!user_range_ok(buf, count)) return ERR(EFAULT_);
@@ -309,6 +310,15 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
         f->pos += take;
         return take;
     }
+    if (f->kind == FD_FAT) {
+        int n;
+        if (!user_range_ok(buf, count)) return ERR(EFAULT_);
+        n = fat_read((u32)f->idx, f->pos, (void *)(usize)buf, (u32)count,
+                     (u32)f->size);
+        if (n < 0) return ERR(EIO_);
+        f->pos += (u64)n;
+        return (u64)n;
+    }
     if (f->kind == FD_EXT2) {
         int n;
         if (!user_range_ok(buf, count)) return ERR(EFAULT_);
@@ -358,6 +368,20 @@ static u64 sys_open(u64 path_ptr, u64 flags)
     {   /* /ext2 is the read-only ext2 mount */
         int k = dir_kind_of(path);
         if (k != 0) return dir_open(path);
+        if (strncmp(path, "/fat/", 5) == 0) {
+            u32 fcluster, fsize;
+            if (!fat_ready() || fat_lookup(path + 5, &fcluster, &fsize) != 0)
+                return ERR(ENOENT_);
+            if (flags & (0x1u | 0x2u | 0x40u | 0x200u)) return ERR(EROFS_);
+            slot = fd_slot_alloc(3);
+            if (slot < 0) return ERR(EMFILE_);
+            task_current()->fds[slot].kind = FD_FAT;
+            task_current()->fds[slot].idx = (i16)(fcluster & 0x7FFF);
+            task_current()->fds[slot].pos = 0;
+            task_current()->fds[slot].path[0] = 0;
+            task_current()->fds[slot].size = (i32)fsize;
+            return (u64)slot;
+        }
         if (strncmp(path, "/ext2/", 6) == 0) {
             u32 einode;
             if (!ext2_vfs_ready() || ext2_vfs_lookup(path + 5, &einode) != 0)
@@ -415,7 +439,8 @@ static u64 sys_close(u64 fd)
         if (fd < 3) return 0;     /* the 0/1/2 stdio slots are virtual */
         return ERR(EBADF_);
     }
-    if (f->kind == FD_EXT2) { /* read-only mount: nothing to release */ }
+    if (f->kind == FD_FAT) { /* read-only mount: nothing to release */ }
+    else if (f->kind == FD_EXT2) { /* read-only mount: nothing to release */ }
     else if (f->kind == FD_RFS) { /* entry stays on disk; only the fd is released */ }
     else if (f->kind == FD_PIPE_R) pipe_close_end(f->idx, 0);
     else if (f->kind == FD_PIPE_W) pipe_close_end(f->idx, 1);
@@ -445,6 +470,19 @@ static u64 sys_lseek(u64 fd, u64 off, u64 whence)
     int size;
 
     if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_FAT) {
+        size = (int)f->size;
+        switch (whence) {
+        case 0: base = 0; break;
+        case 1: base = (i64)f->pos; break;
+        case 2: base = (i64)size; break;
+        default: return ERR(EINVAL_);
+        }
+        target = base + offset;
+        if (target < 0 || target > (i64)size) return ERR(EINVAL_);
+        f->pos = (u64)target;
+        return (u64)target;
+    }
     if (f->kind == FD_EXT2) {
         size = (int)ext2_vfs_size((u32)f->idx);
         switch (whence) {
@@ -636,6 +674,11 @@ static int stat_fd(KernelStat *st, u64 fd)
         st->st_ino = (u64)(f->idx + 10);
         st->st_mode = S_IFREG_ | 0444u;
         st->st_size = sz < 0 ? 0 : (i64)sz;
+        st->st_blocks = (st->st_size + 511) / 512;
+    } else if (f->kind == FD_FAT) {
+        st->st_ino = 400 + (u64)f->idx;
+        st->st_mode = S_IFREG_ | 0644u;
+        st->st_size = (i64)f->size;
         st->st_blocks = (st->st_size + 511) / 512;
     } else if (f->kind == FD_EXT2) {
         st->st_ino = 300 + (u64)f->idx;
@@ -1283,6 +1326,7 @@ static int dir_kind_of(const char *path)
     if (!strcmp(path, "/bin")) return 3;
     if (!strcmp(path, "/disk")) return 4;
     if (!strcmp(path, "/ext2")) return 5;
+    if (!strcmp(path, "/fat")) return 6;
     return 0;
 }
 
@@ -1301,6 +1345,17 @@ static int dir_entries(int kind, const char **out, int max)
     if (kind == 1) {
         if (n < max) out[n++] = "apps";
         if (n < max) out[n++] = "bin";
+        return n;
+    }
+    if (kind == 6) {
+        /* Read-only FAT12 mounted at /fat (upper-case 8.3 names). */
+        static char fat_names[24][64];
+        u32 fsz;
+        while (n - 2 < 24 && n < max &&
+               fat_readdir((u32)(n - 2), fat_names[n - 2], 64, &fsz) == 0) {
+            out[n] = fat_names[n - 2];
+            n++;
+        }
         return n;
     }
     if (kind == 5) {
@@ -1420,6 +1475,15 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
 
         if (rfs_lookup(path + 6, &ridx) == 0) {
             fill_stat(st, 0x81A4u, (i64)rfs_size(ridx));
+            if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+            return 0;
+        }
+        return ERR(ENOENT_);
+    }
+    if (strncmp(path, "/fat/", 5) == 0) {
+        u32 fcluster, fsize;
+        if (fat_ready() && fat_lookup(path + 5, &fcluster, &fsize) == 0) {
+            fill_stat(st, 0x81A4u, (i64)fsize);
             if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
             return 0;
         }

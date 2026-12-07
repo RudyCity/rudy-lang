@@ -36,7 +36,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 359,460 B (703 sectors, padded to 359,936) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 362,468 B (708 sectors, padded to 362,496) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |

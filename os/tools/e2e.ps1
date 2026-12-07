@@ -312,6 +312,27 @@ try {
         Write-Check 'SKIP' 'ext2 mounted at /ext2' 'image built without an ext2 volume'
     }
 
+    $fatMarkers = @(
+        'fat         : /fat mounted read-only',
+        'demo        : busybox ls /fat exit=0',
+        'demo        : busybox cat /fat/HELLO.TXT exit=0',
+        'demo        : rudy fat script exit=0',
+        'fat-rdy-ok'
+    )
+    $null = Wait-ForMarkers -Markers $fatMarkers -TimeoutSec 25
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('fat         : /fat mounted read-only', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $fatMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('fat VFS marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('fat VFS marker: ' + $marker) 'FAT VFS marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'FAT12 mounted at /fat' 'image built without a FAT volume'
+    }
+
     $null = Wait-ForMarkers -Markers $rfsMarkers -TimeoutSec 15
     $serialText = Get-SerialText
     if ($serialText.IndexOf('rfs         : mounted at LBA', [System.StringComparison]::Ordinal) -ge 0) {

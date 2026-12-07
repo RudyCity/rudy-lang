@@ -255,6 +255,23 @@ else
     check SKIP 'ext2 mounted at /ext2' 'image built without an ext2 volume'
 fi
 
+# --------------------------------------------- read-only FAT12 at /fat
+if marker_present 'fat         : /fat mounted read-only'; then
+    for m in 'fat         : /fat mounted read-only' \
+             'demo        : busybox ls /fat exit=0' \
+             'demo        : busybox cat /fat/HELLO.TXT exit=0' \
+             'demo        : rudy fat script exit=0' \
+             'fat-rdy-ok'; do
+        if marker_present "$m"; then
+            check PASS "fat VFS marker: $m"
+        else
+            check FAIL "fat VFS marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'FAT12 mounted at /fat' 'image built without a FAT volume'
+fi
+
 # --------------------------------------------- writable RFS volume (VFS)
 rfs_markers=(
     'rfs         : mounted at LBA 6144'

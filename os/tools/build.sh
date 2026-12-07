@@ -70,6 +70,8 @@ echo "== [0b/4] ext2 root volume"
 FS_ARGS=()
 PAD_ARGS=()
 APP2_ARGS=()
+FAT_ARGS=()
+FAT_LBA=18432
 PAD_BYTES=0
 FS_LBA=4096
 FS_SIZE=1048576
@@ -116,6 +118,29 @@ else
 EOF
   echo "   mke2fs not found; ext2 volume disabled"
 fi
+# Read-only FAT12 volume (built by tools/make_fat12.py; see that file for why
+# the generator is Python for now).
+if command -v python3 >/dev/null 2>&1; then
+  python3 "$OS_DIR/tools/make_fat12.py" "$BUILD/fat.img" >/dev/null
+  FAT_BYTES=$(stat -c %s "$BUILD/fat.img")
+  FAT_SECTORS=$(( (FAT_BYTES + 511) / 512 ))
+  FAT_ARGS=(--fat "$BUILD/fat.img" --fat-lba "$FAT_LBA")
+  cat > "$BUILD/fat_image.h" <<EOF
+#define FS_FAT_LBA $FAT_LBA
+#define FS_FAT_SECTORS $FAT_SECTORS
+EOF
+  if [ $(( (FAT_LBA + FAT_SECTORS) * 512 )) -gt "$PAD_BYTES" ]; then
+    PAD_BYTES=$(( (FAT_LBA + FAT_SECTORS) * 512 ))
+  fi
+  echo "   fat.img: $FAT_BYTES bytes -> LBA $FAT_LBA"
+else
+  cat > "$BUILD/fat_image.h" <<EOF
+#define FS_FAT_LBA 0
+#define FS_FAT_SECTORS 0
+EOF
+  echo "   python3 not found; FAT volume disabled"
+fi
+
 # Second app slot: the static Rudy interpreter (built by
 # os/tools/build_rdy_static.sh) at LBA 8192, loaded from disk like busybox.
 if [ -f "$BUILD/rdy_static/rudy_static" ]; then
@@ -236,6 +261,7 @@ echo "== [4/4] disk image"
   "${APP_ARGS[@]}" \
   "${FS_ARGS[@]}" \
   "${APP2_ARGS[@]}" \
+  "${FAT_ARGS[@]}" \
   "${PAD_ARGS[@]}" \
   --out "$BUILD/rudyos.img"
 

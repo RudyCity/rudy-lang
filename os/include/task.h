@@ -33,12 +33,14 @@ typedef enum {
 #define FD_PIPE_W 4
 #define FD_RFS    5
 #define FD_EXT2   6
-#define FD_EXT2   6
+#define FD_FAT    7
+#define FD_FAT    7
 
 typedef struct {
     u8  kind;
     i16 idx;        /* ramfs fd for FD_RAMFS, pipe id for FD_PIPE_* */
     u64 pos;        /* read offset for ramfs files */
+    i32 size;       /* FAT files: cached byte size */
     char path[TASK_FD_PATH_LEN];
 } Fd;
 

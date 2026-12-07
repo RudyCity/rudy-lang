@@ -42,6 +42,8 @@ def main():
     ext2_lba = 4096
     app2_path = None
     app2_lba = 8192
+    fat_path = None
+    fat_lba = 18432
     pad_bytes = 0
     out_path = None
 
@@ -67,6 +69,10 @@ def main():
             app2_path = val
         elif key == "--app2-lba":
             app2_lba = int(val)
+        elif key == "--fat":
+            fat_path = val
+        elif key == "--fat-lba":
+            fat_lba = int(val)
         elif key == "--pad-bytes":
             pad_bytes = int(val)
         elif key == "--out":
@@ -120,6 +126,10 @@ def main():
     if app2_path is not None:
         pad(image, app2_lba * SECTOR)
         image.extend(readFileBytes(app2_path))
+
+    if fat_path is not None:
+        pad(image, fat_lba * SECTOR)
+        image.extend(readFileBytes(fat_path))
 
     if len(image) < pad_bytes:
         image.extend(bytes(pad_bytes - len(image)))

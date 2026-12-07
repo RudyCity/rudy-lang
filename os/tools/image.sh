@@ -38,6 +38,8 @@ ext2=
 ext2_lba=4096
 app2=
 app2_lba=8192
+fat=
+fat_lba=18432
 pad_bytes=0
 out=
 while [ $# -gt 0 ]; do
@@ -50,6 +52,8 @@ while [ $# -gt 0 ]; do
         --ext2-lba) ext2_lba=$2; shift 2 ;;
         --app2) app2=$2; shift 2 ;;
         --app2-lba) app2_lba=$2; shift 2 ;;
+        --fat) fat=$2; shift 2 ;;
+        --fat-lba) fat_lba=$2; shift 2 ;;
         --pad-bytes) pad_bytes=$2; shift 2 ;;
         --out) out=$2; shift 2 ;;
         *) die "unknown argument: $1" ;;
@@ -64,6 +68,7 @@ done
 [ -z "$app" ] || [ -f "$app" ] || die "missing app image: $app"
 [ -z "$ext2" ] || [ -f "$ext2" ] || die "missing ext2 image: $ext2"
 [ -z "$app2" ] || [ -f "$app2" ] || die "missing app2 image: $app2"
+[ -z "$fat" ] || [ -f "$fat" ] || die "missing fat image: $fat"
 
 s1_size=$(stat -c %s "$stage1")
 [ "$s1_size" -eq "$SECTOR" ] || die "stage1 must be $SECTOR bytes, got $s1_size"
@@ -99,6 +104,12 @@ if [ -n "$app2" ]; then
     [ "$total" -le "$a2_off" ] || die "app2 volume overlaps earlier data"
     total=$(( a2_off + a2_size ))
 fi
+if [ -n "$fat" ]; then
+    f_off=$(( fat_lba * SECTOR ))
+    f_size=$(stat -c %s "$fat")
+    [ "$total" -le "$f_off" ] || die "fat volume overlaps earlier data"
+    total=$(( f_off + f_size ))
+fi
 # reserve any requested trailing space (scratch sectors after the ext2 volume)
 if [ "$pad_bytes" -gt 0 ] && [ "$total" -lt "$pad_bytes" ]; then
     total=$pad_bytes
@@ -124,6 +135,9 @@ if [ -n "$ext2" ]; then
 fi
 if [ -n "$app2" ]; then
     dd if="$app2" of="$out" bs=512 seek="$app2_lba" conv=notrunc status=none
+fi
+if [ -n "$fat" ]; then
+    dd if="$fat" of="$out" bs=512 seek="$fat_lba" conv=notrunc status=none
 fi
 
 extra=
