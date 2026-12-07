@@ -459,3 +459,26 @@ demo        : rudy import script exit=0
 So Rudy's module loader resolves `import lib` relative to the running script,
 reads `/disk/lib.rdy` through the VFS, executes it and binds the module. e2e
 asserts `demo : rudy import script exit=0` and `rdy-import-ok`.
+
+### R4: runtime breadth, including directory listing over the VFS
+
+`/disk/breadth.rdy` exercises comprehensions, `sum`, f-strings, exceptions,
+`json.dumps`, `math.sqrt`, `sorted` and `os.listdir('/ext2')`:
+
+```
+[user] exec /bin/rudy entry=0x4024a9 (pid 27 cr3=c00000)
+[0, 1, 4, 9, 16]
+sum 30
+fmt-ok 0
+caught-ok
+{"ok": true, "n": 42}
+sqrt 4.0
+['a', 'b', 'c']
+listdir ['demo.rdy', 'docs', 'hello.txt', 'lost+found']
+rdy-breadth-ok
+demo        : rudy breadth script exit=0
+```
+
+The `listdir` line is notable: Rudy's `os` module enumerates the read-only ext2
+volume through the kernel's getdents64 VFS layer, so language-level directory
+APIs work on RudyOS. e2e asserts the breadth markers.

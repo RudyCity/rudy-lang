@@ -222,7 +222,12 @@ if marker_present 'apps        : /bin/rudy'; then
              'written-by-rudy' \
              'rdy-io-ok' \
              'demo        : rudy import script exit=0' \
-             'rdy-import-ok'; do
+             'rdy-import-ok' \
+             'demo        : rudy breadth script exit=0' \
+             'rdy-breadth-ok' \
+             "listdir ['demo.rdy', 'docs', 'hello.txt', 'lost+found']" \
+             'caught-ok' \
+             'fmt-ok 0'; do
         if marker_present "$m"; then
             check PASS "rudy marker: $m"
         else

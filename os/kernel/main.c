@@ -249,6 +249,27 @@ void kmain(BootInfo *bi)
                 (void)rfs_write(sidx, 0, rdy_lib, (u32)sizeof(rdy_lib) - 1);
             if (rfs_open("main.rdy", 1, 1, &sidx) == 0)
                 (void)rfs_write(sidx, 0, rdy_main, (u32)sizeof(rdy_main) - 1);
+            static const char rdy_breadth[] =
+                "import math\n"
+                "import json\n"
+                "results = [x * x for x in range(5)]\n"
+                "print(results)\n"
+                "print(\"sum\", sum(results))\n"
+                "print(f\"fmt-ok {results[0]}\")\n"
+                "try:\n"
+                "    d = {\"a\": 1}\n"
+                "    print(d[\"missing\"])\n"
+                "except KeyError:\n"
+                "    print(\"caught-ok\")\n"
+                "print(json.dumps({\"ok\": True, \"n\": 42}))\n"
+                "print(\"sqrt\", math.sqrt(16))\n"
+                "print(sorted([\"b\", \"a\", \"c\"]))\n"
+                "import os\n"
+                "print(\"listdir\", sorted(os.listdir(\"/ext2\")))\n"
+                "print(\"rdy-breadth-ok\")\n";
+            if (rfs_open("breadth.rdy", 1, 1, &sidx) == 0)
+                (void)rfs_write(sidx, 0, rdy_breadth, (u32)sizeof(rdy_breadth) - 1);
+
         }
     } else {
         kprintf("rfs         : mount failed\n");
@@ -372,6 +393,12 @@ void kmain(BootInfo *bi)
             const char *rdy_argv2[] = {"rudy", "/disk/rudy_demo.rdy", NULL};
             int code2 = elf_exec_argv("/bin/rudy", rdy_argv2, 2);
             kprintf("demo        : rudy rfs script exit=%d\n", code2);
+        }
+        {
+            /* R4: language breadth + os.listdir over the VFS. */
+            const char *rdy_argv5[] = {"rudy", "/disk/breadth.rdy", NULL};
+            int code5 = elf_exec_argv("/bin/rudy", rdy_argv5, 2);
+            kprintf("demo        : rudy breadth script exit=%d\n", code5);
         }
         {
             /* R3: import of a sibling module from the same disk directory. */

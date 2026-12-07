@@ -268,12 +268,19 @@ try {
             Write-Check 'FAIL' 'rudy .rdy script printed its output on RudyOS' 'hello line missing'
         }
         $null = Wait-ForMarkers -Markers @('demo        : rudy rfs script exit=0', 'rdy-io-ok',
-                                           'demo        : rudy import script exit=0') -TimeoutSec 25
+                                           'demo        : rudy import script exit=0',
+                                           'demo        : rudy breadth script exit=0',
+                                           'rdy-breadth-ok') -TimeoutSec 30
         $serialText = Get-SerialText
         foreach ($marker in @('demo        : rudy rfs script exit=0',
                               'written-by-rudy', 'rdy-io-ok',
                               'demo        : rudy import script exit=0',
-                              'rdy-import-ok')) {
+                              'rdy-import-ok',
+                              'demo        : rudy breadth script exit=0',
+                              'rdy-breadth-ok',
+                              'listdir [''demo.rdy'', ''docs'', ''hello.txt'', ''lost+found'']',
+                              'caught-ok',
+                              'fmt-ok 0')) {
             if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
                 Write-Check 'PASS' ('rudy file-I/O marker: ' + $marker)
             } else {
