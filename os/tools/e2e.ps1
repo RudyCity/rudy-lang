@@ -383,6 +383,8 @@ try {
             'guest echo R (in/out round trip',
             'guest hlt exit=78 (shutdown intercepted)',
             'guest pic icw1=11 mask read=ff (device model ok)',
+            'guest dma status=0',
+            '(dma controller emulated)',
             'guest pic eoi imr=fe irr=0',
             '(pic eoi/ocw ok)',
             'guest cmos seconds=42',

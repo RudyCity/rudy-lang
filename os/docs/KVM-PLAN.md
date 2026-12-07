@@ -673,3 +673,18 @@ vmm         : guest cmos seconds=42 exit=81 (rtc emulated)
 That is the boot-time clock readout a kernel does for timestamps/wall clock. With
 H23/H24 the guest device set covers: serial, framebuffer (aperture/mode/BAR),
 PIC (init+EOI), PIT, keyboard, PCI config, ATA block device, CMOS clock.
+
+## H25 (2026-12-07): minimal 8237 DMA controller
+
+Ports 0x00..0x0F are trapped. The guest writes the command register (0x08) and a
+mode byte (0x0B), then reads the status register (0x08); the host emulates the
+chip (status 0 = no channel terminal-count pending) and verifies the value read:
+
+```
+vmm         : guest dma status=0 exit=81 (dma controller emulated)
+vmm         : guest cmos seconds=42 exit=81 (rtc emulated)
+```
+
+A complete capability matrix of every SVM/device gate (what is verified, which
+serial marker proves it, what is not possible under QEMU TCG) now lives in
+[KVM-CAPABILITY-MATRIX.md](KVM-CAPABILITY-MATRIX.md).

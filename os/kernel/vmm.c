@@ -483,6 +483,9 @@ int vmm_svm_guest_demo(void)
      * (0xCF8..0xCFF). */
     g_iopm[0x60u / 8u] |= (u8)((1u << (0x60u % 8u)) | (1u << (0x64u % 8u)));
     g_iopm[0xCF8u / 8u] |= 0xFFu;
+    /* H25: 8237 DMA controller ports 0x00..0x0F (two full bitmap bytes). */
+    g_iopm[0x00u / 8u] |= 0xFFu;
+    g_iopm[0x08u / 8u] |= 0xFFu;
     /* H23/H24: PIC is already trapped; add CMOS/RTC 0x70/0x71. */
     g_iopm[0x70u / 8u] |= (u8)((1u << (0x70u % 8u)) | (1u << (0x71u % 8u)));
     /* H19: ATA primary bus 0x1F0..0x1F7 (one full bitmap byte). */
@@ -615,6 +618,57 @@ int vmm_svm_guest_demo(void)
                             ? "keyboard emulated" : "unexpected");
             } else {
                 kprintf("vmm         : guest ps2 key step failed\n");
+            }
+        }
+
+        /* H25: minimal 8237 DMA controller. The guest programs the command and
+         * mode registers and reads the status register; the host emulates the
+         * chip (status 0 = no channel terminal-count pending). */
+        {
+            u32 dstub = (u32)(usize)g_guest_code + 0x2C0;
+            u64 dstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 152];
+            u8 *ds = g_guest_code + 0x2C0;
+            u32 dslot = (u32)(usize)(g_guest_result + 52);
+            u32 dstatus = 0;
+
+            ds[0] = 0xEC;
+            ds[1] = 0xA2;
+            ds[2] = (u8)(dslot & 0xFF);
+            ds[3] = (u8)((dslot >> 8) & 0xFF);
+            ds[4] = (u8)((dslot >> 16) & 0xFF);
+            ds[5] = (u8)((dslot >> 24) & 0xFF);
+            ds[6] = 0x0F; ds[7] = 0x01; ds[8] = 0xD9;
+            ds[9] = 0xF4;
+
+            memset((u8 *)(usize)dslot, 0, 4);
+            /* command register: enable controller, no memory-to-memory */
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = dstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x00;
+            svm_vmrun(g_vmcb, 0x08u);
+            /* mode register: single transfer, read, channel 0 */
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u32)(usize)g_guest_code;
+            *(u64 *)(g_vmcb + VMCB_RSP) = dstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0x40;
+            svm_vmrun(g_vmcb, 0x0Bu);
+            /* read status register */
+            *(u64 *)(g_vmcb + VMCB_RIP) = dstub;
+            *(u64 *)(g_vmcb + VMCB_RSP) = dstack;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x08u);
+            if (*(u64 *)(g_vmcb + VMCB_EXIT_CODE) == SVM_EXIT_IOIO) {
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0x00;       /* status: all clear */
+                *(u64 *)(g_vmcb + VMCB_RIP) = dstub + 1;
+                *(u64 *)(g_vmcb + VMCB_RSP) = dstack;
+                svm_vmrun(g_vmcb, 0x08u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                dstatus = *(volatile u32 *)(usize)dslot;
+                kprintf("vmm         : guest dma status=%x exit=%x (%s)\n",
+                        (unsigned)dstatus, (unsigned)exit_code,
+                        (dstatus == 0u && exit_code == SVM_EXIT_VMMCALL)
+                            ? "dma controller emulated" : "unexpected");
+            } else {
+                kprintf("vmm         : guest dma step failed\n");
             }
         }
 
