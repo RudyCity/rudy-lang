@@ -1205,3 +1205,23 @@ kernel.bin 386,756 B = 756 sectors (padded to 387,072)
 An earlier revision hung the boot in a matched-value WAIT (timer seconds did not
 advance inside the syscall); the bounded spin cap fixed it, documented in
 RELEASE-0.5.3.md. Limits: no waiter queue, no bitset/requeue, no AF_INET yet.
+
+
+# Final state at RudyOS 0.5.3 (2026-12-08)
+
+Verified with `os/tools/e2e.ps1`: **PASS 112 / SKIP 0 / FAIL 0**;
+kernel.bin 386,756 B = 756 sectors (padded to 387,072); commit 583a97a.
+
+Masterplan status:
+
+* track 1 (process model): done and e2e-verified;
+* track 2 (storage): done and e2e-verified (ext2/FAT/RFS + e2fsck-clean write);
+* track 3 (.rdy on RudyOS): done (R1-R5);
+* track 4 (KVM guest for Windows/Android): hypervisor core + NPT + event
+  injection + device model + bootloader-style disk payload verified; a Windows
+  or Android guest still does not boot. Blocking conditions: QEMU TCG cannot
+  deliver events or run a 64-bit guest (0x7F) and has no NPT for the 4 KiB
+  variant; WSL nested KVM is intermittent (22 MB serial-flood runs observed);
+  WHPX fails on this host; no KVM-capable Linux host with QEMU is available.
+
+See KVM-CAPABILITY-MATRIX.md "Final measured status" for the per-gate list.

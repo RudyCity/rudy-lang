@@ -76,3 +76,28 @@ or Android boot.
    SeaBIOS/ACPI boot of the Android image can be attempted.
 3. Until then, the honest claim is: **the SVM guest runs real code from disk with
    a rich emulated PC device set; Windows/Android does not boot.**
+
+
+## Final measured status (RudyOS 0.5.3, 2026-12-08)
+
+* **NPT: verified.** After switching the nested page tables to 2 MiB PS leaves,
+  the H3 probe passes under QEMU 11 TCG (`npt ok, guest wrote 12345678 ...`) and
+  the same line appears on real AMD SVM under WSL KVM on successful boots.
+* **Event injection: verified on real SVM** (H30): both an injected exception
+  and an external interrupt enter the guest handler
+  (`guest inject exc/int ... event delivered`) once a valid guest GDT/IDT is
+  installed. QEMU TCG still cannot deliver injected events.
+* **Guest long mode (H34 prerequisite): not available on TCG.** A 64-bit
+  long-mode guest entry (EFER.LME + CR0.PG + CR4.PAE + CS.L) exits 0x7F on QEMU
+  11 TCG; the experiment was reverted. This blocks the Linux bzImage loader on
+  the deterministic gate.
+* **Nested KVM stays intermittent** on this WSL host: successful runs boot the
+  full guest selftest (9 KB serial), failed runs emit a multi-megabyte '0'
+  stream or stop in the loader. Not observed on Windows QEMU 11.
+* **ABI breadth in 0.5.3** (independent of the hypervisor): signals, `/proc`
+  virtual files + listing, `AF_UNIX` socketpair/send/recv, futex polling slice.
+* **Not achieved:** Windows/Android guest boot, full Linux guest boot, ACPI/BIOS
+  emulation, physical-hardware boot.
+
+Deterministic gate: `os/tools/e2e.ps1` -> PASS 112 / SKIP 0 / FAIL 0,
+kernel 386,756 B = 756 sectors. The KVM harness remains opportunistic.
