@@ -848,3 +848,37 @@ just after the fixes produced a 22 MB serial flood and 0/32 markers, while other
 runs boot completely (9 KB serial, all markers). Windows QEMU 11 e2e is
 deterministic, so the KVM harness is kept as an opportunistic check rather than
 part of the PASS/FAIL gate.
+
+
+## H34 plan (2026-12-08): boot a real Linux guest (step 3 of the KVM track)
+
+Assets downloaded to `os/build/alpine/` (git-ignored, verified by `file(1)`):
+
+* `vmlinuz-lts` - 10,961,920 B, Linux 6.6.134-0-lts bzImage
+* `initramfs-lts` - 26,012,806 B gzip initramfs
+
+Plan to boot it inside the SVM guest (no BIOS/ACPI emulation needed):
+
+1. Extend the NPT identity map beyond 4 MiB (2 MiB PS leaves up to e.g. 1 GiB)
+   so the guest can address the kernel load area and initramfs.
+2. Load the bzImage's protected-mode payload at guest PA 0x100000, the setup
+   sectors at 0x10000 and the initramfs at a high PA; build `boot_params`
+   (`hdr` from the bzImage, `cmd_line_ptr`, `ramdisk_image/size`, e820 map).
+3. Enter the guest at the 32-bit protected-mode entry with flat segments,
+   paging off, and EFER.LME available; Linux switches itself into long mode.
+4. cmdline: `console=ttyS0 earlyprintk=serial nokaslr` so the guest kernel log
+   appears on the same serial port the VMM already emulates.
+
+That is a multi-step VMM feature (new gate H34); the VMCB currently enters a
+32-bit guest that never switches to long mode, so step 3 is the main new work.
+Alpine's initramfs then runs the distro init from the initramfs, which would be
+the first full guest OS boot on RudyOS.
+
+## KVM flood investigation (2026-12-08)
+
+Runs that fail produce a multi-megabyte serial stream of '0' characters
+(`0a0000...`), while successful runs boot in ~9 KB. The flood persisted after
+rewriting stage2's hex printer with named labels and after bounding the mode
+scan, so it is not a single fallthrough loop in stage2; it correlates with the
+failed-boot path on QEMU 8.2 + nested KVM and is not observed on QEMU 11. Root
+cause still open; Windows e2e remains deterministic (PASS 103 / SKIP 0 / FAIL 0).

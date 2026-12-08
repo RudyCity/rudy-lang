@@ -404,21 +404,24 @@ puthex8:
     pushw %dx
     movb %al, %bl
     shrb $4, %al
-    call 8f
+    call ph_digit
     movb %bl, %al
     andb $0x0F, %al
-    call 8f
+    call ph_digit
     popw %dx
     popw %bx
     popw %ax
     ret
-8:
+
+ph_digit:
     cmpb $10, %al
-    jb 9f
+    jb ph_num
     addb $0x57, %al
-    jmp 11f
-9:  addb $0x30, %al
-11: pushw %dx
+    jmp ph_out
+ph_num:
+    addb $0x30, %al
+ph_out:
+    pushw %dx
     movw $0x3F8, %dx
     outb %al, %dx
     popw %dx

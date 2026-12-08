@@ -1101,3 +1101,19 @@ Kernel serial TX now waits for THR-empty without a bounded spin; nested KVM had
 been dropping characters in marker strings. KVM boot reliability on this host is
 still intermittent (one run produced a 22 MB serial flood), documented in
 KVM-PLAN.md H33.
+
+
+# H34 groundwork - Linux guest assets and boot plan
+
+Downloaded 2026-12-08 into os/build/alpine/ (git-ignored):
+
+* vmlinuz-lts: 10,961,920 B, `Linux kernel x86 boot executable bzImage, version
+  6.6.134-0-lts`
+* initramfs-lts: 26,012,806 B gzip initramfs
+
+Boot plan (boot_params + protected-mode entry + serial console) is written in
+KVM-PLAN.md H34. No Linux guest boot is claimed yet.
+
+Also recorded: stage2 hex printer was rewritten with named labels while chasing
+the KVM serial flood; the flood persisted, so its root cause is still open (it
+correlates with failed nested-KVM boots; QEMU 11 TCG is deterministic).
