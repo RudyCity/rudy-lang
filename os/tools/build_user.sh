@@ -249,6 +249,22 @@ if [ -f "$USER_DIR/futex.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
     strip_alloc_sections "$BUILD_DIR/futex.elf" "futex.elf"
     run_native "$BUILD_DIR/futex.elf" "futex"
     emit_blob "$BUILD_DIR/futex.elf" "$BUILD_DIR/futex_blob.c" "futex"
+
+if [ -f "$USER_DIR/unixsock.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
+    echo "== [v0.6] build os/user/unixsock.c (AF_UNIX bind/listen/accept/connect)"
+    "$CC" -nostdlib -static -no-pie -fno-stack-protector -O2 \
+        -fno-asynchronous-unwind-tables \
+        -Wl,-e,"$ENTRY_SYM" -Wl,-T,"$LDSCRIPT" -Wl,--build-id=none \
+        -o "$BUILD_DIR/unixsock.elf" "$USER_DIR/unixsock.c"
+    echo "   file: $BUILD_DIR/unixsock.elf ($(stat -c %s "$BUILD_DIR/unixsock.elf") bytes)"
+    verify_elf "$BUILD_DIR/unixsock.elf" "unixsock.elf"
+    strip_alloc_sections "$BUILD_DIR/unixsock.elf" "unixsock.elf"
+    run_native "$BUILD_DIR/unixsock.elf" "unixsock"
+    emit_blob "$BUILD_DIR/unixsock.elf" "$BUILD_DIR/unixsock_blob.c" "unixsock"
+else
+    echo "== [v0.6] skipped (os/user/unixsock.c not present)"
+fi
+
 else
     echo "== [v0.6] skipped (os/user/futex.c not present)"
 fi

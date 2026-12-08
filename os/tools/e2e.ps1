@@ -422,6 +422,24 @@ try {
         Write-Check 'SKIP' 'futex ABI' 'futex demo not built'
     }
 
+    $unixMarkers = @(
+        'demo        : unixsock accept/connect exit=0',
+        'unix-ok'
+    )
+    $null = Wait-ForMarkers -Markers $unixMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : unixsock accept/connect exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $unixMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('unix socket marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('unix socket marker: ' + $marker) 'unix socket marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'AF_UNIX bind/listen/accept/connect' 'unixsock demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

@@ -26,6 +26,8 @@ extern const unsigned char socktest_elf[] __attribute__((weak));
 extern const unsigned int socktest_elf_len __attribute__((weak));
 extern const unsigned char futex_elf[] __attribute__((weak));
 extern const unsigned int futex_elf_len __attribute__((weak));
+extern const unsigned char unixsock_elf[] __attribute__((weak));
+extern const unsigned int unixsock_elf_len __attribute__((weak));
 
 static BootInfo g_bi;
 static u64 g_mem_total = 0;
@@ -62,7 +64,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.3 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.4 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -181,6 +183,8 @@ void kmain(BootInfo *bi)
         ramfs_add("/apps/socktest", socktest_elf, (u32)socktest_elf_len);
     if (&futex_elf_len != 0 && futex_elf_len > 0)
         ramfs_add("/apps/futex", futex_elf, (u32)futex_elf_len);
+    if (&unixsock_elf_len != 0 && unixsock_elf_len > 0)
+        ramfs_add("/apps/unixsock", unixsock_elf, (u32)unixsock_elf_len);
     if (&musl_ret_elf_len != 0 && musl_ret_elf_len > 0)
         ramfs_add("/apps/musl_ret", musl_ret_elf, (u32)musl_ret_elf_len);
     if (&musl_printf_elf_len != 0 && musl_printf_elf_len > 0)
@@ -330,6 +334,11 @@ void kmain(BootInfo *bi)
         const char *ft_argv[] = {"futex", NULL};
         int code = elf_exec_argv("/apps/futex", ft_argv, 1);
         kprintf("demo        : futex demo exit=%d\n", code);
+    }
+    if (&unixsock_elf_len != 0 && unixsock_elf_len > 0) {
+        const char *us_argv[] = {"unixsock", NULL};
+        int code = elf_exec_argv("/apps/unixsock", us_argv, 1);
+        kprintf("demo        : unixsock accept/connect exit=%d\n", code);
     }
 
     /* v0.3 demo: a real prebuilt static musl busybox (Alpine 1.36.1) running

@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.3 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.4 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -414,6 +414,19 @@ else
     check SKIP 'futex ABI' 'futex demo not built'
 fi
 
+# --------------------------------------------- AF_UNIX path sockets (0.5.4)
+if marker_present 'demo        : unixsock accept/connect exit=0'; then
+    for m in 'demo        : unixsock accept/connect exit=0' 'unix-ok'; do
+        if marker_present "$m"; then
+            check PASS "unix socket marker: $m"
+        else
+            check FAIL "unix socket marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'AF_UNIX bind/listen/accept/connect' 'unixsock demo not built'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -434,7 +447,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.3 RudyOS 0.5.3 x86_64 Linux'
+        'Linux rudyos 0.5.4 RudyOS 0.5.4 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'

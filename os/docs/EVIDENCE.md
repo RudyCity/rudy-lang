@@ -1225,3 +1225,24 @@ Masterplan status:
   WHPX fails on this host; no KVM-capable Linux host with QEMU is available.
 
 See KVM-CAPABILITY-MATRIX.md "Final measured status" for the per-gate list.
+
+
+# RudyOS 0.5.4 - AF_UNIX bind/listen/accept/connect (2026-12-08)
+
+Listeners are registered by path (up to 4, sockaddr_un family 1); connect queues
+a pipe on the listener and accept returns a new FD_SOCK for it. Freestanding
+demo os/user/unixsock.c does the full round trip in one process.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+demo        : unixsock accept/connect exit=0
+unix-ok
+PASS 114 / SKIP 0 / FAIL 0
+kernel.bin 393,476 B = 769 sectors (padded to 393,728)
+```
+
+Limits: shared pipe buffer per connection (rendezvous semantics, not full
+duplex), no AF_INET, accept returns EAGAIN when empty. An earlier fork-based
+version failed because listener lookup was keyed by pid; it is now keyed by fd
+so fork inheritance works, and the single-process demo avoids scheduler races.

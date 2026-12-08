@@ -62,6 +62,11 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_SENDTO          44
 #define SYS_RECVFROM        45
 #define SYS_FUTEX           202
+#define SYS_SOCKET          41
+#define SYS_CONNECT         42
+#define SYS_ACCEPT          43
+#define SYS_BIND            49
+#define SYS_LISTEN          50
 #define SYS_SOCKETPAIR      53
 #define SYS_FSTAT           5
 #define SYS_LSEEK           8
@@ -726,6 +731,144 @@ static u64 sys_fcntl(u64 fd, u64 cmd, u64 arg)
 
 /* ------------------------------------------------------------------ pipes */
 
+/* ------------------------- AF_UNIX path sockets (bind/listen/accept/connect) */
+
+#define MAX_UNIX_LISTENERS 4
+typedef struct {
+    int used;
+    int fd;
+    int pid;
+    int pending;            /* pipe id of the queued connection, -1 when none */
+    char path[48];
+} UnixListener;
+
+static UnixListener g_unixl[MAX_UNIX_LISTENERS];
+
+static int unix_addr_path(u64 addr_u, u64 len, char *out, u32 cap)
+{
+    u8 raw[64];
+    u16 fam;
+    u32 n;
+
+    if (len < 3 || len > sizeof(raw)) return -1;
+    if (copy_from_user(raw, addr_u, len) != 0) return -1;
+    memcpy(&fam, raw, 2);
+    if (fam != 1) return -1;                 /* AF_UNIX */
+    n = (u32)(len - 2);
+    if (n >= cap) n = cap - 1;
+    memcpy(out, raw + 2, n);
+    out[n] = 0;
+    return 0;
+}
+
+static UnixListener *unix_listener_of(int fd)
+{
+    Task *tk = task_current();
+    int i;
+    if (tk == NULL) return NULL;
+    for (i = 0; i < MAX_UNIX_LISTENERS; i++) {
+        if (g_unixl[i].used && g_unixl[i].fd == fd)
+            return &g_unixl[i];
+    }
+    return NULL;
+}
+
+static u64 sys_socket(u64 domain, u64 type, u64 proto)
+{
+    int id, slot;
+
+    (void)proto;
+    if (domain != 1 || type != 1) return ERR(EINVAL_);
+    id = pipe_alloc();
+    if (id < 0) return ERR(EMFILE_);
+    slot = fd_slot_alloc(3);
+    if (slot < 0) { pipe_close_end(id, 0); pipe_close_end(id, 1); return ERR(EMFILE_); }
+    task_current()->fds[slot].kind = FD_SOCK;
+    task_current()->fds[slot].idx = (i16)id;
+    task_current()->fds[slot].pos = 0;
+    task_current()->fds[slot].size = 0;
+    task_current()->fds[slot].path[0] = 0;
+    return (u64)slot;
+}
+
+static u64 sys_bind(u64 fd, u64 addr_u, u64 len)
+{
+    Fd *f = cur_fd(fd);
+    UnixListener *l;
+
+    if (f == NULL || f->kind != FD_SOCK) return ERR(EBADF_);
+    l = unix_listener_of((int)fd);
+    if (l == NULL) {
+        int i;
+        for (i = 0; i < MAX_UNIX_LISTENERS; i++) {
+            if (!g_unixl[i].used) { l = &g_unixl[i]; break; }
+        }
+        if (l == NULL) return ERR(EMFILE_);
+        l->used = 1;
+        l->fd = (int)fd;
+        l->pid = task_current()->pid;
+        l->pending = -1;
+    }
+    if (unix_addr_path(addr_u, len, l->path, sizeof(l->path)) != 0)
+        return ERR(EINVAL_);
+    return 0;
+}
+
+static u64 sys_listen(u64 fd, u64 backlog)
+{
+    (void)backlog;
+    if (unix_listener_of((int)fd) == NULL) return ERR(EINVAL_);
+    return 0;
+}
+
+static u64 sys_connect(u64 fd, u64 addr_u, u64 len)
+{
+    Fd *f = cur_fd(fd);
+    char path[48];
+    int id, i;
+
+    if (f == NULL || f->kind != FD_SOCK) return ERR(EBADF_);
+    if (unix_addr_path(addr_u, len, path, sizeof(path)) != 0)
+        return ERR(EINVAL_);
+    for (i = 0; i < MAX_UNIX_LISTENERS; i++) {
+        if (g_unixl[i].used && strcmp(g_unixl[i].path, path) == 0) {
+            if (g_unixl[i].pending >= 0) return ERR(EAGAIN_);
+            id = pipe_alloc();
+            if (id < 0) return ERR(EMFILE_);
+            f->idx = (i16)id;
+            f->pos = 0;
+            g_unixl[i].pending = id;
+            return 0;
+        }
+    }
+    return ERR(ENOENT_);
+}
+
+static u64 sys_accept(u64 fd, u64 addr_u, u64 len)
+{
+    UnixListener *l = unix_listener_of((int)fd);
+    int slot;
+    u8 addr[16];
+
+    (void)len;
+    if (l == NULL) return ERR(EINVAL_);
+    if (l->pending < 0) return ERR(EAGAIN_);
+    slot = fd_slot_alloc(3);
+    if (slot < 0) return ERR(EMFILE_);
+    task_current()->fds[slot].kind = FD_SOCK;
+    task_current()->fds[slot].idx = (i16)l->pending;
+    task_current()->fds[slot].pos = 0;
+    task_current()->fds[slot].size = 0;
+    task_current()->fds[slot].path[0] = 0;
+    l->pending = -1;
+    if (addr_u != 0 && user_range_ok(addr_u, 16)) {
+        memset(addr, 0, sizeof(addr));
+        addr[0] = 1;                        /* sa_family = AF_UNIX */
+        (void)copy_to_user(addr_u, addr, sizeof(addr));
+    }
+    return (u64)slot;
+}
+
 /* futex: polling slice. FUTEX_WAIT checks the value and yields until it stops
  * matching or the relative timeout expires; FUTEX_WAKE has no wait queue yet and
  * reports 0 woken (documented in RELEASE-0.5.3.md). */
@@ -1033,8 +1176,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.3" },
-        { 3, "RudyOS 0.5.3" },
+        { 2, "0.5.4" },
+        { 3, "RudyOS 0.5.4" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1933,6 +2076,21 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_FUTEX:
         r->rax = sys_futex(a1, a2, a3, a4, a5, a6);
+        break;
+    case SYS_SOCKET:
+        r->rax = sys_socket(a1, a2, a3);
+        break;
+    case SYS_BIND:
+        r->rax = sys_bind(a1, a2, a3);
+        break;
+    case SYS_LISTEN:
+        r->rax = sys_listen(a1, a2);
+        break;
+    case SYS_CONNECT:
+        r->rax = sys_connect(a1, a2, a3);
+        break;
+    case SYS_ACCEPT:
+        r->rax = sys_accept(a1, a2, a3);
         break;
     case SYS_SENDTO:
         r->rax = sys_sendto(a1, a2, a3, a4, a5, a6);
