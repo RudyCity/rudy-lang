@@ -627,6 +627,24 @@ try {
         Write-Check 'SKIP' '/proc/<pid>' 'demo not built'
     }
 
+    $rlimitMarkers = @(
+        'demo        : busybox ulimit exit=0',
+        'rlimit-ok'
+    )
+    $null = Wait-ForMarkers -Markers $rlimitMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox ulimit exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $rlimitMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('rlimit marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('rlimit marker: ' + $marker) 'ulimit marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'busybox ulimit' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

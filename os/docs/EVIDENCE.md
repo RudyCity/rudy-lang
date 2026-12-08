@@ -1552,3 +1552,15 @@ Re-added the 64-bit long-mode guest and booted under Windows QEMU 11 TCG with
 -cpu max: `guest longmode rax=0 exit=7f (unexpected)`; long mode still fails
 regardless of CPU model. Reverted; e2e PASS 150 / SKIP 0 / FAIL 0; kernel
 403,812 B = 789 sectors.
+
+
+# RudyOS 0.5.22 - busybox ulimit (2026-12-08)
+
+getrlimit/setrlimit/prlimit64 already existed; this release adds the busybox
+ulimit -n demo (16) plus echo rlimit-ok, asserted by both harnesses. Windows
+QEMU is missing from the workspace, so the WSL e2e-linux.sh harness is the gate:
+
+```
+PASS 155 / SKIP 0 / FAIL 0
+kernel.bin 403,940 B = 789 sectors (padded to 403,968)
+```
