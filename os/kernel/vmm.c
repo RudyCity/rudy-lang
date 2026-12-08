@@ -399,6 +399,13 @@ static void npt_build(u64 data_frame)
      * GPA 2..4 MiB redirected to the host frame (guest data). */
     pd[0] = 0x0000000000000087ULL;               /* P | RW | PS | US */
     pd[1] = (data_frame & ~0x1FFFFFULL) | 0x87ULL;
+    /* H34 groundwork: identity-map GPA 4 MiB..1 GiB with 2 MiB leaves so a
+     * Linux guest can address its kernel/initramfs load areas. */
+    {
+        u32 i;
+        for (i = 2; i < 512; i++)
+            pd[i] = ((u64)i << 21) | 0x87ULL;
+    }
 
 }
 

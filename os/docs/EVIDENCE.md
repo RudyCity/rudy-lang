@@ -1150,7 +1150,7 @@ demo        : busybox cat /proc/cpuinfo exit=0
 MemTotal:       ... kB
 processor       : 0 / vendor_id : RudyOS
 PASS 107 / SKIP 0 / FAIL 0
-kernel.bin 375,284 B = 733 sectors (padded to 375,296)
+kernel.bin 375,348 B = 734 sectors (padded to 375,808)
 
 /proc is also a listable directory and stat works on its files:
 

@@ -866,6 +866,11 @@ Plan to boot it inside the SVM guest (no BIOS/ACPI emulation needed):
    (`hdr` from the bzImage, `cmd_line_ptr`, `ramdisk_image/size`, e820 map).
 3. Enter the guest at the 32-bit protected-mode entry with flat segments,
    paging off, and EFER.LME available; Linux switches itself into long mode.
+
+**Slice 1 (done 2026-12-08):** the NPT identity map now covers GPA 4 MiB..1 GiB
+with 2 MiB PS leaves (GPA 0..2 MiB identity and GPA 2..4 MiB redirected to the
+H3 data frame stay as before), so a Linux guest can address its kernel and
+initramfs load areas. Windows QEMU 11 e2e still reports `npt ok` (PASS 108).
 4. cmdline: `console=ttyS0 earlyprintk=serial nokaslr` so the guest kernel log
    appears on the same serial port the VMM already emulates.
 
