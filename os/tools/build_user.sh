@@ -284,6 +284,21 @@ if [ -f "$USER_DIR/eventfdt.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
     verify_elf "$BUILD_DIR/eventfdt.elf" "eventfdt.elf"
     strip_alloc_sections "$BUILD_DIR/eventfdt.elf" "eventfdt.elf"
     emit_blob "$BUILD_DIR/eventfdt.elf" "$BUILD_DIR/eventfdt_blob.c" "eventfdt"
+
+if [ -f "$USER_DIR/sysinfot.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
+    echo "== [v0.6] build os/user/sysinfot.c (sysinfo)"
+    "$CC" -nostdlib -static -no-pie -fno-stack-protector -O2 \
+        -fno-asynchronous-unwind-tables \
+        -Wl,-e,"$ENTRY_SYM" -Wl,-T,"$LDSCRIPT" -Wl,--build-id=none \
+        -o "$BUILD_DIR/sysinfot.elf" "$USER_DIR/sysinfot.c"
+    echo "   file: $BUILD_DIR/sysinfot.elf ($(stat -c %s "$BUILD_DIR/sysinfot.elf") bytes)"
+    verify_elf "$BUILD_DIR/sysinfot.elf" "sysinfot.elf"
+    strip_alloc_sections "$BUILD_DIR/sysinfot.elf" "sysinfot.elf"
+    emit_blob "$BUILD_DIR/sysinfot.elf" "$BUILD_DIR/sysinfot_blob.c" "sysinfot"
+else
+    echo "== [v0.6] skipped (os/user/sysinfot.c not present)"
+fi
+
 else
     echo "== [v0.6] skipped (os/user/eventfdt.c not present)"
 fi

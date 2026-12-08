@@ -1799,3 +1799,19 @@ kernel.bin 431,980 B = 844 sectors (padded to 432,128)
 ```
 
 Limits: no blocking read (EAGAIN), no EFD_SEMAPHORE, only EFD_CLOEXEC accepted.
+
+
+# RudyOS 0.5.39 - sysinfo(99) (2026-12-08)
+
+sysinfo(99) fills uptime, totalram (mem_usable_bytes), live procs count and
+mem_unit 1; loads/free/shared/buffer/swap are zero. Demo sysinfot requires
+totalram > 0 and procs > 0 -> sysinfo-ok.
+
+```
+demo        : sysinfo exit=0
+sysinfo-ok
+PASS 187 / SKIP 0 / FAIL 0
+kernel.bin 436,908 B = 854 sectors (padded to 437,248)
+```
+
+Limits: no load averages, free memory or swap accounting.

@@ -835,6 +835,24 @@ try {
         Write-Check 'SKIP' 'eventfd' 'demo not built'
     }
 
+    $sysinfoMarkers = @(
+        'demo        : sysinfo exit=0',
+        'sysinfo-ok'
+    )
+    $null = Wait-ForMarkers -Markers $sysinfoMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : sysinfo exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $sysinfoMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('sysinfo marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('sysinfo marker: ' + $marker) 'sysinfo marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'sysinfo' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

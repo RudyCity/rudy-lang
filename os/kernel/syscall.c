@@ -1755,8 +1755,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.38" },
-        { 3, "RudyOS 0.5.38" },
+        { 2, "0.5.39" },
+        { 3, "RudyOS 0.5.39" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2315,6 +2315,46 @@ static u64 sys_eventfd2(u64 initval, u64 flags)
     task_current()->fds[slot].size = 0;
     task_current()->fds[slot].path[0] = 0;
     return (u64)slot;
+}
+
+typedef struct {
+    i64 uptime;
+    u64 loads[3];
+    u64 totalram;
+    u64 freeram;
+    u64 sharedram;
+    u64 bufferram;
+    u64 totalswap;
+    u64 freeswap;
+    u16 procs;
+    u16 pad;
+    u64 totalhigh;
+    u64 freehigh;
+    u32 mem_unit;
+    char _f[20 - 2 * sizeof(u64) - sizeof(u32)];
+} RudySysinfo;
+
+static u64 sys_sysinfo(u64 buf_u)
+{
+    RudySysinfo si;
+    Task *t;
+    int i, procs = 0;
+
+    memset(&si, 0, sizeof(si));
+    si.uptime = (i64)(timer_ms() / 1000);
+    si.totalram = mem_usable_bytes();
+    si.freeram = 0;
+    for (i = 0; i < MAX_TASKS; i++) {
+        Task *tt = task_at(i);
+        if (tt != NULL && tt->state != TASK_FREE) procs++;
+    }
+    t = task_current();
+    (void)t;
+    si.procs = (u16)procs;
+    si.mem_unit = 1;
+    if (!user_range_ok(buf_u, sizeof(si))) return ERR(EFAULT_);
+    if (copy_to_user(buf_u, &si, sizeof(si)) != 0) return ERR(EFAULT_);
+    return 0;
 }
 
 static u64 sys_getgroups(u64 size, u64 list_u)
@@ -3292,6 +3332,9 @@ void syscall_dispatch(Regs *r)
         break;
     case 290:                                /* eventfd2 */
         r->rax = sys_eventfd2(a1, a2);
+        break;
+    case 99:                                 /* sysinfo */
+        r->rax = sys_sysinfo(a1);
         break;
     case SYS_POLL:
         r->rax = sys_poll(a1, a2, a3);
