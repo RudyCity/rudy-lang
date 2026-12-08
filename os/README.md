@@ -32,7 +32,8 @@ syscall exit.
 > [`docs/RELEASE-0.5.4.md`](docs/RELEASE-0.5.4.md) and
 > [`docs/RELEASE-0.5.5.md`](docs/RELEASE-0.5.5.md) and
 > [`docs/RELEASE-0.5.6.md`](docs/RELEASE-0.5.6.md) and
-> [`docs/RELEASE-0.5.7.md`](docs/RELEASE-0.5.7.md).
+> [`docs/RELEASE-0.5.7.md`](docs/RELEASE-0.5.7.md) and
+> [`docs/RELEASE-0.5.8.md`](docs/RELEASE-0.5.8.md).
 
 ```
    ______           _    ____  _____
@@ -45,7 +46,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); 0.5.7: 395,508 B (773 sectors, padded to 395,776) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); 0.5.8: 396,260 B (774 sectors, padded to 396,288) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |

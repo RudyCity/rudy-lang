@@ -1330,3 +1330,21 @@ unix-ok
 PASS 120 / SKIP 0 / FAIL 0
 kernel.bin 395,508 B = 773 sectors (padded to 395,776)
 ```
+
+
+# RudyOS 0.5.8 - getpeername + shutdown (2026-12-08)
+
+getpeername (52) returns the AF_UNIX family sockaddr/length for a socket;
+shutdown (48) drops the matching pipe endpoint references. The unixsock demo
+verifies the peer family and calls SHUT_WR after sending, then receives the
+buffered data.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+unix-name-ok
+unix-peer-ok
+unix-ok
+PASS 121 / SKIP 0 / FAIL 0
+kernel.bin 396,260 B = 774 sectors (padded to 396,288)
+```
