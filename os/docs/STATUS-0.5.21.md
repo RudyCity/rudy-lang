@@ -51,3 +51,15 @@ are ready for a machine where KVM works.
 * `AF_INET` BSD sockets over the kernel TCP stack.
 * `busybox ps` table output, permissions/ownership, symlinks, timestamps,
   subdirectory `chdir`.
+
+
+## Latest measurements (rounds 31–32)
+
+* After a WSL hang (round 31) the service recovered; `os/kernel/vmm.c` was
+  verified clean and the image rebuilt to 403,812 B.
+* H35 (64-bit long-mode guest) was re-tested on Windows QEMU 11 TCG with
+  `-cpu max` via `os/tools/boot.ps1 -Cpu max`:
+  `guest longmode rax=0 exit=7f (unexpected)` — long mode is unavailable under
+  TCG regardless of CPU model. The experiment was reverted.
+* Final state: e2e **PASS 150 / SKIP 0 / FAIL 0**, kernel 403,812 B = 789
+  sectors, commits `3d9c38a` (H35 note) and `21912ba` (status).
