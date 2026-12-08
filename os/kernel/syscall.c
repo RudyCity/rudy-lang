@@ -391,7 +391,7 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
 
 static const char *const g_proc_names[] = {
     "cpuinfo", "meminfo", "version", "uptime", "self/status", "self/stat",
-    "self/maps", "self/cmdline"
+    "self/maps", "self/cmdline", "mounts", "self/fd"
 };
 
 static int proc_lookup(const char *name)
@@ -462,6 +462,40 @@ static int proc_render(int idx, char *buf, u32 cap)
     case 7: /* /proc/self/cmdline */
         n = ksnprintf(buf, cap, "%s", t ? t->name : "app");
         break;
+    case 8: /* /proc/mounts */
+        n = ksnprintf(buf, cap,
+            "/dev/rfs /disk rfs rw 0 0\n"
+            "/dev/disk /ext2 ext2 ro 0 0\n"
+            "/dev/disk /fat vfat ro 0 0\n"
+            "proc /proc proc ro 0 0\n");
+        break;
+    case 9: { /* /proc/self/fd */
+        u32 off = 0;
+        int fd;
+        n = 0;
+        if (t != NULL) {
+            for (fd = 0; fd < TASK_MAX_FDS; fd++) {
+                const char *kind;
+                if (t->fds[fd].kind == FD_FREE) continue;
+                switch (t->fds[fd].kind) {
+                case FD_STDIO: kind = "stdio"; break;
+                case FD_RAMFS: kind = "ramfs"; break;
+                case FD_PIPE_R: kind = "pipe-r"; break;
+                case FD_PIPE_W: kind = "pipe-w"; break;
+                case FD_RFS:   kind = "rfs"; break;
+                case FD_EXT2:  kind = "ext2"; break;
+                case FD_FAT:   kind = "fat"; break;
+                case FD_PROC:  kind = "proc"; break;
+                case FD_SOCK:  kind = "sock"; break;
+                default:       kind = "?"; break;
+                }
+                n += ksnprintf(buf + off, cap - off, "%d -> %s\n",
+                               fd, kind);
+                off = (u32)n;
+                if (off >= cap - 1) break;
+            }
+        }
+        break; }
     default:
         n = ksnprintf(buf, cap, "\n");
         break;
@@ -1346,8 +1380,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.8" },
-        { 3, "RudyOS 0.5.8" },
+        { 2, "0.5.9" },
+        { 3, "RudyOS 0.5.9" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1918,6 +1952,7 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "version";
         if (n < max) out[n++] = "uptime";
         if (n < max) out[n++] = "self";
+        if (n < max) out[n++] = "mounts";
         return n;
     }
     if (kind == 6) {

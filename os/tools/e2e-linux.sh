@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.8 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.9 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -449,6 +449,21 @@ else
     check SKIP '/proc/self/maps + cmdline' 'demo not built'
 fi
 
+# --------------------------------------------- /proc/mounts + self/fd (0.5.9)
+if marker_present 'demo        : busybox cat /proc/mounts exit=0'; then
+    for m in 'demo        : busybox cat /proc/mounts exit=0' \
+             'demo        : busybox cat /proc/self/fd exit=0' \
+             'proc /proc proc ro 0 0' '-> stdio'; do
+        if marker_present "$m"; then
+            check PASS "proc mounts marker: $m"
+        else
+            check FAIL "proc mounts marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP '/proc/mounts + self/fd' 'demo not built'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -469,7 +484,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.8 RudyOS 0.5.8 x86_64 Linux'
+        'Linux rudyos 0.5.9 RudyOS 0.5.9 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'

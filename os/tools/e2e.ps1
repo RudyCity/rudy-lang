@@ -470,6 +470,26 @@ try {
         Write-Check 'SKIP' '/proc/self/maps + cmdline' 'demo not built'
     }
 
+    $mountMarkers = @(
+        'demo        : busybox cat /proc/mounts exit=0',
+        'demo        : busybox cat /proc/self/fd exit=0',
+        'proc /proc proc ro 0 0',
+        '-> stdio'
+    )
+    $null = Wait-ForMarkers -Markers $mountMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox cat /proc/mounts exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $mountMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('proc mounts marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('proc mounts marker: ' + $marker) 'proc mounts/fd marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' '/proc/mounts + self/fd' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

@@ -1348,3 +1348,20 @@ unix-ok
 PASS 121 / SKIP 0 / FAIL 0
 kernel.bin 396,260 B = 774 sectors (padded to 396,288)
 ```
+
+
+# RudyOS 0.5.9 - /proc/mounts + /proc/self/fd (2026-12-08)
+
+/proc/mounts lists the fixed mount table in Linux format; /proc/self/fd prints
+one line per used descriptor with its backend kind. Busybox cat reads both.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+demo        : busybox cat /proc/mounts exit=0
+demo        : busybox cat /proc/self/fd exit=0
+proc /proc proc ro 0 0
+0 -> stdio
+PASS 125 / SKIP 0 / FAIL 0
+kernel.bin 396,996 B = 776 sectors (padded to 397,312)
+```
