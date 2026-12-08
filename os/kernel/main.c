@@ -366,6 +366,9 @@ void kmain(BootInfo *bi)
                 code = elf_exec_argv("/bin/busybox", fat_cat, 3);
                 kprintf("demo        : busybox cat /fat/HELLO.TXT exit=%d\n", code);
                 {
+                    const char *proc_ls[] = {"busybox", "ls", "/proc", NULL};
+                    code = elf_exec_argv("/bin/busybox", proc_ls, 3);
+                    kprintf("demo        : busybox ls /proc exit=%d\n", code);
                     const char *proc_mem[] = {"busybox", "cat", "/proc/meminfo", NULL};
                     const char *proc_cpu[] = {"busybox", "cat", "/proc/cpuinfo", NULL};
                     code = elf_exec_argv("/bin/busybox", proc_mem, 3);

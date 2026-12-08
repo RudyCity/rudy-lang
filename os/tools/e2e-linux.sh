@@ -289,7 +289,8 @@ fi
 
 # --------------------------------------------- /proc virtual files (v0.5 S4)
 if marker_present 'demo        : busybox cat /proc/meminfo exit=0'; then
-    for m in 'demo        : busybox cat /proc/meminfo exit=0' \
+    for m in 'demo        : busybox ls /proc exit=0' \
+             'demo        : busybox cat /proc/meminfo exit=0' \
              'demo        : busybox cat /proc/cpuinfo exit=0' \
              'MemTotal:' \
              'vendor_id'; do

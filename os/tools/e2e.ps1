@@ -366,6 +366,7 @@ try {
         Write-Check 'SKIP' 'writable RFS volume' 'image built without an RFS area'
     }
     $procMarkers = @(
+        'demo        : busybox ls /proc exit=0',
         'demo        : busybox cat /proc/meminfo exit=0',
         'demo        : busybox cat /proc/cpuinfo exit=0',
         'MemTotal:',

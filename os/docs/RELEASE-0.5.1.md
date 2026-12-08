@@ -15,6 +15,9 @@ Read-only virtual files served by the kernel (no on-disk backing):
 | `/proc/self/status` | Name/State/Pid/PPid/Uid/Gid of the calling task |
 | `/proc/self/stat` | one-line stat of the calling task |
 
+`/proc` itself is a listable directory (`busybox ls /proc` shows cpuinfo,
+meminfo, version, uptime and self), and stat on the virtual files/dir works.
+
 Implementation: `FD_PROC` descriptor kind; the content is generated on
 read/lseek/stat, so no ramfs entry is needed. Writes to `/proc/*` return EROFS.
 
@@ -29,7 +32,7 @@ MemTotal:       ... kB
 vendor_id       : RudyOS
 ```
 
-`os/tools/e2e.ps1` → **PASS 107 / SKIP 0 / FAIL 0** (four new /proc checks in
+`os/tools/e2e.ps1` → **PASS 108 / SKIP 0 / FAIL 0** (four new /proc checks in
 both the PowerShell and Linux harnesses). kernel.bin = **374,900 B** (733
 sectors, padded to 375,296).
 

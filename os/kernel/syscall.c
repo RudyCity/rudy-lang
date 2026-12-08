@@ -1447,6 +1447,7 @@ static int dir_kind_of(const char *path)
     if (!strcmp(path, "/disk")) return 4;
     if (!strcmp(path, "/ext2")) return 5;
     if (!strcmp(path, "/fat")) return 6;
+    if (!strcmp(path, "/proc")) return 7;
     return 0;
 }
 
@@ -1465,6 +1466,16 @@ static int dir_entries(int kind, const char **out, int max)
     if (kind == 1) {
         if (n < max) out[n++] = "apps";
         if (n < max) out[n++] = "bin";
+        return n;
+    }
+    if (kind == 7) {
+        /* Virtual /proc: the six read-only files implemented above plus the
+         * self/ directory. */
+        if (n < max) out[n++] = "cpuinfo";
+        if (n < max) out[n++] = "meminfo";
+        if (n < max) out[n++] = "version";
+        if (n < max) out[n++] = "uptime";
+        if (n < max) out[n++] = "self";
         return n;
     }
     if (kind == 6) {
@@ -1513,6 +1524,7 @@ static int dir_entry_type(int kind, int idx)
 {
     if (idx < 2) return 4;          /* DT_DIR */
     if (kind == 1) return 4;
+    if (kind == 7 && idx == 6) return 4;   /* /proc/self */
     return 8;                       /* DT_REG */
 }
 
@@ -1584,6 +1596,23 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
         fill_stat(st, 0x41EDu, 0);          /* S_IFDIR | 0755 */
         if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
         return 0;
+    }
+    if (strncmp(path, "/proc/", 6) == 0) {
+        int pidx;
+        if (strcmp(path + 6, "self") == 0) {
+            fill_stat(st, 0x41EDu, 0);
+            if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+            return 0;
+        }
+        pidx = proc_lookup(path + 6);
+        if (pidx < 0) return ERR(ENOENT_);
+        {
+            char pbuf[512];
+            int pn = proc_render(pidx, pbuf, sizeof(pbuf));
+            fill_stat(st, 0x81A4u, (i64)pn);
+            if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+            return 0;
+        }
     }
     if (ramfs_lookup(path, &data, &len) == 0) {
         fill_stat(st, 0x81A4u, (i64)len);   /* S_IFREG | 0644 */
