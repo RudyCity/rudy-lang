@@ -29,3 +29,11 @@ kernel.bin = **403,812 B** (789 sectors, padded to 403,968).
   not exposed.
 * `busybox ps` exits 0 but prints no table yet (its parsing expectations are not
   fully met); direct `cat /proc/<pid>/status` is the verified path.
+
+
+## Follow-up (round 28)
+
+`/proc` now reports live pid entries with DT_DIR (a `g_proc_pid_count` counter and
+a dir_entry_type check) so directory-aware readers can detect them. `busybox ps`
+still exits 0 without printing a table, so its stat-field expectations are not
+fully met; `cat /proc/<pid>/status` remains the verified introspection path.

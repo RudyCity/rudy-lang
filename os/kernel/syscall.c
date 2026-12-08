@@ -2285,6 +2285,7 @@ static int dir_kind_of(const char *path)
 }
 
 static int g_dir_pid;
+static int g_proc_pid_count;
 
 static const char *dir_prefix(int kind)
 {
@@ -2314,6 +2315,7 @@ static int dir_entries(int kind, const char **out, int max)
     }
     if (kind == 7) {
         /* Virtual /proc: the files above, self/, mounts and live pids. */
+        g_proc_pid_count = 0;
         {
             int ti;
             static char pid_names[16][8];
@@ -2323,6 +2325,7 @@ static int dir_entries(int kind, const char **out, int max)
                 if (tt == NULL || tt->state == TASK_FREE) continue;
                 ksnprintf(pid_names[pn], sizeof(pid_names[pn]), "%d", tt->pid);
                 out[n++] = pid_names[pn++];
+                g_proc_pid_count++;
             }
         }
         if (n < max) out[n++] = "cpuinfo";
@@ -2381,7 +2384,10 @@ static int dir_entry_type(int kind, int idx)
 {
     if (idx < 2) return 4;          /* DT_DIR */
     if (kind == 1) return 4;
-    if (kind == 7 && idx == 6) return 4;   /* /proc/self */
+    if (kind == 7) {
+        if (idx - 2 < g_proc_pid_count) return 4;   /* /proc/<pid> */
+        if (idx == 6) return 4;                     /* /proc/self */
+    }
     return 8;                       /* DT_REG */
 }
 
