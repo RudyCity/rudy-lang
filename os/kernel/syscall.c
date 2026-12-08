@@ -168,6 +168,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_GETDENTS64      217
 #define SYS_READLINK        89
 #define SYS_READLINKAT      267
+#define SYS_POLL            7
 #define SYS_GETCWD          79
 #define SYS_RSEQ            334
 
@@ -1631,8 +1632,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.30" },
-        { 3, "RudyOS 0.5.30" },
+        { 2, "0.5.31" },
+        { 3, "RudyOS 0.5.31" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2074,6 +2075,56 @@ static u64 sys_futimens(u64 fd, u64 times_u)
 {
     (void)times_u;
     return cur_fd(fd) != NULL ? 0 : ERR(EBADF_);
+}
+
+typedef struct { i32 fd; i16 events; i16 revents; } RudyPollFd;
+
+#define POLLIN_   0x001
+#define POLLOUT_  0x004
+#define POLLERR_  0x008
+#define POLLNVAL_ 0x020
+
+static u64 sys_poll(u64 fds_u, u64 nfds, u64 timeout_ms)
+{
+    RudyPollFd pfd;
+    u64 deadline = timer_ms() + timeout_ms;
+    int i, ready;
+
+    if (nfds > 64) return ERR(EINVAL_);
+    for (;;) {
+        ready = 0;
+        for (i = 0; i < (int)nfds; i++) {
+            Fd *f;
+            if (!user_range_ok(fds_u + (u64)i * sizeof(pfd), sizeof(pfd)))
+                return ERR(EFAULT_);
+            if (copy_from_user(&pfd, fds_u + (u64)i * sizeof(pfd), sizeof(pfd)) != 0)
+                return ERR(EFAULT_);
+            pfd.revents = 0;
+            f = cur_fd(pfd.fd);
+            if (f == NULL) {
+                pfd.revents = POLLNVAL_;
+            } else {
+                if ((pfd.events & POLLIN_) && f->kind == FD_PIPE_R) {
+                    if (pipe_buffered(f->idx) > 0 || pipe_writers(f->idx) == 0)
+                        pfd.revents |= POLLIN_;
+                } else if (pfd.events & POLLIN_) {
+                    pfd.revents |= POLLIN_;
+                }
+                if ((pfd.events & POLLOUT_) && f->kind == FD_PIPE_W) {
+                    if (pipe_buffered(f->idx) < PIPE_BUF_SIZE)
+                        pfd.revents |= POLLOUT_;
+                } else if (pfd.events & POLLOUT_) {
+                    pfd.revents |= POLLOUT_;
+                }
+            }
+            if (pfd.revents != 0) ready++;
+            if (copy_to_user(fds_u + (u64)i * sizeof(pfd), &pfd, sizeof(pfd)) != 0)
+                return ERR(EFAULT_);
+        }
+        if (ready > 0 || timeout_ms == 0) return (u64)ready;
+        if ((i64)(timer_ms() - deadline) >= 0) return 0;
+        timer_sleep_ms(1);
+    }
 }
 
 static u64 sys_getgroups(u64 size, u64 list_u)
@@ -2990,6 +3041,9 @@ void syscall_dispatch(Regs *r)
         break;
     case 40:                                  /* sendfile */
         r->rax = sys_sendfile(a1, a2, a3, a4);
+        break;
+    case SYS_POLL:
+        r->rax = sys_poll(a1, a2, a3);
         break;
     case SYS_READLINK:
         r->rax = sys_readlink(a1, a2, a3);

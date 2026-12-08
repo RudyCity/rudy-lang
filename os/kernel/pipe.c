@@ -25,6 +25,18 @@ void pipe_ref(int id, int write_end)
     }
 }
 
+u32 pipe_buffered(int id)
+{
+    if (id < 0 || id >= MAX_PIPES || !g_pipes[id].used) return 0;
+    return g_pipes[id].len;
+}
+
+int pipe_writers(int id)
+{
+    if (id < 0 || id >= MAX_PIPES || !g_pipes[id].used) return 0;
+    return g_pipes[id].writers;
+}
+
 int pipe_alloc(void)
 {
     int i;

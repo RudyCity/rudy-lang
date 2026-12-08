@@ -1678,3 +1678,18 @@ fdlink-ok
 PASS 174 / SKIP 0 / FAIL 0
 kernel.bin 412,580 B = 806 sectors (padded to 412,672)
 ```
+
+
+# RudyOS 0.5.31 - poll(7) (2026-12-08)
+
+poll(7) over up to 64 pollfds: POLLIN (data or pipe EOF), POLLOUT (pipe space),
+POLLNVAL for bad fds; timeout 0 probes, positive timeouts sleep 1 ms per step.
+Pipe helpers pipe_buffered()/pipe_writers() added. Demo polltest: pipe, write a
+byte, poll the read end, expect POLLIN -> poll-ok.
+
+```
+PASS 176 / SKIP 0 / FAIL 0
+kernel.bin 418,276 B = 817 sectors (padded to 418,304)
+```
+
+Limits: files/sockets/stdin always ready, no ppoll/signal mask, no POLLPRI/HUP.

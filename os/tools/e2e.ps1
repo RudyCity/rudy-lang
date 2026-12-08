@@ -760,6 +760,24 @@ try {
         Write-Check 'SKIP' 'readlink fd targets' 'demo not built'
     }
 
+    $pollMarkers = @(
+        'demo        : poll pipe exit=0',
+        'poll-ok'
+    )
+    $null = Wait-ForMarkers -Markers $pollMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : poll pipe exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $pollMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('poll marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('poll marker: ' + $marker) 'poll marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'poll(7)' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='
