@@ -1756,3 +1756,17 @@ kernel.bin 425,060 B = 831 sectors (padded to 425,472)
 ```
 
 Limits: fixed read-only list, no mknod/shm/pts.
+
+
+# RudyOS 0.5.36 - /dev/random and /dev/urandom (2026-12-08)
+
+Both names map to FD_DEV idx 3 and return up to 256 bytes from a global
+xorshift32 generator; writes are discarded; they appear in /dev as char devices.
+Demo: head -c 8 /dev/urandom | wc -c; echo urandom-ok.
+
+```
+PASS 181 / SKIP 0 / FAIL 0
+kernel.bin 425,068 B = 831 sectors (padded to 425,472)
+```
+
+Limits: not cryptographic, fixed seed, 256-byte cap, identical semantics.

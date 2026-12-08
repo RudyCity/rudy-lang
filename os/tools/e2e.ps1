@@ -782,7 +782,8 @@ try {
     $devMarkers = @(
         'demo        : dev nodes exit=0',
         'devdir-ok',
-        'devnull-ok'
+        'devnull-ok',
+        'urandom-ok'
     )
     $null = Wait-ForMarkers -Markers $devMarkers -TimeoutSec 20
     $serialText = Get-SerialText

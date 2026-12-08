@@ -383,6 +383,21 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
     if (fd == 0 && (f == NULL || f->kind == FD_STDIO)) return 0;  /* no keyboard input yet */
     if (f == NULL) return ERR(EBADF_);
     if (f->kind == FD_DEV) {
+        if (f->idx == 3) {               /* /dev/random|urandom: xorshift */
+            u64 n = count > 256 ? 256 : count;
+            static u32 rng = 0x12345678u;
+            u32 r = rng;
+            u8 rb[256];
+            u64 i;
+            if (!user_range_ok(buf, n)) return ERR(EFAULT_);
+            for (i = 0; i < n; i++) {
+                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                rb[i] = (u8)(r >> 16);
+            }
+            rng = r;
+            if (copy_to_user(buf, rb, n) != 0) return ERR(EFAULT_);
+            return n;
+        }
         if (f->idx == 1) {               /* /dev/zero */
             u64 n = count > 4096 ? 4096 : count;
             if (!user_range_ok(buf, n)) return ERR(EFAULT_);
@@ -662,12 +677,14 @@ static u64 sys_open(u64 path_ptr, u64 flags)
     }
 
     if (strcmp(path, "/dev/null") == 0 || strcmp(path, "/dev/zero") == 0 ||
-        strcmp(path, "/dev/tty") == 0) {
+        strcmp(path, "/dev/tty") == 0 || strcmp(path, "/dev/random") == 0 ||
+        strcmp(path, "/dev/urandom") == 0) {
         slot = fd_slot_alloc(3);
         if (slot < 0) return ERR(EMFILE_);
         task_current()->fds[slot].kind = FD_DEV;
         task_current()->fds[slot].idx =
-            path[5] == 'n' ? 0 : (path[5] == 'z' ? 1 : 2);
+            path[5] == 'n' ? 0 : (path[5] == 'z' ? 1 :
+            (path[5] == 't' ? 2 : 3));
         task_current()->fds[slot].pos = 0;
         task_current()->fds[slot].size = 0;
         task_current()->fds[slot].path[0] = 0;
@@ -1701,8 +1718,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.35" },
-        { 3, "RudyOS 0.5.35" },
+        { 2, "0.5.36" },
+        { 3, "RudyOS 0.5.36" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2374,7 +2391,8 @@ static int fd_link_target(Fd *f, char *buf, u32 cap)
     case FD_SOCK:   return ksnprintf(buf, cap, "socket:[%d]", f->idx);
     case FD_DEV:    return ksnprintf(buf, cap, "%s",
                          f->idx == 0 ? "/dev/null" :
-                         (f->idx == 1 ? "/dev/zero" : "/dev/tty"));
+                         (f->idx == 1 ? "/dev/zero" :
+                          (f->idx == 2 ? "/dev/tty" : "/dev/urandom")));
     default:        return ksnprintf(buf, cap, "anon:[%d]", f->idx);
     }
 }
@@ -2599,6 +2617,8 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "null";
         if (n < max) out[n++] = "zero";
         if (n < max) out[n++] = "tty";
+        if (n < max) out[n++] = "random";
+        if (n < max) out[n++] = "urandom";
         return n;
     }
     if (kind == 9 || kind == 10) {
@@ -2783,7 +2803,8 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
         return 0;
     }
     if (strcmp(path, "/dev/null") == 0 || strcmp(path, "/dev/zero") == 0 ||
-        strcmp(path, "/dev/tty") == 0) {
+        strcmp(path, "/dev/tty") == 0 || strcmp(path, "/dev/random") == 0 ||
+        strcmp(path, "/dev/urandom") == 0) {
         fill_stat(st, 0x21B6u, 0);        /* char device 0666 */
         if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
         return 0;
