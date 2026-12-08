@@ -92,6 +92,8 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_UNAME           63
 #define SYS_GETCWD          79
 #define SYS_CHDIR           80
+#define SYS_ACCESS          21
+#define SYS_FACCESSAT       269
 #define SYS_GETTIMEOFDAY    96
 #define SYS_GETRLIMIT       97
 #define SYS_GETUID          102
@@ -635,6 +637,45 @@ static u64 do_unlink_path(const char *path)
     if (strncmp(path, "/ext2/", 6) == 0 || strncmp(path, "/fat/", 5) == 0)
         return ERR(EROFS_);
     return ERR(ENOENT_);
+}
+
+static int path_exists_resolved(const char *path)
+{
+    const u8 *d;
+    u32 l;
+
+    if (dir_kind_of(path) != 0) return 1;
+    if (strncmp(path, "/proc/", 6) == 0) return proc_lookup(path + 6) >= 0;
+    if (ramfs_lookup(path, &d, &l) == 0) return 1;
+    if (strncmp(path, "/disk/", 6) == 0) {
+        u32 idx;
+        return rfs_lookup(path + 6, &idx) == 0;
+    }
+    if (strncmp(path, "/fat/", 5) == 0) {
+        u32 c, s;
+        return fat_ready() && fat_lookup(path + 5, &c, &s) == 0;
+    }
+    if (strncmp(path, "/ext2/", 6) == 0) {
+        u32 ino;
+        return ext2_vfs_ready() && ext2_vfs_lookup(path + 5, &ino) == 0;
+    }
+    return 0;
+}
+
+static u64 sys_access(u64 path_u, u64 mode)
+{
+    char path[RAMFS_MAX_NAME], res[RAMFS_MAX_NAME];
+    (void)mode;
+    if (path_from_user(path_u, path, sizeof(path)) != 0)
+        return ERR(EFAULT_);
+    resolve_path(path, res, sizeof(res));
+    return path_exists_resolved(res) ? 0 : ERR(ENOENT_);
+}
+
+static u64 sys_faccessat(u64 dirfd, u64 path_u, u64 mode)
+{
+    (void)dirfd; (void)mode;
+    return sys_access(path_u, mode);
 }
 
 static u64 sys_unlink(u64 path_u)
@@ -1429,8 +1470,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.14" },
-        { 3, "RudyOS 0.5.14" },
+        { 2, "0.5.15" },
+        { 3, "RudyOS 0.5.15" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2391,6 +2432,12 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETPEERNAME:
         r->rax = sys_getpeername(a1, a2, a3);
+        break;
+    case SYS_ACCESS:
+        r->rax = sys_access(a1, a2);
+        break;
+    case SYS_FACCESSAT:
+        r->rax = sys_faccessat(a1, a2, a3);
         break;
     case SYS_UNLINK:
         r->rax = sys_unlink(a1);

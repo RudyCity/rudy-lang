@@ -1460,3 +1460,20 @@ kernel.bin 399,652 B = 781 sectors (padded to 399,872)
 
 Limits: chdir accepts only mounted root directories; path resolution is plain
 concatenation (no .. normalisation, no symlinks).
+
+
+# RudyOS 0.5.15 - access/faccessat (2026-12-08)
+
+access(21)/faccessat(269) resolve relative paths and report existence (mounted
+dirs, ramfs, /disk, /fat, /ext2, /proc names); no permission model, so existing
+files are reported accessible.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+access-ok
+access-neg-ok
+demo        : busybox cd relative exit=0
+PASS 137 / SKIP 0 / FAIL 0
+kernel.bin 399,332 B = 780 sectors (padded to 399,360)
+```
