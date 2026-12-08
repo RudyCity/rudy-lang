@@ -1134,3 +1134,23 @@ Release scope and explicit limits are in docs/RELEASE-0.5.0.md: processes,
 storage, `.rdy` runtime, and the verified hypervisor subset (SVM, device model,
 bootloader-style disk payload, `npt ok`, event injection). Windows/Android guest
 boot and the v0.5 sockets/futex/`/proc` items are not part of this release.
+
+
+# RudyOS 0.5.1 - /proc virtual files (2026-12-08)
+
+New: `/proc/cpuinfo`, `/proc/meminfo`, `/proc/version`, `/proc/uptime`,
+`/proc/self/status` and `/proc/self/stat` are served as read-only virtual files
+(FD_PROC in the fd table, content generated on read/lseek/stat).
+
+Verified by busybox in ring 3 reading the files and by e2e:
+
+```
+demo        : busybox cat /proc/meminfo exit=0
+demo        : busybox cat /proc/cpuinfo exit=0
+MemTotal:       ... kB
+processor       : 0 / vendor_id : RudyOS
+PASS 107 / SKIP 0 / FAIL 0
+kernel.bin 374,900 B = 733 sectors (padded to 375,296)
+```
+
+Version strings bumped to 0.5.1 across the kernel and harnesses.

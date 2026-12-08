@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.0 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.1 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -287,6 +287,22 @@ else
     check SKIP 'FAT12 mounted at /fat' 'image built without a FAT volume'
 fi
 
+# --------------------------------------------- /proc virtual files (v0.5 S4)
+if marker_present 'demo        : busybox cat /proc/meminfo exit=0'; then
+    for m in 'demo        : busybox cat /proc/meminfo exit=0' \
+             'demo        : busybox cat /proc/cpuinfo exit=0' \
+             'MemTotal:' \
+             'vendor_id'; do
+        if marker_present "$m"; then
+            check PASS "proc marker: $m"
+        else
+            check FAIL "proc marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP '/proc virtual files' 'image built without /proc support'
+fi
+
 # --------------------------------------------- writable RFS volume (VFS)
 rfs_markers=(
     'rfs         : mounted at LBA 6144'
@@ -391,7 +407,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.0 RudyOS 0.5.0 x86_64 Linux'
+        'Linux rudyos 0.5.1 RudyOS 0.5.1 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'

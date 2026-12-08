@@ -34,6 +34,7 @@ typedef enum {
 #define FD_RFS    5
 #define FD_EXT2   6
 #define FD_FAT    7
+#define FD_PROC   8     /* /proc virtual file */
 #define FD_FAT    7
 
 typedef struct {

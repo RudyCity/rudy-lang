@@ -58,7 +58,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.0 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.1 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -365,6 +365,14 @@ void kmain(BootInfo *bi)
                 kprintf("demo        : busybox ls /fat exit=%d\n", code);
                 code = elf_exec_argv("/bin/busybox", fat_cat, 3);
                 kprintf("demo        : busybox cat /fat/HELLO.TXT exit=%d\n", code);
+                {
+                    const char *proc_mem[] = {"busybox", "cat", "/proc/meminfo", NULL};
+                    const char *proc_cpu[] = {"busybox", "cat", "/proc/cpuinfo", NULL};
+                    code = elf_exec_argv("/bin/busybox", proc_mem, 3);
+                    kprintf("demo        : busybox cat /proc/meminfo exit=%d\n", code);
+                    code = elf_exec_argv("/bin/busybox", proc_cpu, 3);
+                    kprintf("demo        : busybox cat /proc/cpuinfo exit=%d\n", code);
+                }
                 {
                     const char *wr_cat[] = {"busybox", "cat", "/ext2/write.txt", NULL};
                     code = elf_exec_argv("/bin/busybox", wr_cat, 3);

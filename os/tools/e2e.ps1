@@ -365,6 +365,26 @@ try {
     } else {
         Write-Check 'SKIP' 'writable RFS volume' 'image built without an RFS area'
     }
+    $procMarkers = @(
+        'demo        : busybox cat /proc/meminfo exit=0',
+        'demo        : busybox cat /proc/cpuinfo exit=0',
+        'MemTotal:',
+        'vendor_id'
+    )
+    $null = Wait-ForMarkers -Markers $procMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox cat /proc/meminfo exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $procMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('proc marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('proc marker: ' + $marker) '/proc virtual file marker missing from serial log'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' '/proc virtual files' 'image built without /proc support'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

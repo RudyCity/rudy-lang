@@ -18,6 +18,10 @@
  * of RAM QEMU provides, so no kernel fault can be caused by a user address.
  */
 #include "rudyos.h"
+
+/* /proc virtual-file helpers (defined below, used by read/lseek/stat). */
+static int proc_lookup(const char *name);
+static int proc_render(int idx, char *buf, u32 cap);
 #include "ramfs.h"
 #include "task.h"
 #include "proc.h"
@@ -335,6 +339,18 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
         f->pos += (u64)n;
         return (u64)n;
     }
+    if (f->kind == FD_PROC) {
+        char pbuf[512];
+        int n = proc_render((int)f->idx, pbuf, sizeof(pbuf));
+        u64 take;
+        if (f->pos >= (u64)n) return 0;
+        take = (u64)n - f->pos;
+        if (take > count) take = count;
+        if (copy_to_user(buf, pbuf + (usize)f->pos, take) != 0)
+            return ERR(EFAULT_);
+        f->pos += take;
+        return take;
+    }
     if (f->kind == FD_PIPE_R) {
         int n;
         if (count > sizeof(tmp)) count = sizeof(tmp);
@@ -345,6 +361,75 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
         return (u64)n;
     }
     return ERR(EBADF_);
+}
+
+/* ------------------------------------------- /proc virtual files (v0.5 S4) */
+
+static const char *const g_proc_names[] = {
+    "cpuinfo", "meminfo", "version", "uptime", "self/status", "self/stat"
+};
+
+static int proc_lookup(const char *name)
+{
+    u32 i;
+    for (i = 0; i < sizeof(g_proc_names) / sizeof(g_proc_names[0]); i++) {
+        if (strcmp(name, g_proc_names[i]) == 0) return (int)i;
+    }
+    return -1;
+}
+
+static int proc_render(int idx, char *buf, u32 cap)
+{
+    int n = 0;
+    Task *t = task_current();
+
+    switch (idx) {
+    case 0:  /* /proc/cpuinfo */
+        n = ksnprintf(buf, cap,
+            "processor\t: 0\n"
+            "vendor_id\t: RudyOS\n"
+            "model name\t: RudyOS virtual x86_64 CPU\n"
+            "cpu MHz\t\t: 1000.000\n"
+            "flags\t\t: svm npt\n\n");
+        break;
+    case 1: { /* /proc/meminfo */
+        u64 tot = mem_usable_bytes() / 1024;
+        n = ksnprintf(buf, cap,
+            "MemTotal:       %u kB\n"
+            "MemFree:        %u kB\n"
+            "MemAvailable:   %u kB\n"
+            "Buffers:        0 kB\n"
+            "Cached:         0 kB\n"
+            "SwapTotal:      0 kB\n",
+            (unsigned)tot, (unsigned)tot, (unsigned)tot);
+        break; }
+    case 2:  /* /proc/version */
+        n = ksnprintf(buf, cap,
+                      "Linux version 0.5.0 (RudyOS) #1 SMP x86_64\n");
+        break;
+    case 3:  /* /proc/uptime */
+        n = ksnprintf(buf, cap, "%u.%02u\n",
+                      (unsigned)(timer_ms() / 1000),
+                      (unsigned)((timer_ms() % 1000) / 10));
+        break;
+    case 4:  /* /proc/self/status */
+        n = ksnprintf(buf, cap,
+            "Name:\t%s\n"
+            "State:\tR (running)\n"
+            "Pid:\t%d\n"
+            "PPid:\t%d\n"
+            "Uid:\t0\t0\t0\t0\n"
+            "Gid:\t0\t0\t0\t0\n",
+            t ? t->name : "?", t ? t->pid : 0, t ? t->ppid : 0);
+        break;
+    default: /* /proc/self/stat */
+        n = ksnprintf(buf, cap, "%d (busybox) R %d %d 0 0\n",
+                      t ? t->pid : 0, t ? t->ppid : 0, t ? t->pid : 0);
+        break;
+    }
+    if (n < 0) return 0;
+    if ((u32)n >= cap) n = (int)cap - 1;
+    return n;
 }
 
 /* ----------------------------------------------------------- sys_open/openat */
@@ -364,6 +449,20 @@ static u64 sys_open(u64 path_ptr, u64 flags)
         if (c == 0) break;
     }
     path[sizeof(path) - 1] = 0;
+
+    if (strncmp(path, "/proc/", 6) == 0) {
+        int pidx = proc_lookup(path + 6);
+        if (pidx < 0) return ERR(ENOENT_);
+        if (flags & (0x1u | 0x2u | 0x40u | 0x200u)) return ERR(EROFS_);
+        slot = fd_slot_alloc(3);
+        if (slot < 0) return ERR(EMFILE_);
+        task_current()->fds[slot].kind = FD_PROC;
+        task_current()->fds[slot].idx = (i16)pidx;
+        task_current()->fds[slot].pos = 0;
+        task_current()->fds[slot].size = 0;
+        task_current()->fds[slot].path[0] = 0;
+        return (u64)slot;
+    }
 
     {   /* /ext2 is the read-only ext2 mount */
         int k = dir_kind_of(path);
@@ -439,7 +538,8 @@ static u64 sys_close(u64 fd)
         if (fd < 3) return 0;     /* the 0/1/2 stdio slots are virtual */
         return ERR(EBADF_);
     }
-    if (f->kind == FD_FAT) { /* read-only mount: nothing to release */ }
+    if (f->kind == FD_PROC) { /* virtual file: nothing to release */ }
+    else if (f->kind == FD_FAT) { /* read-only mount: nothing to release */ }
     else if (f->kind == FD_EXT2) { /* read-only mount: nothing to release */ }
     else if (f->kind == FD_RFS) { /* entry stays on disk; only the fd is released */ }
     else if (f->kind == FD_PIPE_R) pipe_close_end(f->idx, 0);
@@ -470,6 +570,20 @@ static u64 sys_lseek(u64 fd, u64 off, u64 whence)
     int size;
 
     if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_PROC) {
+        char pbuf[512];
+        size = proc_render((int)f->idx, pbuf, sizeof(pbuf));
+        switch (whence) {
+        case 0: base = 0; break;
+        case 1: base = (i64)f->pos; break;
+        case 2: base = (i64)size; break;
+        default: return ERR(EINVAL_);
+        }
+        target = base + offset;
+        if (target < 0 || target > (i64)size) return ERR(EINVAL_);
+        f->pos = (u64)target;
+        return (u64)target;
+    }
     if (f->kind == FD_FAT) {
         size = (int)f->size;
         switch (whence) {
@@ -685,6 +799,12 @@ static int stat_fd(KernelStat *st, u64 fd)
         st->st_mode = S_IFREG_ | 0644u;
         st->st_size = (i64)ext2_vfs_size((u32)f->idx);
         st->st_blocks = (st->st_size + 511) / 512;
+    } else if (f->kind == FD_PROC) {
+        char pbuf[512];
+        st->st_ino = 500 + (u64)f->idx;
+        st->st_mode = S_IFREG_ | 0444u;
+        st->st_size = (i64)proc_render((int)f->idx, pbuf, sizeof(pbuf));
+        st->st_blocks = (st->st_size + 511) / 512;
     } else if (f->kind == FD_RFS) {
         st->st_ino = 200 + (u64)f->idx;
         st->st_mode = S_IFREG_ | 0644u;
@@ -784,8 +904,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.0" },
-        { 3, "RudyOS 0.5.0" },
+        { 2, "0.5.1" },
+        { 3, "RudyOS 0.5.1" },
         { 4, "x86_64" }
     };
     u32 i;
