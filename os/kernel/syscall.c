@@ -1629,8 +1629,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.27" },
-        { 3, "RudyOS 0.5.27" },
+        { 2, "0.5.28" },
+        { 3, "RudyOS 0.5.28" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2345,6 +2345,12 @@ static int dir_kind_of(const char *path)
     if (!strcmp(path, "/fat")) return 6;
     if (!strcmp(path, "/proc")) return 7;
     if (strncmp(path, "/proc/", 6) == 0 && is_digits(path + 6)) return 8;
+    if (strncmp(path, "/proc/", 6) == 0 && path[6] >= '0' && path[6] <= '9') {
+        const char *q = path + 6;
+        while (*q >= '0' && *q <= '9') q++;
+        if (q > path + 6 && q[0] == '/' && q[1] == 'f' && q[2] == 'd' && q[3] == 0)
+            return 9;
+    }
     return 0;
 }
 
@@ -2368,6 +2374,20 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "bin";
         return n;
     }
+    if (kind == 9) {
+        /* /proc/<pid>/fd: one entry per open descriptor. */
+        static char fd_names[TASK_MAX_FDS][4];
+        Task *pt = task_get(g_dir_pid);
+        int fi;
+        if (pt != NULL) {
+            for (fi = 0; fi < TASK_MAX_FDS && n < max; fi++) {
+                if (pt->fds[fi].kind == FD_FREE) continue;
+                ksnprintf(fd_names[fi], sizeof(fd_names[fi]), "%d", fi);
+                out[n++] = fd_names[fi];
+            }
+        }
+        return n;
+    }
     if (kind == 8) {
         /* /proc/<pid>: one file set. */
         if (n < max) out[n++] = "stat";
@@ -2377,6 +2397,7 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "comm";
         return n;
     }
+    if (kind == 9) return 10;              /* DT_LNK */
     if (kind == 7) {
         /* Virtual /proc: the files above, self/, mounts and live pids. */
         g_proc_pid_count = 0;
@@ -2490,7 +2511,7 @@ static u64 dir_open(const char *path)
     if (k == 0) return (u64)-1;
     g_dir_kind = k;
     g_dir_pos = 0;
-    g_dir_pid = (k == 8) ? parse_pid(path + 6) : 0;
+    g_dir_pid = (k == 8 || k == 9) ? parse_pid(path + 6) : 0;
     return DIR_FD;
 }
 
@@ -2543,7 +2564,15 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
             else if (!strcmp(q, "maps")) file = 3;
             else if (!strcmp(q, "comm")) file = 4;
         }
-        if (file < 0 || task_get(pid) == NULL) return ERR(ENOENT_);
+        if (file < 0) {
+            if (!strcmp(q, "fd")) {
+                fill_stat(st, 0x41EDu, 0);
+                if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+                return 0;
+            }
+            return ERR(ENOENT_);
+        }
+        if (task_get(pid) == NULL) return ERR(ENOENT_);
         size = proc_render(PPID_FD_MAGIC | (pid << 3) | file, pbuf, sizeof(pbuf));
         fill_stat(st, 0x81A4u, (i64)size);
         if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);

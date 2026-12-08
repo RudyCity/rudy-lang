@@ -1635,3 +1635,18 @@ kernel.bin 410,532 B = 802 sectors (padded to 410,624)
 
 Correction: the earlier 8 failures were caused by the unscoped shared-mmap
 registry, not by register inheritance; after owner scoping the fix is green.
+
+
+# RudyOS 0.5.28 - /proc/<pid>/fd (2026-12-08)
+
+/proc/<pid>/fd lists one entry per open descriptor of that task (DT_LNK);
+ls /proc/1/fd and [ -d /proc/1/fd ] both work.
+
+```
+demo        : proc fd exit=0
+procfd-ok
+PASS 171 / SKIP 0 / FAIL 0
+kernel.bin 410,916 B = 803 sectors (padded to 411,136)
+```
+
+Limits: numbers only; no readlink/fdinfo, /proc/<pid>/fd/<n> not openable.

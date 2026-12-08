@@ -187,7 +187,7 @@ fi
 serial_has() { grep -aqF -- "$1" "$DOCKER_LOG" 2>/dev/null; }
 
 markers=(
-    'RudyOS 0.5.27 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.28 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -206,7 +206,7 @@ done
 # /bin/busybox demo; only assert it when the image reported loading it.
 if serial_has 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.27 RudyOS 0.5.27 x86_64 Linux'
+        'Linux rudyos 0.5.28 RudyOS 0.5.28 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'
