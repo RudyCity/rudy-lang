@@ -1575,3 +1575,14 @@ Demos for busybox free (Mem: line from /proc/meminfo), date and hostname
 PASS 160 / SKIP 0 / FAIL 0
 kernel.bin 404,356 B = 790 sectors (padded to 404,480)
 ```
+
+
+# RudyOS 0.5.24 - busybox wc/stat (2026-12-08)
+
+Demos for busybox wc -c /ext2/hello.txt (38 bytes) and stat (File: header); no
+kernel changes. Verified via the WSL gate:
+
+```
+PASS 164 / SKIP 0 / FAIL 0
+kernel.bin 404,612 B = 791 sectors (padded to 404,992)
+```

@@ -666,6 +666,26 @@ try {
         Write-Check 'SKIP' 'busybox free/date/hostname' 'demos not built'
     }
 
+    $wcMarkers = @(
+        'demo        : busybox wc exit=0',
+        '38',
+        'demo        : busybox stat exit=0',
+        'File:'
+    )
+    $null = Wait-ForMarkers -Markers $wcMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox wc exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $wcMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('applet marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('applet marker: ' + $marker) 'applet marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'busybox wc/stat' 'demos not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='
