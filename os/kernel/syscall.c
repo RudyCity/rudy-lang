@@ -68,6 +68,8 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_BIND            49
 #define SYS_LISTEN          50
 #define SYS_GETSOCKNAME     51
+#define SYS_GETPEERNAME     52
+#define SYS_SHUTDOWN        48
 #define SYS_SOCKETPAIR      53
 #define SYS_FSTAT           5
 #define SYS_LSEEK           8
@@ -861,6 +863,38 @@ static u64 sys_connect(u64 fd, u64 addr_u, u64 len)
     return ERR(ENOENT_);
 }
 
+static u64 sys_getpeername(u64 fd, u64 addr_u, u64 len_u)
+{
+    Fd *f = cur_fd(fd);
+    u8 addr[4];
+    u32 len = 2;
+
+    if (f == NULL || f->kind != FD_SOCK) return ERR(ENOTCONN_);
+    if (addr_u != 0) {
+        memset(addr, 0, sizeof(addr));
+        addr[0] = 1;                         /* AF_UNIX */
+        if (copy_to_user(addr_u, addr, 2) != 0) return ERR(EFAULT_);
+    }
+    if (len_u != 0 && user_range_ok(len_u, 4)) {
+        if (copy_to_user(len_u, &len, 4) != 0) return ERR(EFAULT_);
+    }
+    return 0;
+}
+
+static u64 sys_shutdown(u64 fd, u64 how)
+{
+    Fd *f = cur_fd(fd);
+
+    if (f == NULL || f->kind != FD_SOCK) return ERR(ENOTCONN_);
+    if (how == 1 || how == 2) {              /* SHUT_WR / SHUT_RDWR */
+        pipe_close_end((int)f->idx, 1);
+    }
+    if (how == 0 || how == 2) {              /* SHUT_RD / SHUT_RDWR */
+        pipe_close_end((int)f->idx, 0);
+    }
+    return 0;
+}
+
 static u64 sys_getsockname(u64 fd, u64 addr_u, u64 len_u)
 {
     UnixListener *l = unix_listener_of((int)fd);
@@ -1312,8 +1346,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.7" },
-        { 3, "RudyOS 0.5.7" },
+        { 2, "0.5.8" },
+        { 3, "RudyOS 0.5.8" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2230,6 +2264,12 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETSOCKNAME:
         r->rax = sys_getsockname(a1, a2, a3);
+        break;
+    case SYS_GETPEERNAME:
+        r->rax = sys_getpeername(a1, a2, a3);
+        break;
+    case SYS_SHUTDOWN:
+        r->rax = sys_shutdown(a1, a2);
         break;
     case SYS_SENDTO:
         r->rax = sys_sendto(a1, a2, a3, a4, a5, a6);

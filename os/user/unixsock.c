@@ -37,6 +37,8 @@ static inline long sc6(long n, long a, long b, long c, long d, long e, long f)
 #define SYS_BIND      49
 #define SYS_LISTEN    50
 #define SYS_GETSOCKNAME 51
+#define SYS_GETPEERNAME 52
+#define SYS_SHUTDOWN  48
 #define SYS_SENDTO    44
 #define SYS_RECVFROM  45
 
@@ -92,9 +94,20 @@ int _start(void)
     }
     sfd = (int)sc3(SYS_ACCEPT, lfd, 0, 0);
     if (sfd < 0) { sys_write(1, fail_msg, sizeof(fail_msg) - 1); sys_exit(6); }
+    {
+        static char peer[8];
+        static unsigned int plen;
+        int ok = (sc3(SYS_GETPEERNAME, sfd, (long)peer, (long)&plen) == 0 &&
+                  peer[0] == 1 && plen >= 2);
+        sys_write(1, ok ? "unix-peer-ok\n" : "unix-peer-fail\n",
+                  ok ? 13 : 15);
+    }
 
     r = sc6(SYS_SENDTO, cfd, (long)tx, 5, 0, 0, 0);
     if (r != 5) { sys_write(1, fail_msg, sizeof(fail_msg) - 1); sys_exit(7); }
+    if (sc3(SYS_SHUTDOWN, cfd, 1, 0) != 0) {
+        sys_write(1, fail_msg, sizeof(fail_msg) - 1); sys_exit(9);
+    }
     r = sc6(SYS_RECVFROM, sfd, (long)rx, 5, 0, 0, 0);
     if (r == 5 && rx[0] == 'h' && rx[1] == 'e' && rx[2] == 'l' &&
         rx[3] == 'l' && rx[4] == 'o') {

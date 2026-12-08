@@ -425,7 +425,8 @@ try {
     $unixMarkers = @(
         'demo        : unixsock accept/connect exit=0',
         'unix-ok',
-        'unix-name-ok'
+        'unix-name-ok',
+        'unix-peer-ok'
     )
     $null = Wait-ForMarkers -Markers $unixMarkers -TimeoutSec 20
     $serialText = Get-SerialText
