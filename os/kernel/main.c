@@ -64,7 +64,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.15 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.16 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -430,7 +430,8 @@ void kmain(BootInfo *bi)
                                     "[ -e rel.txt ] && echo stat-rel-ok; "
                                     "rm rel.txt; [ -e rel.txt ] || echo unlink-rel-ok; "
                                     "echo x > a.txt; [ -r a.txt ] && echo access-ok; "
-                                    "[ -r missing ] || echo access-neg-ok; rm a.txt; pwd", NULL};
+                                    "[ -r missing ] || echo access-neg-ok; "
+                                    "chmod 755 a.txt && echo chmod-ok; rm a.txt; pwd", NULL};
                                 code = elf_exec_argv("/bin/busybox", cd, 4);
                                 kprintf("demo        : busybox cd relative exit=%d\n", code);
                             }

@@ -94,6 +94,9 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_CHDIR           80
 #define SYS_ACCESS          21
 #define SYS_FACCESSAT       269
+#define SYS_CHMOD           90
+#define SYS_FCHMOD          91
+#define SYS_FCHMODAT        268
 #define SYS_GETTIMEOFDAY    96
 #define SYS_GETRLIMIT       97
 #define SYS_GETUID          102
@@ -676,6 +679,29 @@ static u64 sys_faccessat(u64 dirfd, u64 path_u, u64 mode)
 {
     (void)dirfd; (void)mode;
     return sys_access(path_u, mode);
+}
+
+static u64 sys_chmod(u64 path_u, u64 mode)
+{
+    char path[RAMFS_MAX_NAME], res[RAMFS_MAX_NAME];
+    (void)mode;
+    if (path_from_user(path_u, path, sizeof(path)) != 0)
+        return ERR(EFAULT_);
+    resolve_path(path, res, sizeof(res));
+    /* No permission model: accept the change when the path exists. */
+    return path_exists_resolved(res) ? 0 : ERR(ENOENT_);
+}
+
+static u64 sys_fchmod(u64 fd, u64 mode)
+{
+    (void)mode;
+    return cur_fd(fd) != NULL ? 0 : ERR(EBADF_);
+}
+
+static u64 sys_fchmodat(u64 dirfd, u64 path_u, u64 mode)
+{
+    (void)dirfd;
+    return sys_chmod(path_u, mode);
 }
 
 static u64 sys_unlink(u64 path_u)
@@ -1470,8 +1496,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.15" },
-        { 3, "RudyOS 0.5.15" },
+        { 2, "0.5.16" },
+        { 3, "RudyOS 0.5.16" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2432,6 +2458,15 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETPEERNAME:
         r->rax = sys_getpeername(a1, a2, a3);
+        break;
+    case SYS_CHMOD:
+        r->rax = sys_chmod(a1, a2);
+        break;
+    case SYS_FCHMOD:
+        r->rax = sys_fchmod(a1, a2);
+        break;
+    case SYS_FCHMODAT:
+        r->rax = sys_fchmodat(a1, a2, a3);
         break;
     case SYS_ACCESS:
         r->rax = sys_access(a1, a2);

@@ -1477,3 +1477,13 @@ demo        : busybox cd relative exit=0
 PASS 137 / SKIP 0 / FAIL 0
 kernel.bin 399,332 B = 780 sectors (padded to 399,360)
 ```
+
+
+# RudyOS 0.5.16 - chmod/fchmod/fchmodat (2026-12-08)
+
+chmod(90)/fchmod(91)/fchmodat(268) are accepted: the path is resolved and must
+exist; mode bits are accepted and ignored because RudyOS has no permission model
+(documented, not silent). Demo: chmod 755 a.txt -> chmod-ok.
+
+Verified (Windows QEMU 11 e2e): PASS 138 / SKIP 0 / FAIL 0;
+kernel.bin 399,748 B = 781 sectors (padded to 399,872).

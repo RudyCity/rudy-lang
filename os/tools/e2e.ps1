@@ -534,7 +534,8 @@ try {
         'stat-rel-ok',
         'unlink-rel-ok',
         'access-ok',
-        'access-neg-ok'
+        'access-neg-ok',
+        'chmod-ok'
     )
     $null = Wait-ForMarkers -Markers $chdirMarkers -TimeoutSec 20
     $serialText = Get-SerialText
