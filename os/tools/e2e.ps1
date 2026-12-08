@@ -781,6 +781,7 @@ try {
 
     $devMarkers = @(
         'demo        : dev nodes exit=0',
+        'devdir-ok',
         'devnull-ok'
     )
     $null = Wait-ForMarkers -Markers $devMarkers -TimeoutSec 20

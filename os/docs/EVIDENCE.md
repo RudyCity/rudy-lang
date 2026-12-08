@@ -1740,3 +1740,19 @@ kernel.bin 424,900 B = 830 sectors (padded to 424,960)
 ```
 
 Limits: three fixed nodes, no /dev listing, no mknod/random/PTY; tty reads EOF.
+
+
+# RudyOS 0.5.35 - /dev directory (2026-12-08)
+
+/dev is a virtual directory (kind 11) listing null, zero, tty as DT_CHR; ls /dev
+and [ -d /dev ] work.
+
+```
+demo        : dev nodes exit=0
+devdir-ok
+devnull-ok
+PASS 180 / SKIP 0 / FAIL 0
+kernel.bin 425,060 B = 831 sectors (padded to 425,472)
+```
+
+Limits: fixed read-only list, no mknod/shm/pts.

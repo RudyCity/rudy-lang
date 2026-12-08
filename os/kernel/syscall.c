@@ -1701,8 +1701,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.34" },
-        { 3, "RudyOS 0.5.34" },
+        { 2, "0.5.35" },
+        { 3, "RudyOS 0.5.35" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2562,6 +2562,7 @@ static int dir_kind_of(const char *path)
     if (!strcmp(path, "/ext2")) return 5;
     if (!strcmp(path, "/fat")) return 6;
     if (!strcmp(path, "/proc")) return 7;
+    if (!strcmp(path, "/dev")) return 11;
     if (strncmp(path, "/proc/", 6) == 0 && is_digits(path + 6)) return 8;
     if (strncmp(path, "/proc/", 6) == 0 && path[6] >= '0' && path[6] <= '9') {
         const char *q = path + 6;
@@ -2594,6 +2595,12 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "bin";
         return n;
     }
+    if (kind == 11) {
+        if (n < max) out[n++] = "null";
+        if (n < max) out[n++] = "zero";
+        if (n < max) out[n++] = "tty";
+        return n;
+    }
     if (kind == 9 || kind == 10) {
         /* /proc/<pid>/fd: one entry per open descriptor. */
         static char fd_names[TASK_MAX_FDS][4];
@@ -2617,6 +2624,7 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "comm";
         return n;
     }
+    if (kind == 11) return 2;              /* DT_CHR */
     if (kind == 9) return 10;              /* DT_LNK */
     if (kind == 10) return 8;              /* DT_REG */
     if (kind == 7) {
