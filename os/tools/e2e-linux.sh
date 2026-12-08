@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.28 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.29 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -640,6 +640,19 @@ else
     check SKIP '/proc/<pid>/fd' 'demo not built'
 fi
 
+# --------------------------------------------- readlink fd targets (0.5.29)
+if marker_present 'demo        : proc fd exit=0'; then
+    for m in 'demo        : proc fd exit=0' 'readlink-ok'; do
+        if marker_present "$m"; then
+            check PASS "readlink marker: $m"
+        else
+            check FAIL "readlink marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'readlink fd targets' 'demo not built'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -660,7 +673,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.28 RudyOS 0.5.28 x86_64 Linux'
+        'Linux rudyos 0.5.29 RudyOS 0.5.29 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'

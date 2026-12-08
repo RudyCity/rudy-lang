@@ -166,6 +166,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_FCNTL           72
 #define SYS_GETDENTS64      217
 #define SYS_READLINK        89
+#define SYS_READLINKAT      267
 #define SYS_GETCWD          79
 #define SYS_RSEQ            334
 
@@ -1629,8 +1630,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.28" },
-        { 3, "RudyOS 0.5.28" },
+        { 2, "0.5.29" },
+        { 3, "RudyOS 0.5.29" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2192,18 +2193,66 @@ static void log_unknown(u32 nr)
 
 /* readlink(): busybox resolves its own executable through /proc/self/exe before
  * re-exec'ing an applet, so report the disk path we launched it from. */
+static int fd_link_target(Fd *f, char *buf, u32 cap)
+{
+    switch (f->kind) {
+    case FD_FREE:   return -1;
+    case FD_STDIO:  return ksnprintf(buf, cap, "/dev/console");
+    case FD_PIPE_R: return ksnprintf(buf, cap, "pipe:[%d]r", f->idx);
+    case FD_PIPE_W: return ksnprintf(buf, cap, "pipe:[%d]w", f->idx);
+    case FD_RFS:    return ksnprintf(buf, cap, "/disk/%s", f->path);
+    case FD_EXT2:   return ksnprintf(buf, cap, "/ext2/%s", f->path);
+    case FD_FAT:    return ksnprintf(buf, cap, "/fat/%s", f->path);
+    case FD_RAMFS:  return ksnprintf(buf, cap, "/ramfs/%s", f->path);
+    case FD_PROC:   return ksnprintf(buf, cap, "/proc");
+    case FD_SOCK:   return ksnprintf(buf, cap, "socket:[%d]", f->idx);
+    default:        return ksnprintf(buf, cap, "anon:[%d]", f->idx);
+    }
+}
+
 static u64 sys_readlink(u64 path_u, u64 buf_u, u64 bufsize)
 {
-    char path[RAMFS_MAX_NAME];
-    const char *target = "/bin/busybox";
-    u64 n;
+    char path[RAMFS_MAX_NAME], res[RAMFS_MAX_NAME], target[64];
+    const char *q;
+    int pid, n, len;
+    u64 out;
 
     if (path_from_user(path_u, path, sizeof(path)) != 0) return ERR(EFAULT_);
-    if (strcmp(path, "/proc/self/exe") != 0) return ERR(ENOENT_);
-    n = strlen(target);
-    if (n > bufsize) n = bufsize;
-    if (n > 0 && copy_to_user(buf_u, target, n) != 0) return ERR(EFAULT_);
-    return n;
+    resolve_path(path, res, sizeof(res));
+
+    if (strncmp(res, "/proc/", 6) == 0) {
+        q = res + 6;
+        if (strncmp(q, "self/", 5) == 0) {
+            pid = task_current() ? task_current()->pid : 1;
+            q += 5;
+        } else {
+            pid = parse_pid(q);
+            while (*q >= '0' && *q <= '9') q++;
+            if (*q == '/') q++;
+        }
+        if (strncmp(q, "fd/", 3) == 0) {
+            Task *pt = task_get(pid);
+            n = parse_pid(q + 3);
+            if (pt == NULL || n < 0 || n >= TASK_MAX_FDS) return ERR(ENOENT_);
+            len = fd_link_target(&pt->fds[n], target, sizeof(target));
+            if (len < 0) return ERR(ENOENT_);
+            out = (u64)len;
+            if (out > bufsize) out = bufsize;
+            if (!user_range_ok(buf_u, out)) return ERR(EFAULT_);
+            if (out > 0 && copy_to_user(buf_u, target, out) != 0)
+                return ERR(EFAULT_);
+            return out;
+        }
+        if (strcmp(res, "/proc/self/exe") == 0) {
+            const char *exe = "/bin/busybox";
+            len = (int)strlen(exe);
+            out = (u64)len;
+            if (out > bufsize) out = bufsize;
+            if (out > 0 && copy_to_user(buf_u, exe, out) != 0) return ERR(EFAULT_);
+            return out;
+        }
+    }
+    return ERR(ENOENT_);
 }
 /* ------------------------------------------------------- process creation */
 
@@ -2925,6 +2974,9 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_READLINK:
         r->rax = sys_readlink(a1, a2, a3);
+        break;
+    case SYS_READLINKAT:
+        r->rax = sys_readlink(a2, a3, a4);
         break;    case SYS_FCNTL:
         r->rax = sys_fcntl(a1, a2, a3);
         break;

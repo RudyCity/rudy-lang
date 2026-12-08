@@ -741,6 +741,24 @@ try {
         Write-Check 'SKIP' '/proc/<pid>/fd' 'demo not built'
     }
 
+    $readlinkMarkers = @(
+        'demo        : proc fd exit=0',
+        'readlink-ok'
+    )
+    $null = Wait-ForMarkers -Markers $readlinkMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : proc fd exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $readlinkMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('readlink marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('readlink marker: ' + $marker) 'readlink marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'readlink fd targets' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

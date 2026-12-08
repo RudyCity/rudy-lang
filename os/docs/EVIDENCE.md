@@ -1650,3 +1650,17 @@ kernel.bin 410,916 B = 803 sectors (padded to 411,136)
 ```
 
 Limits: numbers only; no readlink/fdinfo, /proc/<pid>/fd/<n> not openable.
+
+
+# RudyOS 0.5.29 - readlink(/proc/<pid>/fd/<n>) (2026-12-08)
+
+readlink(89)/readlinkat(267) resolve /proc/<pid>/fd/<n> to a synthesised target
+per descriptor kind (/dev/console, pipe:[n]r|w, /disk/..., socket:[n], ...) and
+/proc/self/exe to /bin/busybox. Demo: ls -l /proc/1/fd -> readlink-ok.
+
+```
+PASS 173 / SKIP 0 / FAIL 0
+kernel.bin 412,292 B = 806 sectors (padded to 412,672)
+```
+
+Limits: synthesised targets, no stat on the link entries.
