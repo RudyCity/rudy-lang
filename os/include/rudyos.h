@@ -148,6 +148,8 @@ u64   mem_total_bytes(void);
 u64   mem_usable_bytes(void);
 u64   shm_phys_for(u64 va, int owner_pid);  /* shared mmap frame (fork) */
 void  futex_selftest(void);
+void  enter_user_regs(u64 entry, u64 rsp, u64 rax_value, const u64 *regs);
+void  syscall_fork_regs(u64 out[6]);
 void  panic(const char *msg);
 
 /* ---- PCI / net (net.c) ---- */

@@ -52,6 +52,22 @@ extern volatile u64 g_user_exit_code;
 
 static u64 g_syscalls = 0;
 static Regs *g_current_regs;
+
+/* fork(): copy the parent's user callee-saved registers for the child entry. */
+void syscall_fork_regs(u64 out[6])
+{
+    if (g_current_regs == NULL) {
+        int i;
+        for (i = 0; i < 6; i++) out[i] = 0;
+        return;
+    }
+    out[0] = g_current_regs->rbx;
+    out[1] = g_current_regs->rbp;
+    out[2] = g_current_regs->r12;
+    out[3] = g_current_regs->r13;
+    out[4] = g_current_regs->r14;
+    out[5] = g_current_regs->r15;
+}
 static int path_from_user(u64 ptr, char *out, u64 outsz);
 static const char *task_cwd(void);
 static int resolve_path(const char *in, char *out, u32 cap);
@@ -1613,8 +1629,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.26" },
-        { 3, "RudyOS 0.5.26" },
+        { 2, "0.5.27" },
+        { 3, "RudyOS 0.5.27" },
         { 4, "x86_64" }
     };
     u32 i;

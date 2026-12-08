@@ -1619,3 +1619,19 @@ back, verify existence and remove it.
 PASS 169 / SKIP 0 / FAIL 0
 kernel.bin 410,436 B = 802 sectors (padded to 410,624)
 ```
+
+
+# RudyOS 0.5.27 - fork inherits callee-saved registers (2026-12-08)
+
+Task.user_regs[6] carries rbx/rbp/r12-r15 from the parent's syscall frame;
+syscall_fork_regs() copies them and enter_user_regs() loads them before iretq.
+os/user/shmfutex.c keeps the shared pointer in a register across fork, so its
+shm-futex-ok marker is direct evidence.
+
+```
+PASS 169 / SKIP 0 / FAIL 0
+kernel.bin 410,532 B = 802 sectors (padded to 410,624)
+```
+
+Correction: the earlier 8 failures were caused by the unscoped shared-mmap
+registry, not by register inheritance; after owner scoping the fix is green.

@@ -2,7 +2,8 @@
  *
  * mmap(MAP_SHARED|MAP_ANONYMOUS) one 2 MiB frame, fork, child blocks in
  * FUTEX_WAIT on a word inside the shared frame; the parent writes the word and
- * calls FUTEX_WAKE. Works only if both processes map the same physical frame.
+ * calls FUTEX_WAKE. Relies on the kernel preserving callee-saved registers
+ * (rbx/rbp/r12-r15) across fork: the pointer lives in a register in the child.
  */
 #include "mini_libc.h"
 
@@ -51,26 +52,6 @@ static inline long sc6(long n, long a, long b, long c, long d, long e, long f)
 static const char ok_msg[] = "shm-futex-ok\n";
 static const char fail_msg[] = "shm-futex-fail\n";
 
-static volatile unsigned int *g_word;
-
-__attribute__((noinline)) static void child_loop(void)
-{
-    volatile unsigned int *word = g_word;
-    int i;
-    for (i = 0; i < 2000; i++) {
-        long r = sc6(SYS_FUTEX, (long)word, FUTEX_WAIT, 0, 0, 0, 0);
-        if (*word != 0) break;
-        if (r == -11 && *word != 0) break;
-        (void)sc3(24, 0, 0, 0);
-    }
-    if (*word != 0) {
-        sys_write(1, ok_msg, sizeof(ok_msg) - 1);
-        sys_exit(0);
-    }
-    sys_write(1, fail_msg, sizeof(fail_msg) - 1);
-    sys_exit(2);
-}
-
 int _start(void)
 {
     long base;
@@ -83,13 +64,22 @@ int _start(void)
         sys_exit(1);
     }
     word = (volatile unsigned int *)base;
-    g_word = word;
     *word = 0;
 
     pid = (int)sc3(SYS_FORK, 0, 0, 0);
     if (pid == 0) {
-        (void)i;
-        child_loop();
+        for (i = 0; i < 2000; i++) {
+            long r = sc6(SYS_FUTEX, (long)word, FUTEX_WAIT, 0, 0, 0, 0);
+            if (*word != 0) break;
+            if (r == -11 && *word != 0) break;   /* EAGAIN, value changed */
+            (void)sc3(24, 0, 0, 0);              /* sched_yield */
+        }
+        if (*word != 0) {
+            sys_write(1, ok_msg, sizeof(ok_msg) - 1);
+            sys_exit(0);
+        }
+        sys_write(1, fail_msg, sizeof(fail_msg) - 1);
+        sys_exit(2);
     }
     *word = 1;
     (void)sc6(SYS_FUTEX, (long)word, FUTEX_WAKE, 1, 0, 0, 0);

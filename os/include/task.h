@@ -64,6 +64,7 @@ typedef struct Task {
     u64 user_entry;             /* ring-3 entry point for user tasks */
     u64 user_rsp;               /* ring-3 initial stack pointer */
     u64 user_rax;               /* RAX the task starts with (fork child = 0) */
+    u64 user_regs[6];           /* rbx,rbp,r12..r15 inherited across fork */
     u64 brk;                    /* per-process heap break (sys_brk state) */
     u64 brk_base;               /* first heap page: right after the image */
     u64 brk_limit;              /* end of the heap window (frame pool base) */

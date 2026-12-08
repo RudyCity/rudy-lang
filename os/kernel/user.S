@@ -54,6 +54,34 @@ enter_user3:
     iretq
 .size enter_user3, . - enter_user3
 
+/* void enter_user_regs(entry, rsp, rax, regs) -- ring-3 with inherited
+ * callee-saved registers (rbx,rbp,r12..r15) for a fork child. */
+.global enter_user_regs
+.type enter_user_regs, @function
+enter_user_regs:
+    movq %rdx, %r10            /* rax value */
+    movq 0(%rcx), %rbx
+    movq 8(%rcx), %rbp
+    movq 16(%rcx), %r12
+    movq 24(%rcx), %r13
+    movq 32(%rcx), %r14
+    movq 40(%rcx), %r15
+    SAVE_FS_BASE
+    movw $0x23, %cx
+    movw %cx, %ds
+    movw %cx, %es
+    movw %cx, %fs
+    movw %cx, %gs
+    RESTORE_FS_BASE
+    pushq $0x23
+    pushq %rsi
+    pushq $0x202
+    pushq $0x1B
+    pushq %rdi
+    movq %r10, %rax
+    iretq
+.size enter_user_regs, . - enter_user_regs
+
 /* void enter_user(u64 entry, u64 user_rsp) -- never returns.
  *
  * rdi = entry point, rsi = initial user stack pointer.

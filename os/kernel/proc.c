@@ -59,7 +59,7 @@ static void user_bootstrap(void *arg)
     if (t == NULL) return;
     paging_space_load(t->cr3);
     tss_set_kernel_stack(t->kstack_top);
-    enter_user3(t->user_entry, t->user_rsp, t->user_rax);
+    enter_user_regs(t->user_entry, t->user_rsp, t->user_rax, t->user_regs);
 }
 
 int proc_exec(const char *path, const char *const argv[], int argc)
@@ -209,6 +209,7 @@ int proc_fork(u64 user_rip, u64 user_rsp, int share_vm, u64 child_stack)
     child->brk_limit = parent->brk_limit;
     child->mmap_next = parent->mmap_next;
     child->fs_base = task_cpu_fs_base();   /* parent is the running task */
+    syscall_fork_regs(child->user_regs);   /* inherit rbx/rbp/r12..r15 */
     child->first_ms = 0;
     child->ppid = parent->pid;
     for (i = 0; i < TASK_MAX_FDS; i++) {
