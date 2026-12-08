@@ -1770,3 +1770,17 @@ kernel.bin 425,068 B = 831 sectors (padded to 425,472)
 ```
 
 Limits: not cryptographic, fixed seed, 256-byte cap, identical semantics.
+
+
+# RudyOS 0.5.37 - chown family (2026-12-08)
+
+chown(92)/lchown(94)/fchown(93)/fchownat(260) resolve the path (or fd) and
+accept the request; ownership is not stored (no uid/gid model, documented).
+Demo: chown 0:0 /disk/own.txt -> chown-ok.
+
+```
+PASS 183 / SKIP 0 / FAIL 0
+kernel.bin 426,636 B = 834 sectors (padded to 427,008)
+```
+
+Limits: ownership validated but ignored; stat reports uid/gid 0.

@@ -799,6 +799,24 @@ try {
         Write-Check 'SKIP' '/dev/null' 'demo not built'
     }
 
+    $chownMarkers = @(
+        'demo        : busybox chown exit=0',
+        'chown-ok'
+    )
+    $null = Wait-ForMarkers -Markers $chownMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox chown exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $chownMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('chown marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('chown marker: ' + $marker) 'chown marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'chown' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

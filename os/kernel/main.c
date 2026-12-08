@@ -68,7 +68,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.36 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.37 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -476,6 +476,14 @@ void kmain(BootInfo *bi)
                                             "cat /proc/self/fdinfo/1 | grep pos: && echo fdinfo-ok", NULL};
                                         code = elf_exec_argv("/bin/busybox", fdv, 4);
                                         kprintf("demo        : proc fd exit=%d\n", code);
+                                    }
+                                    {
+                                        const char *ownv[] = {"busybox", "sh", "-c",
+                                            "echo x > /disk/own.txt; "
+                                            "chown 0:0 /disk/own.txt && echo chown-ok; "
+                                            "rm /disk/own.txt", NULL};
+                                        code = elf_exec_argv("/bin/busybox", ownv, 4);
+                                        kprintf("demo        : busybox chown exit=%d\n", code);
                                     }
                                     {
                                         const char *devv[] = {"busybox", "sh", "-c",

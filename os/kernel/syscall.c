@@ -136,6 +136,10 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_RENAME          82
 #define SYS_RENAMEAT        264
 #define SYS_CHMOD           90
+#define SYS_CHOWN           92
+#define SYS_FCHOWN          93
+#define SYS_LCHOWN          94
+#define SYS_FCHOWNAT        260
 #define SYS_FCHMOD          91
 #define SYS_FCHMODAT        268
 #define SYS_GETTIMEOFDAY    96
@@ -861,6 +865,22 @@ static u64 sys_faccessat(u64 dirfd, u64 path_u, u64 mode)
 {
     (void)dirfd; (void)mode;
     return sys_access(path_u, mode);
+}
+
+static u64 sys_chown(u64 path_u, u64 uid, u64 gid)
+{
+    char path[RAMFS_MAX_NAME], res[RAMFS_MAX_NAME];
+    (void)uid; (void)gid;
+    if (path_from_user(path_u, path, sizeof(path)) != 0)
+        return ERR(EFAULT_);
+    resolve_path(path, res, sizeof(res));
+    return path_exists_resolved(res) ? 0 : ERR(ENOENT_);
+}
+
+static u64 sys_fchown(u64 fd, u64 uid, u64 gid)
+{
+    (void)uid; (void)gid;
+    return cur_fd(fd) != NULL ? 0 : ERR(EBADF_);
 }
 
 static u64 sys_chmod(u64 path_u, u64 mode)
@@ -1718,8 +1738,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.36" },
-        { 3, "RudyOS 0.5.36" },
+        { 2, "0.5.37" },
+        { 3, "RudyOS 0.5.37" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -3106,6 +3126,16 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_RENAMEAT:
         r->rax = sys_renameat(a1, a2, a3, a4);
+        break;
+    case SYS_CHOWN:
+    case SYS_LCHOWN:
+        r->rax = sys_chown(a1, a2, a3);
+        break;
+    case SYS_FCHOWN:
+        r->rax = sys_fchown(a1, a2, a3);
+        break;
+    case SYS_FCHOWNAT:
+        r->rax = sys_chown(a2, a3, a4);
         break;
     case SYS_CHMOD:
         r->rax = sys_chmod(a1, a2);
