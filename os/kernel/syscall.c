@@ -386,7 +386,8 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
 /* ------------------------------------------- /proc virtual files (v0.5 S4) */
 
 static const char *const g_proc_names[] = {
-    "cpuinfo", "meminfo", "version", "uptime", "self/status", "self/stat"
+    "cpuinfo", "meminfo", "version", "uptime", "self/status", "self/stat",
+    "self/maps", "self/cmdline"
 };
 
 static int proc_lookup(const char *name)
@@ -442,9 +443,23 @@ static int proc_render(int idx, char *buf, u32 cap)
             "Gid:\t0\t0\t0\t0\n",
             t ? t->name : "?", t ? t->pid : 0, t ? t->ppid : 0);
         break;
-    default: /* /proc/self/stat */
+    case 5: /* /proc/self/stat */
         n = ksnprintf(buf, cap, "%d (busybox) R %d %d 0 0\n",
                       t ? t->pid : 0, t ? t->ppid : 0, t ? t->pid : 0);
+        break;
+    case 6: /* /proc/self/maps */
+        n = ksnprintf(buf, cap,
+            "00400000-00800000 r-xp 00000000 00:00 0 /apps/%s\n"
+            "01000000-02000000 rw-p 00000000 00:00 0 [heap]\n"
+            "02000000-04000000 rw-p 00000000 00:00 0 [mmap]\n"
+            "7f000000-7f100000 rw-p 00000000 00:00 0 [stack]\n",
+            t ? t->name : "app");
+        break;
+    case 7: /* /proc/self/cmdline */
+        n = ksnprintf(buf, cap, "%s", t ? t->name : "app");
+        break;
+    default:
+        n = ksnprintf(buf, cap, "\n");
         break;
     }
     if (n < 0) return 0;
@@ -1270,8 +1285,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.5" },
-        { 3, "RudyOS 0.5.5" },
+        { 2, "0.5.6" },
+        { 3, "RudyOS 0.5.6" },
         { 4, "x86_64" }
     };
     u32 i;

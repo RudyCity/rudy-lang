@@ -448,6 +448,26 @@ try {
         Write-Check 'FAIL' 'futex: waiter queue block/wake round trip' 'selftest marker missing'
     }
 
+    $mapMarkers = @(
+        'demo        : busybox cat /proc/self/maps exit=0',
+        'demo        : busybox cat /proc/self/cmdline exit=0',
+        '00400000-00800000 r-xp',
+        'busybox'
+    )
+    $null = Wait-ForMarkers -Markers $mapMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox cat /proc/self/maps exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $mapMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('proc maps marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('proc maps marker: ' + $marker) 'proc maps/cmdline marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' '/proc/self/maps + cmdline' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

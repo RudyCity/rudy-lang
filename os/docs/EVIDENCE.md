@@ -1293,3 +1293,24 @@ FUTEX_WAIT with a relative timeout now polls cooperatively (bounded spin +
 deadline) instead of blocking, because the scheduler has no timer-driven wake
 queue; no-timeout waits still use the waiter queue. Verified: Windows QEMU 11
 e2e PASS 115 / SKIP 0 / FAIL 0, kernel 394,404 B = 771 sectors.
+
+
+# RudyOS 0.5.6 - /proc/self/maps + cmdline (2026-12-08)
+
+Two new generated /proc files: /proc/self/maps (fixed user windows in Linux
+maps format) and /proc/self/cmdline (task name). /proc listing stays unchanged.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+demo        : busybox cat /proc/self/maps exit=0
+demo        : busybox cat /proc/self/cmdline exit=0
+00400000-00800000 r-xp 00000000 00:00 0 /apps/cat
+busybox
+PASS 119 / SKIP 0 / FAIL 0
+kernel.bin 395,076 B = 772 sectors (padded to 395,264)
+```
+
+Note: adding maps/cmdline to the top-level /proc listing broke `ls /proc` (stat
+of /proc/maps does not exist); they are reachable as /proc/self/maps and
+/proc/self/cmdline and the listing was corrected.
