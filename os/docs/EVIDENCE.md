@@ -1398,3 +1398,11 @@ unlink-ok
 PASS 131 / SKIP 0 / FAIL 0
 kernel.bin 398,980 B = 780 sectors (padded to 399,360)
 ```
+
+
+# KVM CPU-model attempts at 0.5.11 (measured negative)
+
+Four 30 s WSL KVM boots with `-cpu host`, `EPYC`, `max`, `qemu64,+svm` all
+flooded the serial port (3.5 MB) and never reached a kernel marker. The
+instability is not CPU-model specific; Windows QEMU 11 e2e on the same image is
+PASS 131.

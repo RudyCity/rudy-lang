@@ -907,3 +907,19 @@ Earlier in the session the same image class did boot (9 KB serial, all markers,
 failure on this host, not a new code regression: Windows QEMU 11 e2e on the same
 image is PASS 115 / SKIP 0 / FAIL 0. H34/H35 and the Android image therefore
 remain blocked on a KVM-capable host.
+
+
+## KVM CPU-model attempts (2026-12-08, round 15)
+
+Four 30 s WSL QEMU 8.2 + KVM boots with different CPU models all produced
+multi-megabyte serial floods and never reached a kernel marker:
+
+```
+cpu=host   bytes=3523558 boot=0
+cpu=EPYC   bytes=3509131 boot=0
+cpu=max    bytes=3555225 boot=0
+cpu=qemu64 bytes=3545044 boot=0
+```
+
+So the instability is not tied to the `host` CPU model; H34/H35 and the Android
+image remain blocked until a working KVM host is available.
