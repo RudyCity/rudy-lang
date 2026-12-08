@@ -76,7 +76,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.42 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.43 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",

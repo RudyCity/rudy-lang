@@ -259,7 +259,7 @@ if [ -f "$USER_DIR/unixsock.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
     echo "   file: $BUILD_DIR/unixsock.elf ($(stat -c %s "$BUILD_DIR/unixsock.elf") bytes)"
     verify_elf "$BUILD_DIR/unixsock.elf" "unixsock.elf"
     strip_alloc_sections "$BUILD_DIR/unixsock.elf" "unixsock.elf"
-    rm -f /tmp/rudy.sock
+    rm -f /tmp/rudy.sock 2>/dev/null || true
     run_native "$BUILD_DIR/unixsock.elf" "unixsock"
     emit_blob "$BUILD_DIR/unixsock.elf" "$BUILD_DIR/unixsock_blob.c" "unixsock"
 

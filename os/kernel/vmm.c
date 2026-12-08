@@ -101,7 +101,10 @@ static u8 g_guest_stack[4096] __attribute__((aligned(4096)));
 static u8 g_npt_pml4[4096]    __attribute__((section(".vmm_arena"), aligned(4096)));
 static u8 g_npt_pdpt[4096]    __attribute__((section(".vmm_arena"), aligned(4096)));
 static u8 g_npt_pd[4096]      __attribute__((section(".vmm_arena"), aligned(4096)));
-static u8 g_guest_pd[4096]    __attribute__((aligned(4096)));  /* must be in the
+static u8 g_guest_pd[4096]    __attribute__((aligned(4096)));
+static u8 g_guest64_pml4[4096] __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_guest64_pdpt[4096] __attribute__((section(".vmm_arena"), aligned(4096)));
+static u8 g_guest64_pd[4096]   __attribute__((section(".vmm_arena"), aligned(4096)));  /* must be in the
                                         * NPT-visible low window */
 static char g_guest_out[64];
 static int g_guest_out_len;
@@ -1622,6 +1625,63 @@ int vmm_svm_guest_demo(void)
          * frame + 0x100000. The guest needs paging on for QEMU's TCG nested
          * walker (one 4 MiB identity PDE); this state is switched on only for
          * this entry and restored afterwards. */
+        /* H35: enter a 64-bit long-mode guest (prerequisite for the Linux
+         * loader). A minimal identity map (2 MiB leaf at GPA 0..2 MiB) and
+         * EFER.LME/CR0.PG/CR4.PAE/CS.L are set, then a 64-bit stub loads an
+         * immediate and VMMCALLs so the host can verify the exit value. */
+        {
+            u32 s64 = (u32)(usize)g_guest_code + 0x400;
+            u64 st64 = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 184];
+            u8 *c = g_guest_code + 0x400;
+            u64 *p4 = (u64 *)(usize)g_guest64_pml4;
+            u64 *pp = (u64 *)(usize)g_guest64_pdpt;
+            u64 *pd6 = (u64 *)(usize)g_guest64_pd;
+
+            memset(g_guest64_pml4, 0, sizeof(g_guest64_pml4));
+            memset(g_guest64_pdpt, 0, sizeof(g_guest64_pdpt));
+            memset(g_guest64_pd, 0, sizeof(g_guest64_pd));
+            p4[0] = (u64)(usize)g_guest64_pdpt | 0x3ULL;
+            pp[0] = (u64)(usize)g_guest64_pd | 0x3ULL;
+            pd6[0] = 0x0000000000000083ULL;    /* P | RW | PS, 0..2 MiB */
+
+            /* mov rax, imm32 (zero extends) ; vmmcall ; hlt */
+            c[0] = 0x48; c[1] = 0xC7; c[2] = 0xC0;
+            c[3] = 0x78; c[4] = 0x56; c[5] = 0x34; c[6] = 0x12;
+            c[7] = 0x0F; c[8] = 0x01; c[9] = 0xD9;
+            c[10] = 0xF4;
+
+            vmcb_seg(VMCB_SEG_CS, 0x08, ATTR_CODE64, 0xFFFFFFFF, 0);
+            vmcb_seg(VMCB_SEG_SS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+            vmcb_seg(VMCB_SEG_DS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+            vmcb_seg(VMCB_SEG_ES, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+            *(u64 *)(g_vmcb + VMCB_EFER) =
+                EFER_SVME | 0x100ULL /* LME */ | 0x400ULL /* LMA */;
+            *(u64 *)(g_vmcb + VMCB_CR0) = 0x80000001ULL;          /* PG | PE */
+            *(u64 *)(g_vmcb + VMCB_CR4) = 0x20ULL;                /* PAE */
+            *(u64 *)(g_vmcb + VMCB_CR3) = (u64)(usize)g_guest64_pml4;
+            *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
+            *(u64 *)(g_vmcb + VMCB_RIP) = s64;
+            *(u64 *)(g_vmcb + VMCB_RSP) = st64;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            svm_vmrun(g_vmcb, 0x3F8u);
+            exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+            {
+                u64 rax64 = *(u64 *)(g_vmcb + VMCB_RAX);
+                kprintf("vmm         : guest longmode rax=%x exit=%x (%s)\n",
+                        (unsigned)rax64, (unsigned)exit_code,
+                        (exit_code == SVM_EXIT_VMMCALL &&
+                         (rax64 & 0xFFFFFFFFu) == 0x12345678u)
+                            ? "64-bit guest ok" : "unexpected");
+            }
+            /* back to the 32-bit guest state used by the other phases */
+            *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME;
+            *(u64 *)(g_vmcb + VMCB_CR0) = 0x11;
+            *(u64 *)(g_vmcb + VMCB_CR3) = 0;
+            *(u64 *)(g_vmcb + VMCB_CR4) = 0;
+            vmcb_seg(VMCB_SEG_CS, 0x08, ATTR_CODE32, 0xFFFFFFFF, 0);
+            *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
+        }
+
         npt_frame = paging_alloc_2m();
         if (npt_frame == 0) {
             kprintf("vmm         : npt SKIP (no 2 MiB frame available)\n");

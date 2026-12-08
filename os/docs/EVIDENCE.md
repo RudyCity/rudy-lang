@@ -1872,3 +1872,22 @@ Measured:
 Open, measured: nested KVM stayed intermittent afterwards (5 consecutive 15 s
 boots gave 0 serial bytes); H35 64-bit guest under KVM exits 0xFFFFFFFF
 (unexpected, reverted); Windows QEMU missing; H34/H35/Android unrun.
+
+
+# RudyOS 0.5.43 - H35 64-bit guest on real KVM (2026-12-09)
+
+H35's VMCB omitted EFER.LMA, so real AMD SVM rejected the state (VMRUN failed,
+exit 0xFFFFFFFF). Setting EFER = SVME|LME|LMA makes the long-mode guest run and
+VMMCALL with rax=0x12345678:
+
+```
+vmm         : guest longmode rax=12345678 exit=81 (64-bit guest ok)
+```
+
+Gate results (same WSL invocation as the build):
+* os/tools/e2e-kvm.sh (real KVM, svm): PASS 33 / SKIP 0 / FAIL 0, including the
+  new H35 check; kernel 449,340 B = 878 sectors.
+* os/tools/e2e-linux.sh (TCG): PASS 191 / SKIP 0 / FAIL 0.
+
+Operational note: build and boot in one WSL invocation; a cold distro can read a
+stale/partial image and log nothing.
