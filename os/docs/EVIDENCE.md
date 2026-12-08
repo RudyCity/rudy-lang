@@ -1117,3 +1117,20 @@ KVM-PLAN.md H34. No Linux guest boot is claimed yet.
 Also recorded: stage2 hex printer was rewritten with named labels while chasing
 the KVM serial flood; the flood persisted, so its root cause is still open (it
 correlates with failed nested-KVM boots; QEMU 11 TCG is deterministic).
+
+
+# RudyOS 0.5.0 release (2026-12-08)
+
+Version strings bumped across the kernel and harnesses: uname now reports
+`Linux rudyos 0.5.0 RudyOS 0.5.0 x86_64 Linux`, the boot banner and `sysinfo`
+print `RudyOS 0.5.0`. Windows QEMU 11 e2e after the bump:
+
+```
+PASS 103 / SKIP 0 / FAIL 0
+kernel.bin 373,012 B = 729 sectors (padded to 373,248)
+```
+
+Release scope and explicit limits are in docs/RELEASE-0.5.0.md: processes,
+storage, `.rdy` runtime, and the verified hypervisor subset (SVM, device model,
+bootloader-style disk payload, `npt ok`, event injection). Windows/Android guest
+boot and the v0.5 sockets/futex/`/proc` items are not part of this release.

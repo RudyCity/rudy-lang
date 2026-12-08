@@ -3,7 +3,7 @@
 **A server-first operating system built from scratch: its own bootloader, its own
 x86_64 kernel, its own framebuffer desktop and its own HTTP server.**
 
-RudyOS 0.3.0 boots under QEMU/SeaBIOS from a raw disk image with no Linux,
+RudyOS 0.5.0 boots under QEMU/SeaBIOS from a raw disk image with no Linux,
 no GRUB, no libc and no third-party runtime. (Booting on physical hardware is
 not verified yet — see [EVIDENCE.md](docs/EVIDENCE.md).) The kernel enters
 long mode, sets up paging, drives a 1920×1080 framebuffer desktop, and serves
@@ -11,7 +11,7 @@ a live dashboard over TCP/IP on port 80 from inside the kernel. It also drops
 two static Linux ELF64 demos into ring 3 at boot and gets them back through a
 syscall exit.
 
-> **Status.** 0.3.0 is the current release: ring 3, a Linux syscall ABI, a
+> **Status.** 0.5.0 is the current release: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
 > QEMU (`os/tools/e2e.ps1`, 56/56 checks (one SKIP when the static Rudy blob is absent), including busybox shell pipelines,
 > a real ext2 volume read from disk and a writable RFS on `/disk`).
@@ -20,10 +20,12 @@ syscall exit.
 > [`docs/EVIDENCE.md`](docs/EVIDENCE.md). Section 1 records the verified
 > **0.1.0** baseline. The **v0.4 process model is done**: cooperative scheduler,
 > per-task address spaces (CR3), fork/clone/vfork, execve, wait4 and pipes.
-> **v0.5 has started**: real signal delivery (rt_sigaction/kill/rt_sigreturn and
-> SIGCHLD) is verified; sockets, futex, `/proc` and a writable filesystem are
-> next — see §8, [`docs/V0.4-PLAN.md`](docs/V0.4-PLAN.md) and
-> [`docs/V0.5-PLAN.md`](docs/V0.5-PLAN.md).
+> **v0.5 is released**: real signal delivery (rt_sigaction/kill/rt_sigreturn and
+> SIGCHLD), writable storage (RFS + ext2 in-place write + FAT12 read-only) and
+> the `.rdy` runtime are verified. The remaining v0.5 items (sockets, futex,
+> `/proc`) move to 0.6 — see §8, [`docs/V0.4-PLAN.md`](docs/V0.4-PLAN.md) and
+> [`docs/V0.5-PLAN.md`](docs/V0.5-PLAN.md). Release notes for this version:
+> [`docs/RELEASE-0.5.0.md`](docs/RELEASE-0.5.0.md).
 
 ```
    ______           _    ____  _____
@@ -36,7 +38,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); v0.4: 373,012 B (729 sectors, padded to 373,248) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); 0.5.0: 373,012 B (729 sectors, padded to 373,248) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |
@@ -498,7 +500,7 @@ the same numbers and defer to this table when they disagree.
 | 0.2.0 | ring 3, `int 0x80` + `syscall`, static ELF64 loader, read-only ramfs | done, verified in QEMU |
 | 0.3.0 | ATA PIO disk loading of a real static Linux binary (Alpine busybox), VFS-lite for `ls`, syscall return-path fix | done, verified in QEMU |
 | v0.4 | **process model**: round-robin scheduler, one address space per task (own CR3), `fork`/`execve`/`wait4`, pipes + `dup2`; read-only ext2 volume | done, verified in QEMU |
-| v0.5 | sockets/`AF_UNIX`, signals, futex, `/proc` stubs → glibc binaries start working; writable storage | **in progress — signals delivered (S1)** |
+| v0.5 | signals (S1), writable storage (RFS + ext2 in-place write + FAT12), `.rdy` runtime, hypervisor NPT/injection progress | **done, verified in QEMU** (sockets/futex/`/proc` move to 0.6) |
 | v0.6 | hypervisor: H0 CPUID probe + AMD SVM VMRUN/VMMCALL + emulated UART (`0x3F8`) verified; NPT (H3) implemented but QEMU TCG exits NPF; Intel VMX, ACPI, more devices not built | **in progress** |
 | v0.7 | Android VM image on the same hypervisor | **blocked on v0.6** — guest contract, image intake rules and acceptance gates in [`docs/V0.7-PLAN.md`](docs/V0.7-PLAN.md) |
 | v0.8 | (optional) Wine port on the Linux ABI | optional |
