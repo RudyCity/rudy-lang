@@ -3,7 +3,7 @@
 **A server-first operating system built from scratch: its own bootloader, its own
 x86_64 kernel, its own framebuffer desktop and its own HTTP server.**
 
-RudyOS 0.5.11 boots under QEMU/SeaBIOS from a raw disk image with no Linux,
+RudyOS 0.5.12 boots under QEMU/SeaBIOS from a raw disk image with no Linux,
 no GRUB, no libc and no third-party runtime. (Booting on physical hardware is
 not verified yet — see [EVIDENCE.md](docs/EVIDENCE.md).) The kernel enters
 long mode, sets up paging, drives a 1920×1080 framebuffer desktop, and serves
@@ -11,9 +11,9 @@ a live dashboard over TCP/IP on port 80 from inside the kernel. It also drops
 two static Linux ELF64 demos into ring 3 at boot and gets them back through a
 syscall exit.
 
-> **Status.** 0.5.11 is the current release: ring 3, a Linux syscall ABI, a
+> **Status.** 0.5.12 is the current release: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
-> QEMU (`os/tools/e2e.ps1`, 131/131 checks, including busybox shell pipelines,
+> QEMU (`os/tools/e2e.ps1`, 133/133 checks, including busybox shell pipelines,
 > a real ext2 volume read from disk and a writable RFS on `/disk`).
 > Evidence artifacts are in
 > [`docs/evidence/`](docs/evidence/) and summarized in

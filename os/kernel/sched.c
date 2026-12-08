@@ -98,6 +98,7 @@ Task *task_create(const char *name, TaskFn fn, void *arg)
     }
     t->state = TASK_READY;
     t->pid = g_next_pid++;
+    t->cwd[0] = '/'; t->cwd[1] = 0;
     t->ppid = g_current ? g_current->pid : 0;
     t->wait_kind = WAIT_NONE;
     t->wait_arg = 0;

@@ -83,6 +83,7 @@ typedef struct Task {
     int wait_arg;
     SigState sig;               /* v0.5: handlers, pending and blocked masks */
     char name[TASK_NAME_LEN];
+    char cwd[TASK_FD_PATH_LEN];  /* current working directory, "/" by default */
     TaskFn fn;
     void *arg;
 } Task;

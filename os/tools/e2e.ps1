@@ -528,6 +528,24 @@ try {
         Write-Check 'SKIP' 'unlink on /disk' 'demo not built'
     }
 
+    $chdirMarkers = @(
+        'demo        : busybox cd relative exit=0',
+        'rfs-data'
+    )
+    $null = Wait-ForMarkers -Markers $chdirMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox cd relative exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $chdirMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('chdir marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('chdir marker: ' + $marker) 'chdir marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'chdir/getcwd' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

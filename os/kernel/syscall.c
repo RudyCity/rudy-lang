@@ -38,6 +38,8 @@ extern volatile u64 g_user_exit_code;
 static u64 g_syscalls = 0;
 static Regs *g_current_regs;
 static int path_from_user(u64 ptr, char *out, u64 outsz);
+static const char *task_cwd(void);
+static int resolve_path(const char *in, char *out, u32 cap);
 static u64 stat_path_kernel(const char *path, u64 st_ptr);
 static int applet_alias_path(const char *path);
 static int dir_kind_of(const char *path);
@@ -89,6 +91,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_TGKILL          234
 #define SYS_UNAME           63
 #define SYS_GETCWD          79
+#define SYS_CHDIR           80
 #define SYS_GETTIMEOFDAY    96
 #define SYS_GETRLIMIT       97
 #define SYS_GETUID          102
@@ -536,6 +539,12 @@ static u64 sys_open(u64 path_ptr, u64 flags)
         if (c == 0) break;
     }
     path[sizeof(path) - 1] = 0;
+    {
+        char resolved[RAMFS_MAX_NAME];
+        resolve_path(path, resolved, sizeof(resolved));
+        memcpy(path, resolved, sizeof(path) < sizeof(resolved) ? sizeof(path)
+                                                               : sizeof(resolved));
+    }
 
     if (strncmp(path, "/proc/", 6) == 0) {
         int pidx = proc_lookup(path + 6);
@@ -1419,8 +1428,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.11" },
-        { 3, "RudyOS 0.5.11" },
+        { 2, "0.5.12" },
+        { 3, "RudyOS 0.5.12" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1714,20 +1723,58 @@ static u64 sys_readv(u64 fd, u64 iov_u, u64 cnt)
 
 /* -------------------------------------------------------------- misc simple */
 
+static const char *task_cwd(void)
+{
+    Task *t = task_current();
+    if (t == NULL || t->cwd[0] == 0) return "/";
+    return t->cwd;
+}
+
+static int resolve_path(const char *in, char *out, u32 cap)
+{
+    const char *cwd;
+    u32 n = 0, i = 0;
+    if (in[0] == '/') {
+        while (n + 1 < cap && in[n]) { out[n] = in[n]; n++; }
+        out[n] = 0;
+        return 0;
+    }
+    cwd = task_cwd();
+    while (n + 1 < cap && cwd[n]) { out[n] = cwd[n]; n++; }
+    if (n > 0 && out[n - 1] != '/' && n + 1 < cap) out[n++] = '/';
+    while (n + 1 < cap && in[i]) { out[n++] = in[i++]; }
+    out[n] = 0;
+    return 0;
+}
+
 static u64 sys_getcwd(u64 buf_u, u64 size)
 {
-    char cwd[2];
+    const char *cwd = task_cwd();
+    u32 len = (u32)strlen(cwd) + 1;
 
     if (buf_u == 0) return ERR(EFAULT_);
-    if (size < 2) return ERR(ERANGE_);
-    if (!user_range_ok(buf_u, 2)) return ERR(EFAULT_);
-    cwd[0] = '/';
-    cwd[1] = 0;
-    if (copy_to_user(buf_u, cwd, 2) != 0) return ERR(EFAULT_);
-    /* The Linux kernel returns the path length including the NUL (2 for "/");
-     * musl's getcwd() only checks for a negative result and returns its own
-     * buffer, so 1 is an accepted success value here. */
-    return 1;
+    if (size < len) return ERR(ERANGE_);
+    if (!user_range_ok(buf_u, len)) return ERR(EFAULT_);
+    if (copy_to_user(buf_u, cwd, len) != 0) return ERR(EFAULT_);
+    return len;
+}
+
+static u64 sys_chdir(u64 path_u)
+{
+    char path[RAMFS_MAX_NAME], res[RAMFS_MAX_NAME];
+    Task *t = task_current();
+
+    if (path_from_user(path_u, path, sizeof(path)) != 0)
+        return ERR(EFAULT_);
+    if (t == NULL) return ERR(EPERM_);
+    resolve_path(path, res, sizeof(res));
+    if (dir_kind_of(res) == 0) return ERR(ENOENT_);
+    {
+        u32 i = 0;
+        while (i + 1 < sizeof(t->cwd) && res[i]) { t->cwd[i] = res[i]; i++; }
+        t->cwd[i] = 0;
+    }
+    return 0;
 }
 
 static u64 sys_ioctl(u64 fd, u64 req, u64 arg)
@@ -2463,6 +2510,9 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETCWD:
         r->rax = sys_getcwd(a1, a2);
+        break;
+    case SYS_CHDIR:
+        r->rax = sys_chdir(a1);
         break;
     case SYS_READV:
         r->rax = sys_readv(a1, a2, a3);
