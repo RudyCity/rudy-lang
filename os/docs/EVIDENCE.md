@@ -1043,3 +1043,23 @@ verifies. A compiler-detected overrun in the H28 patch (write at offset 68 of a
 64-byte result buffer) was fixed by enlarging the buffer to 128 bytes before the
 commit; e2e re-ran green afterwards. Track-4 closing summary is in KVM-PLAN.md
 H29 and KVM-CAPABILITY-MATRIX.md.
+
+
+# H31 - KVM boot reliability (measured, intermittent)
+
+Verified 2026-12-08 on WSL 2, QEMU 8.2.2, `-accel kvm -cpu host`, AMD Ryzen 7
+6800H (Windows QEMU 11 e2e on the same image: PASS 102 / SKIP 1 / FAIL 0).
+
+Boot reliability after the loader retry/chunk changes (30 s attempts):
+
+```
+run1 bytes=2198 booted=1 injected=0
+run2 bytes=1051 booted=1 injected=0
+run3 bytes=3219 booted=1 injected=2
+run4 bytes=0    booted=0 injected=0
+```
+
+A successful long run earlier in the session showed the complete guest selftest
+plus `guest inject exc/int ... (event delivered)`. The intermittent runs (0-byte
+serial / loader hang) are a property of nested KVM here, not of the Windows e2e
+path; they are recorded so no stronger claim is made.

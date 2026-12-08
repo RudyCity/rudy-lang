@@ -34,30 +34,6 @@ _start:
      * stage2 kernel loader must pass the correct drive to INT13 AH=0x42). */
     movb %dl, boot_drive
 
-    /* COM1 115200 8N1: stage2 diagnostics also go to the serial log so a boot
-     * failure on any emulator/host is visible without a screen. */
-    movw $0x3F9, %dx
-    movb $0x00, %al
-    outb %al, %dx
-    movw $0x3FB, %dx
-    movb $0x80, %al
-    outb %al, %dx
-    movw $0x3F8, %dx
-    movb $0x01, %al
-    outb %al, %dx
-    movw $0x3F9, %dx
-    movb $0x00, %al
-    outb %al, %dx
-    movw $0x3FB, %dx
-    movb $0x03, %al
-    outb %al, %dx
-    movw $0x3FA, %dx
-    movb $0xC7, %al
-    outb %al, %dx
-    movw $0x3FC, %dx
-    movb $0x03, %al
-    outb %al, %dx
-
     movw $msg_boot, %si
     call puts
 
@@ -242,9 +218,9 @@ load_chunk:
     testl %edi, %edi
     jz load_done
     movl %edi, %ecx
-    cmpl $64, %ecx
+    cmpl $32, %ecx
     jbe 1f
-    movl $64, %ecx
+    movl $32, %ecx
 1:
     movw %cx, chunk_count
 
@@ -261,7 +237,23 @@ load_chunk:
     movb $0x42, %ah
     movb boot_drive, %dl
     int $0x13
-    jc kload_err
+    jnc read_ok
+    /* Retry: reset the drive, then re-issue the read a few times. Some
+     * BIOS/KVM combinations fail the first LBA read of a small raw disk. */
+    movb $3, retry_cnt
+read_retry:
+    xorw %ax, %ax
+    movb boot_drive, %dl
+    int $0x13
+    movw $DAP_ADDR, %si
+    movb $0x42, %ah
+    movb boot_drive, %dl
+    int $0x13
+    jnc read_ok
+    decb retry_cnt
+    jnz read_retry
+    jmp kload_err
+read_ok:
 
     movl %ecx, %eax
     addl %eax, %ebp
@@ -447,6 +439,7 @@ best_score:   .word 0
 best_score_hi:.word 0
 cur_mode:     .word 0
 chunk_count:  .word 0
+retry_cnt:    .byte 0
 e820_count:   .long 0
 
 msg_boot:     .asciz "\r\nRudyOS stage2\r\n"

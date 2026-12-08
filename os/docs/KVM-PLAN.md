@@ -770,3 +770,28 @@ Notes measured in the same session:
   while the same image is green under QEMU 11 (Windows e2e, PASS 102). This is
   QEMU-8.2 specific and is under investigation; QEMU 11 + KVM is the target for
   the KVM harness.
+
+
+## H31 (2026-12-08): KVM boot reliability and loader hardening
+
+Three bootloader changes, measured under WSL QEMU 8.2 with `-accel kvm -cpu host`:
+
+1. The early COM1 init added for stage2 diagnostics was removed. Under QEMU 8.2
+   it made the serial port emit a multi-megabyte flood of '0' characters and the
+   guest never booted (monitor showed the CPU still in stage2 at 4 s; with the
+   init removed the same image boots cleanly and returns to the shell prompt).
+   Stage2 diagnostics now go to the BIOS text screen only; the kernel still owns
+   COM1 and its serial log works as before.
+2. INT13 AH=0x42 reads now reset the drive and retry three times, and chunks are
+   32 sectors instead of 64. Nested KVM occasionally failed the first LBA read
+   (`load: error`, AH=0x0a) on a small raw disk; with the retry, 3 of 4 timed boot
+   attempts reached the kernel (`kernel entered in long mode`).
+3. The BIOS boot drive is saved before any port I/O (previous commit).
+
+Current measured state on this host (nested KVM inside WSL 2, QEMU 8.2.2):
+boot attempts are still **intermittent** - some runs produce 0 serial bytes or
+hang in the loader, while successful runs boot the whole guest selftest and the
+H30 injection markers (`guest inject exc/int ... event delivered`). Windows QEMU
+11 e2e remains deterministic: PASS 102 / SKIP 1 / FAIL 0. The KVM harness
+(os/tools/e2e-kvm.sh) is committed but should be treated as opportunistic until
+the nested-KVM instability is understood or a newer QEMU is available.

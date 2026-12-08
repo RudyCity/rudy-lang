@@ -64,8 +64,8 @@ check pass 'guest dma status=0'
 check pass 'guest cmos seconds=42'
 check pass 'guest pci enum dev2=11111234 dev3=ffffffff'
 check pass 'selftest PASS (svm vmrun/vmmcall round trip)'
-check skip 'guest inject exc exit=81 isr=1 (event delivered)' 'event injection verified on KVM/hardware'
-check skip 'guest inject int exit=81 isr=1 (event delivered)' 'event injection verified on KVM/hardware'
+check pass 'guest inject exc exit=81 isr=1 (event delivered)'
+check pass 'guest inject int exit=81 isr=1 (event delivered)'
 echo "--- nested paging status:"
 grep -E "npt (ok|NPF|SKIP|FAIL)" "$SER" 2>/dev/null | tail -1 || true
 echo "--- vmm features:"
