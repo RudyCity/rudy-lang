@@ -93,6 +93,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_GETCWD          79
 #define SYS_CHDIR           80
 #define SYS_ACCESS          21
+#define SYS_GETGROUPS       115
 #define SYS_FACCESSAT       269
 #define SYS_RENAME          82
 #define SYS_RENAMEAT        264
@@ -1538,8 +1539,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.17" },
-        { 3, "RudyOS 0.5.17" },
+        { 2, "0.5.18" },
+        { 3, "RudyOS 0.5.18" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1854,6 +1855,13 @@ static int resolve_path(const char *in, char *out, u32 cap)
     if (n > 0 && out[n - 1] != '/' && n + 1 < cap) out[n++] = '/';
     while (n + 1 < cap && in[i]) { out[n++] = in[i++]; }
     out[n] = 0;
+    return 0;
+}
+
+static u64 sys_getgroups(u64 size, u64 list_u)
+{
+    (void)list_u;
+    (void)size;                    /* no supplementary groups: count is 0 */
     return 0;
 }
 
@@ -2555,6 +2563,9 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETPPID:
         r->rax = task_current() ? (u64)task_current()->ppid : 0;
+        break;
+    case SYS_GETGROUPS:
+        r->rax = sys_getgroups(a1, a2);
         break;
     case SYS_GETUID:
     case SYS_GETEUID:

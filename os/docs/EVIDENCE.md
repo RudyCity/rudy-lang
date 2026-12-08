@@ -1499,3 +1499,12 @@ Verified (Windows QEMU 11 e2e): PASS 139 / SKIP 0 / FAIL 0;
 kernel.bin 400,260 B = 782 sectors (padded to 400,384).
 
 Limits: copy+unlink (not atomic), 4 KiB cap, no cross-fs or directory rename.
+
+
+# RudyOS 0.5.18 - busybox id works (2026-12-08)
+
+getgroups(115) returns zero supplementary groups; uid/gid getters already
+returned 0. busybox id now prints uid=0 gid=0 and exits 0.
+
+Verified (Windows QEMU 11 e2e): PASS 141 / SKIP 0 / FAIL 0;
+kernel.bin 400,292 B = 782 sectors (padded to 400,384).

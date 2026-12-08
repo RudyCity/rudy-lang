@@ -552,6 +552,24 @@ try {
         Write-Check 'SKIP' 'chdir/getcwd' 'demo not built'
     }
 
+    $idMarkers = @(
+        'demo        : busybox id exit=0',
+        'uid=0'
+    )
+    $null = Wait-ForMarkers -Markers $idMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox id exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $idMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('id marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('id marker: ' + $marker) 'busybox id marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'busybox id' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

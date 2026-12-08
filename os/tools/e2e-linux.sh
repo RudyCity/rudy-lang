@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.17 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.18 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -505,6 +505,19 @@ else
     check SKIP 'chdir/getcwd' 'demo not built'
 fi
 
+# --------------------------------------------- busybox id (0.5.18)
+if marker_present 'demo        : busybox id exit=0'; then
+    for m in 'demo        : busybox id exit=0' 'uid=0'; do
+        if marker_present "$m"; then
+            check PASS "id marker: $m"
+        else
+            check FAIL "id marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'busybox id' 'demo not built'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -525,7 +538,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.17 RudyOS 0.5.17 x86_64 Linux'
+        'Linux rudyos 0.5.18 RudyOS 0.5.18 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'
