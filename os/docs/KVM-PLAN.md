@@ -887,3 +887,23 @@ rewriting stage2's hex printer with named labels and after bounding the mode
 scan, so it is not a single fallthrough loop in stage2; it correlates with the
 failed-boot path on QEMU 8.2 + nested KVM and is not observed on QEMU 11. Root
 cause still open; Windows e2e remains deterministic (PASS 103 / SKIP 0 / FAIL 0).
+
+
+## KVM verification attempt (2026-12-08, after 0.5.5)
+
+Four consecutive boots of the current image under WSL QEMU 8.2 + KVM
+(`-accel kvm -cpu host`, 60 s each) all produced multi-megabyte serial floods
+and never reached a kernel marker:
+
+```
+run1 bytes=5997884 inject=0 shell=0
+run2 bytes=6369951 inject=0 shell=0
+run3 bytes=6444929 inject=0 shell=0
+run4 bytes=6471541 inject=0 shell=0
+```
+
+Earlier in the session the same image class did boot (9 KB serial, all markers,
+`npt ok`, injection delivered), so this is the known intermittent nested-KVM
+failure on this host, not a new code regression: Windows QEMU 11 e2e on the same
+image is PASS 115 / SKIP 0 / FAIL 0. H34/H35 and the Android image therefore
+remain blocked on a KVM-capable host.

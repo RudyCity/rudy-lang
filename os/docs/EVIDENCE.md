@@ -1269,3 +1269,19 @@ A userland clone(CLONE_VM)+blocked-thread demo hung the boot and was reverted;
 the queue itself is verified by the kernel selftest. Limits: global address
 keys, no fork/exit waiter cancellation, no bitset/requeue. Docs:
 RELEASE-0.5.5.md.
+
+
+# KVM verification attempt at 0.5.5 (measured negative)
+
+Four 60 s WSL KVM boots of the 0.5.5 image all flooded the serial port (5.9-6.5
+MB of '0' characters) and never reached a kernel marker:
+
+```
+run1 bytes=5997884 inject=0 shell=0
+run2 bytes=6369951 inject=0 shell=0
+run3 bytes=6444929 inject=0 shell=0
+run4 bytes=6471541 inject=0 shell=0
+```
+
+Same image on Windows QEMU 11: PASS 115 / SKIP 0 / FAIL 0. Recorded as the
+recurring nested-KVM instability; no H34/H35 or Android claim is made.
