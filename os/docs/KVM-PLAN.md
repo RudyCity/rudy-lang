@@ -739,3 +739,34 @@ boot in this environment.** The next meaningful step requires a KVM-capable host
 (Linux with nested virtualization): re-run e2e with `-accel kvm -cpu host`, then
 H3 (NPT) and H10/H22 (event injection) first, and only then attempt the Android
 image.
+
+
+## H30 (2026-12-08): event injection works on real SVM (WSL QEMU-KVM)
+
+Root cause of all earlier injection failures: the guest had GDTR base=0 with
+limit 0xFFFF and IDTR base=0, so when the CPU delivered an event it could not
+reload CS from the gate selector and the guest shut down (0x7F). H30 installs a
+tiny guest GDT (null/code32/data32), an IDT with gates for vector 13 (exception)
+and 0x20 (external interrupt), then injects one of each through VMCB eventinj.
+Under WSL QEMU with `-accel kvm -cpu host` (real AMD SVM) both are delivered:
+
+```
+vmm         : guest inject exc exit=81 isr=1 (event delivered)
+vmm         : guest inject int exit=81 isr=1 (event delivered)
+```
+
+Notes measured in the same session:
+
+* `svm feature bits=10000009 npt=yes` - the host advertises NPT, but the H3
+  probe still takes a nested-page fault: `npt SKIP (nested-page-fault exit=400
+  info1=7 gpa=13c000)`. The faulting GPA is the guest's own page-table page, so
+  the next step is to fix the NPT entry flags/A-D handling (the H3 tables map
+  0..4 MiB with 4 KiB entries).
+* Earlier KVM runs also booted the whole guest selftest (all device markers)
+  before this test was added; the e2e-kvm.sh harness is committed to make that
+  reproducible once /dev/kvm is accessible.
+* A separate instability was observed: on QEMU 8.2 (WSL) some runs end in a
+  flood of '0' characters on the serial port and what looks like a reboot loop,
+  while the same image is green under QEMU 11 (Windows e2e, PASS 102). This is
+  QEMU-8.2 specific and is under investigation; QEMU 11 + KVM is the target for
+  the KVM harness.

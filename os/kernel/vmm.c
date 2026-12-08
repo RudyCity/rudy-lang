@@ -111,6 +111,9 @@ static u8 g_guest_result[128] __attribute__((aligned(64)));
 static u32 g_guest_fb[64] __attribute__((aligned(64)));
 static u8 g_guest_vbe[256] __attribute__((aligned(64)));
 static u8 g_guest_image[256] __attribute__((aligned(16)));
+static u8 g_guest_gdt[32] __attribute__((aligned(16)));
+static u8 g_guest_idt2[256 * 8] __attribute__((aligned(16)));
+static u32 g_guest_irq2 __attribute__((aligned(16)));
 static u8 g_guest_stage2[256] __attribute__((aligned(16)));
 static u32 g_vmm_pci_cfg;      /* last config address written by the guest */
 static u8 g_vmm_sector[512];   /* real disk sector 0 served to the guest */
@@ -275,6 +278,13 @@ void vmm_probe(void)
         kprintf("vmm         : vmcs revision=%u size=%u bytes\n",
                 (unsigned)(basic & 0x7FFFFFFFu),
                 (unsigned)((basic >> 32) & 0xFFFFu));
+    }
+    if (g_svm) {
+        u32 a2, b2, c2, d2;
+        cpuid_leaf(0x8000000Au, &a2, &b2, &c2, &d2);
+        kprintf("vmm         : svm feature bits=%x npt=%s asids=%u\n",
+                (unsigned)d2, (d2 & 1u) ? "yes" : "no",
+                (unsigned)(a2 & 0xFFFFFFFFu));
     }
     if (!g_vmx && !g_svm)
         kprintf("vmm         : no hardware virtualization; VMM stays off\n");
@@ -679,6 +689,75 @@ int vmm_svm_guest_demo(void)
                     (unsigned)gotA, (unsigned)gotB,
                     (gotA == readA && gotB == readB)
                         ? "dynamic counter ok" : "unexpected");
+        }
+
+        /* H30: event injection retest with a *valid* guest GDT/IDT. The
+         * previous attempts (H10/H22) left GDTR base=0 limit=0xFFFF, so the CPU
+         * could not reload CS from the gate selector and shut the guest down.
+         * A tiny guest GDT (null/code32/data32) and an IDT with gates for
+         * vector 13 (exception) and 0x20 (external interrupt) are installed,
+         * then both event types are injected. */
+        {
+            u32 hbase = (u32)(usize)g_guest_code + 0x340;
+            u64 hstack = (u64)(usize)&g_guest_stack[sizeof(g_guest_stack) - 176];
+            u8 *h = g_guest_code + 0x340;
+            int v;
+
+            memset(g_guest_gdt, 0, sizeof(g_guest_gdt));
+            *(u64 *)(g_guest_gdt + 8) = 0x00CF9A000000FFFFULL;   /* code32 */
+            *(u64 *)(g_guest_gdt + 16) = 0x00CF92000000FFFFULL;  /* data32 */
+            memset(g_guest_idt2, 0, sizeof(g_guest_idt2));
+            for (v = 0; v < 2; v++) {
+                u32 vec = v == 0 ? 13u : 0x20u;
+                u8 *g = g_guest_idt2 + vec * 8;
+                g[0] = (u8)(hbase & 0xFF);
+                g[1] = (u8)((hbase >> 8) & 0xFF);
+                g[2] = 0x08; g[3] = 0x00;
+                g[4] = 0x00; g[5] = 0x8E;
+                g[6] = (u8)((hbase >> 16) & 0xFF);
+                g[7] = (u8)((hbase >> 24) & 0xFF);
+            }
+            h[0] = 0xFF; h[1] = 0x05;                       /* inc dword [abs32] */
+            h[2] = (u8)((u32)(usize)&g_guest_irq2 & 0xFF);
+            h[3] = (u8)(((u32)(usize)&g_guest_irq2 >> 8) & 0xFF);
+            h[4] = (u8)(((u32)(usize)&g_guest_irq2 >> 16) & 0xFF);
+            h[5] = (u8)(((u32)(usize)&g_guest_irq2 >> 24) & 0xFF);
+            h[6] = 0x0F; h[7] = 0x01; h[8] = 0xD9;          /* vmmcall */
+            h[9] = 0xF4;
+
+            vmcb_seg(VMCB_SEG_GDTR, 0, 0, 31, (u64)(usize)g_guest_gdt);
+            vmcb_seg(VMCB_SEG_IDTR, 0, 0, 0x7FF, (u64)(usize)g_guest_idt2);
+
+            for (v = 0; v < 2; v++) {
+                u64 inj;
+
+                g_guest_irq2 = 0;
+                vmcb_seg(VMCB_SEG_CS, 0x08, ATTR_CODE32, 0xFFFFFFFF, 0);
+                vmcb_seg(VMCB_SEG_DS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+                *(u64 *)(g_vmcb + VMCB_RIP) = (u64)(usize)g_guest_code + 4; /* hlt */
+                *(u64 *)(g_vmcb + VMCB_RSP) = hstack;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                if (v == 0) {
+                    *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
+                    inj = 0x80000000ULL | (3ULL << 8) | (1ULL << 11) | 13ULL;
+                } else {
+                    *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x202;     /* IF=1 */
+                    inj = 0x80000000ULL | 0x20ULL;
+                }
+                *(u64 *)(g_vmcb + VMCB_EVENTINJ) = inj;
+                svm_vmrun(g_vmcb, 0x3F8u);
+                exit_code = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                *(u64 *)(g_vmcb + VMCB_EVENTINJ) = 0;
+                kprintf("vmm         : guest inject %s exit=%x isr=%u (%s)\n",
+                        v == 0 ? "exc" : "int", (unsigned)exit_code,
+                        (unsigned)g_guest_irq2,
+                        (exit_code == SVM_EXIT_VMMCALL && g_guest_irq2 == 1u)
+                            ? "event delivered" : "unexpected");
+            }
+            /* restore the flat-but-empty GDTR/IDTR defaults used elsewhere */
+            vmcb_seg(VMCB_SEG_GDTR, 0, 0, 0xFFFF, 0);
+            vmcb_seg(VMCB_SEG_IDTR, 0, 0, 0xFFFF, 0);
+            *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
         }
 
         /* H27: PCI enumeration with a device table. Devfn 2.0 reports vendor
@@ -1584,9 +1663,11 @@ int vmm_svm_guest_demo(void)
                         (unsigned)host_val,
                         (unsigned)(npt_frame & 0xFFFFFFFFu));
             } else if (exit_code == 0x400ULL) {
-                kprintf("vmm         : npt SKIP (TCG SVM nested paging: "
-                        "nested-page-fault exit=400 info1=%x)\n",
-                        (unsigned)(*(u64 *)(g_vmcb + VMCB_EXIT_INFO1)));
+                kprintf("vmm         : npt SKIP (nested-page-fault exit=400 "
+                        "info1=%x gpa=%x)\n",
+                        (unsigned)(*(u64 *)(g_vmcb + VMCB_EXIT_INFO1)),
+                        (unsigned)((*(u64 *)(g_vmcb + VMCB_EXIT_INFO2)) &
+                                   0xFFFFFFFFu));
             } else {
                 kprintf("vmm         : npt FAIL exit=%x guest_rax=%x host=%x\n",
                         (unsigned)exit_code, (unsigned)rax,

@@ -16,8 +16,8 @@ this host aborts (`WHPX: Failed to set register 00002095, hr=c0350005`,
 | H0 | CPUID/feature probe: SVM present, NX, APIC, feature-control lock | `vmm : vmx=no svm=yes ...` | verified |
 | H2 | VMCB setup + VMRUN + VMMCALL round trip | `vmrun ok, guest exit=81 (vmmcall)` | verified |
 | H7 | Guest shutdown path: HLT intercept -> SVM exit 0x78 | `guest hlt exit=78 (shutdown intercepted)` | verified |
-| H3 | Nested paging (NPT) with 4 KiB page tables | `npt SKIP (TCG SVM nested paging: nested-page-fault exit=400 info1=7)` | **not supported by QEMU TCG** |
-| H10/H22 | Event injection: external interrupt and exception (#GP) via VMCB eventinj, valid 32-bit IDT | `guest inject v0/v1 exit=7f isr=0` | **not supported by QEMU TCG** (guest shutdown 0x7F, handler never runs) |
+| H3 | Nested paging (NPT) with 4 KiB page tables | `npt SKIP (nested-page-fault exit=400 info1=7 gpa=13c000)` | host advertises `npt=yes`, but the walk still faults; NPT tables need fixing |
+| H10/H22/H30 | Event injection: external interrupt and exception (#GP) via VMCB eventinj, valid 32-bit GDT+IDT | `guest inject exc exit=81 isr=1 (event delivered)` + `guest inject int ...` | **verified on WSL QEMU-KVM (real AMD SVM)**; still fails under QEMU TCG (the TCG emulation cannot deliver it) |
 
 ## Guest execution
 
