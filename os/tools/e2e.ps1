@@ -386,6 +386,24 @@ try {
         Write-Check 'SKIP' '/proc virtual files' 'image built without /proc support'
     }
 
+    $sockMarkers = @(
+        'demo        : socktest socketpair exit=0',
+        'sockpair-ok'
+    )
+    $null = Wait-ForMarkers -Markers $sockMarkers -TimeoutSec 15
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : socktest socketpair exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $sockMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('socket marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('socket marker: ' + $marker) 'socketpair marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'AF_UNIX socketpair' 'socktest demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

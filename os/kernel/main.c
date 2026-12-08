@@ -22,6 +22,8 @@ extern const unsigned int musl_ret_elf_len __attribute__((weak));
 extern const unsigned char musl_unbuf_elf[] __attribute__((weak));
 extern const unsigned int musl_unbuf_elf_len __attribute__((weak));
 extern const unsigned int capp_elf_len __attribute__((weak));
+extern const unsigned char socktest_elf[] __attribute__((weak));
+extern const unsigned int socktest_elf_len __attribute__((weak));
 
 static BootInfo g_bi;
 static u64 g_mem_total = 0;
@@ -58,7 +60,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.1 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.2 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -173,6 +175,8 @@ void kmain(BootInfo *bi)
     }
     if (&capp_elf_len != 0 && capp_elf_len > 0)
         ramfs_add("/apps/capp", capp_elf, (u32)capp_elf_len);
+    if (&socktest_elf_len != 0 && socktest_elf_len > 0)
+        ramfs_add("/apps/socktest", socktest_elf, (u32)socktest_elf_len);
     if (&musl_ret_elf_len != 0 && musl_ret_elf_len > 0)
         ramfs_add("/apps/musl_ret", musl_ret_elf, (u32)musl_ret_elf_len);
     if (&musl_printf_elf_len != 0 && musl_printf_elf_len > 0)
@@ -312,6 +316,11 @@ void kmain(BootInfo *bi)
     if (&capp_elf_len != 0 && capp_elf_len > 0) {
         int code = elf_exec("/apps/capp");
         kprintf("demo        : /apps/capp exit=%d\n", code);
+    }
+    if (&socktest_elf_len != 0 && socktest_elf_len > 0) {
+        const char *st_argv[] = {"socktest", NULL};
+        int code = elf_exec_argv("/apps/socktest", st_argv, 1);
+        kprintf("demo        : socktest socketpair exit=%d\n", code);
     }
 
     /* v0.3 demo: a real prebuilt static musl busybox (Alpine 1.36.1) running

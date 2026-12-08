@@ -70,7 +70,7 @@ fail() {
 #   USER_BASE and a PT_LOAD whose virtual address is exactly 0x400000.
 # ---------------------------------------------------------------------------
 verify_elf() {
-    local elf="$1" label="$2"
+    local elf="$1" label="$2" mode="${3:-strict}"
     local hdr entry loads base_padded vaddr
 
     [ -f "$elf" ] || fail "$label: missing $elf"
@@ -85,10 +85,21 @@ verify_elf() {
         || fail "$label: not ET_EXEC (static, non-PIE required)"
 
     entry="$(echo "$hdr" | sed -n 's/.*Entry point address:[[:space:]]*//p' | tr -d '[:space:]')"
-    case "$entry" in
-        0x400[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
-        *) fail "$label: entry point $entry is not in 0x400xxx" ;;
-    esac
+    if [ "$mode" = "loose" ]; then
+        # Larger programs (the desktop compositor) put _start past 0x400fff;
+        # the kernel jumps to e_entry, so any address inside the image window
+        # is valid as long as the ELF is ET_EXEC and the PT_LOADs start at
+        # USER_BASE.
+        local entry_dec=$((16#${entry#0x}))
+        if [ "$entry_dec" -lt "$TEXT_BASE_DEC" ] || [ "$entry_dec" -ge $((0x8000000)) ]; then
+            fail "$label: entry point $entry outside the user image window"
+        fi
+    else
+        case "$entry" in
+            0x400[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+            *) fail "$label: entry point $entry is not in 0x400xxx" ;;
+        esac
+    fi
 
     if "$READELF" -lW "$elf" | grep -q 'INTERP'; then
         fail "$label: unexpected PT_INTERP program header (must be static)"
@@ -214,8 +225,45 @@ if [ -f "$USER_DIR/capp.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
     strip_alloc_sections "$BUILD_DIR/capp.elf" "capp.elf"
     run_native "$BUILD_DIR/capp.elf" "capp"
     emit_blob "$BUILD_DIR/capp.elf" "$BUILD_DIR/capp_blob.c" "capp"
+
+if [ -f "$USER_DIR/socktest.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
+    echo "== [v0.6] build os/user/socktest.c (AF_UNIX socketpair)"
+    "$CC" -nostdlib -static -no-pie -fno-stack-protector -O2 \
+        -fno-asynchronous-unwind-tables \
+        -Wl,-e,"$ENTRY_SYM" -Wl,-T,"$LDSCRIPT" -Wl,--build-id=none \
+        -o "$BUILD_DIR/socktest.elf" "$USER_DIR/socktest.c"
+    echo "   file: $BUILD_DIR/socktest.elf ($(stat -c %s "$BUILD_DIR/socktest.elf") bytes)"
+    verify_elf "$BUILD_DIR/socktest.elf" "socktest.elf"
+    strip_alloc_sections "$BUILD_DIR/socktest.elf" "socktest.elf"
+    run_native "$BUILD_DIR/socktest.elf" "socktest"
+    emit_blob "$BUILD_DIR/socktest.elf" "$BUILD_DIR/socktest_blob.c" "socktest"
+else
+    echo "== [v0.6] skipped (os/user/socktest.c not present)"
+fi
+
 else
     echo "== [stretch] skipped (os/user/capp.c not present)"
+fi
+
+# ---------------------------------------------------------------------------
+# Ring-3 desktop compositor: a normal userland ELF that owns the framebuffer
+# through the RDY_SYS_* ABI (os/include/rudyos_uapi.h).  It is NOT run natively
+# on the host on purpose: it issues RudyOS-only syscalls and expects the kernel
+# to map the framebuffer for it.
+# ---------------------------------------------------------------------------
+if [ -f "$USER_DIR/desktop.c" ]; then
+    echo "== [desktop] build os/user/desktop.c (C, no libc, RDY_SYS_* ABI)"
+    "$CC" -nostdlib -static -no-pie -fno-stack-protector -fno-builtin -O2 \
+        -fno-asynchronous-unwind-tables \
+        -I"$OS_DIR/include" \
+        -Wl,-e,"$ENTRY_SYM" -Wl,-T,"$LDSCRIPT" -Wl,--build-id=none \
+        -o "$BUILD_DIR/desktop.elf" "$USER_DIR/desktop.c"
+    echo "   file: $BUILD_DIR/desktop.elf ($(stat -c %s "$BUILD_DIR/desktop.elf") bytes)"
+    verify_elf "$BUILD_DIR/desktop.elf" "desktop.elf"
+    strip_alloc_sections "$BUILD_DIR/desktop.elf" "desktop.elf"
+    emit_blob "$BUILD_DIR/desktop.elf" "$BUILD_DIR/desktop_blob.c" "desktop"
+else
+    echo "== [desktop] skipped (os/user/desktop.c not present)"
 fi
 
 echo

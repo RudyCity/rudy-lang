@@ -59,6 +59,9 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_EXECVE          59
 #define SYS_WAIT4           61
 #define SYS_PIPE2           293
+#define SYS_SENDTO          44
+#define SYS_RECVFROM        45
+#define SYS_SOCKETPAIR      53
 #define SYS_FSTAT           5
 #define SYS_LSEEK           8
 #define SYS_MPROTECT        10
@@ -351,6 +354,15 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
         f->pos += take;
         return take;
     }
+    if (f->kind == FD_SOCK) {
+        int n;
+        if (count > sizeof(tmp)) count = sizeof(tmp);
+        n = pipe_read_fd((int)f->idx, tmp, (u32)count);
+        if (n < 0) return ERR(-n);
+        if (n == 0) return 0;
+        if (copy_to_user(buf, tmp, (u64)n) != 0) return ERR(EFAULT_);
+        return (u64)n;
+    }
     if (f->kind == FD_PIPE_R) {
         int n;
         if (count > sizeof(tmp)) count = sizeof(tmp);
@@ -539,6 +551,10 @@ static u64 sys_close(u64 fd)
         return ERR(EBADF_);
     }
     if (f->kind == FD_PROC) { /* virtual file: nothing to release */ }
+    else if (f->kind == FD_SOCK) {
+        pipe_close_end((int)f->idx, 0);
+        pipe_close_end((int)f->idx, 1);
+    }
     else if (f->kind == FD_FAT) { /* read-only mount: nothing to release */ }
     else if (f->kind == FD_EXT2) { /* read-only mount: nothing to release */ }
     else if (f->kind == FD_RFS) { /* entry stays on disk; only the fd is released */ }
@@ -706,6 +722,79 @@ static u64 sys_fcntl(u64 fd, u64 cmd, u64 arg)
 }
 
 /* ------------------------------------------------------------------ pipes */
+
+static u64 sys_socketpair(u64 domain, u64 type, u64 proto, u64 sv_u)
+{
+    int id, s0, s1;
+    u32 fds[2];
+
+    (void)proto;
+    if (domain != 1 || type != 1) return ERR(EINVAL_);   /* AF_UNIX, SOCK_STREAM */
+    if (!user_range_ok(sv_u, 8)) return ERR(EFAULT_);
+    id = pipe_alloc();
+    if (id < 0) return ERR(EMFILE_);
+    /* Two endpoints, each holding a read and a write reference. */
+    pipe_ref(id, 0);
+    pipe_ref(id, 1);
+    s0 = fd_slot_alloc(3);
+    s1 = fd_slot_alloc(3);
+    if (s0 < 0 || s1 < 0) {
+        if (s0 >= 0) fd_release(s0);
+        if (s1 >= 0) fd_release(s1);
+        pipe_close_end(id, 0);
+        pipe_close_end(id, 1);
+        return ERR(EMFILE_);
+    }
+    task_current()->fds[s0].kind = FD_SOCK;
+    task_current()->fds[s0].idx = (i16)id;
+    task_current()->fds[s0].pos = 0;
+    task_current()->fds[s0].size = 0;
+    task_current()->fds[s0].path[0] = 0;
+    task_current()->fds[s1].kind = FD_SOCK;
+    task_current()->fds[s1].idx = (i16)id;
+    task_current()->fds[s1].pos = 0;
+    task_current()->fds[s1].size = 0;
+    task_current()->fds[s1].path[0] = 0;
+    fds[0] = (u32)s0;
+    fds[1] = (u32)s1;
+    if (copy_to_user(sv_u, fds, 8) != 0) return ERR(EFAULT_);
+    return 0;
+}
+
+static u64 sys_sendto(u64 fd, u64 buf, u64 len, u64 flags, u64 addr, u64 alen)
+{
+    Fd *f = cur_fd(fd);
+    char tmp[512];
+    u32 take;
+    int n;
+
+    (void)flags; (void)addr; (void)alen;
+    if (f == NULL || f->kind != FD_SOCK) return ERR(ENOTTY_);
+    if (len > sizeof(tmp)) len = sizeof(tmp);
+    take = (u32)len;
+    if (take && copy_from_user(tmp, buf, take) != 0) return ERR(EFAULT_);
+    n = pipe_write_fd((int)f->idx, tmp, take);
+    if (n < 0) return ERR(-n);
+    return (u64)n;
+}
+
+static u64 sys_recvfrom(u64 fd, u64 buf, u64 len, u64 flags, u64 addr, u64 alen)
+{
+    Fd *f = cur_fd(fd);
+    char tmp[512];
+    u32 take;
+    int n;
+
+    (void)flags; (void)addr; (void)alen;
+    if (f == NULL || f->kind != FD_SOCK) return ERR(ENOTTY_);
+    if (len > sizeof(tmp)) len = sizeof(tmp);
+    take = (u32)len;
+    n = pipe_read_fd((int)f->idx, tmp, take);
+    if (n < 0) return ERR(-n);
+    if (n == 0) return 0;
+    if (copy_to_user(buf, tmp, (u64)n) != 0) return ERR(EFAULT_);
+    return (u64)n;
+}
 
 static u64 sys_pipe2(u64 fds_u, u64 flags)
 {
@@ -904,8 +993,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.1" },
-        { 3, "RudyOS 0.5.1" },
+        { 2, "0.5.2" },
+        { 3, "RudyOS 0.5.2" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1798,6 +1887,15 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_PIPE2:
         r->rax = sys_pipe2(a1, a2);
+        break;
+    case SYS_SOCKETPAIR:
+        r->rax = sys_socketpair(a1, a2, a3, a4);
+        break;
+    case SYS_SENDTO:
+        r->rax = sys_sendto(a1, a2, a3, a4, a5, a6);
+        break;
+    case SYS_RECVFROM:
+        r->rax = sys_recvfrom(a1, a2, a3, a4, a5, a6);
         break;
     /* ---- process / TLS ---- */
     case SYS_ARCH_PRCTL:

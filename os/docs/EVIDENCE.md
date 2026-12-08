@@ -1163,3 +1163,24 @@ PASS 108 / SKIP 0 / FAIL 0.
 ```
 
 Version strings bumped to 0.5.1 across the kernel and harnesses.
+
+
+# RudyOS 0.5.2 - AF_UNIX socketpair (2026-12-08)
+
+New FD_SOCK descriptor plus `socketpair` (53), `sendto` (44) and `recvfrom` (45)
+syscalls backed by a kernel pipe. Freestanding user demo `os/user/socktest.c`
+creates a socketpair, sends "ping" on one endpoint and receives it on the other.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+demo        : socktest socketpair exit=0
+sockpair-ok
+PASS 110 / SKIP 0 / FAIL 0
+kernel.bin 381,460 B = 746 sectors (padded to 381,952)
+```
+
+The demo also runs natively on the host (static ELF, same syscall numbers) as a
+build-time sanity check. Limits: only socketpair(AF_UNIX, SOCK_STREAM); the two
+endpoints share one pipe buffer; bind/listen/accept/connect and AF_INET are not
+implemented yet. Docs: RELEASE-0.5.2.md.

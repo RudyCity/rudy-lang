@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.1 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.2 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -388,6 +388,19 @@ elif marker_present 'svm=no'; then
 else
     check FAIL 'svm guest demo' 'no svm=... probe line in serial log'
 fi
+# --------------------------------------------- AF_UNIX socketpair (0.5.2)
+if marker_present 'demo        : socktest socketpair exit=0'; then
+    for m in 'demo        : socktest socketpair exit=0' 'sockpair-ok'; do
+        if marker_present "$m"; then
+            check PASS "socket marker: $m"
+        else
+            check FAIL "socket marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'AF_UNIX socketpair' 'socktest demo not built'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -408,7 +421,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.1 RudyOS 0.5.1 x86_64 Linux'
+        'Linux rudyos 0.5.2 RudyOS 0.5.2 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'
