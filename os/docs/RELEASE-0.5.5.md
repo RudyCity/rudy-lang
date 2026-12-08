@@ -36,3 +36,12 @@ the existing futex checks). kernel.bin = **394,340 B** (771 sectors, padded to
 * Waiters are address-keyed globally (no per-mm namespace), and fork/exit do not
   yet cancel queued waiters.
 * `FUTEX_WAIT_BITSET`/`REQUEUE`/priority inheritance are not implemented.
+
+
+## Addendum (2026-12-08): timeout waits poll
+
+The cooperative scheduler has no timer-driven wake queue, so a blocking WAIT
+with a relative timeout could outlive its deadline. `FUTEX_WAIT` now polls
+cooperatively (bounded spin + deadline) when a timeout is supplied, and uses the
+blocking waiter queue only when no timeout is given. The kernel queue selftest
+(no timeout) still exercises block/wake; e2e remains PASS 115.

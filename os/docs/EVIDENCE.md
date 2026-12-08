@@ -1285,3 +1285,11 @@ run4 bytes=6471541 inject=0 shell=0
 
 Same image on Windows QEMU 11: PASS 115 / SKIP 0 / FAIL 0. Recorded as the
 recurring nested-KVM instability; no H34/H35 or Android claim is made.
+
+
+# futex timeout waits (2026-12-08)
+
+FUTEX_WAIT with a relative timeout now polls cooperatively (bounded spin +
+deadline) instead of blocking, because the scheduler has no timer-driven wake
+queue; no-timeout waits still use the waiter queue. Verified: Windows QEMU 11
+e2e PASS 115 / SKIP 0 / FAIL 0, kernel 394,404 B = 771 sectors.

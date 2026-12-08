@@ -895,6 +895,19 @@ static u64 sys_futex(u64 uaddr, u64 op, u64 val, u64 timeout_u, u64 uaddr2,
             if (copy_from_user(ts, timeout_u, 16) != 0) return ERR(EFAULT_);
             deadline = timer_ms() + (u64)(ts[0] * 1000 + ts[1] / 1000000);
         }
+        if (deadline != 0) {
+            /* Timeout waits poll cooperatively: the cooperative scheduler has no
+             * timer-driven wake queue yet, and blocking here could outlive the
+             * deadline. A bounded spin keeps it safe. */
+            u64 spins = 2000000;
+            for (;;) {
+                if (copy_from_user(&cur, uaddr, 4) != 0) return ERR(EFAULT_);
+                if (cur != (u32)val) return 0;
+                if (timer_ms() >= deadline) return ERR(ETIMEDOUT_);
+                if (spins-- == 0) return ERR(ETIMEDOUT_);
+                task_yield();
+            }
+        }
         for (;;) {
             int i, slot = -1;
             for (i = 0; i < MAX_FUTEX_WAITERS; i++) {
@@ -907,7 +920,6 @@ static u64 sys_futex(u64 uaddr, u64 op, u64 val, u64 timeout_u, u64 uaddr2,
             g_futex_waiters[slot].used = 0;
             if (copy_from_user(&cur, uaddr, 4) != 0) return ERR(EFAULT_);
             if (cur != (u32)val) return 0;
-            if (deadline != 0 && timer_ms() >= deadline) return ERR(ETIMEDOUT_);
         }
     }
     if (cmd == 1) {                                  /* FUTEX_WAKE */
