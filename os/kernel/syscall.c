@@ -391,7 +391,8 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
 
 static const char *const g_proc_names[] = {
     "cpuinfo", "meminfo", "version", "uptime", "self/status", "self/stat",
-    "self/maps", "self/cmdline", "mounts", "self/fd"
+    "self/maps", "self/cmdline", "mounts", "self/fd",
+    "loadavg", "stat"
 };
 
 static int proc_lookup(const char *name)
@@ -468,6 +469,17 @@ static int proc_render(int idx, char *buf, u32 cap)
             "/dev/disk /ext2 ext2 ro 0 0\n"
             "/dev/disk /fat vfat ro 0 0\n"
             "proc /proc proc ro 0 0\n");
+        break;
+    case 10: /* /proc/loadavg */
+        n = ksnprintf(buf, cap, "0.00 0.00 0.00 1/1 %d\n",
+                      t ? t->pid : 0);
+        break;
+    case 11: /* /proc/stat */
+        n = ksnprintf(buf, cap,
+            "cpu  0 0 0 0 0 0 0 0 0 0\n"
+            "intr 0\nctxt 0\nbtime 0\nprocesses %d\n"
+            "procs_running 1\nprocs_blocked 0\n",
+            task_count());
         break;
     case 9: { /* /proc/self/fd */
         u32 off = 0;
@@ -1380,8 +1392,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.9" },
-        { 3, "RudyOS 0.5.9" },
+        { 2, "0.5.10" },
+        { 3, "RudyOS 0.5.10" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1953,6 +1965,8 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "uptime";
         if (n < max) out[n++] = "self";
         if (n < max) out[n++] = "mounts";
+        if (n < max) out[n++] = "loadavg";
+        if (n < max) out[n++] = "stat";
         return n;
     }
     if (kind == 6) {

@@ -490,6 +490,26 @@ try {
         Write-Check 'SKIP' '/proc/mounts + self/fd' 'demo not built'
     }
 
+    $uptimeMarkers = @(
+        'demo        : busybox uptime exit=0',
+        'demo        : busybox cat /proc/stat exit=0',
+        'load average',
+        'cpu  0 0 0'
+    )
+    $null = Wait-ForMarkers -Markers $uptimeMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox uptime exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $uptimeMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('uptime marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('uptime marker: ' + $marker) 'uptime/stat marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'busybox uptime + /proc/stat' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

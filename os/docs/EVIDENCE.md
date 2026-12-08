@@ -1365,3 +1365,20 @@ proc /proc proc ro 0 0
 PASS 125 / SKIP 0 / FAIL 0
 kernel.bin 396,996 B = 776 sectors (padded to 397,312)
 ```
+
+
+# RudyOS 0.5.10 - /proc/loadavg + /proc/stat, busybox uptime (2026-12-08)
+
+/proc/loadavg and /proc/stat complete the set busybox uptime reads. The demo runs
+busybox uptime and cats /proc/stat.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+demo        : busybox uptime exit=0
+demo        : busybox cat /proc/stat exit=0
+load average
+cpu  0 0 0
+PASS 129 / SKIP 0 / FAIL 0
+kernel.bin 397,508 B = 777 sectors (padded to 397,824)
+```
