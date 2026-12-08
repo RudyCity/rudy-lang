@@ -743,7 +743,8 @@ try {
 
     $readlinkMarkers = @(
         'demo        : proc fd exit=0',
-        'readlink-ok'
+        'readlink-ok',
+        'fdlink-ok'
     )
     $null = Wait-ForMarkers -Markers $readlinkMarkers -TimeoutSec 20
     $serialText = Get-SerialText

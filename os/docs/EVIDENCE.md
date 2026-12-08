@@ -1664,3 +1664,17 @@ kernel.bin 412,292 B = 806 sectors (padded to 412,672)
 ```
 
 Limits: synthesised targets, no stat on the link entries.
+
+
+# RudyOS 0.5.30 - stat/lstat on /proc/<pid>/fd/<n> (2026-12-08)
+
+stat/lstat on the descriptor entries returns S_IFLNK/0777 with the readlink
+target size; stat_path_kernel rewrites /proc/self/... to /proc/<pid>/..., so
+busybox test -L /proc/self/fd/0 succeeds (fdlink-ok).
+
+```
+readlink-ok
+fdlink-ok
+PASS 174 / SKIP 0 / FAIL 0
+kernel.bin 412,580 B = 806 sectors (padded to 412,672)
+```

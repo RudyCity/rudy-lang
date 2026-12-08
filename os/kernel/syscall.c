@@ -71,6 +71,7 @@ void syscall_fork_regs(u64 out[6])
 static int path_from_user(u64 ptr, char *out, u64 outsz);
 static const char *task_cwd(void);
 static int resolve_path(const char *in, char *out, u32 cap);
+static int fd_link_target(Fd *f, char *buf, u32 cap);
 static u64 stat_path_kernel(const char *path, u64 st_ptr);
 static int applet_alias_path(const char *path);
 static int dir_kind_of(const char *path);
@@ -1630,8 +1631,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.29" },
-        { 3, "RudyOS 0.5.29" },
+        { 2, "0.5.30" },
+        { 3, "RudyOS 0.5.30" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2588,7 +2589,13 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
     int kind;
     const u8 *data;
     u32 len;
+    char selfbuf[RAMFS_MAX_NAME];
 
+    if (strncmp(path, "/proc/self/", 11) == 0 && task_current() != NULL) {
+        ksnprintf(selfbuf, sizeof(selfbuf), "/proc/%d/%s",
+                  task_current()->pid, path + 11);
+        path = selfbuf;
+    }
     kind = dir_kind_of(path);
     if (kind != 0) {
         fill_stat(st, 0x41EDu, 0);          /* S_IFDIR | 0755 */
@@ -2616,6 +2623,18 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
         if (file < 0) {
             if (!strcmp(q, "fd")) {
                 fill_stat(st, 0x41EDu, 0);
+                if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+                return 0;
+            }
+            if (strncmp(q, "fd/", 3) == 0) {
+                Task *pt = task_get(pid);
+                char tbuf[64];
+                int n = parse_pid(q + 3);
+                int tl;
+                if (pt == NULL || n < 0 || n >= TASK_MAX_FDS) return ERR(ENOENT_);
+                tl = fd_link_target(&pt->fds[n], tbuf, sizeof(tbuf));
+                if (tl < 0) return ERR(ENOENT_);
+                fill_stat(st, 0xA1FFu, (i64)tl);   /* symlink, 0777 */
                 if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
                 return 0;
             }
