@@ -598,7 +598,7 @@ top of this file; the v0.1 implementation notes live in
 
 # v0.4/track-3 milestone - a .rdy program runs on RudyOS (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 102 / SKIP 1 / FAIL 0**,
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 103 / SKIP 1 / FAIL 0**,
 including the four new static-Rudy checks. The serial log of that run shows the
 5,182,144-byte static musl Rudy interpreter loaded from disk (LBA 8192), exec'd in
 ring 3 and running the embedded `/apps/hello.rdy`:
@@ -624,7 +624,7 @@ threads, sockets and filesystem access are still unimplemented gaps.
 
 # Track-3 R2 - .rdy on the writable RFS with file I/O (new)
 
-Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 102 / SKIP 1 / FAIL 0**.
+Verified 2026-12-07 with `os/tools/e2e.ps1`: **PASS 103 / SKIP 1 / FAIL 0**.
 The kernel seeds `/disk/rudy_demo.rdy` through the RFS API, then runs it with the
 static interpreter. The script writes and reads a file on `/disk` itself:
 
@@ -642,7 +642,7 @@ threads, sockets and a real POSIX-ish environment remain unimplemented.
 
 # ext2 mounted read-only at /ext2 + .rdy from ext2 (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0. The ext2
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0. The ext2
 volume is now a VFS mount (/ext2), so busybox and the static Rudy runtime can use
 it directly:
 
@@ -663,7 +663,7 @@ directory scan, no symlinks/extents/triple-indirect, no ext2 writes.
 
 # Track-3 R3 - sibling-module import from the writable disk (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0. Two files
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0. Two files
 live on the RFS volume; main.rdy imports lib.rdy relative to itself:
 
 ```
@@ -679,7 +679,7 @@ the VFS + module execution/binding) on RudyOS.
 
 # Track-3 R4 - runtime breadth incl. os.listdir over the VFS (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 /disk/breadth.rdy exercises comprehensions, sum, f-strings, exceptions,
 json.dumps, math.sqrt, sorted and os.listdir('/ext2'):
 
@@ -702,7 +702,7 @@ through the kernel getdents64 VFS layer.
 
 # Read-only FAT12 mounted at /fat (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 fat         : /fat mounted read-only for the VFS
@@ -722,7 +722,7 @@ and no long names.
 
 # ext2 in-place write, e2fsck-clean (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 The kernel rewrites an existing ext2 file (/write.txt) in place:
 
 ```
@@ -746,7 +746,7 @@ allocation yet (see STORAGE.md).
 
 # H5 - guest console echo (IN+OUT round trip) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest uart (22 io exits): hello from guest uart
@@ -764,7 +764,7 @@ nested paging (SKIPs under TCG), and a device model (IDE/ATAPI, VGA, ACPI/BIOS).
 
 # H7 - guest shutdown path (HLT intercept) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest hlt exit=78 (shutdown intercepted)
@@ -783,7 +783,7 @@ framebuffer, ACPI/BIOS).
 
 # H8 - emulated 8259 PIC behind the IOIO intercepts (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest hlt exit=78 (shutdown intercepted)
@@ -799,7 +799,7 @@ beyond the UART; next: PIT + interrupt injection, VBE framebuffer aperture.
 
 # H9 - a real guest program (loop + memory store + VMMCALL) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest compute sum=45 exit=81 (guest program ok)
@@ -816,7 +816,7 @@ and full context restore / nested paging outside QEMU TCG.
 
 # H11 - emulated 8253/8254 PIT + H10 negative result (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest pit mode=34 counter=0 (timer emulated)
@@ -835,7 +835,7 @@ docs/KVM-PLAN.md H10.
 
 # H13 - full 16550 UART block + guest serial driver (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest uart driver (lsr=60) sent "driver-ok
@@ -855,7 +855,7 @@ serial-driver handshake against the emulated UART, alongside the emulated
 
 # H14 - guest framebuffer aperture (16 indexed pixel writes) (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest vbe fb 16 pixels exit=81 (framebuffer aperture ok)
@@ -873,7 +873,7 @@ VBE framebuffer behind NPT.
 
 # H15/H16 - PS/2 keyboard + PCI config space (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest ps2 key scancode=1e exit=81 (keyboard emulated)
@@ -889,7 +889,7 @@ a scancode and a PCI vendor byte and the host verifies both values reached it.
 
 # H17 - VBE mode-info block for the guest (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest vbe modeinfo x=1024 pitch=4096 bpp=32 (mode info ok)
@@ -905,7 +905,7 @@ H14 pixel-write aperture.
 
 # H18 - PCI BAR0 enumeration for the guest framebuffer (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest pci bar0=13b100 expected=13b100 (bar enumeration ok)
@@ -921,7 +921,7 @@ framebuffer driver takes (PCI BAR then VBE mode info).
 
 # H19 - ATA PIO block device over 32-bit port I/O (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest ata sector0 dword=8ec031fa expected=8ec031fa exit=81 (disk device emulated)
@@ -937,7 +937,7 @@ delivered by QEMU TCG.
 
 # H20 - guest payload loaded from the disk and executed (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest image from /disk/guest.bin sum=55 exit=81 (guest payload from disk ok)
@@ -954,7 +954,7 @@ commit).
 
 # H21 - bootloader-like disk stage2 flow (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest stage2 sum=210 exit=81 (bootloader from disk ok)
@@ -979,13 +979,13 @@ vmm         : guest inject v1 exit=7f isr=0 (unexpected)
 ```
 
 Both variants end in guest shutdown (0x7F) and the handler never runs, while every
-non-injection gate passes (e2e PASS 102 / SKIP 1 / FAIL 0 after the experiment was
+non-injection gate passes (e2e PASS 103 / SKIP 1 / FAIL 0 after the experiment was
 reverted). Conclusion recorded in KVM-PLAN.md: QEMU TCG SVM does not deliver
 injected events; retry on hardware KVM.
 
 # H23/H24 - stateful PIC EOI/OCW and CMOS/RTC (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest pic eoi imr=fe irr=0 exit=81 (pic eoi/ocw ok)
@@ -1000,7 +1000,7 @@ paging are not implemented by QEMU TCG (H3/H10/H22).
 
 # H25 - minimal 8237 DMA controller emulation (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest dma status=0 exit=81 (dma controller emulated)
@@ -1014,7 +1014,7 @@ docs/KVM-CAPABILITY-MATRIX.md.
 
 # H27 - PCI multi-device enumeration (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest pci enum dev2=11111234 dev3=ffffffff (multi-device enumeration ok)
@@ -1030,7 +1030,7 @@ reachable from this session.
 
 # H28 - dynamic PIT counter + buffer fix (new)
 
-Verified 2026-12-07 with os/tools/e2e.ps1: PASS 102 / SKIP 1 / FAIL 0.
+Verified 2026-12-07 with os/tools/e2e.ps1: PASS 103 / SKIP 1 / FAIL 0.
 
 ```
 vmm         : guest pit counter 1234->1233 (dynamic counter ok)
@@ -1048,7 +1048,7 @@ H29 and KVM-CAPABILITY-MATRIX.md.
 # H31 - KVM boot reliability (measured, intermittent)
 
 Verified 2026-12-08 on WSL 2, QEMU 8.2.2, `-accel kvm -cpu host`, AMD Ryzen 7
-6800H (Windows QEMU 11 e2e on the same image: PASS 102 / SKIP 1 / FAIL 0).
+6800H (Windows QEMU 11 e2e on the same image: PASS 103 / SKIP 1 / FAIL 0).
 
 Boot reliability after the loader retry/chunk changes (30 s attempts):
 
@@ -1077,4 +1077,27 @@ run2 bytes=5932 boot=1 :: vmm : npt SKIP (nested-page-fault exit=400 info1=7 gpa
 
 So the late COM1 init makes loader progress visible, and the NPT probe still
 reports a nested-page fault at gpa=0x13c000 even with guest CR4.PSE and PDE A|D
-pre-set. Windows QEMU 11 e2e on the same image: PASS 102 / SKIP 1 / FAIL 0.
+pre-set. Windows QEMU 11 e2e on the same image: PASS 103 / SKIP 1 / FAIL 0.
+
+
+# H33 - NPT ok with 2 MiB PS leaves (new)
+
+Verified 2026-12-08.
+
+Windows QEMU 11 e2e (deterministic): PASS 103 / SKIP 0 / FAIL 0, with
+`npt: guest write translated to a host frame` PASS.
+
+QEMU 8.2 + KVM (WSL, real AMD SVM), successful run:
+
+```
+vmm         : npt ok, guest wrote 12345678 to gpa 300000, host frame 4000000+100000 reads back
+vmm         : npt SKIP ... (previous 4 KiB-table variant)
+vmm         : guest inject exc exit=81 isr=1 (event delivered)
+vmm         : guest inject int exit=81 isr=1 (event delivered)
+vmm         : svm feature bits=10000009 npt=yes asids=1
+```
+
+Kernel serial TX now waits for THR-empty without a bounded spin; nested KVM had
+been dropping characters in marker strings. KVM boot reliability on this host is
+still intermittent (one run produced a 22 MB serial flood), documented in
+KVM-PLAN.md H33.

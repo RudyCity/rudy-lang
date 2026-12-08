@@ -24,8 +24,10 @@ static int tx_ready(void)
 
 void serial_putc(char c)
 {
-    int spin = 100000;
-    while (!tx_ready() && spin-- > 0) {}
+    /* Wait for the transmit holding register to drain. A bounded spin dropped
+     * characters on nested KVM (LSR polling is slow there); the UART always
+     * becomes ready, so wait without a hard cap. */
+    while (!tx_ready()) { }
     outb(COM1, (u8)c);
 }
 

@@ -817,3 +817,34 @@ the nested-KVM instability is understood or a newer QEMU is available.
 * Boot reliability on this host remains intermittent: successful runs boot to
   the shell and show the H30 injection markers, while other runs emit 0 serial
   bytes or reset. Windows QEMU 11 e2e remains deterministic (PASS 102).
+
+
+## H33 (2026-12-08): NPT fixed with 2 MiB PS leaves - `npt ok`
+
+The H3 nested-paging probe was building a 4-level NPT with 4 KiB page tables and
+still took a nested-page fault (`exit=400 info1=7 gpa=13c000`). Replacing the
+page tables with **2 MiB PS leaves** fixed it:
+
+```
+vmm         : npt ok, guest wrote 12345678 to gpa 300000, host frame 4000000+100000 reads back
+```
+
+Verified both ways on 2026-12-08:
+
+* QEMU 11 TCG (Windows e2e): `npt: guest write translated to a host frame` PASS,
+  suite PASS 103 / SKIP 0 / FAIL 0.
+* QEMU 8.2 + KVM (real AMD SVM, WSL): the same `npt ok` line appears, together
+  with the H30 injection markers `guest inject exc/int ... (event delivered)`.
+
+The guest PDE keeps A|D set and CR4.PSE=1 (4 MiB PDE), so the walker does not
+write the guest page tables during the probe.
+
+Also fixed: kernel `serial_putc` waited for THR-empty with a bounded spin, which
+dropped characters on nested KVM (`bootloade fom disk` instead of `bootloader
+from disk`). It now waits without a hard cap; markers match exactly again.
+
+KVM flakiness status: nested KVM on this WSL host remains intermittent. A run
+just after the fixes produced a 22 MB serial flood and 0/32 markers, while other
+runs boot completely (9 KB serial, all markers). Windows QEMU 11 e2e is
+deterministic, so the KVM harness is kept as an opportunistic check rather than
+part of the PASS/FAIL gate.

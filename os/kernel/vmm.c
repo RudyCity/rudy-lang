@@ -101,8 +101,6 @@ static u8 g_guest_stack[4096] __attribute__((aligned(4096)));
 static u8 g_npt_pml4[4096]    __attribute__((section(".vmm_arena"), aligned(4096)));
 static u8 g_npt_pdpt[4096]    __attribute__((section(".vmm_arena"), aligned(4096)));
 static u8 g_npt_pd[4096]      __attribute__((section(".vmm_arena"), aligned(4096)));
-static u8 g_npt_pt0[4096]     __attribute__((section(".vmm_arena"), aligned(4096)));
-static u8 g_npt_pt1[4096]     __attribute__((section(".vmm_arena"), aligned(4096)));
 static u8 g_guest_pd[4096]    __attribute__((aligned(4096)));  /* must be in the
                                         * NPT-visible low window */
 static char g_guest_out[64];
@@ -390,25 +388,18 @@ static void npt_build(u64 data_frame)
     u64 *pml4 = (u64 *)(usize)g_npt_pml4;
     u64 *pdpt = (u64 *)(usize)g_npt_pdpt;
     u64 *pd = (u64 *)(usize)g_npt_pd;
-    u64 *pt0 = (u64 *)(usize)g_npt_pt0;
-    u64 *pt1 = (u64 *)(usize)g_npt_pt1;
-    int i;
 
     memset(g_npt_pml4, 0, sizeof(g_npt_pml4));
     memset(g_npt_pdpt, 0, sizeof(g_npt_pdpt));
     memset(g_npt_pd, 0, sizeof(g_npt_pd));
 
-    pml4[0] = (u64)(usize)g_npt_pdpt | 0x3ULL;      /* P | RW */
-    pdpt[0] = (u64)(usize)g_npt_pd | 0x3ULL;
-    pd[0] = (u64)(usize)g_npt_pt0 | 0x3ULL;
-    pd[1] = (u64)(usize)g_npt_pt1 | 0x3ULL;
+    pml4[0] = (u64)(usize)g_npt_pdpt | 0x7ULL;   /* P | RW | US */
+    pdpt[0] = (u64)(usize)g_npt_pd | 0x7ULL;
+    /* 2 MiB leaves: GPA 0..2 MiB identity (guest code/stack/page tables),
+     * GPA 2..4 MiB redirected to the host frame (guest data). */
+    pd[0] = 0x0000000000000087ULL;               /* P | RW | PS | US */
+    pd[1] = (data_frame & ~0x1FFFFFULL) | 0x87ULL;
 
-    /* GPA 0..2 MiB identity: guest code and stack. */
-    for (i = 0; i < 512; i++)
-        pt0[i] = ((u64)i * 4096ULL) | 0x3ULL;
-    /* GPA 2..4 MiB -> host frame: guest data that must land elsewhere. */
-    for (i = 0; i < 512; i++)
-        pt1[i] = ((data_frame & ~0x1FFFFFULL) + (u64)i * 4096ULL) | 0x3ULL;
 }
 
 /* Build a VMCB for a 32-bit protected-mode guest, run it until VMMCALL and print
