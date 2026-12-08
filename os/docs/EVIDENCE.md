@@ -1520,3 +1520,15 @@ Verified (Windows QEMU 11 e2e): PASS 143 / SKIP 0 / FAIL 0;
 kernel.bin 401,348 B = 784 sectors (padded to 401,408).
 
 Limits: fixed approximations, no free-block accounting, no f_flags/fsid.
+
+
+# RudyOS 0.5.20 - utimensat/futimens, busybox touch (2026-12-08)
+
+utimensat(280)/futimens(282) accept timestamp requests (no storage) when the
+path exists; busybox touch /disk/t.txt succeeds and the file is visible via
+[ -e t.txt ] after cd /disk.
+
+Verified (Windows QEMU 11 e2e): PASS 146 / SKIP 0 / FAIL 0;
+kernel.bin 401,700 B = 785 sectors (padded to 401,920).
+
+Limits: timestamps are not stored or reported.

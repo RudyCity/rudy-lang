@@ -64,7 +64,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.19 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.20 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -439,10 +439,17 @@ void kmain(BootInfo *bi)
                                 {
                                     const char *idv[] = {"busybox", "id", NULL};
                                     const char *dfv[] = {"busybox", "df", NULL};
+                                    const char *tfv[] = {"busybox", "touch", "/disk/t.txt", NULL};
+                                    const char *tsv[] = {"busybox", "sh", "-c",
+                                        "cd /disk; [ -e t.txt ] && echo touch-ok; rm t.txt", NULL};
                                     code = elf_exec_argv("/bin/busybox", idv, 2);
                                     kprintf("demo        : busybox id exit=%d\n", code);
                                     code = elf_exec_argv("/bin/busybox", dfv, 2);
                                     kprintf("demo        : busybox df exit=%d\n", code);
+                                    code = elf_exec_argv("/bin/busybox", tfv, 3);
+                                    kprintf("demo        : busybox touch exit=%d\n", code);
+                                    code = elf_exec_argv("/bin/busybox", tsv, 4);
+                                    kprintf("demo        : busybox touch check exit=%d\n", code);
                                 }
                             }
                             {

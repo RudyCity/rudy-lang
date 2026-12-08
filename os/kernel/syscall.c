@@ -94,6 +94,8 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_CHDIR           80
 #define SYS_ACCESS          21
 #define SYS_GETGROUPS       115
+#define SYS_UTIMENSAT       280
+#define SYS_FUTIMENS        282
 #define SYS_STATFS          137
 #define SYS_FSTATFS         138
 #define SYS_FACCESSAT       269
@@ -1541,8 +1543,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.19" },
-        { 3, "RudyOS 0.5.19" },
+        { 2, "0.5.20" },
+        { 3, "RudyOS 0.5.20" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1923,6 +1925,23 @@ static u64 sys_fstatfs(u64 fd, u64 buf_u)
     else statfs_fill(&st, 0x9fa0, 0, 0);
     if (copy_to_user(buf_u, &st, sizeof(st)) != 0) return ERR(EFAULT_);
     return 0;
+}
+
+static u64 sys_utimensat(u64 dirfd, u64 path_u, u64 times_u, u64 flags)
+{
+    char path[RAMFS_MAX_NAME], res[RAMFS_MAX_NAME];
+    (void)dirfd; (void)times_u; (void)flags;
+    if (path_from_user(path_u, path, sizeof(path)) != 0)
+        return ERR(EFAULT_);
+    resolve_path(path, res, sizeof(res));
+    /* No timestamp storage: accept when the path exists. */
+    return path_exists_resolved(res) ? 0 : ERR(ENOENT_);
+}
+
+static u64 sys_futimens(u64 fd, u64 times_u)
+{
+    (void)times_u;
+    return cur_fd(fd) != NULL ? 0 : ERR(EBADF_);
 }
 
 static u64 sys_getgroups(u64 size, u64 list_u)
@@ -2633,6 +2652,12 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETGROUPS:
         r->rax = sys_getgroups(a1, a2);
+        break;
+    case SYS_UTIMENSAT:
+        r->rax = sys_utimensat(a1, a2, a3, a4);
+        break;
+    case SYS_FUTIMENS:
+        r->rax = sys_futimens(a1, a2);
         break;
     case SYS_STATFS:
         r->rax = sys_statfs(a1, a2);

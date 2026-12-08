@@ -588,6 +588,25 @@ try {
         Write-Check 'SKIP' 'busybox df' 'demo not built'
     }
 
+    $touchMarkers = @(
+        'demo        : busybox touch exit=0',
+        'demo        : busybox touch check exit=0',
+        'touch-ok'
+    )
+    $null = Wait-ForMarkers -Markers $touchMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox touch exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $touchMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('touch marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('touch marker: ' + $marker) 'busybox touch marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'busybox touch' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='
