@@ -607,6 +607,26 @@ try {
         Write-Check 'SKIP' 'busybox touch' 'demo not built'
     }
 
+    $procPidMarkers = @(
+        'demo        : busybox ps exit=0',
+        'demo        : proc pid cat exit=0',
+        'procpid-ok',
+        'Name:'
+    )
+    $null = Wait-ForMarkers -Markers $procPidMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : proc pid cat exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $procPidMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('proc pid marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('proc pid marker: ' + $marker) '/proc/<pid> marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' '/proc/<pid>' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

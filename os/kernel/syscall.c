@@ -21,6 +21,20 @@
 
 /* /proc virtual-file helpers (defined below, used by read/lseek/stat). */
 static int proc_lookup(const char *name);
+static int is_digits(const char *s)
+{
+    if (*s == 0) return 0;
+    while (*s) { if (*s < '0' || *s > '9') return 0; s++; }
+    return 1;
+}
+
+static int parse_pid(const char *s)
+{
+    int v = 0;
+    while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0');
+    return v;
+}
+
 static int proc_render(int idx, char *buf, u32 cap);
 #include "ramfs.h"
 #include "task.h"
@@ -94,6 +108,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_CHDIR           80
 #define SYS_ACCESS          21
 #define SYS_GETGROUPS       115
+#define PPID_FD_MAGIC       0x4000
 #define SYS_UTIMENSAT       280
 #define SYS_FUTIMENS        282
 #define SYS_STATFS          137
@@ -426,6 +441,31 @@ static int proc_render(int idx, char *buf, u32 cap)
     int n = 0;
     Task *t = task_current();
 
+    if (idx & PPID_FD_MAGIC) {
+        u32 pid = (u32)(idx >> 3) & 0x7FF;
+        u32 file = (u32)idx & 7;
+        Task *pt = task_get((int)pid);
+        if (pt == NULL) return 0;
+        switch (file) {
+        case 0:  /* status */
+            return ksnprintf(buf, cap,
+                "Name:\t%s\nState:\tR (running)\nPid:\t%d\nPPid:\t%d\n"
+                "Uid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\n",
+                pt->name, pt->pid, pt->ppid);
+        case 1:  /* stat */
+            return ksnprintf(buf, cap, "%d (%s) R %d %d 0 0\n",
+                             pt->pid, pt->name, pt->ppid, pt->pid);
+        case 2:  /* cmdline */
+            return ksnprintf(buf, cap, "%s", pt->name);
+        case 3:  /* maps */
+            return ksnprintf(buf, cap,
+                "00400000-00800000 r-xp 00000000 00:00 0 /apps/%s\n"
+                "7f000000-7f100000 rw-p 00000000 00:00 0 [stack]\n",
+                pt->name);
+        default: /* comm */
+            return ksnprintf(buf, cap, "%s\n", pt->name);
+        }
+    }
     switch (idx) {
     case 0:  /* /proc/cpuinfo */
         n = ksnprintf(buf, cap,
@@ -558,6 +598,32 @@ static u64 sys_open(u64 path_ptr, u64 flags)
                                                                : sizeof(resolved));
     }
 
+    if (strncmp(path, "/proc/", 6) == 0 && is_digits(path + 6))
+        return dir_open(path);
+    if (strncmp(path, "/proc/", 6) == 0 && path[6] >= '0' && path[6] <= '9') {
+        /* /proc/<pid>/<file> */
+        const char *q = path + 6;
+        int pid = parse_pid(q), file = -1;
+        while (*q >= '0' && *q <= '9') q++;
+        if (*q == '/') {
+            q++;
+            if (!strcmp(q, "status")) file = 0;
+            else if (!strcmp(q, "stat")) file = 1;
+            else if (!strcmp(q, "cmdline")) file = 2;
+            else if (!strcmp(q, "maps")) file = 3;
+            else if (!strcmp(q, "comm")) file = 4;
+        }
+        if (file < 0 || task_get(pid) == NULL) return ERR(ENOENT_);
+        if (flags & (0x1u | 0x2u | 0x40u | 0x200u)) return ERR(EROFS_);
+        slot = fd_slot_alloc(3);
+        if (slot < 0) return ERR(EMFILE_);
+        task_current()->fds[slot].kind = FD_PROC;
+        task_current()->fds[slot].idx = (i16)(PPID_FD_MAGIC | (pid << 3) | file);
+        task_current()->fds[slot].pos = 0;
+        task_current()->fds[slot].size = 0;
+        task_current()->fds[slot].path[0] = 0;
+        return (u64)slot;
+    }
     if (strncmp(path, "/proc/", 6) == 0) {
         int pidx = proc_lookup(path + 6);
         if (pidx < 0) return ERR(ENOENT_);
@@ -1543,8 +1609,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.20" },
-        { 3, "RudyOS 0.5.20" },
+        { 2, "0.5.21" },
+        { 3, "RudyOS 0.5.21" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2214,8 +2280,11 @@ static int dir_kind_of(const char *path)
     if (!strcmp(path, "/ext2")) return 5;
     if (!strcmp(path, "/fat")) return 6;
     if (!strcmp(path, "/proc")) return 7;
+    if (strncmp(path, "/proc/", 6) == 0 && is_digits(path + 6)) return 8;
     return 0;
 }
+
+static int g_dir_pid;
 
 static const char *dir_prefix(int kind)
 {
@@ -2234,9 +2303,28 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "bin";
         return n;
     }
+    if (kind == 8) {
+        /* /proc/<pid>: one file set. */
+        if (n < max) out[n++] = "stat";
+        if (n < max) out[n++] = "status";
+        if (n < max) out[n++] = "cmdline";
+        if (n < max) out[n++] = "maps";
+        if (n < max) out[n++] = "comm";
+        return n;
+    }
     if (kind == 7) {
-        /* Virtual /proc: the six read-only files implemented above plus the
-         * self/ directory. */
+        /* Virtual /proc: the files above, self/, mounts and live pids. */
+        {
+            int ti;
+            static char pid_names[16][8];
+            int pn = 0;
+            for (ti = 0; ti < MAX_TASKS && n < max && pn < 16; ti++) {
+                Task *tt = task_at(ti);
+                if (tt == NULL || tt->state == TASK_FREE) continue;
+                ksnprintf(pid_names[pn], sizeof(pid_names[pn]), "%d", tt->pid);
+                out[n++] = pid_names[pn++];
+            }
+        }
         if (n < max) out[n++] = "cpuinfo";
         if (n < max) out[n++] = "meminfo";
         if (n < max) out[n++] = "version";
@@ -2332,6 +2420,7 @@ static u64 dir_open(const char *path)
     if (k == 0) return (u64)-1;
     g_dir_kind = k;
     g_dir_pos = 0;
+    g_dir_pid = (k == 8) ? parse_pid(path + 6) : 0;
     return DIR_FD;
 }
 
@@ -2363,6 +2452,30 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
     kind = dir_kind_of(path);
     if (kind != 0) {
         fill_stat(st, 0x41EDu, 0);          /* S_IFDIR | 0755 */
+        if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+        return 0;
+    }
+    if (strncmp(path, "/proc/", 6) == 0 && path[6] >= '0' && path[6] <= '9') {
+        const char *q = path + 6;
+        int pid = parse_pid(q), file = -1, size = 0;
+        char pbuf[512];
+        while (*q >= '0' && *q <= '9') q++;
+        if (*q == 0) {
+            fill_stat(st, 0x41EDu, 0);      /* /proc/<pid> directory */
+            if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+            return 0;
+        }
+        if (*q == '/') {
+            q++;
+            if (!strcmp(q, "status")) file = 0;
+            else if (!strcmp(q, "stat")) file = 1;
+            else if (!strcmp(q, "cmdline")) file = 2;
+            else if (!strcmp(q, "maps")) file = 3;
+            else if (!strcmp(q, "comm")) file = 4;
+        }
+        if (file < 0 || task_get(pid) == NULL) return ERR(ENOENT_);
+        size = proc_render(PPID_FD_MAGIC | (pid << 3) | file, pbuf, sizeof(pbuf));
+        fill_stat(st, 0x81A4u, (i64)size);
         if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
         return 0;
     }

@@ -1532,3 +1532,15 @@ Verified (Windows QEMU 11 e2e): PASS 146 / SKIP 0 / FAIL 0;
 kernel.bin 401,700 B = 785 sectors (padded to 401,920).
 
 Limits: timestamps are not stored or reported.
+
+
+# RudyOS 0.5.21 - /proc/<pid> directories (2026-12-08)
+
+/proc/<pid> lists stat/status/cmdline/maps/comm and /proc lists live pids;
+cat /proc/1/status prints Name: kinit. busybox ps exits 0 (no table yet).
+
+Verified (Windows QEMU 11 e2e): PASS 150 / SKIP 0 / FAIL 0;
+kernel.bin 403,812 B = 789 sectors (padded to 403,968).
+
+Limits: pids up to 2047, five files per pid, no per-pid fd; ps output table not
+verified.

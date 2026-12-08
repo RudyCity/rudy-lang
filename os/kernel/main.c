@@ -64,7 +64,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.20 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.21 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -450,6 +450,17 @@ void kmain(BootInfo *bi)
                                     kprintf("demo        : busybox touch exit=%d\n", code);
                                     code = elf_exec_argv("/bin/busybox", tsv, 4);
                                     kprintf("demo        : busybox touch check exit=%d\n", code);
+                                    {
+                                        const char *psv[] = {"busybox", "ps", NULL};
+                                        code = elf_exec_argv("/bin/busybox", psv, 2);
+                                        kprintf("demo        : busybox ps exit=%d\n", code);
+                                        {
+                                            const char *ppv[] = {"busybox", "sh", "-c",
+                                                "cat /proc/1/status; echo procpid-ok", NULL};
+                                            code = elf_exec_argv("/bin/busybox", ppv, 4);
+                                            kprintf("demo        : proc pid cat exit=%d\n", code);
+                                        }
+                                    }
                                 }
                             }
                             {
