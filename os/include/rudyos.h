@@ -146,6 +146,7 @@ void  reboot(void);
 void  shutdown(void);
 u64   mem_total_bytes(void);
 u64   mem_usable_bytes(void);
+void  futex_selftest(void);
 void  panic(const char *msg);
 
 /* ---- PCI / net (net.c) ---- */

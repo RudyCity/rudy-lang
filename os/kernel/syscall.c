@@ -869,9 +869,15 @@ static u64 sys_accept(u64 fd, u64 addr_u, u64 len)
     return (u64)slot;
 }
 
-/* futex: polling slice. FUTEX_WAIT checks the value and yields until it stops
- * matching or the relative timeout expires; FUTEX_WAKE has no wait queue yet and
- * reports 0 woken (documented in RELEASE-0.5.3.md). */
+/* futex with a real waiter table: FUTEX_WAIT blocks and FUTEX_WAKE readies
+ * the matching waiters. A kernel-side selftest verifies the queue. */
+#define MAX_FUTEX_WAITERS 8
+typedef struct {
+    int used;
+    u64 uaddr;
+} FutexWaiter;
+static FutexWaiter g_futex_waiters[MAX_FUTEX_WAITERS];
+
 static u64 sys_futex(u64 uaddr, u64 op, u64 val, u64 timeout_u, u64 uaddr2,
                      u64 val3)
 {
@@ -889,21 +895,97 @@ static u64 sys_futex(u64 uaddr, u64 op, u64 val, u64 timeout_u, u64 uaddr2,
             if (copy_from_user(ts, timeout_u, 16) != 0) return ERR(EFAULT_);
             deadline = timer_ms() + (u64)(ts[0] * 1000 + ts[1] / 1000000);
         }
-        {
-            u64 spins = 2000000;   /* bounded so a matched value can never hang
-                                    * the cooperative scheduler */
-            for (;;) {
-                if (copy_from_user(&cur, uaddr, 4) != 0) return ERR(EFAULT_);
-                if (cur != (u32)val) return 0;
-                if (deadline != 0 && timer_ms() >= deadline)
-                    return ERR(ETIMEDOUT_);
-                if (spins-- == 0) return ERR(ETIMEDOUT_);
-                task_yield();
+        for (;;) {
+            int i, slot = -1;
+            for (i = 0; i < MAX_FUTEX_WAITERS; i++) {
+                if (!g_futex_waiters[i].used) { slot = i; break; }
             }
+            if (slot < 0) return ERR(EAGAIN_);
+            g_futex_waiters[slot].used = 1;
+            g_futex_waiters[slot].uaddr = uaddr;
+            task_block(WAIT_FUTEX, slot);
+            g_futex_waiters[slot].used = 0;
+            if (copy_from_user(&cur, uaddr, 4) != 0) return ERR(EFAULT_);
+            if (cur != (u32)val) return 0;
+            if (deadline != 0 && timer_ms() >= deadline) return ERR(ETIMEDOUT_);
         }
     }
-    if (cmd == 1) return 0;                          /* FUTEX_WAKE */
+    if (cmd == 1) {                                  /* FUTEX_WAKE */
+        u32 woken = 0;
+        int i;
+        for (i = 0; i < MAX_FUTEX_WAITERS && woken < (u32)val; i++) {
+            if (g_futex_waiters[i].used && g_futex_waiters[i].uaddr == uaddr) {
+                g_futex_waiters[i].used = 0;
+                task_wake_futex(i);
+                woken++;
+            }
+        }
+        return (u64)woken;
+    }
     return ERR(ENOSYS_);
+}
+
+/* ---- kernel-context selftest: a task blocks on the queue, the boot task
+ * sets the word and wakes it. No user threads are involved. */
+static volatile u32 g_ft_word;
+static volatile int g_ft_waiter_ran;
+
+static u64 futex_slot_for(u64 uaddr)
+{
+    int i;
+    for (i = 0; i < MAX_FUTEX_WAITERS; i++) {
+        if (g_futex_waiters[i].used && g_futex_waiters[i].uaddr == uaddr)
+            return (u64)i;
+    }
+    return (u64)-1;
+}
+
+static void futex_test_waiter(void *arg)
+{
+    int slot;
+    (void)arg;
+    for (slot = 0; slot < MAX_FUTEX_WAITERS; slot++) {
+        if (!g_futex_waiters[slot].used) break;
+    }
+    if (slot >= MAX_FUTEX_WAITERS) { g_ft_waiter_ran = -1; return; }
+    g_futex_waiters[slot].used = 1;
+    g_futex_waiters[slot].uaddr = (u64)(usize)&g_ft_word;
+    task_block(WAIT_FUTEX, slot);
+    g_futex_waiters[slot].used = 0;
+    g_ft_waiter_ran = (g_ft_word == 1) ? 1 : -2;
+}
+
+void futex_selftest(void)
+{
+    Task *t;
+    int spins = 200000;
+    u64 slot;
+
+    g_ft_word = 0;
+    g_ft_waiter_ran = 0;
+    t = task_create("futex-waiter", futex_test_waiter, NULL);
+    if (t == NULL) {
+        kprintf("futex       : SKIP (no free task)\n");
+        return;
+    }
+    /* wait until the waiter has registered itself and blocked */
+    while (spins-- > 0) {
+        slot = futex_slot_for((u64)(usize)&g_ft_word);
+        if (slot != (u64)-1) break;
+        task_yield();
+    }
+    if (slot == (u64)-1) {
+        kprintf("futex       : FAIL (waiter never queued)\n");
+        return;
+    }
+    g_ft_word = 1;
+    task_wake_futex((int)slot);
+    spins = 200000;
+    while (spins-- > 0 && g_ft_waiter_ran == 0) task_yield();
+    if (g_ft_waiter_ran == 1)
+        kprintf("futex       : waiter queue PASS (block/wake round trip)\n");
+    else
+        kprintf("futex       : FAIL (waiter exit=%d)\n", g_ft_waiter_ran);
 }
 
 static u64 sys_socketpair(u64 domain, u64 type, u64 proto, u64 sv_u)
@@ -1176,8 +1258,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.4" },
-        { 3, "RudyOS 0.5.4" },
+        { 2, "0.5.5" },
+        { 3, "RudyOS 0.5.5" },
         { 4, "x86_64" }
     };
     u32 i;

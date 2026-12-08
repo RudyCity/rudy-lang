@@ -440,6 +440,14 @@ try {
         Write-Check 'SKIP' 'AF_UNIX bind/listen/accept/connect' 'unixsock demo not built'
     }
 
+    $null = Wait-ForMarkers -Markers @('futex       : waiter queue PASS') -TimeoutSec 15
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('futex       : waiter queue PASS', [System.StringComparison]::Ordinal) -ge 0) {
+        Write-Check 'PASS' 'futex: waiter queue block/wake round trip'
+    } else {
+        Write-Check 'FAIL' 'futex: waiter queue block/wake round trip' 'selftest marker missing'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

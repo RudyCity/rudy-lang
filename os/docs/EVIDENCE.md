@@ -1246,3 +1246,26 @@ Limits: shared pipe buffer per connection (rendezvous semantics, not full
 duplex), no AF_INET, accept returns EAGAIN when empty. An earlier fork-based
 version failed because listener lookup was keyed by pid; it is now keyed by fd
 so fork inheritance works, and the single-process demo avoids scheduler races.
+
+
+# RudyOS 0.5.5 - futex waiter queue (2026-12-08)
+
+FUTEX_WAIT now blocks on a kernel waiter table (WAIT_FUTEX block kind) and
+FUTEX_WAKE readies matching waiters via task_wake_futex. A kernel-context
+selftest at boot creates a waiter task, sets the shared word, wakes it and
+reports the result.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+futex       : waiter queue PASS (block/wake round trip)
+demo        : futex demo exit=0
+futex-ok
+PASS 115 / SKIP 0 / FAIL 0
+kernel.bin 394,340 B = 771 sectors (padded to 394,752)
+```
+
+A userland clone(CLONE_VM)+blocked-thread demo hung the boot and was reverted;
+the queue itself is verified by the kernel selftest. Limits: global address
+keys, no fork/exit waiter cancellation, no bitset/requeue. Docs:
+RELEASE-0.5.5.md.

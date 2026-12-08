@@ -64,7 +64,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.4 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.5 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -169,6 +169,7 @@ void kmain(BootInfo *bi)
         proc_init(top);
     }
     (void)task_selftest();
+    futex_selftest();
     ramfs_init();
     if (&hello_elf_len != 0 && hello_elf_len > 0) {
         if (ramfs_add("/apps/hello", hello_elf, (u32)hello_elf_len) == 0)

@@ -195,6 +195,19 @@ void task_block(int kind, int arg)
 }
 
 /* Wake every task blocked on this pipe in the given direction. */
+void task_wake_futex(int slot)
+{
+    int i;
+    for (i = 0; i < MAX_TASKS; i++) {
+        Task *t = &g_tasks[i];
+        if (t->state == TASK_BLOCKED && t->wait_kind == WAIT_FUTEX &&
+            t->wait_arg == slot) {
+            t->wait_kind = WAIT_NONE;
+            t->state = TASK_READY;
+        }
+    }
+}
+
 void task_wake_pipe(int pipe_id, int kind)
 {
     int i;

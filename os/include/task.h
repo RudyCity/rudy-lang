@@ -53,6 +53,7 @@ typedef struct {
 #define WAIT_CHILD      1   /* arg = child pid, -1 = any */
 #define WAIT_PIPE_READ  2   /* arg = pipe id */
 #define WAIT_PIPE_WRITE 3   /* arg = pipe id */
+#define WAIT_FUTEX      4   /* arg = futex waiter slot */
 
 typedef void (*TaskFn)(void *arg);
 
@@ -100,6 +101,7 @@ void    task_exit(void) __attribute__((noreturn));
 void    task_exit_code(int code) __attribute__((noreturn));
 void    task_block(int kind, int arg);
 void    task_wake_pipe(int pipe_id, int kind);
+void    task_wake_futex(int slot);
 void    task_reap(Task *t);
 int     task_count(void);
 int     task_selftest(void);

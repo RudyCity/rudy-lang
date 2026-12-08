@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.4 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.5 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -427,6 +427,13 @@ else
     check SKIP 'AF_UNIX bind/listen/accept/connect' 'unixsock demo not built'
 fi
 
+# --------------------------------------------- futex waiter queue (0.5.5)
+if marker_present 'futex       : waiter queue PASS'; then
+    check PASS 'futex: waiter queue block/wake round trip'
+else
+    check FAIL 'futex: waiter queue block/wake round trip' 'selftest marker missing'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -447,7 +454,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.4 RudyOS 0.5.4 x86_64 Linux'
+        'Linux rudyos 0.5.5 RudyOS 0.5.5 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'
