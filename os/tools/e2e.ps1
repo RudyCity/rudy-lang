@@ -570,6 +570,24 @@ try {
         Write-Check 'SKIP' 'busybox id' 'demo not built'
     }
 
+    $dfMarkers = @(
+        'demo        : busybox df exit=0',
+        'Filesystem'
+    )
+    $null = Wait-ForMarkers -Markers $dfMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox df exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $dfMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('df marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('df marker: ' + $marker) 'busybox df marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'busybox df' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

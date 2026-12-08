@@ -1508,3 +1508,15 @@ returned 0. busybox id now prints uid=0 gid=0 and exits 0.
 
 Verified (Windows QEMU 11 e2e): PASS 141 / SKIP 0 / FAIL 0;
 kernel.bin 400,292 B = 782 sectors (padded to 400,384).
+
+
+# RudyOS 0.5.19 - statfs/fstatfs, busybox df (2026-12-08)
+
+statfs(137)/fstatfs(138) fill a 120-byte statfs per mount (rfs/0xEF53/0x4d44/
+0x9fa0) with fixed block counts; busybox df prints its standard header and
+exits 0.
+
+Verified (Windows QEMU 11 e2e): PASS 143 / SKIP 0 / FAIL 0;
+kernel.bin 401,348 B = 784 sectors (padded to 401,408).
+
+Limits: fixed approximations, no free-block accounting, no f_flags/fsid.

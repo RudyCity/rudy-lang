@@ -94,6 +94,8 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_CHDIR           80
 #define SYS_ACCESS          21
 #define SYS_GETGROUPS       115
+#define SYS_STATFS          137
+#define SYS_FSTATFS         138
 #define SYS_FACCESSAT       269
 #define SYS_RENAME          82
 #define SYS_RENAMEAT        264
@@ -1539,8 +1541,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.18" },
-        { 3, "RudyOS 0.5.18" },
+        { 2, "0.5.19" },
+        { 3, "RudyOS 0.5.19" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1855,6 +1857,71 @@ static int resolve_path(const char *in, char *out, u32 cap)
     if (n > 0 && out[n - 1] != '/' && n + 1 < cap) out[n++] = '/';
     while (n + 1 < cap && in[i]) { out[n++] = in[i++]; }
     out[n] = 0;
+    return 0;
+}
+
+typedef struct {
+    i64 f_type;
+    i64 f_bsize;
+    u64 f_blocks;
+    u64 f_bfree;
+    u64 f_bavail;
+    u64 f_files;
+    u64 f_ffree;
+    i32 f_fsid[2];
+    i64 f_namelen;
+    i64 f_frsize;
+    i64 f_flags;
+    i64 f_spare[4];
+} RudyStatfs;
+
+static void statfs_fill(RudyStatfs *st, i64 type, u64 blocks, u64 files)
+{
+    memset(st, 0, sizeof(*st));
+    st->f_type = type;
+    st->f_bsize = 4096;
+    st->f_blocks = blocks;
+    st->f_bfree = 0;
+    st->f_bavail = 0;
+    st->f_files = files;
+    st->f_ffree = 0;
+    st->f_namelen = 255;
+    st->f_frsize = 4096;
+}
+
+static u64 sys_statfs(u64 path_u, u64 buf_u)
+{
+    char path[RAMFS_MAX_NAME], res[RAMFS_MAX_NAME];
+    RudyStatfs st;
+
+    if (path_from_user(path_u, path, sizeof(path)) != 0)
+        return ERR(EFAULT_);
+    resolve_path(path, res, sizeof(res));
+    if (!user_range_ok(buf_u, sizeof(st))) return ERR(EFAULT_);
+    if (strncmp(res, "/disk", 5) == 0)
+        statfs_fill(&st, 0x01021994, 256, 128);
+    else if (strncmp(res, "/ext2", 5) == 0)
+        statfs_fill(&st, 0xEF53, 256, 128);
+    else if (strncmp(res, "/fat", 4) == 0)
+        statfs_fill(&st, 0x4d44, 360, 64);
+    else
+        statfs_fill(&st, 0x9fa0, 0, 0);
+    if (copy_to_user(buf_u, &st, sizeof(st)) != 0) return ERR(EFAULT_);
+    return 0;
+}
+
+static u64 sys_fstatfs(u64 fd, u64 buf_u)
+{
+    Fd *f = cur_fd(fd);
+    RudyStatfs st;
+
+    if (f == NULL) return ERR(EBADF_);
+    if (!user_range_ok(buf_u, sizeof(st))) return ERR(EFAULT_);
+    if (f->kind == FD_RFS) statfs_fill(&st, 0x01021994, 256, 128);
+    else if (f->kind == FD_EXT2) statfs_fill(&st, 0xEF53, 256, 128);
+    else if (f->kind == FD_FAT) statfs_fill(&st, 0x4d44, 360, 64);
+    else statfs_fill(&st, 0x9fa0, 0, 0);
+    if (copy_to_user(buf_u, &st, sizeof(st)) != 0) return ERR(EFAULT_);
     return 0;
 }
 
@@ -2566,6 +2633,12 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETGROUPS:
         r->rax = sys_getgroups(a1, a2);
+        break;
+    case SYS_STATFS:
+        r->rax = sys_statfs(a1, a2);
+        break;
+    case SYS_FSTATFS:
+        r->rax = sys_fstatfs(a1, a2);
         break;
     case SYS_GETUID:
     case SYS_GETEUID:
