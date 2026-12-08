@@ -1854,3 +1854,21 @@ kernel.bin 448,812 B = 877 sectors (padded to 449,024)
 ```
 
 Limits: mask not used at delivery, no SFD_NONBLOCK bookkeeping, no write.
+
+
+# RudyOS 0.5.42 - KVM boot fix (2026-12-09)
+
+stage2 puts/ph_digit now wait (bounded) for COM1 THR-empty before each outb;
+without it KVM logged ~1 MB of NUL/'0' with no messages. Kernel reads retry
+INT13 three times (drive reset between tries) in 32-sector chunks.
+
+Measured:
+* 3 consecutive KVM boots reached the kernel banner (bytes 1109/1109/1465).
+* os/tools/e2e-kvm.sh under real KVM: PASS 32 / SKIP 0 / FAIL 0 (NPT, event
+  injection, H30/H33 guest tests).
+* os/tools/e2e-linux.sh (TCG): PASS 191 / SKIP 0 / FAIL 0;
+  kernel.bin 448,812 B = 877 sectors.
+
+Open, measured: nested KVM stayed intermittent afterwards (5 consecutive 15 s
+boots gave 0 serial bytes); H35 64-bit guest under KVM exits 0xFFFFFFFF
+(unexpected, reverted); Windows QEMU missing; H34/H35/Android unrun.

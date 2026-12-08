@@ -30,7 +30,7 @@ static void print_help(void)
 
 static void cmd_sysinfo(void)
 {
-    kprintf("kernel   : RudyOS 0.5.41, x86_64 long mode, ring 0\n");
+    kprintf("kernel   : RudyOS 0.5.42, x86_64 long mode, ring 0\n");
     kprintf("framebuf : %ux%u %ubpp\n", (unsigned)g_gfx.w, (unsigned)g_gfx.h, 32u);
     kprintf("memory   : %u MB usable of %u MB\n",
             (unsigned)(mem_usable_bytes() / (1024 * 1024)),

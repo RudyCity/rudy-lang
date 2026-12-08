@@ -243,9 +243,9 @@ load_chunk:
     testl %edi, %edi
     jz load_done
     movl %edi, %ecx
-    cmpl $64, %ecx
+    cmpl $32, %ecx
     jbe 1f
-    movl $64, %ecx
+    movl $32, %ecx
 1:
     movw %cx, chunk_count
 
@@ -258,11 +258,20 @@ load_chunk:
     movl %ebp, 8(%si)
     movl $0, 12(%si)
 
+    movb $3, io_retry
+load_try:
     movw $DAP_ADDR, %si
     movb $0x42, %ah
     movb boot_drive, %dl
     int $0x13
-    jc kload_err
+    jnc load_ok
+    decb io_retry
+    jz kload_err
+    movb $0x00, %ah                 /* reset the drive, then retry */
+    movb boot_drive, %dl
+    int $0x13
+    jmp load_try
+load_ok:
 
     movl %ecx, %eax
     addl %eax, %ebp
@@ -369,10 +378,18 @@ puts:
     lodsb
     testb %al, %al
     jz 5f
-    pushw %dx
+    pushw %ax
+    pushw %cx
+    movw $0x1000, %cx
+7:  inb $0x3FD, %al
+    testb $0x20, %al
+    jnz 8f
+    decw %cx
+    jnz 7b
+8:  popw %cx
     movw $0x3F8, %dx
+    popw %ax
     outb %al, %dx
-    popw %dx
     movb $0x0E, %ah
     movw $0x0007, %bx
     int $0x10
@@ -421,10 +438,18 @@ ph_digit:
 ph_num:
     addb $0x30, %al
 ph_out:
-    pushw %dx
+    pushw %ax
+    pushw %cx
+    movw $0x1000, %cx
+7:  inb $0x3FD, %al
+    testb $0x20, %al
+    jnz 8f
+    decw %cx
+    jnz 7b
+8:  popw %cx
     movw $0x3F8, %dx
+    popw %ax
     outb %al, %dx
-    popw %dx
     ret
 
 .align 4
@@ -451,6 +476,7 @@ best_score:   .word 0
 best_score_hi:.word 0
 cur_mode:     .word 0
 chunk_count:  .word 0
+io_retry:     .byte 0
 e820_count:   .long 0
 
 msg_boot:     .asciz "\r\nRudyOS stage2\r\n"
