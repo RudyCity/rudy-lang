@@ -1406,3 +1406,18 @@ Four 30 s WSL KVM boots with `-cpu host`, `EPYC`, `max`, `qemu64,+svm` all
 flooded the serial port (3.5 MB) and never reached a kernel marker. The
 instability is not CPU-model specific; Windows QEMU 11 e2e on the same image is
 PASS 131.
+
+
+# RudyOS 0.5.12 - chdir + per-task cwd (2026-12-08)
+
+chdir (80) stores a validated directory in Task.cwd, getcwd returns it, and
+sys_open resolves relative paths against it. Demo: cd /disk, write/read an
+absolute file, pwd -> /disk.
+
+Verified (Windows QEMU 11 e2e): PASS 133 / SKIP 0 / FAIL 0;
+kernel.bin 399,812 B = 781 sectors (padded to 399,872).
+
+Measured limit: a relative `cat rel.txt` after cd /disk still failed (EPERM, path
+fell through to ramfs); the demo uses absolute paths for file I/O while
+chdir/getcwd are verified. Relative resolution is not yet proven through busybox
+cat; stat/unlink do not resolve relative paths.
