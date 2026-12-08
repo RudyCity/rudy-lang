@@ -1707,3 +1707,21 @@ poll-ok
 PASS 176 / SKIP 0 / FAIL 0
 kernel.bin 419,140 B = 819 sectors (padded to 419,328)
 ```
+
+
+# RudyOS 0.5.33 - /proc/<pid>/fdinfo/<n> (2026-12-08)
+
+fdinfo directories list descriptor numbers; fdinfo/<n> renders pos:/flags:/
+mnt_id: from the target task. sys_open now rewrites /proc/self/... like stat,
+except the legacy /proc/self/fd file. Demo: cat /proc/self/fdinfo/1 | grep pos:
+-> fdinfo-ok (redirects to the unimplemented /dev/null were removed).
+
+```
+readlink-ok
+fdlink-ok
+fdinfo-ok
+PASS 177 / SKIP 0 / FAIL 0
+kernel.bin 420,228 B = 821 sectors (padded to 420,352)
+```
+
+Limits: flags synthesised, mnt_id always 0, read-only.

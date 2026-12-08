@@ -127,6 +127,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_ACCESS          21
 #define SYS_GETGROUPS       115
 #define PPID_FD_MAGIC       0x4000
+#define PPID_FDINFO_MAGIC   0x2000
 #define SYS_UTIMENSAT       280
 #define SYS_FUTIMENS        282
 #define SYS_STATFS          137
@@ -462,6 +463,16 @@ static int proc_render(int idx, char *buf, u32 cap)
     int n = 0;
     Task *t = task_current();
 
+    if (idx & PPID_FDINFO_MAGIC) {
+        u32 pid = (u32)(idx >> 5) & 0xFF;
+        u32 fd = (u32)idx & 0x1F;
+        Task *pt = task_get((int)pid);
+        if (pt == NULL || fd >= TASK_MAX_FDS || pt->fds[fd].kind == FD_FREE)
+            return 0;
+        return ksnprintf(buf, cap, "pos:\t%lu\nflags:\t0%o\nmnt_id:\t0\n",
+                         (unsigned long)pt->fds[fd].pos,
+                         pt->fds[fd].kind == FD_PIPE_R ? 0 : 1);
+    }
     if (idx & PPID_FD_MAGIC) {
         u32 pid = (u32)(idx >> 3) & 0x7FF;
         u32 file = (u32)idx & 7;
@@ -621,6 +632,13 @@ static u64 sys_open(u64 path_ptr, u64 flags)
         memcpy(path, resolved, sizeof(path) < sizeof(resolved) ? sizeof(path)
                                                                : sizeof(resolved));
     }
+    if (strncmp(path, "/proc/self/", 11) == 0 && task_current() != NULL &&
+        strcmp(path, "/proc/self/fd") != 0) {
+        char sbuf[RAMFS_MAX_NAME];
+        ksnprintf(sbuf, sizeof(sbuf), "/proc/%d/%s",
+                  task_current()->pid, path + 11);
+        memcpy(path, sbuf, sizeof(path));
+    }
 
     if (strncmp(path, "/proc/", 6) == 0 && is_digits(path + 6))
         return dir_open(path);
@@ -636,6 +654,23 @@ static u64 sys_open(u64 path_ptr, u64 flags)
             else if (!strcmp(q, "cmdline")) file = 2;
             else if (!strcmp(q, "maps")) file = 3;
             else if (!strcmp(q, "comm")) file = 4;
+        }
+        if (strncmp(q, "fdinfo/", 7) == 0) {
+            Task *pt = task_get(pid);
+            int n = parse_pid(q + 7);
+            if (pt == NULL || n < 0 || n >= TASK_MAX_FDS ||
+                pt->fds[n].kind == FD_FREE)
+                return ERR(ENOENT_);
+            if (flags & (0x1u | 0x2u | 0x40u | 0x200u)) return ERR(EROFS_);
+            slot = fd_slot_alloc(3);
+            if (slot < 0) return ERR(EMFILE_);
+            task_current()->fds[slot].kind = FD_PROC;
+            task_current()->fds[slot].idx =
+                (i16)(PPID_FDINFO_MAGIC | (pid << 5) | n);
+            task_current()->fds[slot].pos = 0;
+            task_current()->fds[slot].size = 0;
+            task_current()->fds[slot].path[0] = 0;
+            return (u64)slot;
         }
         if (file < 0 || task_get(pid) == NULL) return ERR(ENOENT_);
         if (flags & (0x1u | 0x2u | 0x40u | 0x200u)) return ERR(EROFS_);
@@ -1633,8 +1668,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.32" },
-        { 3, "RudyOS 0.5.32" },
+        { 2, "0.5.33" },
+        { 3, "RudyOS 0.5.33" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2495,8 +2530,10 @@ static int dir_kind_of(const char *path)
     if (strncmp(path, "/proc/", 6) == 0 && path[6] >= '0' && path[6] <= '9') {
         const char *q = path + 6;
         while (*q >= '0' && *q <= '9') q++;
-        if (q > path + 6 && q[0] == '/' && q[1] == 'f' && q[2] == 'd' && q[3] == 0)
-            return 9;
+        if (q > path + 6 && q[0] == '/') {
+            if (q[1] == 'f' && q[2] == 'd' && q[3] == 0) return 9;
+            if (!strcmp(q, "/fdinfo")) return 10;
+        }
     }
     return 0;
 }
@@ -2521,7 +2558,7 @@ static int dir_entries(int kind, const char **out, int max)
         if (n < max) out[n++] = "bin";
         return n;
     }
-    if (kind == 9) {
+    if (kind == 9 || kind == 10) {
         /* /proc/<pid>/fd: one entry per open descriptor. */
         static char fd_names[TASK_MAX_FDS][4];
         Task *pt = task_get(g_dir_pid);
@@ -2545,6 +2582,7 @@ static int dir_entries(int kind, const char **out, int max)
         return n;
     }
     if (kind == 9) return 10;              /* DT_LNK */
+    if (kind == 10) return 8;              /* DT_REG */
     if (kind == 7) {
         /* Virtual /proc: the files above, self/, mounts and live pids. */
         g_proc_pid_count = 0;
@@ -2658,7 +2696,7 @@ static u64 dir_open(const char *path)
     if (k == 0) return (u64)-1;
     g_dir_kind = k;
     g_dir_pos = 0;
-    g_dir_pid = (k == 8 || k == 9) ? parse_pid(path + 6) : 0;
+    g_dir_pid = (k == 8 || k == 9 || k == 10) ? parse_pid(path + 6) : 0;
     return DIR_FD;
 }
 
@@ -2688,7 +2726,8 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
     u32 len;
     char selfbuf[RAMFS_MAX_NAME];
 
-    if (strncmp(path, "/proc/self/", 11) == 0 && task_current() != NULL) {
+    if (strncmp(path, "/proc/self/", 11) == 0 && task_current() != NULL &&
+        strcmp(path, "/proc/self/fd") != 0) {
         ksnprintf(selfbuf, sizeof(selfbuf), "/proc/%d/%s",
                   task_current()->pid, path + 11);
         path = selfbuf;
@@ -2720,6 +2759,25 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
         if (file < 0) {
             if (!strcmp(q, "fd")) {
                 fill_stat(st, 0x41EDu, 0);
+                if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+                return 0;
+            }
+            if (!strcmp(q, "fdinfo")) {
+                fill_stat(st, 0x41EDu, 0);
+                if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+                return 0;
+            }
+            if (strncmp(q, "fdinfo/", 7) == 0) {
+                Task *pt = task_get(pid);
+                char ibuf[128];
+                int n = parse_pid(q + 7);
+                int il;
+                if (pt == NULL || n < 0 || n >= TASK_MAX_FDS ||
+                    pt->fds[n].kind == FD_FREE)
+                    return ERR(ENOENT_);
+                il = proc_render(PPID_FDINFO_MAGIC | (pid << 5) | n,
+                                 ibuf, sizeof(ibuf));
+                fill_stat(st, 0x81A4u, (i64)il);
                 if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
                 return 0;
             }
