@@ -1835,3 +1835,22 @@ kernel.bin 443,196 B = 866 sectors (padded to 443,392)
 ```
 
 Limits: no ABSTIME/cancel-on-set/blocking read; 32 files / 512 KiB ramfs cap.
+
+
+# RudyOS 0.5.41 - signalfd/signalfd4 (2026-12-08)
+
+FD_SIGFD descriptors store an 8-byte mask; read returns pending masked signals
+and clears them (EAGAIN otherwise), poll reports POLLIN while pending. Demo
+signalfdt blocks SIGUSR1, kills itself, polls and reads the sigset.
+
+Also fixed the bad SYS_FUTIMENS==282 define (282 is signalfd); futimens is
+served by utimensat(280).
+
+```
+demo        : signalfd exit=0
+signalfd-ok
+PASS 191 / SKIP 0 / FAIL 0
+kernel.bin 448,812 B = 877 sectors (padded to 449,024)
+```
+
+Limits: mask not used at delivery, no SFD_NONBLOCK bookkeeping, no write.

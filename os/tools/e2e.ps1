@@ -871,6 +871,24 @@ try {
         Write-Check 'SKIP' 'timerfd' 'demo not built'
     }
 
+    $signalfdMarkers = @(
+        'demo        : signalfd exit=0',
+        'signalfd-ok'
+    )
+    $null = Wait-ForMarkers -Markers $signalfdMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : signalfd exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $signalfdMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('signalfd marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('signalfd marker: ' + $marker) 'signalfd marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'signalfd' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

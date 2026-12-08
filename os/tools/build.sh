@@ -233,6 +233,10 @@ if [ -f "$OS_DIR/tools/build_user.sh" ] && [ -f "$OS_DIR/user/hello.S" ]; then
     $CC "${KCFLAGS[@]}" -c "$BUILD/timerfdt_blob.c" -o "$BUILD/timerfdt_blob.o"
     EXTRA_OBJS+=("$BUILD/timerfdt_blob.o")
   fi
+  if [ -f "$BUILD/signalfdt_blob.c" ]; then
+    $CC "${KCFLAGS[@]}" -c "$BUILD/signalfdt_blob.c" -o "$BUILD/signalfdt_blob.o"
+    EXTRA_OBJS+=("$BUILD/signalfdt_blob.o")
+  fi
 fi
 
 # musl-static ABI probes (optional: built by tools/build_musltest.sh)

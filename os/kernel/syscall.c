@@ -129,7 +129,6 @@ u64 syscall_count(void) { return g_syscalls; }
 #define PPID_FD_MAGIC       0x4000
 #define PPID_FDINFO_MAGIC   0x2000
 #define SYS_UTIMENSAT       280
-#define SYS_FUTIMENS        282
 #define SYS_STATFS          137
 #define SYS_FSTATFS         138
 #define SYS_FACCESSAT       269
@@ -339,6 +338,9 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
     if (f->kind == FD_TIMER) {
         return ERR(EINVAL_);             /* use timerfd_settime */
     }
+    if (f->kind == FD_SIGFD) {
+        return ERR(EINVAL_);
+    }
     if (f->kind == FD_EVENT) {
         u64 v = 0;
         if (count != 8) return ERR(EINVAL_);
@@ -397,6 +399,17 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
     f = cur_fd(fd);
     if (fd == 0 && (f == NULL || f->kind == FD_STDIO)) return 0;  /* no keyboard input yet */
     if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_SIGFD) {
+        Task *pt = task_current();
+        u64 pend;
+        if (count < 8) return ERR(EINVAL_);
+        if (pt == NULL) return ERR(EINVAL_);
+        pend = pt->sig.pending & f->size;
+        if (pend == 0) return ERR(EAGAIN_);
+        if (copy_to_user(buf, &pend, 8) != 0) return ERR(EFAULT_);
+        pt->sig.pending &= ~pend;
+        return 8;
+    }
     if (f->kind == FD_TIMER) {
         u64 now = timer_ms(), n = 1;
         if (!f->idx || now < f->pos) return ERR(EAGAIN_);
@@ -1771,8 +1784,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.40" },
-        { 3, "RudyOS 0.5.40" },
+        { 2, "0.5.41" },
+        { 3, "RudyOS 0.5.41" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2228,6 +2241,12 @@ static i16 fd_ready(Fd *f, i16 events)
     i16 rv = 0;
 
     if (f == NULL) return POLLNVAL_;
+    if (f->kind == FD_SIGFD) {
+        Task *pt = task_current();
+        if ((events & POLLIN_) && pt != NULL && (pt->sig.pending & f->size))
+            rv |= POLLIN_;
+        return rv;
+    }
     if (f->kind == FD_TIMER) {
         if ((events & POLLIN_) && f->idx && timer_ms() >= f->pos)
             rv |= POLLIN_;
@@ -2354,6 +2373,24 @@ typedef struct {
     u32 mem_unit;
     char _f[20 - 2 * sizeof(u64) - sizeof(u32)];
 } RudySysinfo;
+
+static u64 sys_signalfd4(u64 fd, u64 mask_u, u64 sizemask, u64 flags)
+{
+    u64 mask = 0;
+    int slot;
+
+    (void)fd; (void)flags;
+    if (sizemask < 8) return ERR(EINVAL_);
+    if (copy_from_user(&mask, mask_u, 8) != 0) return ERR(EFAULT_);
+    slot = fd_slot_alloc(3);
+    if (slot < 0) return ERR(EMFILE_);
+    task_current()->fds[slot].kind = FD_SIGFD;
+    task_current()->fds[slot].idx = 0;
+    task_current()->fds[slot].pos = 0;
+    task_current()->fds[slot].size = mask;
+    task_current()->fds[slot].path[0] = 0;
+    return (u64)slot;
+}
 
 static u64 sys_timerfd_create(u64 clockid, u64 flags)
 {
@@ -2563,6 +2600,7 @@ static int fd_link_target(Fd *f, char *buf, u32 cap)
     case FD_SOCK:   return ksnprintf(buf, cap, "socket:[%d]", f->idx);
     case FD_EVENT:  return ksnprintf(buf, cap, "anon:[eventfd]");
     case FD_TIMER:  return ksnprintf(buf, cap, "anon:[timerfd]");
+    case FD_SIGFD:  return ksnprintf(buf, cap, "anon:[signalfd]");
     case FD_DEV:    return ksnprintf(buf, cap, "%s",
                          f->idx == 0 ? "/dev/null" :
                          (f->idx == 1 ? "/dev/zero" :
@@ -3346,9 +3384,6 @@ void syscall_dispatch(Regs *r)
     case SYS_UTIMENSAT:
         r->rax = sys_utimensat(a1, a2, a3, a4);
         break;
-    case SYS_FUTIMENS:
-        r->rax = sys_futimens(a1, a2);
-        break;
     case SYS_STATFS:
         r->rax = sys_statfs(a1, a2);
         break;
@@ -3406,6 +3441,10 @@ void syscall_dispatch(Regs *r)
         break;
     case 290:                                /* eventfd2 */
         r->rax = sys_eventfd2(a1, a2);
+        break;
+    case 282:                                /* signalfd */
+    case 289:                                /* signalfd4 */
+        r->rax = sys_signalfd4(a1, a2, a3, a4);
         break;
     case 283:                                /* timerfd_create */
         r->rax = sys_timerfd_create(a1, a2);

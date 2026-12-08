@@ -306,6 +306,21 @@ if [ -f "$USER_DIR/timerfdt.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
     verify_elf "$BUILD_DIR/timerfdt.elf" "timerfdt.elf"
     strip_alloc_sections "$BUILD_DIR/timerfdt.elf" "timerfdt.elf"
     emit_blob "$BUILD_DIR/timerfdt.elf" "$BUILD_DIR/timerfdt_blob.c" "timerfdt"
+
+if [ -f "$USER_DIR/signalfdt.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
+    echo "== [v0.6] build os/user/signalfdt.c (signalfd)"
+    "$CC" -nostdlib -static -no-pie -fno-stack-protector -O2 \
+        -fno-asynchronous-unwind-tables \
+        -Wl,-e,"$ENTRY_SYM" -Wl,-T,"$LDSCRIPT" -Wl,--build-id=none \
+        -o "$BUILD_DIR/signalfdt.elf" "$USER_DIR/signalfdt.c"
+    echo "   file: $BUILD_DIR/signalfdt.elf ($(stat -c %s "$BUILD_DIR/signalfdt.elf") bytes)"
+    verify_elf "$BUILD_DIR/signalfdt.elf" "signalfdt.elf"
+    strip_alloc_sections "$BUILD_DIR/signalfdt.elf" "signalfdt.elf"
+    emit_blob "$BUILD_DIR/signalfdt.elf" "$BUILD_DIR/signalfdt_blob.c" "signalfdt"
+else
+    echo "== [v0.6] skipped (os/user/signalfdt.c not present)"
+fi
+
 else
     echo "== [v0.6] skipped (os/user/timerfdt.c not present)"
 fi
