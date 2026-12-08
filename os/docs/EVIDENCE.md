@@ -1314,3 +1314,19 @@ kernel.bin 395,076 B = 772 sectors (padded to 395,264)
 Note: adding maps/cmdline to the top-level /proc listing broke `ls /proc` (stat
 of /proc/maps does not exist); they are reachable as /proc/self/maps and
 /proc/self/cmdline and the listing was corrected.
+
+
+# RudyOS 0.5.7 - getsockname for AF_UNIX (2026-12-08)
+
+syscall 51 returns the bound sockaddr_un path for a listener (family 1 + path +
+length). The unixsock demo verifies the returned path and prints unix-name-ok
+before the existing round trip.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+unix-name-ok
+unix-ok
+PASS 120 / SKIP 0 / FAIL 0
+kernel.bin 395,508 B = 773 sectors (padded to 395,776)
+```

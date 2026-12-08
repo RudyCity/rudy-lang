@@ -36,6 +36,7 @@ static inline long sc6(long n, long a, long b, long c, long d, long e, long f)
 #define SYS_ACCEPT    43
 #define SYS_BIND      49
 #define SYS_LISTEN    50
+#define SYS_GETSOCKNAME 51
 #define SYS_SENDTO    44
 #define SYS_RECVFROM  45
 
@@ -70,6 +71,19 @@ int _start(void)
     }
     if (sc3(SYS_LISTEN, lfd, 4, 0) != 0) {
         sys_write(1, fail_msg, sizeof(fail_msg) - 1); sys_exit(3);
+    }
+    {
+        static char name[64];
+        static unsigned int nlen;
+        int i, ok = 0;
+        if (sc3(SYS_GETSOCKNAME, lfd, (long)name, (long)&nlen) == 0) {
+            const char *want = "/tmp/rudy.sock";
+            ok = 1;
+            for (i = 0; i < 14; i++) if (name[2 + i] != want[i]) ok = 0;
+            if (name[16] != 0) ok = 0;
+        }
+        sys_write(1, ok ? "unix-name-ok\n" : "unix-name-fail\n",
+                  ok ? 13 : 15);
     }
     cfd = (int)sc3(SYS_SOCKET, 1, 1, 0);
     if (cfd < 0) { sys_write(1, fail_msg, sizeof(fail_msg) - 1); sys_exit(4); }

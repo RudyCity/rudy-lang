@@ -67,6 +67,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_ACCEPT          43
 #define SYS_BIND            49
 #define SYS_LISTEN          50
+#define SYS_GETSOCKNAME     51
 #define SYS_SOCKETPAIR      53
 #define SYS_FSTAT           5
 #define SYS_LSEEK           8
@@ -133,6 +134,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define ECHILD_  10
 #define EAGAIN_  11
 #define ETIMEDOUT_ 110
+#define ENOTCONN_  107
 #define EMFILE_  24
 #define EPIPE_   32
 
@@ -859,6 +861,31 @@ static u64 sys_connect(u64 fd, u64 addr_u, u64 len)
     return ERR(ENOENT_);
 }
 
+static u64 sys_getsockname(u64 fd, u64 addr_u, u64 len_u)
+{
+    UnixListener *l = unix_listener_of((int)fd);
+    u8 addr[64];
+    u32 len = 0;
+
+    if (l == NULL) return ERR(ENOTCONN_);
+    if (addr_u != 0) {
+        memset(addr, 0, sizeof(addr));
+        addr[0] = 1;                         /* AF_UNIX */
+        {
+            u32 n = (u32)strlen(l->path);
+            if (n > 47) n = 47;
+            memcpy(addr + 2, l->path, n);
+            len = 2 + n + 1;
+        }
+        if (!user_range_ok(addr_u, len)) return ERR(EFAULT_);
+        if (copy_to_user(addr_u, addr, len) != 0) return ERR(EFAULT_);
+    }
+    if (len_u != 0 && user_range_ok(len_u, 4)) {
+        if (copy_to_user(len_u, &len, 4) != 0) return ERR(EFAULT_);
+    }
+    return 0;
+}
+
 static u64 sys_accept(u64 fd, u64 addr_u, u64 len)
 {
     UnixListener *l = unix_listener_of((int)fd);
@@ -1285,8 +1312,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.6" },
-        { 3, "RudyOS 0.5.6" },
+        { 2, "0.5.7" },
+        { 3, "RudyOS 0.5.7" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2200,6 +2227,9 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_ACCEPT:
         r->rax = sys_accept(a1, a2, a3);
+        break;
+    case SYS_GETSOCKNAME:
+        r->rax = sys_getsockname(a1, a2, a3);
         break;
     case SYS_SENDTO:
         r->rax = sys_sendto(a1, a2, a3, a4, a5, a6);

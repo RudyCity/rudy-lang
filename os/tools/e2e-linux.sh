@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.6 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.7 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -416,7 +416,7 @@ fi
 
 # --------------------------------------------- AF_UNIX path sockets (0.5.4)
 if marker_present 'demo        : unixsock accept/connect exit=0'; then
-    for m in 'demo        : unixsock accept/connect exit=0' 'unix-ok'; do
+    for m in 'demo        : unixsock accept/connect exit=0' 'unix-ok' 'unix-name-ok'; do
         if marker_present "$m"; then
             check PASS "unix socket marker: $m"
         else
@@ -469,7 +469,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.6 RudyOS 0.5.6 x86_64 Linux'
+        'Linux rudyos 0.5.7 RudyOS 0.5.7 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'
