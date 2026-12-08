@@ -146,6 +146,7 @@ void  reboot(void);
 void  shutdown(void);
 u64   mem_total_bytes(void);
 u64   mem_usable_bytes(void);
+u64   shm_phys_for(u64 va, int owner_pid);  /* shared mmap frame (fork) */
 void  futex_selftest(void);
 void  panic(const char *msg);
 

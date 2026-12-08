@@ -149,7 +149,16 @@ static int copy_user_pages(Task *child, Task *parent)
     while (paging_user_page_next(parent->cr3, &va) == 0) {
         u64 phys;
         u64 src;
+        u64 shphys;
         if (va >= USER_LIMIT) break;
+        shphys = shm_phys_for(va, parent->pid);
+        if (shphys != 0) {
+            /* Shared mapping: map the same frame into the child. It is not
+             * added to child->frames, so it survives either side's exit. */
+            if (paging_map_2m(child->cr3, va, shphys, 1) != 0) return -1;
+            va += PAGING_2M;
+            continue;
+        }
         phys = paging_alloc_2m();
         if (phys == 0) return -1;
         src = paging_translate(parent->cr3, va);

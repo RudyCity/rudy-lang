@@ -686,6 +686,24 @@ try {
         Write-Check 'SKIP' 'busybox wc/stat' 'demos not built'
     }
 
+    $shmMarkers = @(
+        'demo        : shm futex exit=0',
+        'shm-futex-ok'
+    )
+    $null = Wait-ForMarkers -Markers $shmMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : shm futex exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $shmMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('shm marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('shm marker: ' + $marker) 'shm futex marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'MAP_SHARED futex' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

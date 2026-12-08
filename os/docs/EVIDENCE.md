@@ -1586,3 +1586,25 @@ kernel changes. Verified via the WSL gate:
 PASS 164 / SKIP 0 / FAIL 0
 kernel.bin 404,612 B = 791 sectors (padded to 404,992)
 ```
+
+
+# RudyOS 0.5.25 - MAP_SHARED + futex across fork (2026-12-08)
+
+mmap(MAP_SHARED|MAP_ANONYMOUS) allocates one 2 MiB frame recorded with its owner
+pid; fork maps the same physical frame at the same VA in the child, so the demo
+shmfutex blocks a child in FUTEX_WAIT while the parent writes the word and
+calls FUTEX_WAKE.
+
+Verified via the WSL gate:
+
+```
+shm-futex-ok
+demo        : shm futex exit=0
+PASS 166 / SKIP 0 / FAIL 0
+kernel.bin 410,212 B = 802 sectors (padded to 410,624)
+```
+
+Limits: 4 slots, 2 MiB each, never freed; fork children still start with rbp=0
+(kernel does not restore callee-saved registers), so the demo reloads the shared
+pointer from a global; a general register-inheritance patch was tried and
+reverted after breaking existing fork paths.

@@ -18,6 +18,7 @@
  * of RAM QEMU provides, so no kernel fault can be caused by a user address.
  */
 #include "rudyos.h"
+#include "paging.h"
 
 /* /proc virtual-file helpers (defined below, used by read/lseek/stat). */
 static int proc_lookup(const char *name);
@@ -1612,8 +1613,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.24" },
-        { 3, "RudyOS 0.5.24" },
+        { 2, "0.5.25" },
+        { 3, "RudyOS 0.5.25" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1768,6 +1769,21 @@ static u64 sys_brk(u64 req)
     return g_brk;
 }
 
+#define SHM_SLOTS 4
+static struct { u64 va; u64 phys; int owner; } g_shm[SHM_SLOTS];
+
+/* Returns the physical 2 MiB frame backing a shared mmap VA, or 0. */
+u64 shm_phys_for(u64 va, int owner_pid)
+{
+    int i;
+    for (i = 0; i < SHM_SLOTS; i++) {
+        if (g_shm[i].phys != 0 && g_shm[i].owner == owner_pid &&
+            va >= g_shm[i].va && va < g_shm[i].va + PAGING_2M)
+            return g_shm[i].phys;
+    }
+    return 0;
+}
+
 static u64 sys_mmap(u64 addr, u64 len, u64 prot, u64 flags, u64 fd, u64 off)
 {
     u64 rlen, base;
@@ -1779,6 +1795,35 @@ static u64 sys_mmap(u64 addr, u64 len, u64 prot, u64 flags, u64 fd, u64 off)
     if (len == 0) return ERR(EINVAL_);
     rlen = page_align(len);
     if (rlen == 0 || rlen > MMAP_LIMIT_ - MMAP_BASE_) return ERR(ENOMEM_);
+
+    if ((flags & 0x1u) && !(flags & MAP_FIXED_)) {
+        /* MAP_SHARED|MAP_ANONYMOUS: one 2 MiB frame, mapped identically in
+         * every process that forks from here (see shm_phys_for/copy_user_pages). */
+        u64 phys, sbase;
+        if (g_mmap_next < MMAP_BASE_) g_mmap_next = MMAP_BASE_;
+        sbase = (g_mmap_next + (PAGING_2M - 1)) & ~(PAGING_2M - 1);
+        if (sbase < MMAP_BASE_ || sbase + PAGING_2M > MMAP_LIMIT_)
+            return ERR(ENOMEM_);
+        phys = paging_alloc_2m();
+        if (phys == 0) return ERR(ENOMEM_);
+        memset(paging_map_phys(phys), 0, (usize)PAGING_2M);
+        if (paging_map_2m(task_current()->cr3, sbase, phys, 1) != 0) {
+            paging_free_2m(phys);
+            return ERR(ENOMEM_);
+        }
+        for (i = 0; i < SHM_SLOTS; i++) {
+            if (g_shm[i].phys == 0) break;
+        }
+        if (i == SHM_SLOTS) {
+            paging_free_2m(phys);
+            return ERR(ENOMEM_);
+        }
+        g_shm[i].va = sbase;
+        g_shm[i].phys = phys;
+        g_shm[i].owner = task_current()->pid;
+        g_mmap_next = sbase + PAGING_2M;
+        return sbase;
+    }
 
     if (flags & MAP_FIXED_) {
         /* musl maps a PROT_NONE guard page exactly at the brk base.  Accept any

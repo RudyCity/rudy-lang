@@ -262,6 +262,21 @@ if [ -f "$USER_DIR/unixsock.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
     rm -f /tmp/rudy.sock
     run_native "$BUILD_DIR/unixsock.elf" "unixsock"
     emit_blob "$BUILD_DIR/unixsock.elf" "$BUILD_DIR/unixsock_blob.c" "unixsock"
+
+if [ -f "$USER_DIR/shmfutex.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
+    echo "== [v0.6] build os/user/shmfutex.c (MAP_SHARED + futex)"
+    "$CC" -nostdlib -static -no-pie -fno-stack-protector -O2 \
+        -fno-asynchronous-unwind-tables \
+        -Wl,-e,"$ENTRY_SYM" -Wl,-T,"$LDSCRIPT" -Wl,--build-id=none \
+        -o "$BUILD_DIR/shmfutex.elf" "$USER_DIR/shmfutex.c"
+    echo "   file: $BUILD_DIR/shmfutex.elf ($(stat -c %s "$BUILD_DIR/shmfutex.elf") bytes)"
+    verify_elf "$BUILD_DIR/shmfutex.elf" "shmfutex.elf"
+    strip_alloc_sections "$BUILD_DIR/shmfutex.elf" "shmfutex.elf"
+    emit_blob "$BUILD_DIR/shmfutex.elf" "$BUILD_DIR/shmfutex_blob.c" "shmfutex"
+else
+    echo "== [v0.6] skipped (os/user/shmfutex.c not present)"
+fi
+
 else
     echo "== [v0.6] skipped (os/user/unixsock.c not present)"
 fi

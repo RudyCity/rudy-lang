@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.24 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.25 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -601,6 +601,19 @@ else
     check SKIP 'busybox wc/stat' 'demos not built'
 fi
 
+# --------------------------------------------- MAP_SHARED + futex (0.5.25)
+if marker_present 'demo        : shm futex exit=0'; then
+    for m in 'demo        : shm futex exit=0' 'shm-futex-ok'; do
+        if marker_present "$m"; then
+            check PASS "shm marker: $m"
+        else
+            check FAIL "shm marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'MAP_SHARED futex' 'demo not built'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -621,7 +634,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.24 RudyOS 0.5.24 x86_64 Linux'
+        'Linux rudyos 0.5.25 RudyOS 0.5.25 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'
