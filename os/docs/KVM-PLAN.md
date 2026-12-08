@@ -923,3 +923,19 @@ cpu=qemu64 bytes=3545044 boot=0
 
 So the instability is not tied to the `host` CPU model; H34/H35 and the Android
 image remain blocked until a working KVM host is available.
+
+
+## H35 retry with `-cpu max` (2026-12-08, round 32)
+
+The 64-bit long-mode guest entry was re-added and booted on Windows QEMU 11 TCG
+with `-cpu max` (instead of the default CPU model) to test whether a richer
+emulated CPU enables SVM long mode. It does not:
+
+```
+vmm         : guest longmode rax=0 exit=7f (unexpected)
+vmm         : npt ok, guest wrote 12345678 to gpa 300000, host frame ...
+```
+
+The guest still shuts down at long-mode entry, so the H34/H35 bzImage path
+remains blocked on QEMU TCG independent of the CPU model. The experiment was
+reverted (vmm.c back to the 0.5.21 state); Windows e2e stays PASS 150.

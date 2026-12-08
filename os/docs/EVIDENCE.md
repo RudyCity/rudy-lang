@@ -1544,3 +1544,11 @@ kernel.bin 403,812 B = 789 sectors (padded to 403,968).
 
 Limits: pids up to 2047, five files per pid, no per-pid fd; ps output table not
 verified.
+
+
+# H35 retry at 0.5.21 with TCG -cpu max (measured negative)
+
+Re-added the 64-bit long-mode guest and booted under Windows QEMU 11 TCG with
+-cpu max: `guest longmode rax=0 exit=7f (unexpected)`; long mode still fails
+regardless of CPU model. Reverted; e2e PASS 150 / SKIP 0 / FAIL 0; kernel
+403,812 B = 789 sectors.
