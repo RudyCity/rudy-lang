@@ -530,7 +530,9 @@ try {
 
     $chdirMarkers = @(
         'demo        : busybox cd relative exit=0',
-        'rfs-data'
+        'rfs-data',
+        'stat-rel-ok',
+        'unlink-rel-ok'
     )
     $null = Wait-ForMarkers -Markers $chdirMarkers -TimeoutSec 20
     $serialText = Get-SerialText

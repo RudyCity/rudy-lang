@@ -1441,3 +1441,22 @@ kernel.bin 399,844 B = 781 sectors (padded to 399,872)
 
 Limits: stat/unlink do not resolve relative paths; chdir accepts only mounted
 root directories.
+
+
+# RudyOS 0.5.14 - relative stat/unlink (2026-12-08)
+
+stat(4)/lstat(6) and unlink(87)/unlinkat(263) now resolve relative paths against
+Task.cwd. The chdir demo also verifies [ -e rel.txt ] and rm rel.txt relative.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+stat-rel-ok
+unlink-rel-ok
+demo        : busybox cd relative exit=0
+PASS 135 / SKIP 0 / FAIL 0
+kernel.bin 399,652 B = 781 sectors (padded to 399,872)
+```
+
+Limits: chdir accepts only mounted root directories; path resolution is plain
+concatenation (no .. normalisation, no symlinks).

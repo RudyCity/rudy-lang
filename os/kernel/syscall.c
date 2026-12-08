@@ -639,10 +639,11 @@ static u64 do_unlink_path(const char *path)
 
 static u64 sys_unlink(u64 path_u)
 {
-    char path[RAMFS_MAX_NAME];
+    char path[RAMFS_MAX_NAME], res[RAMFS_MAX_NAME];
     if (path_from_user(path_u, path, sizeof(path)) != 0)
         return ERR(EFAULT_);
-    return do_unlink_path(path);
+    resolve_path(path, res, sizeof(res));
+    return do_unlink_path(res);
 }
 
 static u64 sys_unlinkat(u64 dirfd, u64 path_u, u64 flags)
@@ -1428,8 +1429,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.13" },
-        { 3, "RudyOS 0.5.13" },
+        { 2, "0.5.14" },
+        { 3, "RudyOS 0.5.14" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2455,9 +2456,16 @@ void syscall_dispatch(Regs *r)
 
     /* ---- filesystem ---- */
     case SYS_STAT:
-    case SYS_LSTAT:
-        r->rax = sys_stat_path(a1, a2);
+    case SYS_LSTAT: {
+        char sp[RAMFS_MAX_NAME], sf[RAMFS_MAX_NAME];
+        if (path_from_user(a1, sp, sizeof(sp)) == 0) {
+            resolve_path(sp, sf, sizeof(sf));
+            r->rax = stat_path_kernel(sf, a2);
+        } else {
+            r->rax = ERR(EFAULT_);
+        }
         break;
+    }
     case SYS_GETDENTS64:
         r->rax = sys_getdents64(a1, a2, a3);
         break;
@@ -2489,18 +2497,10 @@ void syscall_dispatch(Regs *r)
     case SYS_NEWFSTATAT: {
         char rel[RAMFS_MAX_NAME];
         char full[RAMFS_MAX_NAME];
-        if (a2 && path_from_user(a2, rel, sizeof(rel)) == 0 &&
-            rel[0] != '/' &&
-            (a1 == DIR_FD || (i64)a1 == -100)) {
-            const char *pre = (a1 == DIR_FD) ? dir_prefix(g_dir_kind) : "/";
-            usize pl = strlen(pre);
-            usize rl = strlen(rel);
-            if (pl + rl + 1 < sizeof(full)) {
-                memcpy(full, pre, pl);
-                memcpy(full + pl, rel, rl + 1);
-                r->rax = stat_path_kernel(full, a3);
-                break;
-            }
+        if (a2 && path_from_user(a2, rel, sizeof(rel)) == 0) {
+            resolve_path(rel, full, sizeof(full));
+            r->rax = stat_path_kernel(full, a3);
+            break;
         }
         r->rax = sys_newfstatat(a1, a2, a3, a4);
         break;
