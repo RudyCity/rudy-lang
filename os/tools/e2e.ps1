@@ -704,6 +704,25 @@ try {
         Write-Check 'SKIP' 'MAP_SHARED futex' 'demo not built'
     }
 
+    $cpMarkers = @(
+        'demo        : busybox cp exit=0',
+        'Hello from the ext2 volume',
+        'copy-ok'
+    )
+    $null = Wait-ForMarkers -Markers $cpMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox cp exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $cpMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('cp marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('cp marker: ' + $marker) 'cp marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'busybox cp across mounts' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

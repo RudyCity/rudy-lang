@@ -1613,8 +1613,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.25" },
-        { 3, "RudyOS 0.5.25" },
+        { 2, "0.5.26" },
+        { 3, "RudyOS 0.5.26" },
         { 4, "x86_64" }
     };
     u32 i;

@@ -1608,3 +1608,14 @@ Limits: 4 slots, 2 MiB each, never freed; fork children still start with rbp=0
 (kernel does not restore callee-saved registers), so the demo reloads the shared
 pointer from a global; a general register-inheritance patch was tried and
 reverted after breaking existing fork paths.
+
+
+# RudyOS 0.5.26 - busybox cp across mounts (2026-12-08)
+
+Copy /ext2/hello.txt (read-only ext2) to /disk/copy.txt (writable RFS), cat it
+back, verify existence and remove it.
+
+```
+PASS 169 / SKIP 0 / FAIL 0
+kernel.bin 410,436 B = 802 sectors (padded to 410,624)
+```

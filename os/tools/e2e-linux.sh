@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.25 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.26 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -614,6 +614,19 @@ else
     check SKIP 'MAP_SHARED futex' 'demo not built'
 fi
 
+# --------------------------------------------- cp across mounts (0.5.26)
+if marker_present 'demo        : busybox cp exit=0'; then
+    for m in 'demo        : busybox cp exit=0' 'Hello from the ext2 volume' 'copy-ok'; do
+        if marker_present "$m"; then
+            check PASS "cp marker: $m"
+        else
+            check FAIL "cp marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'busybox cp across mounts' 'demo not built'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -634,7 +647,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.25 RudyOS 0.5.25 x86_64 Linux'
+        'Linux rudyos 0.5.26 RudyOS 0.5.26 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'
