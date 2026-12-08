@@ -32,6 +32,8 @@ extern const unsigned char shmfutex_elf[] __attribute__((weak));
 extern const unsigned int shmfutex_elf_len __attribute__((weak));
 extern const unsigned char polltest_elf[] __attribute__((weak));
 extern const unsigned int polltest_elf_len __attribute__((weak));
+extern const unsigned char eventfdt_elf[] __attribute__((weak));
+extern const unsigned int eventfdt_elf_len __attribute__((weak));
 
 static BootInfo g_bi;
 static u64 g_mem_total = 0;
@@ -68,7 +70,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.37 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.38 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -194,6 +196,8 @@ void kmain(BootInfo *bi)
         ramfs_add("/apps/shmfutex", shmfutex_elf, (u32)shmfutex_elf_len);
     if (&polltest_elf_len != 0 && polltest_elf_len > 0)
         ramfs_add("/apps/polltest", polltest_elf, (u32)polltest_elf_len);
+    if (&eventfdt_elf_len != 0 && eventfdt_elf_len > 0)
+        ramfs_add("/apps/eventfdt", eventfdt_elf, (u32)eventfdt_elf_len);
     if (&musl_ret_elf_len != 0 && musl_ret_elf_len > 0)
         ramfs_add("/apps/musl_ret", musl_ret_elf, (u32)musl_ret_elf_len);
     if (&musl_printf_elf_len != 0 && musl_printf_elf_len > 0)
@@ -358,6 +362,11 @@ void kmain(BootInfo *bi)
         const char *po_argv[] = {"polltest", NULL};
         int code = elf_exec_argv("/apps/polltest", po_argv, 1);
         kprintf("demo        : poll pipe exit=%d\n", code);
+    }
+    if (&eventfdt_elf_len != 0 && eventfdt_elf_len > 0) {
+        const char *ev_argv[] = {"eventfdt", NULL};
+        int code = elf_exec_argv("/apps/eventfdt", ev_argv, 1);
+        kprintf("demo        : eventfd exit=%d\n", code);
     }
 
     /* v0.3 demo: a real prebuilt static musl busybox (Alpine 1.36.1) running

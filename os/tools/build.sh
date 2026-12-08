@@ -221,6 +221,10 @@ if [ -f "$OS_DIR/tools/build_user.sh" ] && [ -f "$OS_DIR/user/hello.S" ]; then
     $CC "${KCFLAGS[@]}" -c "$BUILD/polltest_blob.c" -o "$BUILD/polltest_blob.o"
     EXTRA_OBJS+=("$BUILD/polltest_blob.o")
   fi
+  if [ -f "$BUILD/eventfdt_blob.c" ]; then
+    $CC "${KCFLAGS[@]}" -c "$BUILD/eventfdt_blob.c" -o "$BUILD/eventfdt_blob.o"
+    EXTRA_OBJS+=("$BUILD/eventfdt_blob.o")
+  fi
 fi
 
 # musl-static ABI probes (optional: built by tools/build_musltest.sh)

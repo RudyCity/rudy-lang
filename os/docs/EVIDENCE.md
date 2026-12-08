@@ -1784,3 +1784,18 @@ kernel.bin 426,636 B = 834 sectors (padded to 427,008)
 ```
 
 Limits: ownership validated but ignored; stat reports uid/gid 0.
+
+
+# RudyOS 0.5.38 - eventfd/eventfd2 (2026-12-08)
+
+FD_EVENT descriptors carry a counter in Fd.pos; write adds 8 bytes, read
+returns/resets the counter (EAGAIN at zero), poll reports POLLIN when non-zero
+and POLLOUT while writable. Demo eventfdt: create, write 1, poll, read 1, poll
+again -> eventfd-ok.
+
+```
+PASS 185 / SKIP 0 / FAIL 0
+kernel.bin 431,980 B = 844 sectors (padded to 432,128)
+```
+
+Limits: no blocking read (EAGAIN), no EFD_SEMAPHORE, only EFD_CLOEXEC accepted.

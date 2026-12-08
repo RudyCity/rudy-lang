@@ -336,6 +336,14 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
         if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
         return (u64)(i64)ramfs_write(f->idx, tmp, (u32)count);
     }
+    if (f->kind == FD_EVENT) {
+        u64 v = 0;
+        if (count != 8) return ERR(EINVAL_);
+        if (copy_from_user(&v, buf, 8) != 0) return ERR(EFAULT_);
+        if (v == 0xFFFFFFFFFFFFFFFFULL) return ERR(EINVAL_);
+        f->pos += v;
+        return 8;
+    }
     if (f->kind == FD_DEV) {
         if (f->idx == 2) {               /* /dev/tty: echo to console */
             if (count > sizeof(tmp) - 1) count = sizeof(tmp) - 1;
@@ -386,6 +394,15 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
     f = cur_fd(fd);
     if (fd == 0 && (f == NULL || f->kind == FD_STDIO)) return 0;  /* no keyboard input yet */
     if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_EVENT) {
+        u64 v;
+        if (count < 8) return ERR(EINVAL_);
+        if (f->pos == 0) return ERR(EAGAIN_);
+        v = f->pos;
+        f->pos = 0;
+        if (copy_to_user(buf, &v, 8) != 0) return ERR(EFAULT_);
+        return 8;
+    }
     if (f->kind == FD_DEV) {
         if (f->idx == 3) {               /* /dev/random|urandom: xorshift */
             u64 n = count > 256 ? 256 : count;
@@ -1738,8 +1755,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.37" },
-        { 3, "RudyOS 0.5.37" },
+        { 2, "0.5.38" },
+        { 3, "RudyOS 0.5.38" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2195,6 +2212,12 @@ static i16 fd_ready(Fd *f, i16 events)
     i16 rv = 0;
 
     if (f == NULL) return POLLNVAL_;
+    if (f->kind == FD_EVENT) {
+        if ((events & POLLIN_) && f->pos > 0) rv |= POLLIN_;
+        if ((events & POLLOUT_) && f->pos < 0xFFFFFFFFFFFFFFF0ULL)
+            rv |= POLLOUT_;
+        return rv;
+    }
     if (events & POLLIN_) {
         if (f->kind == FD_PIPE_R) {
             if (pipe_buffered(f->idx) > 0 || pipe_writers(f->idx) == 0)
@@ -2276,6 +2299,22 @@ static u64 sys_select(u64 nfds, u64 r_u, u64 w_u, u64 e_u, u64 tv_u)
     if (r_u != 0 && copy_to_user(r_u, &rout, 8) != 0) return ERR(EFAULT_);
     if (w_u != 0 && copy_to_user(w_u, &wout, 8) != 0) return ERR(EFAULT_);
     return (u64)ready;
+}
+
+static u64 sys_eventfd2(u64 initval, u64 flags)
+{
+    int slot;
+
+    if (flags & ~0x80000u)                   /* only EFD_CLOEXEC accepted */
+        return ERR(EINVAL_);
+    slot = fd_slot_alloc(3);
+    if (slot < 0) return ERR(EMFILE_);
+    task_current()->fds[slot].kind = FD_EVENT;
+    task_current()->fds[slot].idx = 0;
+    task_current()->fds[slot].pos = initval;
+    task_current()->fds[slot].size = 0;
+    task_current()->fds[slot].path[0] = 0;
+    return (u64)slot;
 }
 
 static u64 sys_getgroups(u64 size, u64 list_u)
@@ -2409,6 +2448,7 @@ static int fd_link_target(Fd *f, char *buf, u32 cap)
     case FD_RAMFS:  return ksnprintf(buf, cap, "/ramfs/%s", f->path);
     case FD_PROC:   return ksnprintf(buf, cap, "/proc");
     case FD_SOCK:   return ksnprintf(buf, cap, "socket:[%d]", f->idx);
+    case FD_EVENT:  return ksnprintf(buf, cap, "anon:[eventfd]");
     case FD_DEV:    return ksnprintf(buf, cap, "%s",
                          f->idx == 0 ? "/dev/null" :
                          (f->idx == 1 ? "/dev/zero" :
@@ -3246,6 +3286,12 @@ void syscall_dispatch(Regs *r)
         break;
     case 40:                                  /* sendfile */
         r->rax = sys_sendfile(a1, a2, a3, a4);
+        break;
+    case 284:                                /* eventfd */
+        r->rax = sys_eventfd2(a1, 0);
+        break;
+    case 290:                                /* eventfd2 */
+        r->rax = sys_eventfd2(a1, a2);
         break;
     case SYS_POLL:
         r->rax = sys_poll(a1, a2, a3);

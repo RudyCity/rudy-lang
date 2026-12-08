@@ -817,6 +817,24 @@ try {
         Write-Check 'SKIP' 'chown' 'demo not built'
     }
 
+    $eventfdMarkers = @(
+        'demo        : eventfd exit=0',
+        'eventfd-ok'
+    )
+    $null = Wait-ForMarkers -Markers $eventfdMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : eventfd exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $eventfdMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('eventfd marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('eventfd marker: ' + $marker) 'eventfd marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'eventfd' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='
