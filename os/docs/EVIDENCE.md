@@ -1693,3 +1693,17 @@ kernel.bin 418,276 B = 817 sectors (padded to 418,304)
 ```
 
 Limits: files/sockets/stdin always ready, no ppoll/signal mask, no POLLPRI/HUP.
+
+
+# RudyOS 0.5.32 - select(23) (2026-12-08)
+
+select(23) supports 64 descriptors with 8-byte fd_sets, optional timeval, and
+shares readiness logic with poll via fd_ready(). polltest additionally selects on
+the pipe read end before printing poll-ok.
+
+```
+demo        : poll pipe exit=0
+poll-ok
+PASS 176 / SKIP 0 / FAIL 0
+kernel.bin 419,140 B = 819 sectors (padded to 419,328)
+```

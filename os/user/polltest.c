@@ -12,6 +12,19 @@ static inline long sc3(long n, long a, long b, long c)
 
 struct pollfd { int fd; short events; short revents; };
 
+static inline long sc6(long n, long a, long b, long c, long d, long e)
+{
+    register long r10 __asm__("r10") = d;
+    register long r8 __asm__("r8") = e;
+    long r;
+    __asm__ volatile ("syscall"
+                      : "=a" (r)
+                      : "a" (n), "D" (a), "S" (b), "d" (c),
+                        "r" (r10), "r" (r8)
+                      : "rcx", "r11", "memory");
+    return r;
+}
+
 int _start(void)
 {
     int p[2];
@@ -35,6 +48,14 @@ int _start(void)
     if (r != 1 || !(pf.revents & 1)) {
         sys_write(1, bad, sizeof(bad) - 1);
         sys_exit(3);
+    }
+    {
+        unsigned long rset = 1UL << p[0];
+        long sel = sc6(23, (long)(p[0] + 1), (long)&rset, 0, 0, 0);
+        if (sel != 1 || !(rset & (1UL << p[0]))) {
+            sys_write(1, bad, sizeof(bad) - 1);
+            sys_exit(4);
+        }
     }
     sys_write(1, ok, sizeof(ok) - 1);
     sys_exit(0);

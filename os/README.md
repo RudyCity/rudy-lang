@@ -3,7 +3,7 @@
 **A server-first operating system built from scratch: its own bootloader, its own
 x86_64 kernel, its own framebuffer desktop and its own HTTP server.**
 
-RudyOS 0.5.31 boots under QEMU/SeaBIOS from a raw disk image with no Linux,
+RudyOS 0.5.32 boots under QEMU/SeaBIOS from a raw disk image with no Linux,
 no GRUB, no libc and no third-party runtime. (Booting on physical hardware is
 not verified yet — see [EVIDENCE.md](docs/EVIDENCE.md).) The kernel enters
 long mode, sets up paging, drives a 1920×1080 framebuffer desktop, and serves
@@ -11,7 +11,7 @@ a live dashboard over TCP/IP on port 80 from inside the kernel. It also drops
 two static Linux ELF64 demos into ring 3 at boot and gets them back through a
 syscall exit.
 
-> **Status.** 0.5.31 is the current release: ring 3, a Linux syscall ABI, a
+> **Status.** 0.5.32 is the current release: ring 3, a Linux syscall ABI, a
 > static ELF64 loader and a read-only ramfs are implemented and verified in
 > QEMU (`os/tools/e2e-linux.sh`, 176/176 checks, including busybox shell pipelines,
 > a real ext2 volume read from disk and a writable RFS on `/disk`).
@@ -56,7 +56,8 @@ syscall exit.
 > [`docs/RELEASE-0.5.28.md`](docs/RELEASE-0.5.28.md) and
 > [`docs/RELEASE-0.5.29.md`](docs/RELEASE-0.5.29.md) and
 > [`docs/RELEASE-0.5.30.md`](docs/RELEASE-0.5.30.md) and
-> [`docs/RELEASE-0.5.31.md`](docs/RELEASE-0.5.31.md).
+> [`docs/RELEASE-0.5.31.md`](docs/RELEASE-0.5.31.md) and
+> [`docs/RELEASE-0.5.32.md`](docs/RELEASE-0.5.32.md).
 
 ```
    ______           _    ____  _____
@@ -69,7 +70,7 @@ syscall exit.
 | | |
 |---|---|
 | **Kernel** | x86_64 long mode, ring 0 + ring 3, no dependencies |
-| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); 0.5.31: 418,276 B (817 sectors, padded to 418,304) |
+| **Kernel size** | 0.1.0: 32 KB; 0.2.0: 47,812 B; 0.3.0: 321,692 B (629 sectors, padded to 322,048); 0.5.32: 419,140 B (819 sectors, padded to 419,328) |
 | **Userland (0.3.0)** | ring 3, `int 0x80` + Linux `syscall`, ELF64 loader with argv/auxv, ramfs, ATA PIO app loading |
 | **Boot** | custom MBR stage 1 + real-mode stage 2 (VBE, E820, paging, long mode) |
 | **Desktop** | 1920×1080 32bpp framebuffer, dashboard, log console, PS/2 mouse cursor |

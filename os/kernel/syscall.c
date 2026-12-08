@@ -169,6 +169,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_READLINK        89
 #define SYS_READLINKAT      267
 #define SYS_POLL            7
+#define SYS_SELECT          23
 #define SYS_GETCWD          79
 #define SYS_RSEQ            334
 
@@ -1632,8 +1633,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.31" },
-        { 3, "RudyOS 0.5.31" },
+        { 2, "0.5.32" },
+        { 3, "RudyOS 0.5.32" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2077,12 +2078,36 @@ static u64 sys_futimens(u64 fd, u64 times_u)
     return cur_fd(fd) != NULL ? 0 : ERR(EBADF_);
 }
 
-typedef struct { i32 fd; i16 events; i16 revents; } RudyPollFd;
-
 #define POLLIN_   0x001
 #define POLLOUT_  0x004
 #define POLLERR_  0x008
 #define POLLNVAL_ 0x020
+
+typedef struct { i32 fd; i16 events; i16 revents; } RudyPollFd;
+
+static i16 fd_ready(Fd *f, i16 events)
+{
+    i16 rv = 0;
+
+    if (f == NULL) return POLLNVAL_;
+    if (events & POLLIN_) {
+        if (f->kind == FD_PIPE_R) {
+            if (pipe_buffered(f->idx) > 0 || pipe_writers(f->idx) == 0)
+                rv |= POLLIN_;
+        } else {
+            rv |= POLLIN_;
+        }
+    }
+    if (events & POLLOUT_) {
+        if (f->kind == FD_PIPE_W) {
+            if (pipe_buffered(f->idx) < PIPE_BUF_SIZE) rv |= POLLOUT_;
+        } else {
+            rv |= POLLOUT_;
+        }
+    }
+    return rv;
+}
+
 
 static u64 sys_poll(u64 fds_u, u64 nfds, u64 timeout_ms)
 {
@@ -2099,24 +2124,9 @@ static u64 sys_poll(u64 fds_u, u64 nfds, u64 timeout_ms)
                 return ERR(EFAULT_);
             if (copy_from_user(&pfd, fds_u + (u64)i * sizeof(pfd), sizeof(pfd)) != 0)
                 return ERR(EFAULT_);
-            pfd.revents = 0;
             f = cur_fd(pfd.fd);
-            if (f == NULL) {
-                pfd.revents = POLLNVAL_;
-            } else {
-                if ((pfd.events & POLLIN_) && f->kind == FD_PIPE_R) {
-                    if (pipe_buffered(f->idx) > 0 || pipe_writers(f->idx) == 0)
-                        pfd.revents |= POLLIN_;
-                } else if (pfd.events & POLLIN_) {
-                    pfd.revents |= POLLIN_;
-                }
-                if ((pfd.events & POLLOUT_) && f->kind == FD_PIPE_W) {
-                    if (pipe_buffered(f->idx) < PIPE_BUF_SIZE)
-                        pfd.revents |= POLLOUT_;
-                } else if (pfd.events & POLLOUT_) {
-                    pfd.revents |= POLLOUT_;
-                }
-            }
+            pfd.revents = 0;
+            pfd.revents = fd_ready(f, pfd.events);
             if (pfd.revents != 0) ready++;
             if (copy_to_user(fds_u + (u64)i * sizeof(pfd), &pfd, sizeof(pfd)) != 0)
                 return ERR(EFAULT_);
@@ -2125,6 +2135,42 @@ static u64 sys_poll(u64 fds_u, u64 nfds, u64 timeout_ms)
         if ((i64)(timer_ms() - deadline) >= 0) return 0;
         timer_sleep_ms(1);
     }
+}
+
+static u64 sys_select(u64 nfds, u64 r_u, u64 w_u, u64 e_u, u64 tv_u)
+{
+    u64 rset = 0, wset = 0, rout = 0, wout = 0;
+    u64 deadline = timer_ms();
+    int i, ready;
+
+    (void)e_u;
+    if (nfds > 64) nfds = 64;
+    if (r_u != 0 && copy_from_user(&rset, r_u, 8) != 0) return ERR(EFAULT_);
+    if (w_u != 0 && copy_from_user(&wset, w_u, 8) != 0) return ERR(EFAULT_);
+    if (tv_u != 0) {
+        u64 tv[2];                       /* {sec, usec} */
+        if (copy_from_user(tv, tv_u, sizeof(tv)) != 0) return ERR(EFAULT_);
+        deadline += tv[0] * 1000ULL + tv[1] / 1000ULL;
+    }
+    for (;;) {
+        ready = 0;
+        rout = 0;
+        wout = 0;
+        for (i = 0; i < (int)nfds; i++) {
+            Fd *f = cur_fd(i);
+            if (rset & (1ULL << i)) {
+                if (fd_ready(f, POLLIN_) & POLLIN_) { rout |= (1ULL << i); ready++; }
+            }
+            if (wset & (1ULL << i)) {
+                if (fd_ready(f, POLLOUT_) & POLLOUT_) { wout |= (1ULL << i); ready++; }
+            }
+        }
+        if (ready > 0 || timer_ms() >= deadline) break;
+        timer_sleep_ms(1);
+    }
+    if (r_u != 0 && copy_to_user(r_u, &rout, 8) != 0) return ERR(EFAULT_);
+    if (w_u != 0 && copy_to_user(w_u, &wout, 8) != 0) return ERR(EFAULT_);
+    return (u64)ready;
 }
 
 static u64 sys_getgroups(u64 size, u64 list_u)
@@ -3044,6 +3090,9 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_POLL:
         r->rax = sys_poll(a1, a2, a3);
+        break;
+    case SYS_SELECT:
+        r->rax = sys_select(a1, a2, a3, a4, a5);
         break;
     case SYS_READLINK:
         r->rax = sys_readlink(a1, a2, a3);
