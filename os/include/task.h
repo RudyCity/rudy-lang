@@ -38,6 +38,7 @@ typedef enum {
 #define FD_SOCK   9     /* AF_UNIX socketpair endpoint */
 #define FD_DEV    10    /* /dev/null (0), /dev/zero (1), /dev/tty (2) */
 #define FD_EVENT  11    /* eventfd counter (f->pos holds the count) */
+#define FD_TIMER  12    /* timerfd: pos=next expiry ms, size=interval ms */
 #define FD_SOCK   9     /* AF_UNIX socketpair endpoint */
 #define FD_SOCK   9     /* AF_UNIX socketpair endpoint */
 #define FD_FAT    7

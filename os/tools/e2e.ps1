@@ -853,6 +853,24 @@ try {
         Write-Check 'SKIP' 'sysinfo' 'demo not built'
     }
 
+    $timerfdMarkers = @(
+        'demo        : timerfd exit=0',
+        'timerfd-ok'
+    )
+    $null = Wait-ForMarkers -Markers $timerfdMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : timerfd exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $timerfdMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('timerfd marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('timerfd marker: ' + $marker) 'timerfd marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'timerfd' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

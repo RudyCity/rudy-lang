@@ -1815,3 +1815,23 @@ kernel.bin 436,908 B = 854 sectors (padded to 437,248)
 ```
 
 Limits: no load averages, free memory or swap accounting.
+
+
+# RudyOS 0.5.40 - timerfd + ramfs growth (2026-12-08)
+
+timerfd_create(283)/settime(286)/gettime(287) implement one-shot and
+fixed-interval MONOTONIC timers (Fd.pos=next expiry, Fd.size=interval,
+Fd.idx=armed); reads return expiration counts, poll reports POLLIN once expired.
+RAMFS_MAX_FILES raised 16->32 and the arena moved 0x140000->0x180000 because
+.bss had grown into it (this fixed silently failing ramfs_add calls that had
+removed the ext2/fat/rfs demos). Demo timerfdt: 50 ms one-shot, sleep 120 ms,
+poll, read -> timerfd-ok.
+
+```
+demo        : timerfd exit=0
+timerfd-ok
+PASS 189 / SKIP 0 / FAIL 0
+kernel.bin 443,196 B = 866 sectors (padded to 443,392)
+```
+
+Limits: no ABSTIME/cancel-on-set/blocking read; 32 files / 512 KiB ramfs cap.

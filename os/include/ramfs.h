@@ -9,7 +9,7 @@
 
 #include "rudyos.h"
 
-#define RAMFS_MAX_FILES 16
+#define RAMFS_MAX_FILES 32
 #define RAMFS_MAX_FDS   16
 #define RAMFS_MAX_NAME  64
 

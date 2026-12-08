@@ -36,7 +36,7 @@ SECTIONS
      * bootloader's 4 GiB identity map already covers. NOLOAD keeps it out of
      * the flat kernel binary. */
     . = ALIGN(16);
-    . = 0x140000;
+    . = 0x180000;
     .ramfs_arena (NOLOAD) : {
         __ramfs_arena_start = .;
         *(.ramfs_arena)

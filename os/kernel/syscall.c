@@ -336,6 +336,9 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
         if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
         return (u64)(i64)ramfs_write(f->idx, tmp, (u32)count);
     }
+    if (f->kind == FD_TIMER) {
+        return ERR(EINVAL_);             /* use timerfd_settime */
+    }
     if (f->kind == FD_EVENT) {
         u64 v = 0;
         if (count != 8) return ERR(EINVAL_);
@@ -394,6 +397,19 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
     f = cur_fd(fd);
     if (fd == 0 && (f == NULL || f->kind == FD_STDIO)) return 0;  /* no keyboard input yet */
     if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_TIMER) {
+        u64 now = timer_ms(), n = 1;
+        if (!f->idx || now < f->pos) return ERR(EAGAIN_);
+        if (f->size != 0) {
+            n = 1 + (now - f->pos) / f->size;
+            f->pos += n * f->size;
+        } else {
+            f->idx = 0;                  /* one-shot disarms */
+        }
+        if (count < 8) return ERR(EINVAL_);
+        if (copy_to_user(buf, &n, 8) != 0) return ERR(EFAULT_);
+        return 8;
+    }
     if (f->kind == FD_EVENT) {
         u64 v;
         if (count < 8) return ERR(EINVAL_);
@@ -1755,8 +1771,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.39" },
-        { 3, "RudyOS 0.5.39" },
+        { 2, "0.5.40" },
+        { 3, "RudyOS 0.5.40" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2212,6 +2228,11 @@ static i16 fd_ready(Fd *f, i16 events)
     i16 rv = 0;
 
     if (f == NULL) return POLLNVAL_;
+    if (f->kind == FD_TIMER) {
+        if ((events & POLLIN_) && f->idx && timer_ms() >= f->pos)
+            rv |= POLLIN_;
+        return rv;
+    }
     if (f->kind == FD_EVENT) {
         if ((events & POLLIN_) && f->pos > 0) rv |= POLLIN_;
         if ((events & POLLOUT_) && f->pos < 0xFFFFFFFFFFFFFFF0ULL)
@@ -2333,6 +2354,58 @@ typedef struct {
     u32 mem_unit;
     char _f[20 - 2 * sizeof(u64) - sizeof(u32)];
 } RudySysinfo;
+
+static u64 sys_timerfd_create(u64 clockid, u64 flags)
+{
+    int slot;
+    (void)clockid;                       /* MONOTONIC only */
+    if (flags & ~0x80000u) return ERR(EINVAL_);
+    slot = fd_slot_alloc(3);
+    if (slot < 0) return ERR(EMFILE_);
+    task_current()->fds[slot].kind = FD_TIMER;
+    task_current()->fds[slot].idx = 0;
+    task_current()->fds[slot].pos = 0;
+    task_current()->fds[slot].size = 0;
+    task_current()->fds[slot].path[0] = 0;
+    return (u64)slot;
+}
+
+static u64 sys_timerfd_settime(u64 fd, u64 flags, u64 new_u, u64 old_u)
+{
+    Fd *f = cur_fd(fd);
+    u64 spec[4];                         /* {sec, nsec, isec, insec} */
+    u64 interval_ms, value_ms;
+
+    (void)flags;
+    if (f == NULL || f->kind != FD_TIMER) return ERR(EBADF_);
+    if (copy_from_user(spec, new_u, sizeof(spec)) != 0) return ERR(EFAULT_);
+    (void)old_u;
+    interval_ms = spec[2] * 1000ULL + spec[3] / 1000000ULL;
+    value_ms = spec[0] * 1000ULL + spec[1] / 1000000ULL;
+    if (value_ms == 0) {
+        f->idx = 0;
+        return 0;
+    }
+    f->pos = timer_ms() + value_ms;
+    f->size = interval_ms;
+    f->idx = 1;
+    return 0;
+}
+
+static u64 sys_timerfd_gettime(u64 fd, u64 cur_u)
+{
+    Fd *f = cur_fd(fd);
+    u64 spec[2];
+    i64 left;
+
+    if (f == NULL || f->kind != FD_TIMER) return ERR(EBADF_);
+    left = f->idx ? (i64)(f->pos - timer_ms()) : 0;
+    if (left < 0) left = 0;
+    spec[0] = (u64)left / 1000;
+    spec[1] = ((u64)left % 1000) * 1000000ULL;
+    if (copy_to_user(cur_u, spec, sizeof(spec)) != 0) return ERR(EFAULT_);
+    return 0;
+}
 
 static u64 sys_sysinfo(u64 buf_u)
 {
@@ -2489,6 +2562,7 @@ static int fd_link_target(Fd *f, char *buf, u32 cap)
     case FD_PROC:   return ksnprintf(buf, cap, "/proc");
     case FD_SOCK:   return ksnprintf(buf, cap, "socket:[%d]", f->idx);
     case FD_EVENT:  return ksnprintf(buf, cap, "anon:[eventfd]");
+    case FD_TIMER:  return ksnprintf(buf, cap, "anon:[timerfd]");
     case FD_DEV:    return ksnprintf(buf, cap, "%s",
                          f->idx == 0 ? "/dev/null" :
                          (f->idx == 1 ? "/dev/zero" :
@@ -3332,6 +3406,15 @@ void syscall_dispatch(Regs *r)
         break;
     case 290:                                /* eventfd2 */
         r->rax = sys_eventfd2(a1, a2);
+        break;
+    case 283:                                /* timerfd_create */
+        r->rax = sys_timerfd_create(a1, a2);
+        break;
+    case 286:                                /* timerfd_settime */
+        r->rax = sys_timerfd_settime(a1, a2, a3, a4);
+        break;
+    case 287:                                /* timerfd_gettime */
+        r->rax = sys_timerfd_gettime(a1, a2);
         break;
     case 99:                                 /* sysinfo */
         r->rax = sys_sysinfo(a1);
