@@ -1634,11 +1634,11 @@ int vmm_svm_guest_demo(void)
             memset((void *)(usize)npt_frame, 0, (usize)PAGING_2M);
             npt_build(npt_frame);
             memset(g_guest_pd, 0, sizeof(g_guest_pd));
-            *(u64 *)(usize)g_guest_pd = 0x83ULL;   /* PDE: P|RW|PS, 0..4 MiB */
+            *(u64 *)(usize)g_guest_pd = 0xE3ULL;   /* PDE: P|RW|PS|A|D, 0..4 MiB */
 
             *(u64 *)(g_vmcb + VMCB_CR0) = 0x80000011ULL;  /* PG | PE | ET */
             *(u64 *)(g_vmcb + VMCB_CR3) = (u64)(usize)g_guest_pd;
-            *(u64 *)(g_vmcb + VMCB_CR4) = 0;
+            *(u64 *)(g_vmcb + VMCB_CR4) = 0x10;   /* PSE: 4 MiB guest PDE */
             *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 1;         /* NPT on */
             *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = (u64)(usize)g_npt_pml4;
 

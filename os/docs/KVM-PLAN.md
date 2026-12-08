@@ -795,3 +795,25 @@ H30 injection markers (`guest inject exc/int ... event delivered`). Windows QEMU
 11 e2e remains deterministic: PASS 102 / SKIP 1 / FAIL 0. The KVM harness
 (os/tools/e2e-kvm.sh) is committed but should be treated as opportunistic until
 the nested-KVM instability is understood or a newer QEMU is available.
+
+
+## H32 (2026-12-08): late stage2 serial init + NPT experiment
+
+* The COM1 initialization moved from the top of stage2 to just before the kernel
+  load. Early init caused the QEMU 8.2 UART flood; the late init gives stage2
+  diagnostics ("load: kernel", "load: ok", loader error hex) without that effect.
+  Measured KVM runs then showed the full sequence
+  `RudyOS stage2 / vbe: ok / load: kernel / load: ok / kernel entered in long
+  mode`.
+* The 64-sector INT13 chunk was restored (the 32-sector + retry variant made
+  QEMU 8.2 fail to boot the image entirely, while 64-sector reads work there and
+  in QEMU 11).
+* NPT experiment: guest CR4.PSE is set (4 MiB PDE) and the guest PDE carries A|D
+  bits, to avoid the hardware A/D update that faulted in the page table write.
+  The nested-page fault persists on the tested boots:
+  `npt SKIP (nested-page-fault exit=400 info1=7 gpa=13c000)`, so the next step
+  is the NPT table itself (entry permissions / reserved bits) rather than the
+  guest PDE.
+* Boot reliability on this host remains intermittent: successful runs boot to
+  the shell and show the H30 injection markers, while other runs emit 0 serial
+  bytes or reset. Windows QEMU 11 e2e remains deterministic (PASS 102).

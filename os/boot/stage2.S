@@ -206,6 +206,31 @@ e820_done:
     movl $KERNEL_SECTORS, %eax
     movl %eax, BOOTINFO+44
 
+    /* COM1 115200 8N1, initialized late (early init caused a UART flood on
+     * QEMU 8.2): from here on stage2 diagnostics are visible in the serial
+     * log, which makes loader failures diagnosable. */
+    movw $0x3F9, %dx
+    movb $0x00, %al
+    outb %al, %dx
+    movw $0x3FB, %dx
+    movb $0x80, %al
+    outb %al, %dx
+    movw $0x3F8, %dx
+    movb $0x01, %al
+    outb %al, %dx
+    movw $0x3F9, %dx
+    movb $0x00, %al
+    outb %al, %dx
+    movw $0x3FB, %dx
+    movb $0x03, %al
+    outb %al, %dx
+    movw $0x3FA, %dx
+    movb $0xC7, %al
+    outb %al, %dx
+    movw $0x3FC, %dx
+    movb $0x03, %al
+    outb %al, %dx
+
     /* ---------------- load kernel ---------------- */
     movw $msg_load, %si
     call puts
@@ -218,9 +243,9 @@ load_chunk:
     testl %edi, %edi
     jz load_done
     movl %edi, %ecx
-    cmpl $32, %ecx
+    cmpl $64, %ecx
     jbe 1f
-    movl $32, %ecx
+    movl $64, %ecx
 1:
     movw %cx, chunk_count
 
@@ -237,23 +262,7 @@ load_chunk:
     movb $0x42, %ah
     movb boot_drive, %dl
     int $0x13
-    jnc read_ok
-    /* Retry: reset the drive, then re-issue the read a few times. Some
-     * BIOS/KVM combinations fail the first LBA read of a small raw disk. */
-    movb $3, retry_cnt
-read_retry:
-    xorw %ax, %ax
-    movb boot_drive, %dl
-    int $0x13
-    movw $DAP_ADDR, %si
-    movb $0x42, %ah
-    movb boot_drive, %dl
-    int $0x13
-    jnc read_ok
-    decb retry_cnt
-    jnz read_retry
-    jmp kload_err
-read_ok:
+    jc kload_err
 
     movl %ecx, %eax
     addl %eax, %ebp
@@ -439,7 +448,6 @@ best_score:   .word 0
 best_score_hi:.word 0
 cur_mode:     .word 0
 chunk_count:  .word 0
-retry_cnt:    .byte 0
 e820_count:   .long 0
 
 msg_boot:     .asciz "\r\nRudyOS stage2\r\n"

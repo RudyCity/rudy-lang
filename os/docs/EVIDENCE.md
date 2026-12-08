@@ -1063,3 +1063,18 @@ A successful long run earlier in the session showed the complete guest selftest
 plus `guest inject exc/int ... (event delivered)`. The intermittent runs (0-byte
 serial / loader hang) are a property of nested KVM here, not of the Windows e2e
 path; they are recorded so no stronger claim is made.
+
+
+# H32 - late stage2 serial init / NPT experiment (measured)
+
+Measured 2026-12-08 on WSL QEMU 8.2 + KVM (AMD Ryzen 7 6800H), 40 s attempts:
+
+```
+run1 bytes=2247 boot=1 :: (npt not reached within 40 s)
+     RudyOS stage2 / vbe: ok / load: kernel / load: ok / kernel entered in long mode
+run2 bytes=5932 boot=1 :: vmm : npt SKIP (nested-page-fault exit=400 info1=7 gpa=13c000)
+```
+
+So the late COM1 init makes loader progress visible, and the NPT probe still
+reports a nested-page fault at gpa=0x13c000 even with guest CR4.PSE and PDE A|D
+pre-set. Windows QEMU 11 e2e on the same image: PASS 102 / SKIP 1 / FAIL 0.
