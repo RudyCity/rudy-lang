@@ -452,9 +452,12 @@ static int proc_render(int idx, char *buf, u32 cap)
                 "Name:\t%s\nState:\tR (running)\nPid:\t%d\nPPid:\t%d\n"
                 "Uid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\n",
                 pt->name, pt->pid, pt->ppid);
-        case 1:  /* stat */
-            return ksnprintf(buf, cap, "%d (%s) R %d %d 0 0\n",
-                             pt->pid, pt->name, pt->ppid, pt->pid);
+        case 1:  /* stat: pid (comm) state ppid pgrp session tty tpgid flags
+                   minflt cminflt majflt cmajflt utime stime cutime cstime
+                   priority nice threads itreal starttime vsize rss */
+            return ksnprintf(buf, cap,
+                "%d (%s) R %d %d %d 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 0 4194304 1024\n",
+                pt->pid, pt->name, pt->ppid, pt->pid, pt->pid);
         case 2:  /* cmdline */
             return ksnprintf(buf, cap, "%s", pt->name);
         case 3:  /* maps */

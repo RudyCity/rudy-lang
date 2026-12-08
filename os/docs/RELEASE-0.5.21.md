@@ -37,3 +37,12 @@ kernel.bin = **403,812 B** (789 sectors, padded to 403,968).
 a dir_entry_type check) so directory-aware readers can detect them. `busybox ps`
 still exits 0 without printing a table, so its stat-field expectations are not
 fully met; `cat /proc/<pid>/status` remains the verified introspection path.
+
+
+## Follow-up 2 (round 29)
+
+`/proc/<pid>/stat` now emits the full 24+ field Linux layout (state, ppid, pgrp,
+session, tty, flags, fault counters, utime/stime, priority/nice, threads,
+starttime, vsize, rss) instead of the short line. `busybox ps` still exits 0
+without printing a table, so this is recorded as an unmet expectation rather
+than claimed as working; `cat /proc/<pid>/status` remains verified.
