@@ -64,7 +64,7 @@ static void banner(const BootInfo *bi)
     kprintf(" |  _ <| |_| | (_| | | |_| |___) |\n");
     kprintf(" |_| \\_\\\\__,_|\\__,_|  \\___/|____/ \n");
     kprintf("\n");
-    kprintf("RudyOS 0.5.12 (from-scratch x86_64 kernel)\n");
+    kprintf("RudyOS 0.5.13 (from-scratch x86_64 kernel)\n");
     kprintf("build: %s %s\n", __DATE__, __TIME__);
     kprintf("----------------------------------------\n");
     kprintf("framebuffer : %ux%u %ubpp pitch=%u at %p\n",
@@ -426,7 +426,7 @@ void kmain(BootInfo *bi)
                             }
                             {
                                 const char *cd[] = {"busybox", "sh", "-c",
-                                    "cd /disk; echo rfs-data > /disk/rel.txt; cat /disk/rel.txt; pwd", NULL};
+                                    "cd /disk; echo rfs-data > /disk/rel.txt; cat rel.txt; pwd", NULL};
                                 code = elf_exec_argv("/bin/busybox", cd, 4);
                                 kprintf("demo        : busybox cd relative exit=%d\n", code);
                             }

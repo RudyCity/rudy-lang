@@ -211,6 +211,15 @@ int proc_fork(u64 user_rip, u64 user_rsp, int share_vm, u64 child_stack)
      * not (they belong to the process they were sent to). */
     child->sig = parent->sig;
     child->sig.pending = 0;
+    /* inherit the working directory (fchdir/chdir state) */
+    {
+        int ci;
+        for (ci = 0; ci < TASK_FD_PATH_LEN; ci++) {
+            child->cwd[ci] = parent->cwd[ci];
+            if (parent->cwd[ci] == 0) break;
+        }
+        child->cwd[TASK_FD_PATH_LEN - 1] = 0;
+    }
     if (!share_vm && copy_user_pages(child, parent) != 0) {
         child->state = TASK_FREE;
         paging_space_destroy(cr3);

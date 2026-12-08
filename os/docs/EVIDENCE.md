@@ -1421,3 +1421,23 @@ Measured limit: a relative `cat rel.txt` after cd /disk still failed (EPERM, pat
 fell through to ramfs); the demo uses absolute paths for file I/O while
 chdir/getcwd are verified. Relative resolution is not yet proven through busybox
 cat; stat/unlink do not resolve relative paths.
+
+
+# RudyOS 0.5.13 - fork inherits cwd (2026-12-08)
+
+Bugfix: fork created children with cwd "/" instead of copying the parent's, so a
+relative `cat rel.txt` after `cd /disk` resolved against "/" and failed with
+EPERM. proc.c now copies parent->cwd on fork.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+demo        : busybox cd relative exit=0
+rfs-data
+/disk
+PASS 133 / SKIP 0 / FAIL 0
+kernel.bin 399,844 B = 781 sectors (padded to 399,872)
+```
+
+Limits: stat/unlink do not resolve relative paths; chdir accepts only mounted
+root directories.
