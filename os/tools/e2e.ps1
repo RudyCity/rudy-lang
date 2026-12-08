@@ -779,6 +779,24 @@ try {
         Write-Check 'SKIP' 'poll(7)' 'demo not built'
     }
 
+    $devMarkers = @(
+        'demo        : dev nodes exit=0',
+        'devnull-ok'
+    )
+    $null = Wait-ForMarkers -Markers $devMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : dev nodes exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $devMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('dev marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('dev marker: ' + $marker) 'dev marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' '/dev/null' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

@@ -332,6 +332,15 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
         if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
         return (u64)(i64)ramfs_write(f->idx, tmp, (u32)count);
     }
+    if (f->kind == FD_DEV) {
+        if (f->idx == 2) {               /* /dev/tty: echo to console */
+            if (count > sizeof(tmp) - 1) count = sizeof(tmp) - 1;
+            if (copy_from_user(tmp, buf, count) != 0) return ERR(EFAULT_);
+            tmp[count] = 0;
+            kprintf("%s", tmp);
+        }
+        return count;                    /* null/zero discard */
+    }
     if (f->kind == FD_FAT || f->kind == FD_EXT2) return ERR(EROFS_);
     if (f->kind == FD_RFS) {
         int n;
@@ -361,6 +370,8 @@ static u64 sys_write(u64 fd, u64 buf, u64 count)
 
 /* --------------------------------------------------------------- sys_read */
 
+static const u8 g_zero_page[4096];
+
 static u64 sys_read(u64 fd, u64 buf, u64 count)
 {
     char tmp[512];
@@ -371,6 +382,16 @@ static u64 sys_read(u64 fd, u64 buf, u64 count)
     f = cur_fd(fd);
     if (fd == 0 && (f == NULL || f->kind == FD_STDIO)) return 0;  /* no keyboard input yet */
     if (f == NULL) return ERR(EBADF_);
+    if (f->kind == FD_DEV) {
+        if (f->idx == 1) {               /* /dev/zero */
+            u64 n = count > 4096 ? 4096 : count;
+            if (!user_range_ok(buf, n)) return ERR(EFAULT_);
+            if (copy_to_user(buf, (const void *)g_zero_page, n) != 0)
+                return ERR(EFAULT_);
+            return n;
+        }
+        return 0;                        /* null/tty: EOF */
+    }
     if (f->kind == FD_RAMFS) {
         const u8 *data = NULL;
         u32 len = 0;
@@ -640,6 +661,18 @@ static u64 sys_open(u64 path_ptr, u64 flags)
         memcpy(path, sbuf, sizeof(path));
     }
 
+    if (strcmp(path, "/dev/null") == 0 || strcmp(path, "/dev/zero") == 0 ||
+        strcmp(path, "/dev/tty") == 0) {
+        slot = fd_slot_alloc(3);
+        if (slot < 0) return ERR(EMFILE_);
+        task_current()->fds[slot].kind = FD_DEV;
+        task_current()->fds[slot].idx =
+            path[5] == 'n' ? 0 : (path[5] == 'z' ? 1 : 2);
+        task_current()->fds[slot].pos = 0;
+        task_current()->fds[slot].size = 0;
+        task_current()->fds[slot].path[0] = 0;
+        return (u64)slot;
+    }
     if (strncmp(path, "/proc/", 6) == 0 && is_digits(path + 6))
         return dir_open(path);
     if (strncmp(path, "/proc/", 6) == 0 && path[6] >= '0' && path[6] <= '9') {
@@ -1668,8 +1701,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.33" },
-        { 3, "RudyOS 0.5.33" },
+        { 2, "0.5.34" },
+        { 3, "RudyOS 0.5.34" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2339,6 +2372,9 @@ static int fd_link_target(Fd *f, char *buf, u32 cap)
     case FD_RAMFS:  return ksnprintf(buf, cap, "/ramfs/%s", f->path);
     case FD_PROC:   return ksnprintf(buf, cap, "/proc");
     case FD_SOCK:   return ksnprintf(buf, cap, "socket:[%d]", f->idx);
+    case FD_DEV:    return ksnprintf(buf, cap, "%s",
+                         f->idx == 0 ? "/dev/null" :
+                         (f->idx == 1 ? "/dev/zero" : "/dev/tty"));
     default:        return ksnprintf(buf, cap, "anon:[%d]", f->idx);
     }
 }
@@ -2735,6 +2771,12 @@ static u64 stat_path_kernel(const char *path, u64 st_ptr)
     kind = dir_kind_of(path);
     if (kind != 0) {
         fill_stat(st, 0x41EDu, 0);          /* S_IFDIR | 0755 */
+        if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
+        return 0;
+    }
+    if (strcmp(path, "/dev/null") == 0 || strcmp(path, "/dev/zero") == 0 ||
+        strcmp(path, "/dev/tty") == 0) {
+        fill_stat(st, 0x21B6u, 0);        /* char device 0666 */
         if (copy_to_user(st_ptr, st, 144) != 0) return ERR(EFAULT_);
         return 0;
     }

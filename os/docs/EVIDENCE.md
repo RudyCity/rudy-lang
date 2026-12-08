@@ -1725,3 +1725,18 @@ kernel.bin 420,228 B = 821 sectors (padded to 420,352)
 ```
 
 Limits: flags synthesised, mnt_id always 0, read-only.
+
+
+# RudyOS 0.5.34 - /dev/null, /dev/zero, /dev/tty (2026-12-08)
+
+FD_DEV nodes: null discards writes and reads EOF; zero returns zero bytes from a
+static page (cap 4 KiB); tty echoes writes to the console. open/stat recognise
+the paths (S_IFCHR 0666) and readlink names the node. Demo: echo x > /dev/null,
+[ -c /dev/null ] -> devnull-ok, head -c 4 /dev/zero | wc -c.
+
+```
+PASS 179 / SKIP 0 / FAIL 0
+kernel.bin 424,900 B = 830 sectors (padded to 424,960)
+```
+
+Limits: three fixed nodes, no /dev listing, no mknod/random/PTY; tty reads EOF.

@@ -36,6 +36,7 @@ typedef enum {
 #define FD_FAT    7
 #define FD_PROC   8     /* /proc virtual file */
 #define FD_SOCK   9     /* AF_UNIX socketpair endpoint */
+#define FD_DEV    10    /* /dev/null (0), /dev/zero (1), /dev/tty (2) */
 #define FD_SOCK   9     /* AF_UNIX socketpair endpoint */
 #define FD_SOCK   9     /* AF_UNIX socketpair endpoint */
 #define FD_FAT    7
