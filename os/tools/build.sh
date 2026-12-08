@@ -205,6 +205,10 @@ if [ -f "$OS_DIR/tools/build_user.sh" ] && [ -f "$OS_DIR/user/hello.S" ]; then
     $CC "${KCFLAGS[@]}" -c "$BUILD/socktest_blob.c" -o "$BUILD/socktest_blob.o"
     EXTRA_OBJS+=("$BUILD/socktest_blob.o")
   fi
+  if [ -f "$BUILD/futex_blob.c" ]; then
+    $CC "${KCFLAGS[@]}" -c "$BUILD/futex_blob.c" -o "$BUILD/futex_blob.o"
+    EXTRA_OBJS+=("$BUILD/futex_blob.o")
+  fi
 fi
 
 # musl-static ABI probes (optional: built by tools/build_musltest.sh)

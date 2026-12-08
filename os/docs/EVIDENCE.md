@@ -1184,3 +1184,24 @@ The demo also runs natively on the host (static ELF, same syscall numbers) as a
 build-time sanity check. Limits: only socketpair(AF_UNIX, SOCK_STREAM); the two
 endpoints share one pipe buffer; bind/listen/accept/connect and AF_INET are not
 implemented yet. Docs: RELEASE-0.5.2.md.
+
+
+# RudyOS 0.5.3 - futex ABI slice (2026-12-08)
+
+New syscall 202 futex: FUTEX_WAIT returns EAGAIN on a mismatched value and
+otherwise polls cooperatively with a relative timeout plus a bounded spin cap;
+FUTEX_WAKE reports 0 woken (no queue yet). Freestanding demo os/user/futex.c
+asserts the paths (also runs natively on the host as a sanity check).
+
+Verified (Windows QEMU 11 e2e):
+
+```
+demo        : futex demo exit=0
+futex-ok
+PASS 112 / SKIP 0 / FAIL 0
+kernel.bin 386,756 B = 756 sectors (padded to 387,072)
+```
+
+An earlier revision hung the boot in a matched-value WAIT (timer seconds did not
+advance inside the syscall); the bounded spin cap fixed it, documented in
+RELEASE-0.5.3.md. Limits: no waiter queue, no bitset/requeue, no AF_INET yet.

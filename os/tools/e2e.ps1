@@ -404,6 +404,24 @@ try {
         Write-Check 'SKIP' 'AF_UNIX socketpair' 'socktest demo not built'
     }
 
+    $futexMarkers = @(
+        'demo        : futex demo exit=0',
+        'futex-ok'
+    )
+    $null = Wait-ForMarkers -Markers $futexMarkers -TimeoutSec 15
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : futex demo exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $futexMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('futex marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('futex marker: ' + $marker) 'futex marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'futex ABI' 'futex demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

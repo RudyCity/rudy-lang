@@ -61,6 +61,7 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_PIPE2           293
 #define SYS_SENDTO          44
 #define SYS_RECVFROM        45
+#define SYS_FUTEX           202
 #define SYS_SOCKETPAIR      53
 #define SYS_FSTAT           5
 #define SYS_LSEEK           8
@@ -125,6 +126,8 @@ u64 syscall_count(void) { return g_syscalls; }
 #define ERANGE_  34
 #define ENOSYS_  38
 #define ECHILD_  10
+#define EAGAIN_  11
+#define ETIMEDOUT_ 110
 #define EMFILE_  24
 #define EPIPE_   32
 
@@ -723,6 +726,43 @@ static u64 sys_fcntl(u64 fd, u64 cmd, u64 arg)
 
 /* ------------------------------------------------------------------ pipes */
 
+/* futex: polling slice. FUTEX_WAIT checks the value and yields until it stops
+ * matching or the relative timeout expires; FUTEX_WAKE has no wait queue yet and
+ * reports 0 woken (documented in RELEASE-0.5.3.md). */
+static u64 sys_futex(u64 uaddr, u64 op, u64 val, u64 timeout_u, u64 uaddr2,
+                     u64 val3)
+{
+    u32 cur = 0;
+    u32 cmd = (u32)(op & 0x7Fu);
+    u64 deadline = 0;
+
+    (void)uaddr2; (void)val3;
+    if (!user_range_ok(uaddr, 4)) return ERR(EFAULT_);
+    if (cmd == 0) {                                  /* FUTEX_WAIT */
+        if (copy_from_user(&cur, uaddr, 4) != 0) return ERR(EFAULT_);
+        if (cur != (u32)val) return ERR(EAGAIN_);
+        if (timeout_u != 0 && user_range_ok(timeout_u, 16)) {
+            i64 ts[2];
+            if (copy_from_user(ts, timeout_u, 16) != 0) return ERR(EFAULT_);
+            deadline = timer_ms() + (u64)(ts[0] * 1000 + ts[1] / 1000000);
+        }
+        {
+            u64 spins = 2000000;   /* bounded so a matched value can never hang
+                                    * the cooperative scheduler */
+            for (;;) {
+                if (copy_from_user(&cur, uaddr, 4) != 0) return ERR(EFAULT_);
+                if (cur != (u32)val) return 0;
+                if (deadline != 0 && timer_ms() >= deadline)
+                    return ERR(ETIMEDOUT_);
+                if (spins-- == 0) return ERR(ETIMEDOUT_);
+                task_yield();
+            }
+        }
+    }
+    if (cmd == 1) return 0;                          /* FUTEX_WAKE */
+    return ERR(ENOSYS_);
+}
+
 static u64 sys_socketpair(u64 domain, u64 type, u64 proto, u64 sv_u)
 {
     int id, s0, s1;
@@ -993,8 +1033,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.2" },
-        { 3, "RudyOS 0.5.2" },
+        { 2, "0.5.3" },
+        { 3, "RudyOS 0.5.3" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -1890,6 +1930,9 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_SOCKETPAIR:
         r->rax = sys_socketpair(a1, a2, a3, a4);
+        break;
+    case SYS_FUTEX:
+        r->rax = sys_futex(a1, a2, a3, a4, a5, a6);
         break;
     case SYS_SENDTO:
         r->rax = sys_sendto(a1, a2, a3, a4, a5, a6);
