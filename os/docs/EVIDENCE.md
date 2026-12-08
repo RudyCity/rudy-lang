@@ -1564,3 +1564,14 @@ QEMU is missing from the workspace, so the WSL e2e-linux.sh harness is the gate:
 PASS 155 / SKIP 0 / FAIL 0
 kernel.bin 403,940 B = 789 sectors (padded to 403,968)
 ```
+
+
+# RudyOS 0.5.23 - busybox free/date/hostname (2026-12-08)
+
+Demos for busybox free (Mem: line from /proc/meminfo), date and hostname
+(rudyos). No kernel changes. Verified through the WSL gate:
+
+```
+PASS 160 / SKIP 0 / FAIL 0
+kernel.bin 404,356 B = 790 sectors (padded to 404,480)
+```

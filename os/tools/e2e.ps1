@@ -645,6 +645,27 @@ try {
         Write-Check 'SKIP' 'busybox ulimit' 'demo not built'
     }
 
+    $appletMarkers = @(
+        'demo        : busybox free exit=0',
+        'Mem:',
+        'demo        : busybox date exit=0',
+        'demo        : busybox hostname exit=0',
+        'rudyos'
+    )
+    $null = Wait-ForMarkers -Markers $appletMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox free exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $appletMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('applet marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('applet marker: ' + $marker) 'applet marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'busybox free/date/hostname' 'demos not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='
