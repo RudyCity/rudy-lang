@@ -510,6 +510,24 @@ try {
         Write-Check 'SKIP' 'busybox uptime + /proc/stat' 'demo not built'
     }
 
+    $unlinkMarkers = @(
+        'demo        : busybox rm /disk exit=0',
+        'unlink-ok'
+    )
+    $null = Wait-ForMarkers -Markers $unlinkMarkers -TimeoutSec 20
+    $serialText = Get-SerialText
+    if ($serialText.IndexOf('demo        : busybox rm /disk exit=0', [System.StringComparison]::Ordinal) -ge 0) {
+        foreach ($marker in $unlinkMarkers) {
+            if ($serialText.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0) {
+                Write-Check 'PASS' ('unlink marker: ' + $marker)
+            } else {
+                Write-Check 'FAIL' ('unlink marker: ' + $marker) 'unlink marker missing'
+            }
+        }
+    } else {
+        Write-Check 'SKIP' 'unlink on /disk' 'demo not built'
+    }
+
     $vmmMarkers = @(
         'vmm         : cpu ',
         'vmm         : vmx='

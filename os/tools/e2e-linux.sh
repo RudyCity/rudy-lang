@@ -166,7 +166,7 @@ else
 fi
 
 boot_markers=(
-    'RudyOS 0.5.10 (from-scratch x86_64 kernel)'
+    'RudyOS 0.5.11 (from-scratch x86_64 kernel)'
     'ring 3 + int 0x80'
     'network     : 10.0.2.15'
     'desktop     : framebuffer UI online'
@@ -479,6 +479,19 @@ else
     check SKIP 'busybox uptime + /proc/stat' 'demo not built'
 fi
 
+# --------------------------------------------- unlink on /disk (0.5.11)
+if marker_present 'demo        : busybox rm /disk exit=0'; then
+    for m in 'demo        : busybox rm /disk exit=0' 'unlink-ok'; do
+        if marker_present "$m"; then
+            check PASS "unlink marker: $m"
+        else
+            check FAIL "unlink marker: $m" 'not in os/build/serial.log'
+        fi
+    done
+else
+    check SKIP 'unlink on /disk' 'demo not built'
+fi
+
 # ------------------------------------------------------- ring-3 demos (always)
 ring3_markers=(
     '[user] exec /apps/hello'
@@ -499,7 +512,7 @@ done
 # --------------------------------------------- real Linux binary from raw disk
 if marker_present 'apps        : /bin/busybox'; then
     busybox_markers=(
-        'Linux rudyos 0.5.10 RudyOS 0.5.10 x86_64 Linux'
+        'Linux rudyos 0.5.11 RudyOS 0.5.11 x86_64 Linux'
         'demo        : busybox uname exit=0'
         'Hello from Alpine busybox on RudyOS!'
         'demo        : busybox echo exit=0'

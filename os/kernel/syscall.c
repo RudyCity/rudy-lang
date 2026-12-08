@@ -69,6 +69,8 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_LISTEN          50
 #define SYS_GETSOCKNAME     51
 #define SYS_GETPEERNAME     52
+#define SYS_UNLINK          87
+#define SYS_UNLINKAT        263
 #define SYS_SHUTDOWN        48
 #define SYS_SOCKETPAIR      53
 #define SYS_FSTAT           5
@@ -614,6 +616,31 @@ static u64 sys_open(u64 path_ptr, u64 flags)
 }
 
 /* -------------------------------------------------------------- sys_close */
+
+static u64 do_unlink_path(const char *path)
+{
+    if (strncmp(path, "/disk/", 6) == 0) {
+        int rc = rfs_unlink(path + 6);
+        return rc == 0 ? 0 : (u64)(i64)rc;
+    }
+    if (strncmp(path, "/ext2/", 6) == 0 || strncmp(path, "/fat/", 5) == 0)
+        return ERR(EROFS_);
+    return ERR(ENOENT_);
+}
+
+static u64 sys_unlink(u64 path_u)
+{
+    char path[RAMFS_MAX_NAME];
+    if (path_from_user(path_u, path, sizeof(path)) != 0)
+        return ERR(EFAULT_);
+    return do_unlink_path(path);
+}
+
+static u64 sys_unlinkat(u64 dirfd, u64 path_u, u64 flags)
+{
+    (void)dirfd; (void)flags;
+    return sys_unlink(path_u);
+}
 
 static u64 sys_close(u64 fd)
 {
@@ -1392,8 +1419,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.10" },
-        { 3, "RudyOS 0.5.10" },
+        { 2, "0.5.11" },
+        { 3, "RudyOS 0.5.11" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2316,6 +2343,12 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETPEERNAME:
         r->rax = sys_getpeername(a1, a2, a3);
+        break;
+    case SYS_UNLINK:
+        r->rax = sys_unlink(a1);
+        break;
+    case SYS_UNLINKAT:
+        r->rax = sys_unlinkat(a1, a2, a3);
         break;
     case SYS_SHUTDOWN:
         r->rax = sys_shutdown(a1, a2);

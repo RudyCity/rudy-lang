@@ -1382,3 +1382,19 @@ cpu  0 0 0
 PASS 129 / SKIP 0 / FAIL 0
 kernel.bin 397,508 B = 777 sectors (padded to 397,824)
 ```
+
+
+# RudyOS 0.5.11 - unlink/unlinkat on /disk (2026-12-08)
+
+unlink (87) and unlinkat (263) remove a file from the writable RFS; /ext2 and
+/fat stay read-only. Demo uses busybox sh: create /disk/unlinkme, rm it, verify
+it is gone.
+
+Verified (Windows QEMU 11 e2e):
+
+```
+demo        : busybox rm /disk exit=0
+unlink-ok
+PASS 131 / SKIP 0 / FAIL 0
+kernel.bin 398,980 B = 780 sectors (padded to 399,360)
+```
