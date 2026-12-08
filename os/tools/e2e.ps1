@@ -535,7 +535,8 @@ try {
         'unlink-rel-ok',
         'access-ok',
         'access-neg-ok',
-        'chmod-ok'
+        'chmod-ok',
+        'rename-ok'
     )
     $null = Wait-ForMarkers -Markers $chdirMarkers -TimeoutSec 20
     $serialText = Get-SerialText

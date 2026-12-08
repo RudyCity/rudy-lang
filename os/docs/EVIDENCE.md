@@ -1487,3 +1487,15 @@ exist; mode bits are accepted and ignored because RudyOS has no permission model
 
 Verified (Windows QEMU 11 e2e): PASS 138 / SKIP 0 / FAIL 0;
 kernel.bin 399,748 B = 781 sectors (padded to 399,872).
+
+
+# RudyOS 0.5.17 - rename/renameat on /disk (2026-12-08)
+
+rename(82)/renameat(264) copy the file (4 KiB cap) to the new /disk name and
+unlink the old entry; other mounts return EROFS. Demo: mv a.txt b.txt -> cat
+b.txt -> rename-ok.
+
+Verified (Windows QEMU 11 e2e): PASS 139 / SKIP 0 / FAIL 0;
+kernel.bin 400,260 B = 782 sectors (padded to 400,384).
+
+Limits: copy+unlink (not atomic), 4 KiB cap, no cross-fs or directory rename.

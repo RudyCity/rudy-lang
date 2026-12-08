@@ -94,6 +94,8 @@ u64 syscall_count(void) { return g_syscalls; }
 #define SYS_CHDIR           80
 #define SYS_ACCESS          21
 #define SYS_FACCESSAT       269
+#define SYS_RENAME          82
+#define SYS_RENAMEAT        264
 #define SYS_CHMOD           90
 #define SYS_FCHMOD          91
 #define SYS_FCHMODAT        268
@@ -702,6 +704,46 @@ static u64 sys_fchmodat(u64 dirfd, u64 path_u, u64 mode)
 {
     (void)dirfd;
     return sys_chmod(path_u, mode);
+}
+
+static u64 rfs_copy_rename(const char *from, const char *to)
+{
+    static u8 buf[4096];
+    u32 ridx;
+    int rsize, n, w, widx;
+
+    if (rfs_lookup(from, &ridx) != 0) return ERR(ENOENT_);
+    rsize = rfs_size(ridx);
+    if (rsize < 0) return ERR(EIO_);
+    if (rsize > (int)sizeof(buf)) return ERR(EINVAL_);
+    n = rfs_read(ridx, 0, buf, (u32)rsize);
+    if (n < 0) return ERR(EIO_);
+    w = rfs_open(to, 1, 1, &widx);
+    if (w != 0) return (u64)(i64)w;
+    if (rfs_write(widx, 0, buf, (u32)n) != n) return ERR(EIO_);
+    n = rfs_unlink(from);
+    return n == 0 ? 0 : (u64)(i64)n;
+}
+
+static u64 sys_rename(u64 from_u, u64 to_u)
+{
+    char from[RAMFS_MAX_NAME], to[RAMFS_MAX_NAME];
+    char rf[RAMFS_MAX_NAME], rt[RAMFS_MAX_NAME];
+
+    if (path_from_user(from_u, from, sizeof(from)) != 0 ||
+        path_from_user(to_u, to, sizeof(to)) != 0)
+        return ERR(EFAULT_);
+    resolve_path(from, rf, sizeof(rf));
+    resolve_path(to, rt, sizeof(rt));
+    if (strncmp(rf, "/disk/", 6) != 0 || strncmp(rt, "/disk/", 6) != 0)
+        return ERR(EROFS_);
+    return rfs_copy_rename(rf + 6, rt + 6);
+}
+
+static u64 sys_renameat(u64 olddir, u64 from_u, u64 newdir, u64 to_u)
+{
+    (void)olddir; (void)newdir;
+    return sys_rename(from_u, to_u);
 }
 
 static u64 sys_unlink(u64 path_u)
@@ -1496,8 +1538,8 @@ static u64 sys_uname(u64 buf_u)
     static const struct { u32 field; const char *text; } fields[] = {
         { 0, "Linux" },
         { 1, "rudyos" },
-        { 2, "0.5.16" },
-        { 3, "RudyOS 0.5.16" },
+        { 2, "0.5.17" },
+        { 3, "RudyOS 0.5.17" },
         { 4, "x86_64" }
     };
     u32 i;
@@ -2458,6 +2500,12 @@ void syscall_dispatch(Regs *r)
         break;
     case SYS_GETPEERNAME:
         r->rax = sys_getpeername(a1, a2, a3);
+        break;
+    case SYS_RENAME:
+        r->rax = sys_rename(a1, a2);
+        break;
+    case SYS_RENAMEAT:
+        r->rax = sys_renameat(a1, a2, a3, a4);
         break;
     case SYS_CHMOD:
         r->rax = sys_chmod(a1, a2);
