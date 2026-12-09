@@ -956,3 +956,31 @@ alias of the high physical addresses.
 
 This commit only lands the pool cap (verified: e2e-kvm PASS 34, e2e-linux
 PASS 191); the NPT remap + boot_params + decompressor entry follow.
+
+
+## H34 slice B2: NPT-remapped loader (2026-12-09, round 66)
+
+Implemented behind `H34_BOOT=1` (build.sh adds `-DH34_BOOT`); the default image
+still only runs the slice-A header probe so both e2e gates stay fast/green.
+
+What the gated path does: maps NPT leaves GPA 0..12 MiB to HPA 192 MiB (frame
+pool capped there), reads the setup sectors and the full protected-mode payload
+from LBA 40960 into that window, loads the 26 MB initramfs to GPA 224 MiB,
+fills boot_params (cmdline `console=ttyS0 earlyprintk=serial`, e820 covering
+0..232 MiB, ramdisk at 224 MiB), installs a 32-bit trampoline that sets ESI and
+jumps to `code32_start`, enables NPT and runs the guest.
+
+Measured with `H34_BOOT=1` under real KVM:
+
+```
+h34         : kernel loaded
+h34         : initramfs loaded
+h34         : entering Linux rip=100000
+h34         : Linux guest exit=7b
+```
+
+Exit `0x7B` is SVM SHUTDOWN (guest triple fault) immediately at entry; no
+Linux/earlyprintk output appears. Default gates with the path compiled out:
+e2e-kvm PASS 34, e2e-linux PASS 191. Next: boot a tiny 32-bit stub through the
+same window/NPT setup to isolate entry-state vs Linux requirements, then revisit
+the decompressor entry (GDT/EFER/CR3 and boot_params fields).

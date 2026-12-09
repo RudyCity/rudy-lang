@@ -23,6 +23,13 @@
 #include "paging.h"
 #include "h34_image.h"
 
+/* H34 guest memory: GPA 0..12 MiB is remapped by NPT to HPA 192 MiB so the
+ * Linux boot window does not overlap RudyOS's own .bss/arenas. */
+#define H34_GPA_WIN   0x00C00000ULL   /* 12 MiB */
+#define H34_HPA_WIN   0x0C000000ULL   /* 192 MiB */
+#define H34_INITRD_GPA 0x0E000000ULL  /* 224 MiB */
+
+
 /* Guest physical -> a writable kernel VA (2 MiB alias window). */
 static u8 *h34_ptr(u64 pa)
 {
@@ -1743,22 +1750,155 @@ int vmm_svm_guest_demo(void)
         }
     }
 
-    /* H34 slice A: read the Alpine bzImage header from disk and report it.
-     * The full payload loader is still being debugged (it stalls while reading
-     * the protected-mode payload at LBA 41320), so boot only probes the
-     * boot-protocol header here. */
+    /* H34 slice B2: load the Alpine bzImage + initramfs and boot Linux.
+     * GPA 0..12 MiB is remapped through NPT to HPA 192 MiB (the 2 MiB frame
+     * pool is capped there), the initramfs lives at GPA 224 MiB. */
     if (H34_VMLINUZ_SECTORS != 0) {
         static u8 hdr[64 * 512];
-        if (ata_read_multi(H34_VMLINUZ_LBA, 64, hdr) == 0 &&
-            hdr[0x202] == 'H' && hdr[0x203] == 'd' &&
-            hdr[0x204] == 'r' && hdr[0x205] == 'S') {
-            u32 setup_sects = hdr[0x1F1];
-            u32 code32 = *(u32 *)(hdr + 0x214);
-            kprintf("h34         : bzImage HdrS setup=%u code32=%x bytes=%u\n",
-                    (unsigned)setup_sects, (unsigned)code32,
-                    (unsigned)(H34_VMLINUZ_SECTORS * 512));
-        } else {
+        static u8 bounce[64 * 1024];
+        u32 total = H34_VMLINUZ_SECTORS;
+        u32 setup_sects, setup_sectors, payload_sectors, code32;
+        u32 done;
+
+        if (ata_read_multi(H34_VMLINUZ_LBA, 64, hdr) != 0 ||
+            hdr[0x202] != 'H' || hdr[0x203] != 'd' ||
+            hdr[0x204] != 'r' || hdr[0x205] != 'S') {
             kprintf("h34         : bzImage read/HdrS failed\n");
+        } else {
+            setup_sects = hdr[0x1F1];
+            setup_sectors = setup_sects + 1;
+            code32 = *(u32 *)(hdr + 0x214);
+            payload_sectors = total - setup_sectors;
+            kprintf("h34         : bzImage HdrS setup=%u code32=%x payload=%u KiB\n",
+                    (unsigned)setup_sects, (unsigned)code32,
+                    (unsigned)(payload_sectors / 2));
+
+#ifdef H34_BOOT
+            u64 win = (u64)paging_map_phys(H34_HPA_WIN);
+
+            /* remap NPT leaves GPA 0..12 MiB -> HPA 192 MiB */
+            {
+                u64 *pd = (u64 *)(usize)g_npt_pd;
+                u32 i;
+                for (i = 0; i < 6; i++)
+                    pd[i] = (H34_HPA_WIN + (u64)i * 0x200000ULL) | 0x87ULL;
+            }
+
+            /* setup sectors -> GPA 0x90000 */
+            for (done = 0; done < setup_sectors; ) {
+                u32 chunk = setup_sectors - done;
+                u32 i;
+                if (chunk > 64) chunk = 64;
+                if (ata_read_multi(H34_VMLINUZ_LBA + done, chunk, bounce) != 0)
+                    break;
+                for (i = 0; i < chunk; i++)
+                    memcpy((u8 *)paging_map_phys(
+                               H34_HPA_WIN + 0x90000ULL + (u64)(done + i) * 512),
+                           bounce + i * 512, 512);
+                done += chunk;
+            }
+            kprintf("h34         : setup loaded\n");
+
+            /* protected-mode kernel -> GPA 0x100000 (HPA 192M+1M) */
+            for (done = 0; done < payload_sectors; ) {
+                u32 chunk = payload_sectors - done;
+                u32 i;
+                if (chunk > 64) chunk = 64;
+                if (ata_read_multi(H34_VMLINUZ_LBA + setup_sectors + done,
+                                   chunk, bounce) != 0)
+                    break;
+                for (i = 0; i < chunk; i++)
+                    memcpy((u8 *)paging_map_phys(
+                               H34_HPA_WIN + 0x100000ULL + (u64)(done + i) * 512),
+                           bounce + i * 512, 512);
+                done += chunk;
+                if ((done & 0x3FFu) == 0)
+                    kprintf("h34         : kernel %u/%u KiB\n",
+                            (unsigned)(done / 2), (unsigned)(payload_sectors / 2));
+            }
+            kprintf("h34         : kernel loaded\n");
+
+            /* initramfs -> GPA 0x0E000000 (identity HPA) */
+            for (done = 0; done < H34_INITRAMFS_SECTORS; ) {
+                u32 chunk = H34_INITRAMFS_SECTORS - done;
+                u32 i;
+                if (chunk > 64) chunk = 64;
+                if (ata_read_multi(H34_INITRAMFS_LBA + done, chunk, bounce) != 0)
+                    break;
+                for (i = 0; i < chunk; i++)
+                    memcpy((u8 *)paging_map_phys(
+                               H34_INITRD_GPA + (u64)(done + i) * 512),
+                           bounce + i * 512, 512);
+                done += chunk;
+                if ((done & 0x1FFFu) == 0)
+                    kprintf("h34         : initramfs %u/%u KiB\n",
+                            (unsigned)(done / 2),
+                            (unsigned)(H34_INITRAMFS_SECTORS / 2));
+            }
+            kprintf("h34         : initramfs loaded\n");
+
+            /* boot_params at GPA 0x90000 */
+            {
+                u8 *bp = (u8 *)paging_map_phys(H34_HPA_WIN + 0x90000ULL);
+                char *cmd = (char *)paging_map_phys(H34_HPA_WIN + 0x8800ULL);
+                const char *s = "console=ttyS0 earlyprintk=serial,ttyS0,115200 "
+                                "panic=-1 keep_boot_params";
+                u32 n = 0;
+                while (s[n] != 0) { cmd[n] = s[n]; n++; }
+                cmd[n] = 0;
+                *(u32 *)(bp + 0x228) = 0x8800u;
+                *(u32 *)(bp + 0x218) = (u32)H34_INITRD_GPA;
+                *(u32 *)(bp + 0x21C) = H34_INITRAMFS_SECTORS * 512u;
+                {
+                    u32 *e = (u32 *)(bp + 0x2D0);
+                    memset(bp + 0x2D0, 0, 20 * 4);
+                    e[0] = 0; e[1] = 0; e[2] = 0x9F000; e[3] = 0;
+                    e[4] = 1; e[5] = 0;
+                    e = (u32 *)(bp + 0x2D0 + 20);
+                    e[0] = 0x100000; e[1] = 0; e[2] = 0x0E800000; e[3] = 0;
+                    e[4] = 1; e[5] = 0;
+                    bp[0x1E8] = 2;
+                }
+            }
+
+            /* 32-bit trampoline: mov $0x90000,%esi ; jmp code32 */
+            {
+                u8 *tr = (u8 *)paging_map_phys(H34_HPA_WIN + 0x70000ULL);
+                int rel = (i32)(code32 - (0x70000u + 10u));
+                tr[0] = 0xBE;
+                tr[1] = 0x00; tr[2] = 0x00; tr[3] = 0x09; tr[4] = 0x00;
+                tr[5] = 0xE9;
+                *(i32 *)(tr + 6) = rel;
+            }
+
+            vmcb_seg(VMCB_SEG_CS, 0x08, ATTR_CODE32, 0xFFFFFFFF, 0);
+            vmcb_seg(VMCB_SEG_DS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+            vmcb_seg(VMCB_SEG_ES, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+            vmcb_seg(VMCB_SEG_SS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+            vmcb_seg(VMCB_SEG_FS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+            vmcb_seg(VMCB_SEG_GS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+            *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME;
+            *(u64 *)(g_vmcb + VMCB_CR0) = 0x11ULL;
+            *(u64 *)(g_vmcb + VMCB_CR3) = 0;
+            *(u64 *)(g_vmcb + VMCB_CR4) = 0;
+            *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
+            *(u64 *)(g_vmcb + VMCB_RIP) = 0x70000ULL;
+            *(u64 *)(g_vmcb + VMCB_RSP) = 0x80000ULL;
+            *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+            *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 1;
+            *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = (u64)(usize)g_npt_pml4;
+            kprintf("h34         : entering Linux rip=%x\n", (unsigned)code32);
+            svm_vmrun(g_vmcb, 0x3F8u);
+            kprintf("h34         : Linux guest exit=%x\n",
+                    (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_CODE));
+            *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
+            *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = 0;
+            *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME;
+            *(u64 *)(g_vmcb + VMCB_CR0) = 0x11ULL;
+            *(u64 *)(g_vmcb + VMCB_CR3) = 0;
+            *(u64 *)(g_vmcb + VMCB_CR4) = 0;
+            (void)win;
+#endif
         }
     }
 
