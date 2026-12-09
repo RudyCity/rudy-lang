@@ -1167,3 +1167,30 @@ PML4[0]/PDPT entries for 0xc93fc4d3.
 
 Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
 879 sectors.
+
+
+## H34: 128 MiB window; Linux faults on high-half addresses (round 75)
+
+The guest window is now GPA 0..128 MiB -> HPA 128..256 MiB (64 leaves), the host
+frame pool is capped at 128 MiB, e820 reports 0..96 MiB and the assist page
+tables live at 96 MiB (outside e820). Full 64-bit fault addresses show:
+
+```
+h34 cond : ex=4e fg_hi=1 fg_lo=fffc93f8 i4=0 efer=1500 lma=400
+h34 cond : ex=4e fg_hi=ffffffff fg_lo=b92ff39a i4=1ff efer=1500 lma=400
+```
+
+So the second fault is a **kernel high-half address** (PML4 index 511,
+0xffffffffb92ff39a), not a low alias; the assist correctly reports PML4[511]
+missing. The stack assist fixed the first low fault and Linux advanced from
+0x10025a to 0x1002a5 before hitting the high-half fault.
+
+This points at the entry/boot_params handover rather than memory isolation:
+the decompressor is resolving a high-half kernel address that our guest page
+tables do not map. Next: inspect what Linux expects through ESI/boot_params at
+that point (or provide the high-half mapping after the decompressor builds its
+tables), and consider that a direct 32-bit entry without the real-mode setup
+handover may not be the supported path.
+
+Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
+879 sectors.
