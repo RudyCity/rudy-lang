@@ -1911,3 +1911,28 @@ Gates (build and boot in one WSL invocation):
 Slice B (payload copy) stalls at LBA 41320 for both 64- and 32-sector chunks and
 was removed for safety; setup sectors load fine. Next: debug that transfer, then
 fill boot_params and enter the 32-bit Linux decompressor.
+
+
+# H34 Linux-guest partial progress on real KVM (2026-12-09, rounds 63-78)
+
+Measured on AMD Ryzen 7 6800H, /dev/kvm under WSL (root or chmod 666), QEMU 8.2
+with `-accel kvm -cpu host`, image built with `H34_BOOT=1 H34_STUB=1 H34_FAST=1`:
+
+* Alpine vmlinuz-lts (10,961,920 B) and initramfs-lts (26,012,806 B) are
+  appended to the image at LBA 40960/65536; the header probe reports
+  `bzImage HdrS setup=39 code32=100000 bytes=10961920`.
+* The protected-mode payload at guest GPA 0x100000 is byte-identical to
+  vmlinuz-lts at file offset 0x5000 (`fc fa 8d a6 e8 01 00 00`).
+* Linux enters 64-bit long mode: `efer=0x1500` (SVME|LME|LMA), own CR3 built.
+* Guest memory is isolated in a 128 MiB NPT window (GPA 0..128 MiB -> HPA
+  128..256 MiB); host frame pool capped at 128 MiB.
+* A stack assist maps the decompressor stack page 0xfffc93f8 and Linux advances
+  from RIP 0x10025a to 0x1002a5.
+* It then faults on a high-half address (0xffffffffb92ff39a, PML4[511]) and hits
+  #UD; guest VGA text buffer is empty, no Linux serial output appears.
+* bzImage relocation fields fit the window (pref 16 MiB + init_size 36.3 MiB),
+  so the remaining issue is the boot_params/handover path, not relocation.
+
+Not achieved: serial/userspace Linux boot, and therefore the Android image.
+Gates for the default image remain: e2e-kvm PASS 34 / SKIP 0 / FAIL 0,
+e2e-linux PASS 191 / SKIP 0 / FAIL 0, kernel 449,916 B = 879 sectors.
