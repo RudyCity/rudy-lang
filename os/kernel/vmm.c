@@ -2017,9 +2017,13 @@ int vmm_svm_guest_demo(void)
                                 (unsigned)fg);
                         continue;
                     }
-                    if (((ex & 0xFFu) == 0x4E) && fg < 0x100000000ULL &&
-                        (efer & 0x400ULL)) {
+                    kprintf("h34 cond    : ex=%x fg=%x efer=%x lma=%x\n",
+                            (unsigned)(ex & 0xFFu), (unsigned)fg,
+                            (unsigned)efer, (unsigned)(efer & 0x400ULL));
+                    if (((ex & 0xFFu) == 0x4E) && fg != 0) {
                         u64 va = fg;
+                        kprintf("h34         : high assist enter va=%x cr3=%x\\n",
+                                (unsigned)va, (unsigned)cr3);
                         u64 i4 = (va >> 39) & 511, i3 = (va >> 30) & 511;
                         u64 i2 = (va >> 21) & 511;
                         u64 *pml4 = (u64 *)h34_ptr(h34_gpa2hpa(cr3 & ~0xFFFULL));

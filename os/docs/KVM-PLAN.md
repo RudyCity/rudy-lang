@@ -1115,3 +1115,34 @@ print the condition operands and dump PDPT[3]/PDE for 0xfffc93f8 before the
 branch, then fix the assist trigger.
 
 Default image unchanged: e2e-kvm PASS 34, kernel 449,916 B = 879 sectors.
+
+
+## H34 stack assist works; next fault exposes GPA/HPA aliasing (round 73)
+
+The assist trigger was simplified to `(ex&0xFF)==0x4E && fg != 0`; forcing it
+showed the previous condition never fired even though its printed operands
+looked true. With the simplified condition the stack page is mapped and Linux
+continues:
+
+```
+h34 : high assist enter va=fffc93f8 cr3=fdf000
+h34 : assist new pd for va=fffc93f8
+h34 : stack assist va=fffc93f8 -> hpa 0xC400000
+h34 : try1 ... rip=10025a
+h34 : exit=4e gpa=c93fc4d3 info1=0
+h34 : assist va=c93fc4d3 pml4 missing
+```
+
+Linux runs further (RIP 0x1002a5), but the next #PF hits virtual 0xc93fc4d3 and
+the guest PML4 entry is missing. More importantly, Linux places its own page
+tables at GPA ~0xFDF000 (16.6 MiB), which NPT identity-maps to HPA 16.6 MiB -
+the same range the host 2 MiB frame pool manages. Host frame allocations zero
+and reuse those HPAs, so guest page tables and host frames alias each other.
+
+Next: isolate guest memory properly (NPT mapping guest GPA ranges to reserved
+HPAs, or give Linux a tiny e820 that only covers the reserved window), because
+continuing to chase individual faults on shared physical memory cannot be
+stable.
+
+Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
+879 sectors.
