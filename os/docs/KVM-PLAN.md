@@ -1233,3 +1233,26 @@ memory isolation and assist all verified, but no serial/userspace boot yet.
 
 Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
 879 sectors.
+
+
+## H34: Alpine bzImage relocation fields (round 78)
+
+Measured from `os/build/alpine/vmlinuz-lts`:
+
+```
+0x1F1 setup_sects       = 39
+0x230 kernel_alignment  = 0x01000000 (16 MiB)
+0x234 relocatable_kernel= 1
+0x258 pref_address      = 0x0000000001000000 (16 MiB)
+0x260 init_size         = 0x022BD000 (36.3 MiB)
+```
+
+With a 128 MiB guest window and e820 0..96 MiB, pref(16 MiB)+init_size(36.3
+MiB) = 52.3 MiB fits comfortably, so relocation itself is inside the window.
+The high-half fault at 0xffffffffb92ff39a therefore does not come from the
+preferred/init-size relocation; it is consistent with a decompressor value read
+from an unexpected boot_params field (or the 32-bit entry assuming a real-mode
+setup handover that our direct entry does not perform).
+
+This closes the measurable H34 analysis for this environment: loader, long
+mode, isolation and assists are verified, serial/userspace boot is not.
