@@ -1012,3 +1012,21 @@ Next: walk the guest page tables at the saved CR3 (GPA ~0x5B38000) for
 VA 0x90000/0xC00000 to find the mapped range, then place boot_params inside it
 (or intercept EFER/MSR if the transition is wrong). Default image still only
 runs slice A: e2e-kvm PASS 34, kernel 449,916 B = 879 sectors.
+
+
+## H34 page-table walk (2026-12-09, round 68)
+
+At the intercepted #PF the guest CR3 was ~0x0BB38000 and a host-side walk of the
+first level for VA 0x90000/0xC00000 returned **0** (not present). The Linux
+decompressor's early page tables therefore do not identity-map the boot_params
+page, which is why every boot_params address faults once paging is on.
+
+Next approach: hypervisor-assisted identity map - on the first #PF for a low
+GPA, build a 2 MiB-leaf identity PD for GPA 0..12 MiB inside the guest window,
+point the guest PDPT[0] (32-bit PAE) or PML4[0] (long mode) at it, drop the #PF
+intercept and re-enter the VMRUN with the same VMCB so the faulting instruction
+retries. If Linux then continues, the remaining work is initramfs/serial
+plumbing; otherwise the next faults give the next missing mapping.
+
+Default image remains slice-A only: e2e-kvm PASS 34 / SKIP 0 / FAIL 0, kernel
+449,916 B = 879 sectors.

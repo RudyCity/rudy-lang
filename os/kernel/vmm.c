@@ -31,6 +31,11 @@
 
 
 /* Guest physical -> a writable kernel VA (2 MiB alias window). */
+static u64 h34_gpa2hpa(u64 gpa)
+{
+    return (gpa < 0x00C00000ULL) ? (gpa + 0x0C000000ULL) : gpa;
+}
+
 static u8 *h34_ptr(u64 pa)
 {
     return (u8 *)paging_map_phys(pa & ~0x1FFFFFULL) + (pa & 0x1FFFFFULL);
@@ -1945,6 +1950,32 @@ int vmm_svm_guest_demo(void)
                     (unsigned)*(u64 *)(g_vmcb + VMCB_CR0),
                     (unsigned)*(u64 *)(g_vmcb + VMCB_CR3),
                     (unsigned)(*(u64 *)(g_vmcb + VMCB_SEG_CS + 0x10)));
+
+#ifdef H34_STUB
+            {
+                u64 cr3 = (*(u64 *)(g_vmcb + VMCB_CR3)) & ~0xFFFULL;
+                u64 va = 0x90000ULL;
+                u64 e0, e1, e2, e3 = 0;
+                e0 = *(u64 *)h34_ptr(h34_gpa2hpa(cr3) + 8 * ((va >> 39) & 511));
+                kprintf("h34 walk    : cr3=%x pml4e=%x\n",
+                        (unsigned)cr3, (unsigned)e0);
+                if (e0 & 1) {
+                    e1 = *(u64 *)h34_ptr(h34_gpa2hpa(e0 & ~0xFFFULL) +
+                                         8 * ((va >> 30) & 511));
+                    kprintf("h34 walk    : pdpte=%x\n", (unsigned)e1);
+                    if ((e1 & 1) && !(e1 & 0x80)) {
+                        e2 = *(u64 *)h34_ptr(h34_gpa2hpa(e1 & ~0xFFFULL) +
+                                             8 * ((va >> 21) & 511));
+                        kprintf("h34 walk    : pde=%x\n", (unsigned)e2);
+                        if ((e2 & 1) && !(e2 & 0x80)) {
+                            e3 = *(u64 *)h34_ptr(h34_gpa2hpa(e2 & ~0xFFFULL) +
+                                                 8 * ((va >> 12) & 511));
+                            kprintf("h34 walk    : pte=%x\n", (unsigned)e3);
+                        }
+                    }
+                }
+            }
+#endif
             *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
             *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = 0;
             *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME;
