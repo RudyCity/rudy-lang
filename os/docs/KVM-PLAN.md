@@ -1030,3 +1030,20 @@ plumbing; otherwise the next faults give the next missing mapping.
 
 Default image remains slice-A only: e2e-kvm PASS 34 / SKIP 0 / FAIL 0, kernel
 449,916 B = 879 sectors.
+
+
+## H34 identity assist attempt (2026-12-09, round 69)
+
+Implemented the hypervisor-assisted low mapping: on an intercepted #PF with
+fault GPA < 12 MiB, build a 2 MiB-leaf identity PD at GPA 11 MiB and point the
+guest's PDPT[0] (32-bit PAE path, EFER.LMA=0) at it, then retry VMRUN with the
+same VMCB (up to 4 attempts). boot_params is back at 0x90000 inside the remapped
+window.
+
+Measured: the retry VMRUN returns exit 0x400 (SVM nested-page-fault) with CR3=0
+and EXITINFO2=0x8a2b408d (unaligned, not a plausible GPA) right after the
+assist. So the first assist write or the mode/CR3 interpretation is wrong; next
+debug prints EXITINFO1/EXITINFO2 plus the VMCB CR3/EFER before the retry and
+verifies the PDPT/PD values as seen by the guest.
+
+Default image unchanged: slice A only, e2e-kvm PASS 34, kernel 449,916 B.

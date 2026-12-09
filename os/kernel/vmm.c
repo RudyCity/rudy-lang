@@ -1885,14 +1885,14 @@ int vmm_svm_guest_demo(void)
 
             /* boot_params at GPA 0x90000 */
             {
-                u8 *bp = (u8 *)paging_map_phys(0x00C00000ULL);
-                char *cmd = (char *)paging_map_phys(0x00C08000ULL);
+                u8 *bp = (u8 *)paging_map_phys(H34_HPA_WIN + 0x90000ULL);
+                char *cmd = (char *)paging_map_phys(H34_HPA_WIN + 0x8800ULL);
                 const char *s = "console=ttyS0 earlyprintk=serial,ttyS0,115200 "
                                 "panic=-1 keep_boot_params";
                 u32 n = 0;
                 while (s[n] != 0) { cmd[n] = s[n]; n++; }
                 cmd[n] = 0;
-                *(u32 *)(bp + 0x228) = 0x0C08000u;
+                *(u32 *)(bp + 0x228) = 0x8800u;
                 *(u32 *)(bp + 0x218) = (u32)H34_INITRD_GPA;
 #ifdef H34_FAST
                 *(u32 *)(bp + 0x21C) = 0;
@@ -1916,7 +1916,7 @@ int vmm_svm_guest_demo(void)
                 u8 *tr = (u8 *)paging_map_phys(H34_HPA_WIN + 0x70000ULL);
                 int rel = (i32)(code32 - (0x70000u + 10u));
                 tr[0] = 0xBE;
-                tr[1] = 0x00; tr[2] = 0x00; tr[3] = 0xC0; tr[4] = 0x00;
+                tr[1] = 0x00; tr[2] = 0x00; tr[3] = 0x09; tr[4] = 0x00;
                 tr[5] = 0xE9;
                 *(i32 *)(tr + 6) = rel;
             }
@@ -1940,42 +1940,49 @@ int vmm_svm_guest_demo(void)
             kprintf("h34         : entering Linux rip=%x\n", (unsigned)code32);
             *(u32 *)(g_vmcb + 0x008) =
                 (1u << 13) | (1u << 14) | (1u << 8) | (1u << 6);
-            svm_vmrun(g_vmcb, 0x3F8u);
-            kprintf("h34         : Linux guest exit=%x info1=%x info2=%x\n",
-                    (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_CODE),
-                    (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_INFO1),
-                    (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_INFO2));
-            kprintf("h34         : guest rip=%x cr0=%x cr3=%x cs=%x\n",
-                    (unsigned)*(u64 *)(g_vmcb + VMCB_RIP),
-                    (unsigned)*(u64 *)(g_vmcb + VMCB_CR0),
-                    (unsigned)*(u64 *)(g_vmcb + VMCB_CR3),
-                    (unsigned)(*(u64 *)(g_vmcb + VMCB_SEG_CS + 0x10)));
-
-#ifdef H34_STUB
             {
-                u64 cr3 = (*(u64 *)(g_vmcb + VMCB_CR3)) & ~0xFFFULL;
-                u64 va = 0x90000ULL;
-                u64 e0, e1, e2, e3 = 0;
-                e0 = *(u64 *)h34_ptr(h34_gpa2hpa(cr3) + 8 * ((va >> 39) & 511));
-                kprintf("h34 walk    : cr3=%x pml4e=%x\n",
-                        (unsigned)cr3, (unsigned)e0);
-                if (e0 & 1) {
-                    e1 = *(u64 *)h34_ptr(h34_gpa2hpa(e0 & ~0xFFFULL) +
-                                         8 * ((va >> 30) & 511));
-                    kprintf("h34 walk    : pdpte=%x\n", (unsigned)e1);
-                    if ((e1 & 1) && !(e1 & 0x80)) {
-                        e2 = *(u64 *)h34_ptr(h34_gpa2hpa(e1 & ~0xFFFULL) +
-                                             8 * ((va >> 21) & 511));
-                        kprintf("h34 walk    : pde=%x\n", (unsigned)e2);
-                        if ((e2 & 1) && !(e2 & 0x80)) {
-                            e3 = *(u64 *)h34_ptr(h34_gpa2hpa(e2 & ~0xFFFULL) +
-                                                 8 * ((va >> 12) & 511));
-                            kprintf("h34 walk    : pte=%x\n", (unsigned)e3);
+                int attempt;
+                for (attempt = 0; attempt < 4; attempt++) {
+                    u64 ex, fg, cr3, efer;
+                    svm_vmrun(g_vmcb, 0x3F8u);
+                    ex = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
+                    fg = *(u64 *)(g_vmcb + VMCB_EXIT_INFO2);
+                    cr3 = *(u64 *)(g_vmcb + VMCB_CR3);
+                    efer = *(u64 *)(g_vmcb + VMCB_EFER);
+                    kprintf("h34         : exit=%x gpa=%x cr3=%x efer=%x\n",
+                            (unsigned)ex, (unsigned)fg,
+                            (unsigned)cr3, (unsigned)efer);
+                    if (((ex & 0xFFu) == 0x4E) && fg < 0x00C00000ULL) {
+                        /* build a 2 MiB-leaf identity PD for GPA 0..12 MiB */
+                        u64 pdgpa = 0x00B00000ULL;
+                        u64 *pd = (u64 *)paging_map_phys(H34_HPA_WIN + pdgpa);
+                        u32 i;
+                        memset(pd, 0, 4096);
+                        for (i = 0; i < 6; i++)
+                            pd[i] = ((u64)i * 0x200000ULL) | 0x83ULL;
+                        if (!(efer & 0x400ULL)) {
+                            /* 32-bit PAE: CR3 points at a PDPT */
+                            u64 *pdpt = (u64 *)h34_ptr(
+                                h34_gpa2hpa(cr3 & ~0x1FULL));
+                            pdpt[0] = pdgpa | 1ULL;
+                        } else {
+                            /* long mode: CR3 points at a PML4 */
+                            u64 pdptgpa = 0x00B01000ULL;
+                            u64 *pml4 = (u64 *)h34_ptr(
+                                h34_gpa2hpa(cr3 & ~0xFFFULL));
+                            u64 *pdpt = (u64 *)paging_map_phys(
+                                H34_HPA_WIN + pdptgpa);
+                            memset(pdpt, 0, 4096);
+                            pdpt[0] = pdgpa | 3ULL;
+                            pml4[0] = pdptgpa | 3ULL;
                         }
+                        kprintf("h34         : identity assist for gpa=%x\n",
+                                (unsigned)fg);
+                        continue;
                     }
+                    break;
                 }
             }
-#endif
             *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
             *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = 0;
             *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME;
