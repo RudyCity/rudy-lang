@@ -179,6 +179,7 @@ u32  ata_load_app_image(void);
 const void *ata_app_image(void);
 u32  ata_app_image_len(void);
 int  ata_read_sectors(u32 lba, u32 count, void *dst);
+int  ata_read_multi(u32 lba, u32 count, void *dst);
 int  ata_write_sectors(u32 lba, u32 count, const void *src);
 u32  ata_load_second_app(void);
 const void *ata_second_app(void);

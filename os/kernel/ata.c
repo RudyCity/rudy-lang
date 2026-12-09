@@ -79,6 +79,31 @@ static int ata_read_sector(u32 lba, void *dst)
     return 0;
 }
 
+int ata_read_multi(u32 lba, u32 count, void *dst)
+{
+    u8 *p = (u8 *)dst;
+    u32 s;
+
+    if (count == 0 || count > 128) return -1;
+    outb(ATA_DRIVE, (u8)(0xE0 | ((lba >> 24) & 0x0F)));
+    if (ata_poll(0, 100000) != 0) return -1;
+    outb(ATA_SECCOUNT, (u8)count);
+    outb(ATA_LBA0, (u8)lba);
+    outb(ATA_LBA1, (u8)(lba >> 8));
+    outb(ATA_LBA2, (u8)(lba >> 16));
+    outb(ATA_COMMAND, 0x20);
+    for (s = 0; s < count; s++) {
+        int i;
+        if (ata_poll(1, 1000000) != 0) return -1;
+        for (i = 0; i < 256; i++) {
+            u16 w = inw(ATA_DATA);
+            p[s * 512u + i * 2] = (u8)w;
+            p[s * 512u + i * 2 + 1] = (u8)(w >> 8);
+        }
+    }
+    return 0;
+}
+
 int ata_read_sectors(u32 lba, u32 count, void *dst)
 {
     u8 *p = (u8 *)dst;

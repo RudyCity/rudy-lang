@@ -259,8 +259,12 @@ if [ -f "$USER_DIR/unixsock.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then
     echo "   file: $BUILD_DIR/unixsock.elf ($(stat -c %s "$BUILD_DIR/unixsock.elf") bytes)"
     verify_elf "$BUILD_DIR/unixsock.elf" "unixsock.elf"
     strip_alloc_sections "$BUILD_DIR/unixsock.elf" "unixsock.elf"
-    rm -f /tmp/rudy.sock 2>/dev/null || true
-    run_native "$BUILD_DIR/unixsock.elf" "unixsock"
+    if rm -f /tmp/rudy.sock 2>/dev/null; then NATIVE_SOCK=1; else NATIVE_SOCK=0; fi
+    if [ "$NATIVE_SOCK" -eq 1 ]; then
+        run_native "$BUILD_DIR/unixsock.elf" "unixsock"
+    else
+        echo "   native unixsock test skipped (stale /tmp/rudy.sock owned by another user)"
+    fi
     emit_blob "$BUILD_DIR/unixsock.elf" "$BUILD_DIR/unixsock_blob.c" "unixsock"
 
 if [ -f "$USER_DIR/polltest.c" ] && [ -f "$USER_DIR/mini_libc.h" ]; then

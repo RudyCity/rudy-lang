@@ -66,6 +66,30 @@ EOF
   echo "   no os/build/busybox; app image disabled"
 fi
 
+H34_VMLINUZ="$OS_DIR/build/alpine/vmlinuz-lts"
+H34_INITRAMFS="$OS_DIR/build/alpine/initramfs-lts"
+H34_VMLINUZ_LBA=40960
+H34_INITRAMFS_LBA=65536
+if [ -f "$H34_VMLINUZ" ] && [ -f "$H34_INITRAMFS" ]; then
+  VMLINUZ_BYTES=$(stat -c %s "$H34_VMLINUZ")
+  INITRAMFS_BYTES=$(stat -c %s "$H34_INITRAMFS")
+  cat > "$BUILD/h34_image.h" <<EOF
+#define H34_VMLINUZ_LBA $H34_VMLINUZ_LBA
+#define H34_VMLINUZ_SECTORS $(( (VMLINUZ_BYTES + 511) / 512 ))
+#define H34_INITRAMFS_LBA $H34_INITRAMFS_LBA
+#define H34_INITRAMFS_SECTORS $(( (INITRAMFS_BYTES + 511) / 512 ))
+EOF
+  echo "   h34: vmlinuz $VMLINUZ_BYTES B -> LBA $H34_VMLINUZ_LBA, initramfs $INITRAMFS_BYTES B -> LBA $H34_INITRAMFS_LBA"
+else
+  cat > "$BUILD/h34_image.h" <<'EOF'
+#define H34_VMLINUZ_LBA 0
+#define H34_VMLINUZ_SECTORS 0
+#define H34_INITRAMFS_LBA 0
+#define H34_INITRAMFS_SECTORS 0
+EOF
+  echo "   h34: no alpine assets"
+fi
+
 echo "== [0b/4] ext2 root volume"
 FS_ARGS=()
 PAD_ARGS=()
@@ -301,6 +325,12 @@ echo "== [4/4] disk image"
   "${FAT_ARGS[@]}" \
   "${PAD_ARGS[@]}" \
   --out "$BUILD/rudyos.img"
+
+if [ -f "$H34_VMLINUZ" ] && [ -f "$H34_INITRAMFS" ]; then
+  dd if="$H34_VMLINUZ" of="$BUILD/rudyos.img" bs=512 seek="$H34_VMLINUZ_LBA" conv=notrunc status=none
+  dd if="$H34_INITRAMFS" of="$BUILD/rudyos.img" bs=512 seek="$H34_INITRAMFS_LBA" conv=notrunc status=none
+  echo "   h34: assets appended to the image"
+fi
 
 # Build manifest: lets anyone verify the bits they booted. The container image
 # publishes the same file as /rudyos.checksums.txt.

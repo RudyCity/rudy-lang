@@ -21,6 +21,14 @@
 #include "rfs.h"
 #include "vmm.h"
 #include "paging.h"
+#include "h34_image.h"
+
+/* Guest physical -> a writable kernel VA (2 MiB alias window). */
+static u8 *h34_ptr(u64 pa)
+{
+    return (u8 *)paging_map_phys(pa & ~0x1FFFFFULL) + (pa & 0x1FFFFFULL);
+}
+
 
 #define MSR_FEATURE_CONTROL 0x0000003Au
 #define MSR_VMX_BASIC       0x00000480u
@@ -1732,6 +1740,25 @@ int vmm_svm_guest_demo(void)
                         (unsigned)host_val);
             }
             paging_free_2m(npt_frame);
+        }
+    }
+
+    /* H34 slice A: read the Alpine bzImage header from disk and report it.
+     * The full payload loader is still being debugged (it stalls while reading
+     * the protected-mode payload at LBA 41320), so boot only probes the
+     * boot-protocol header here. */
+    if (H34_VMLINUZ_SECTORS != 0) {
+        static u8 hdr[64 * 512];
+        if (ata_read_multi(H34_VMLINUZ_LBA, 64, hdr) == 0 &&
+            hdr[0x202] == 'H' && hdr[0x203] == 'd' &&
+            hdr[0x204] == 'r' && hdr[0x205] == 'S') {
+            u32 setup_sects = hdr[0x1F1];
+            u32 code32 = *(u32 *)(hdr + 0x214);
+            kprintf("h34         : bzImage HdrS setup=%u code32=%x bytes=%u\n",
+                    (unsigned)setup_sects, (unsigned)code32,
+                    (unsigned)(H34_VMLINUZ_SECTORS * 512));
+        } else {
+            kprintf("h34         : bzImage read/HdrS failed\n");
         }
     }
 

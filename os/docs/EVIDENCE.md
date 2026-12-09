@@ -1891,3 +1891,23 @@ Gate results (same WSL invocation as the build):
 
 Operational note: build and boot in one WSL invocation; a cold distro can read a
 stale/partial image and log nothing.
+
+
+# RudyOS 0.5.44 - H34 slice A: Alpine bzImage probe (2026-12-09)
+
+build.sh appends vmlinuz-lts (LBA 40960) and initramfs-lts (LBA 65536) to the
+image and generates h34_image.h; ata_read_multi() does multi-sector PIO. The H34
+probe validates the Linux boot header:
+
+```
+h34         : bzImage HdrS setup=39 code32=100000 bytes=10961920
+```
+
+Gates (build and boot in one WSL invocation):
+* e2e-kvm.sh (real KVM): PASS 34 / SKIP 0 / FAIL 0 (H34 header + H35 long mode).
+* e2e-linux.sh (TCG): PASS 191 / SKIP 0 / FAIL 0.
+* kernel.bin 449,884 B = 879 sectors (padded to 450,048); image ~59.5 MB.
+
+Slice B (payload copy) stalls at LBA 41320 for both 64- and 32-sector chunks and
+was removed for safety; setup sectors load fine. Next: debug that transfer, then
+fill boot_params and enter the 32-bit Linux decompressor.
