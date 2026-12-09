@@ -25,15 +25,15 @@
 
 /* H34 guest memory: GPA 0..12 MiB is remapped by NPT to HPA 192 MiB so the
  * Linux boot window does not overlap RudyOS's own .bss/arenas. */
-#define H34_GPA_WIN   0x00C00000ULL   /* 12 MiB */
+#define H34_GPA_WIN   0x04000000ULL   /* 64 MiB guest physical window */
 #define H34_HPA_WIN   0x0C000000ULL   /* 192 MiB */
-#define H34_INITRD_GPA 0x0E000000ULL  /* 224 MiB */
+#define H34_INITRD_GPA 0x02200000ULL  /* 34 MiB inside the window */
 
 
 /* Guest physical -> a writable kernel VA (2 MiB alias window). */
 static u64 h34_gpa2hpa(u64 gpa)
 {
-    return (gpa < 0x00C00000ULL) ? (gpa + 0x0C000000ULL) : gpa;
+    return (gpa < 0x04000000ULL) ? (gpa + 0x0C000000ULL) : gpa;
 }
 
 static u8 *h34_ptr(u64 pa)
@@ -1784,7 +1784,7 @@ int vmm_svm_guest_demo(void)
                 u64 *pd = (u64 *)(usize)g_npt_pd;
                 u8 *st;
                 u32 i;
-                for (i = 0; i < 6; i++)
+                for (i = 0; i < 32; i++)
                     pd[i] = (H34_HPA_WIN + (u64)i * 0x200000ULL) | 0x87ULL;
                 st = (u8 *)paging_map_phys(H34_HPA_WIN + 0x100000ULL);
                 st[0] = 0xB8; st[1] = 0xEF; st[2] = 0xBE;
@@ -1872,7 +1872,7 @@ int vmm_svm_guest_demo(void)
                     break;
                 for (i = 0; i < chunk; i++)
                     memcpy((u8 *)paging_map_phys(
-                               H34_INITRD_GPA + (u64)(done + i) * 512),
+                               H34_HPA_WIN + H34_INITRD_GPA + (u64)(done + i) * 512),
                            bounce + i * 512, 512);
                 done += chunk;
                 if ((done & 0x1FFFu) == 0)
@@ -1905,7 +1905,7 @@ int vmm_svm_guest_demo(void)
                     e[0] = 0; e[1] = 0; e[2] = 0x9F000; e[3] = 0;
                     e[4] = 1; e[5] = 0;
                     e = (u32 *)(bp + 0x2D0 + 20);
-                    e[0] = 0x100000; e[1] = 0; e[2] = 0x0E800000; e[3] = 0;
+                    e[0] = 0x100000; e[1] = 0; e[2] = H34_GPA_WIN; e[3] = 0;
                     e[4] = 1; e[5] = 0;
                     bp[0x1E8] = 2;
                 }
@@ -1994,7 +1994,7 @@ int vmm_svm_guest_demo(void)
                             u64 *pd = (u64 *)paging_map_phys(H34_HPA_WIN + pdgpa);
                             u32 i;
                             memset(pd, 0, 4096);
-                            for (i = 0; i < 6; i++)
+                            for (i = 0; i < 32; i++)
                                 pd[i] = ((u64)i * 0x200000ULL) | 0x83ULL;
                             if (!(efer & 0x400ULL)) {
                                 /* 32-bit PAE: CR3 -> PDPT */
@@ -2043,8 +2043,8 @@ int vmm_svm_guest_demo(void)
                                     (unsigned)va);
                         }
                         pd = (u64 *)h34_ptr(h34_gpa2hpa(pdpt[i3] & ~0xFFFULL));
-                        pd[i2] = 0x0C400000ULL | 0x83ULL;
-                        kprintf("h34         : stack assist va=%x -> hpa 0xC400000\n",
+                        pd[i2] = 0x02000000ULL | 0x83ULL;
+                        kprintf("h34         : stack assist va=%x -> gpa 0x2000000\n",
                                 (unsigned)va);
                         continue;
                     }

@@ -1146,3 +1146,24 @@ stable.
 
 Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
 879 sectors.
+
+
+## H34: 64 MiB isolated guest window (round 74)
+
+NPT now maps guest GPA 0..64 MiB to HPA 192..256 MiB (32 leaves), the host 2 MiB
+frame pool stays capped at 192 MiB, initramfs sits at GPA 34 MiB and the e820
+covers 0..64 MiB. Linux page tables therefore land in reserved host memory
+instead of frame-pool pages.
+
+Result is unchanged from round 73: the stack assist maps 0xfffc93f8, Linux
+continues to RIP 0x1002a5, then faults at VA 0xc93fc4d3 and the assist reports
+"pml4 missing" even though the post-fault print reads PML4[0]=0xfe0027 moments
+earlier (same CR3 0xFDF000). That points at a stale alias/TLB read or the guest
+changing its table between reads, not at an absent mapping.
+
+Next: 128 MiB window (cap the host pool at 128 MiB so HPA 128..256 MiB is
+reserved), flush/invalidate the alias view before the assist read, and re-check
+PML4[0]/PDPT entries for 0xc93fc4d3.
+
+Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
+879 sectors.
