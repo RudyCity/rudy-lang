@@ -1047,3 +1047,24 @@ debug prints EXITINFO1/EXITINFO2 plus the VMCB CR3/EFER before the retry and
 verifies the PDPT/PD values as seen by the guest.
 
 Default image unchanged: slice A only, e2e-kvm PASS 34, kernel 449,916 B.
+
+
+## H34: guest runs but NPF at an implausible GPA (2026-12-09, round 70)
+
+The identity assist now handles all three guest paging modes (32-bit two-level,
+32-bit PAE, long-mode 4-level), and guest GPRs are zeroed before the Linux
+entry. Tracing shows VMRUN really executes (pre-exit code 0x81 from the stub,
+post-exit 0x400):
+
+```
+h34 : try0 pre=81 rip=70000 cr0=11 cr3=0 efer=1000
+h34 : exit=400 gpa=8a2b408d cr3=0 efer=1000 info1=6
+```
+
+NPF error 6 (write+user) at an unaligned 2.3 GiB GPA, so the guest is executing
+something that writes outside the NPT window instead of running the trampoline
+(mov esi / jmp). Next: print the post-exit guest RIP, read the trampoline bytes
+back through the host alias, and try entering directly at code32 (RIP=0x100000,
+ESI set by a VMCB RSI write) to rule out the trampoline.
+
+Default image unchanged: e2e-kvm PASS 34, kernel 449,916 B = 879 sectors.

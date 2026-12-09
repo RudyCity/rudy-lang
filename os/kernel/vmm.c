@@ -1932,49 +1932,73 @@ int vmm_svm_guest_demo(void)
             *(u64 *)(g_vmcb + VMCB_CR3) = 0;
             *(u64 *)(g_vmcb + VMCB_CR4) = 0;
             *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
+            {
+                u32 gi;
+                for (gi = 0; gi <= (0x650u - 0x5E0u) / 8u; gi++)
+                    *(u64 *)(g_vmcb + 0x5E0u + gi * 8u) = 0;
+            }
             *(u64 *)(g_vmcb + VMCB_RIP) = 0x70000ULL;
             *(u64 *)(g_vmcb + VMCB_RSP) = 0x80000ULL;
             *(u64 *)(g_vmcb + VMCB_RAX) = 0;
             *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 1;
             *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = (u64)(usize)g_npt_pml4;
             kprintf("h34         : entering Linux rip=%x\n", (unsigned)code32);
-            *(u32 *)(g_vmcb + 0x008) =
-                (1u << 13) | (1u << 14) | (1u << 8) | (1u << 6);
+            *(u32 *)(g_vmcb + 0x008) = 0;
             {
                 int attempt;
                 for (attempt = 0; attempt < 4; attempt++) {
                     u64 ex, fg, cr3, efer;
+                    kprintf("h34         : try%d pre=%x rip=%x cr0=%x cr3=%x efer=%x\n",
+                            attempt,
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_CODE),
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_RIP),
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_CR0),
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_CR3),
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_EFER));
                     svm_vmrun(g_vmcb, 0x3F8u);
                     ex = *(u64 *)(g_vmcb + VMCB_EXIT_CODE);
                     fg = *(u64 *)(g_vmcb + VMCB_EXIT_INFO2);
                     cr3 = *(u64 *)(g_vmcb + VMCB_CR3);
                     efer = *(u64 *)(g_vmcb + VMCB_EFER);
-                    kprintf("h34         : exit=%x gpa=%x cr3=%x efer=%x\n",
+                    kprintf("h34         : exit=%x gpa=%x cr3=%x efer=%x info1=%x\n",
                             (unsigned)ex, (unsigned)fg,
-                            (unsigned)cr3, (unsigned)efer);
+                            (unsigned)cr3, (unsigned)efer,
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_INFO1));
                     if (((ex & 0xFFu) == 0x4E) && fg < 0x00C00000ULL) {
-                        /* build a 2 MiB-leaf identity PD for GPA 0..12 MiB */
-                        u64 pdgpa = 0x00B00000ULL;
-                        u64 *pd = (u64 *)paging_map_phys(H34_HPA_WIN + pdgpa);
-                        u32 i;
-                        memset(pd, 0, 4096);
-                        for (i = 0; i < 6; i++)
-                            pd[i] = ((u64)i * 0x200000ULL) | 0x83ULL;
-                        if (!(efer & 0x400ULL)) {
-                            /* 32-bit PAE: CR3 points at a PDPT */
-                            u64 *pdpt = (u64 *)h34_ptr(
-                                h34_gpa2hpa(cr3 & ~0x1FULL));
-                            pdpt[0] = pdgpa | 1ULL;
+                        /* build identity mappings for low GPA, matching the
+                         * guest's current paging mode */
+                        u64 pdgpa = 0x00A00000ULL;
+                        u64 cr4 = *(u64 *)(g_vmcb + VMCB_CR4);
+                        if (!(efer & 0x400ULL) && !(cr4 & 0x20ULL)) {
+                            /* 32-bit two-level: CR3 -> PD -> PT (4 KiB) */
+                            u32 *pt = (u32 *)paging_map_phys(H34_HPA_WIN + pdgpa);
+                            u32 *pdir = (u32 *)h34_ptr(h34_gpa2hpa(cr3 & ~0xFFFULL));
+                            u32 i;
+                            for (i = 0; i < 1024; i++)
+                                pt[i] = (u32)((i * 4096u) | 0x7u);
+                            pdir[0] = (u32)pdgpa | 0x7u;
                         } else {
-                            /* long mode: CR3 points at a PML4 */
-                            u64 pdptgpa = 0x00B01000ULL;
-                            u64 *pml4 = (u64 *)h34_ptr(
-                                h34_gpa2hpa(cr3 & ~0xFFFULL));
-                            u64 *pdpt = (u64 *)paging_map_phys(
-                                H34_HPA_WIN + pdptgpa);
-                            memset(pdpt, 0, 4096);
-                            pdpt[0] = pdgpa | 3ULL;
-                            pml4[0] = pdptgpa | 3ULL;
+                            u64 *pd = (u64 *)paging_map_phys(H34_HPA_WIN + pdgpa);
+                            u32 i;
+                            memset(pd, 0, 4096);
+                            for (i = 0; i < 6; i++)
+                                pd[i] = ((u64)i * 0x200000ULL) | 0x83ULL;
+                            if (!(efer & 0x400ULL)) {
+                                /* 32-bit PAE: CR3 -> PDPT */
+                                u64 *pdpt = (u64 *)h34_ptr(
+                                    h34_gpa2hpa(cr3 & ~0x1FULL));
+                                pdpt[0] = pdgpa | 1ULL;
+                            } else {
+                                /* long mode: CR3 -> PML4 */
+                                u64 pdptgpa = 0x00A01000ULL;
+                                u64 *pml4 = (u64 *)h34_ptr(
+                                    h34_gpa2hpa(cr3 & ~0xFFFULL));
+                                u64 *pdpt = (u64 *)paging_map_phys(
+                                    H34_HPA_WIN + pdptgpa);
+                                memset(pdpt, 0, 4096);
+                                pdpt[0] = pdgpa | 3ULL;
+                                pml4[0] = pdptgpa | 3ULL;
+                            }
                         }
                         kprintf("h34         : identity assist for gpa=%x\n",
                                 (unsigned)fg);
