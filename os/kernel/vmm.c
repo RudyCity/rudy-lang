@@ -1969,6 +1969,10 @@ int vmm_svm_guest_demo(void)
                     fg = *(u64 *)(g_vmcb + VMCB_EXIT_INFO2);
                     cr3 = *(u64 *)(g_vmcb + VMCB_CR3);
                     efer = *(u64 *)(g_vmcb + VMCB_EFER);
+                    kprintf("h34         : post rip=%x rsp=%x pml4_0=%x\n",
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_RIP),
+                            (unsigned)*(u64 *)(g_vmcb + VMCB_RSP),
+                            (unsigned)(cr3 ? *(u64 *)h34_ptr(h34_gpa2hpa(cr3 & ~0xFFFULL)) : 0));
                     kprintf("h34         : exit=%x gpa=%x cr3=%x efer=%x info1=%x\n",
                             (unsigned)ex, (unsigned)fg,
                             (unsigned)cr3, (unsigned)efer,
@@ -2011,6 +2015,33 @@ int vmm_svm_guest_demo(void)
                         }
                         kprintf("h34         : identity assist for gpa=%x\n",
                                 (unsigned)fg);
+                        continue;
+                    }
+                    if (((ex & 0xFFu) == 0x4E) && fg < 0x100000000ULL &&
+                        (efer & 0x400ULL)) {
+                        u64 va = fg;
+                        u64 i4 = (va >> 39) & 511, i3 = (va >> 30) & 511;
+                        u64 i2 = (va >> 21) & 511;
+                        u64 *pml4 = (u64 *)h34_ptr(h34_gpa2hpa(cr3 & ~0xFFFULL));
+                        u64 *pdpt, *pd;
+                        if (!(pml4[i4] & 1)) {
+                            kprintf("h34         : assist va=%x pml4 missing\n",
+                                    (unsigned)va);
+                            break;
+                        }
+                        pdpt = (u64 *)h34_ptr(h34_gpa2hpa(pml4[i4] & ~0xFFFULL));
+                        if (!(pdpt[i3] & 1)) {
+                            u64 pdgpa = 0x00A10000ULL;
+                            u8 *m = paging_map_phys(H34_HPA_WIN + pdgpa);
+                            memset(m, 0, 4096);
+                            pdpt[i3] = pdgpa | 3ULL;
+                            kprintf("h34         : assist new pd for va=%x\n",
+                                    (unsigned)va);
+                        }
+                        pd = (u64 *)h34_ptr(h34_gpa2hpa(pdpt[i3] & ~0xFFFULL));
+                        pd[i2] = 0x0C400000ULL | 0x83ULL;
+                        kprintf("h34         : stack assist va=%x -> hpa 0xC400000\n",
+                                (unsigned)va);
                         continue;
                     }
                     break;

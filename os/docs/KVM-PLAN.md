@@ -1093,3 +1093,25 @@ the guest page-table pages correctly.
 
 Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
 879 sectors.
+
+
+## H34: Linux stack at 0xfffc9400, stack assist not triggering (round 72)
+
+Post-fault state is now clear:
+
+```
+h34 : post rip=10025a rsp=fffc9400 pml4_0=fe0027
+h34 : exit=4e gpa=fffc93f8 cr3=fdf000 efer=1500 info1=2
+```
+
+Linux runs at 0x10025a and set its own stack to 0xfffc9400 (just below 4 GiB);
+the next push faults at 0xfffc93f8 because that VA is not mapped. PML4[0] is
+present (0xfe0027 -> PDPT at GPA 0xFE0000).
+
+A high-VA stack assist was added (map a 2 MiB window through PDPT[3] to HPA
+0xC400000 on any long-mode #PF below 4 GiB) but it did not print/execute, even
+though the condition (ex&0xFF==0x4E, fg<4 GiB, EFER.LMA) appears true. Next:
+print the condition operands and dump PDPT[3]/PDE for 0xfffc93f8 before the
+branch, then fix the assist trigger.
+
+Default image unchanged: e2e-kvm PASS 34, kernel 449,916 B = 879 sectors.
