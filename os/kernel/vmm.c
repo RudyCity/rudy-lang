@@ -1731,6 +1731,20 @@ int vmm_svm_guest_demo(void)
             /* Back to the unpaged guest state for anything that follows. */
             *(u64 *)(g_vmcb + VMCB_CR0) = 0x11;
             *(u64 *)(g_vmcb + VMCB_CR3) = 0;
+#ifdef H34_BOOT
+            {
+                u16 *vg = (u16 *)paging_map_phys(H34_HPA_WIN + 0xB8000ULL);
+                u32 r, c;
+                for (r = 0; r < 25; r++) {
+                    char line[81];
+                    for (c = 0; c < 80; c++)
+                        line[c] = (char)(vg[r * 80 + c] & 0x7F);
+                    line[80] = 0;
+                    if (line[0] != 0)
+                        kprintf("h34 vga     : %s\n", line);
+                }
+            }
+#endif
             *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
             *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = 0;
 
@@ -1911,6 +1925,11 @@ int vmm_svm_guest_demo(void)
                 }
             }
 
+            {
+                u8 *kb = (u8 *)paging_map_phys(H34_HPA_WIN + 0x100000ULL);
+                kprintf("h34 kbytes  : %x %x %x %x %x %x %x %x\\n",
+                        kb[0], kb[1], kb[2], kb[3], kb[4], kb[5], kb[6], kb[7]);
+            }
             /* 32-bit trampoline: mov $0x90000,%esi ; jmp code32 */
             {
                 u8 *tr = (u8 *)paging_map_phys(H34_HPA_WIN + 0x70000ULL);
@@ -1955,7 +1974,7 @@ int vmm_svm_guest_demo(void)
                 (1u << 13) | (1u << 14) | (1u << 8) | (1u << 6);
             {
                 int attempt;
-                for (attempt = 0; attempt < 4; attempt++) {
+                for (attempt = 0; attempt < 16; attempt++) {
                     u64 ex, fg, cr3, efer;
                     kprintf("h34         : try%d pre=%x rip=%x cr0=%x cr3=%x efer=%x\n",
                             attempt,
@@ -2031,9 +2050,20 @@ int vmm_svm_guest_demo(void)
                         u64 *pml4 = (u64 *)h34_ptr(h34_gpa2hpa(cr3 & ~0xFFFULL));
                         u64 *pdpt, *pd;
                         if (!(pml4[i4] & 1)) {
-                            kprintf("h34         : assist va=%x pml4 missing\n",
-                                    (unsigned)va);
-                            break;
+                            u64 pdptgpa = 0x06002000ULL;
+                            u64 pdgpa2 = 0x06003000ULL;
+                            u8 *m = paging_map_phys(H34_HPA_WIN + pdptgpa);
+                            memset(m, 0, 4096);
+                            m = paging_map_phys(H34_HPA_WIN + pdgpa2);
+                            memset(m, 0, 4096);
+                            pml4[i4] = pdptgpa | 3ULL;
+                            ((u64 *)paging_map_phys(H34_HPA_WIN + pdptgpa))[i3] =
+                                pdgpa2 | 3ULL;
+                            ((u64 *)paging_map_phys(H34_HPA_WIN + pdgpa2))[i2] =
+                                0x06000000ULL | 0x83ULL;
+                            kprintf("h34         : high assist new top va=%x i4=%x\n",
+                                    (unsigned)va, (unsigned)i4);
+                            continue;
                         }
                         pdpt = (u64 *)h34_ptr(h34_gpa2hpa(pml4[i4] & ~0xFFFULL));
                         if (!(pdpt[i3] & 1)) {

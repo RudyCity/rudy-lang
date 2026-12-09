@@ -1212,3 +1212,24 @@ using the real-mode setup handover.
 
 Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
 879 sectors.
+
+
+## H34: payload verified byte-identical; high-half fault persists (round 77)
+
+Guest memory at GPA 0x100000 reads `fc fa 8d a6 e8 01 00 00`, byte-identical to
+`vmlinuz-lts` at offset 0x5000 (the protected-mode payload after 40 setup
+sectors). So the loader is correct and the guest really executes Linux's
+startup_32, enters long mode, and builds page tables.
+
+A guest VGA text dump (GPA 0xB8000 through the window) produced no lines, so the
+decompressor did not reach its VGA print path. After the high-half top-level
+assist, Linux advanced one instruction (0x1002a5 -> 0x1002ad, RSP +8) and then
+hit #UD.
+
+Remaining hypothesis: boot_params fields (init_size/e820/relocation) make the
+decompressor compute a kernel virtual address outside the 128 MiB window; the
+#UD/panic follows. H34 is therefore a **partial** result: loader, long mode,
+memory isolation and assist all verified, but no serial/userspace boot yet.
+
+Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
+879 sectors.
