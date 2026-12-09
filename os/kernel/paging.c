@@ -138,7 +138,8 @@ void paging_init(u64 usable_top)
     g_2m_count = 0;
     g_2m_cursor = 0;
     if (top > PAGING_2M_BASE) {
-        u64 frames = (top - PAGING_2M_BASE) / PAGING_2M;
+        u64 ftop2 = (top > 0xC000000ULL) ? 0xC000000ULL : top;
+        u64 frames = (ftop2 - PAGING_2M_BASE) / PAGING_2M;
         if (frames > (u64)PAGING_MAX_2M) frames = (u64)PAGING_MAX_2M;
         g_2m_count = (u32)frames;
     }

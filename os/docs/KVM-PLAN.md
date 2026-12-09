@@ -939,3 +939,20 @@ vmm         : npt ok, guest wrote 12345678 to gpa 300000, host frame ...
 The guest still shuts down at long-mode entry, so the H34/H35 bzImage path
 remains blocked on QEMU TCG independent of the CPU model. The experiment was
 reverted (vmm.c back to the 0.5.21 state); Windows e2e stays PASS 150.
+
+
+## H34 memory plan (2026-12-09, rounds 64-66)
+
+Root cause of the payload-copy hang: loading the Linux bzImage at 0x100000
+overlaps RudyOS's own .bss (0x100000), ramfs arena (0x180000), kernel_data
+(0x200000), task stacks (0x230000) and VMM arena (0x400000). Moving those
+sections to 192 MiB broke task entry, so the kernel stays where it is.
+
+New plan: keep RudyOS below 16 MiB and **remap guest GPA 0..12 MiB through NPT**
+to HPA 192 MiB, while the 2 MiB frame pool is capped at 192 MiB so that range is
+never handed out. The Linux initramfs uses guest GPA 0x0E000000 (224 MiB, also
+free after the cap). Host writes to the remapped window go through the paging
+alias of the high physical addresses.
+
+This commit only lands the pool cap (verified: e2e-kvm PASS 34, e2e-linux
+PASS 191); the NPT remap + boot_params + decompressor entry follow.
