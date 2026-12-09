@@ -1068,3 +1068,28 @@ back through the host alias, and try entering directly at code32 (RIP=0x100000,
 ESI set by a VMCB RSI write) to rule out the trampoline.
 
 Default image unchanged: e2e-kvm PASS 34, kernel 449,916 B = 879 sectors.
+
+
+## H34 direct entry reaches long mode (2026-12-09, round 71)
+
+Read back the trampoline bytes (BE 00 00 09 00 E9 F6 FF 08 00 - correct), then
+switched to a direct entry: VMCB RSI=0x90000, RIP=code32 (0x100000). With
+exception intercepts enabled:
+
+```
+h34 : try0 pre=81 rip=100000 cr0=11 cr3=0 efer=1000
+h34 : exit=4e gpa=fffc93f8 cr3=fdf000 efer=1500 info1=2
+```
+
+EFER=0x1500 (SVME|LME|LMA) and a built CR3 show Linux entered **64-bit long
+mode** and set up its own page tables. The first intercepted fault is a guest #PF
+(error 2 = write) at virtual 0xfffc93f8, a high address outside the low window.
+The trampoline path instead ended in a wild write NPF, so the direct entry with
+RSI passed through the VMCB is the working path.
+
+Next: inspect the guest PML4 entries for 0xfffc93f8 (which mapping Linux expects
+there), and if it is a fixmap/percpu page, provide it through the assist or map
+the guest page-table pages correctly.
+
+Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
+879 sectors.

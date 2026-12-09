@@ -1937,13 +1937,22 @@ int vmm_svm_guest_demo(void)
                 for (gi = 0; gi <= (0x650u - 0x5E0u) / 8u; gi++)
                     *(u64 *)(g_vmcb + 0x5E0u + gi * 8u) = 0;
             }
-            *(u64 *)(g_vmcb + VMCB_RIP) = 0x70000ULL;
+            *(u64 *)(g_vmcb + 0x5E0) = 0x90000ULL;   /* RSI = boot_params */
+            *(u64 *)(g_vmcb + VMCB_RIP) = (u64)code32;
             *(u64 *)(g_vmcb + VMCB_RSP) = 0x80000ULL;
             *(u64 *)(g_vmcb + VMCB_RAX) = 0;
             *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 1;
             *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = (u64)(usize)g_npt_pml4;
             kprintf("h34         : entering Linux rip=%x\n", (unsigned)code32);
-            *(u32 *)(g_vmcb + 0x008) = 0;
+            {
+                u8 *tr = (u8 *)paging_map_phys(H34_HPA_WIN + 0x70000ULL);
+                kprintf("h34         : tramp %x %x %x %x %x %x %x %x %x %x code32=%x\n",
+                        tr[0], tr[1], tr[2], tr[3], tr[4],
+                        tr[5], tr[6], tr[7], tr[8], tr[9],
+                        (unsigned)code32);
+            }
+            *(u32 *)(g_vmcb + 0x008) =
+                (1u << 13) | (1u << 14) | (1u << 8) | (1u << 6);
             {
                 int attempt;
                 for (attempt = 0; attempt < 4; attempt++) {
