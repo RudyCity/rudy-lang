@@ -1934,10 +1934,10 @@ int vmm_svm_guest_demo(void)
             *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
             {
                 u32 gi;
-                for (gi = 0; gi <= (0x650u - 0x5E0u) / 8u; gi++)
-                    *(u64 *)(g_vmcb + 0x5E0u + gi * 8u) = 0;
+                for (gi = 0; gi <= (0x660u - 0x600u) / 8u; gi++)
+                    *(u64 *)(g_vmcb + 0x600u + gi * 8u) = 0;
             }
-            *(u64 *)(g_vmcb + 0x5E0) = 0x90000ULL;   /* RSI = boot_params */
+            *(u64 *)(g_vmcb + 0x618) = 0x90000ULL;   /* RSI = boot_params */
             *(u64 *)(g_vmcb + VMCB_RIP) = (u64)code32;
             *(u64 *)(g_vmcb + VMCB_RSP) = 0x80000ULL;
             *(u64 *)(g_vmcb + VMCB_RAX) = 0;

@@ -1194,3 +1194,21 @@ handover may not be the supported path.
 
 Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
 879 sectors.
+
+
+## H34: VMCB RSI offset corrected, high-half fault unchanged (round 76)
+
+The VMCB RSI field is at 0x618 (not 0x5E0); GPR zeroing now covers 0x600..0x660
+and RSI=0x90000 is written at 0x618. The boot behaviour is unchanged: stack
+assist maps 0xfffc93f8, Linux advances, then faults at 0xffffffffb92ff39a
+(PML4 index 511) and the assist reports the high-half PML4 entry missing.
+
+So the remaining failure is not the boot_params pointer register: it is the
+decompressor resolving a high-half (kernel) virtual address that the guest page
+tables do not map. This is where H34 currently stands - kernel and initramfs
+load, Linux runs in 64-bit long mode and advances through the decompressor, but
+it cannot be taken to userspace/serial without solving the high-half mapping or
+using the real-mode setup handover.
+
+Default image unchanged: e2e-kvm PASS 34 / SKIP 0 / FAIL 0; kernel 449,916 B =
+879 sectors.
