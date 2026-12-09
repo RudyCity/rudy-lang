@@ -49,6 +49,12 @@ KCFLAGS=(-m64 -ffreestanding -fno-pie -fno-pic -mno-red-zone -mcmodel=small
 if [ "${H34_BOOT:-0}" = "1" ]; then
   KCFLAGS+=(-DH34_BOOT)
 fi
+if [ "${H34_STUB:-0}" = "1" ]; then
+  KCFLAGS+=(-DH34_STUB)
+fi
+if [ "${H34_FAST:-0}" = "1" ]; then
+  KCFLAGS+=(-DH34_FAST)
+fi
 
 echo "== [0/4] app image layout"
 APP_ARGS=()

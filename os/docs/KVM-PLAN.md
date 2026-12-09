@@ -984,3 +984,31 @@ Linux/earlyprintk output appears. Default gates with the path compiled out:
 e2e-kvm PASS 34, e2e-linux PASS 191. Next: boot a tiny 32-bit stub through the
 same window/NPT setup to isolate entry-state vs Linux requirements, then revisit
 the decompressor entry (GDT/EFER/CR3 and boot_params fields).
+
+
+## H34 entry debug (2026-12-09, round 67)
+
+Added debug-only switches (all compile out of the default image):
+`H34_STUB` (32-bit VMMCALL stub through the same NPT window), `H34_FAST` (skip
+the 26 MB initramfs), exception intercepts for #UD/#DF/#GP/#PF, and guest
+RIP/CR0/CR3 prints.
+
+Measured under real KVM:
+
+```
+h34 stub    : exit=81 rax=cafebeef          <- entry + NPT window are fine
+h34         : entering Linux rip=100000
+h34         : Linux guest exit=4e info1=0 info2=90000
+h34         : guest rip=a8a3b106 cr0=80050033 cr3=5b38000
+```
+
+`0x4E` is the intercepted #PF view (vector 0xE), error code 0 (not-present
+read) at the boot_params address; the guest has already enabled paging
+(CR0.PG=1). Moving boot_params to GPA 12 MiB just moves the fault to 0xC00000,
+so the Linux decompressor's identity map does not cover boot_params at either
+address.
+
+Next: walk the guest page tables at the saved CR3 (GPA ~0x5B38000) for
+VA 0x90000/0xC00000 to find the mapped range, then place boot_params inside it
+(or intercept EFER/MSR if the transition is wrong). Default image still only
+runs slice A: e2e-kvm PASS 34, kernel 449,916 B = 879 sectors.

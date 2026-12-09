@@ -1773,6 +1773,45 @@ int vmm_svm_guest_demo(void)
                     (unsigned)setup_sects, (unsigned)code32,
                     (unsigned)(payload_sectors / 2));
 
+#ifdef H34_STUB
+            {
+                /* 32-bit stub: mov eax,0xCAFEBEEF ; vmmcall ; hlt */
+                u64 *pd = (u64 *)(usize)g_npt_pd;
+                u8 *st;
+                u32 i;
+                for (i = 0; i < 6; i++)
+                    pd[i] = (H34_HPA_WIN + (u64)i * 0x200000ULL) | 0x87ULL;
+                st = (u8 *)paging_map_phys(H34_HPA_WIN + 0x100000ULL);
+                st[0] = 0xB8; st[1] = 0xEF; st[2] = 0xBE;
+                st[3] = 0xFE; st[4] = 0xCA;
+                st[5] = 0x0F; st[6] = 0x01; st[7] = 0xD9;
+                st[8] = 0xF4;
+                vmcb_seg(VMCB_SEG_CS, 0x08, ATTR_CODE32, 0xFFFFFFFF, 0);
+                vmcb_seg(VMCB_SEG_DS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+                vmcb_seg(VMCB_SEG_ES, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+                vmcb_seg(VMCB_SEG_SS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+                vmcb_seg(VMCB_SEG_FS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+                vmcb_seg(VMCB_SEG_GS, 0x10, ATTR_DATA32, 0xFFFFFFFF, 0);
+                *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME;
+                *(u64 *)(g_vmcb + VMCB_CR0) = 0x11ULL;
+                *(u64 *)(g_vmcb + VMCB_CR3) = 0;
+                *(u64 *)(g_vmcb + VMCB_CR4) = 0;
+                *(u64 *)(g_vmcb + VMCB_RFLAGS) = 0x2;
+                *(u64 *)(g_vmcb + VMCB_RIP) = 0x100000ULL;
+                *(u64 *)(g_vmcb + VMCB_RSP) = 0x80000ULL;
+                *(u64 *)(g_vmcb + VMCB_RAX) = 0;
+                *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 1;
+                *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = (u64)(usize)g_npt_pml4;
+                svm_vmrun(g_vmcb, 0x3F8u);
+                kprintf("h34 stub    : exit=%x rax=%x\n",
+                        (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_CODE),
+                        (unsigned)*(u64 *)(g_vmcb + VMCB_RAX));
+                *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
+                *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = 0;
+            }
+#endif
+
+
 #ifdef H34_BOOT
             u64 win = (u64)paging_map_phys(H34_HPA_WIN);
 
@@ -1793,7 +1832,7 @@ int vmm_svm_guest_demo(void)
                     break;
                 for (i = 0; i < chunk; i++)
                     memcpy((u8 *)paging_map_phys(
-                               H34_HPA_WIN + 0x90000ULL + (u64)(done + i) * 512),
+                               0x00C00000ULL + (u64)(done + i) * 512),
                            bounce + i * 512, 512);
                 done += chunk;
             }
@@ -1818,6 +1857,7 @@ int vmm_svm_guest_demo(void)
             }
             kprintf("h34         : kernel loaded\n");
 
+#ifndef H34_FAST
             /* initramfs -> GPA 0x0E000000 (identity HPA) */
             for (done = 0; done < H34_INITRAMFS_SECTORS; ) {
                 u32 chunk = H34_INITRAMFS_SECTORS - done;
@@ -1836,19 +1876,24 @@ int vmm_svm_guest_demo(void)
                             (unsigned)(H34_INITRAMFS_SECTORS / 2));
             }
             kprintf("h34         : initramfs loaded\n");
+#endif
 
             /* boot_params at GPA 0x90000 */
             {
-                u8 *bp = (u8 *)paging_map_phys(H34_HPA_WIN + 0x90000ULL);
-                char *cmd = (char *)paging_map_phys(H34_HPA_WIN + 0x8800ULL);
+                u8 *bp = (u8 *)paging_map_phys(0x00C00000ULL);
+                char *cmd = (char *)paging_map_phys(0x00C08000ULL);
                 const char *s = "console=ttyS0 earlyprintk=serial,ttyS0,115200 "
                                 "panic=-1 keep_boot_params";
                 u32 n = 0;
                 while (s[n] != 0) { cmd[n] = s[n]; n++; }
                 cmd[n] = 0;
-                *(u32 *)(bp + 0x228) = 0x8800u;
+                *(u32 *)(bp + 0x228) = 0x0C08000u;
                 *(u32 *)(bp + 0x218) = (u32)H34_INITRD_GPA;
+#ifdef H34_FAST
+                *(u32 *)(bp + 0x21C) = 0;
+#else
                 *(u32 *)(bp + 0x21C) = H34_INITRAMFS_SECTORS * 512u;
+#endif
                 {
                     u32 *e = (u32 *)(bp + 0x2D0);
                     memset(bp + 0x2D0, 0, 20 * 4);
@@ -1866,7 +1911,7 @@ int vmm_svm_guest_demo(void)
                 u8 *tr = (u8 *)paging_map_phys(H34_HPA_WIN + 0x70000ULL);
                 int rel = (i32)(code32 - (0x70000u + 10u));
                 tr[0] = 0xBE;
-                tr[1] = 0x00; tr[2] = 0x00; tr[3] = 0x09; tr[4] = 0x00;
+                tr[1] = 0x00; tr[2] = 0x00; tr[3] = 0xC0; tr[4] = 0x00;
                 tr[5] = 0xE9;
                 *(i32 *)(tr + 6) = rel;
             }
@@ -1888,9 +1933,18 @@ int vmm_svm_guest_demo(void)
             *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 1;
             *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = (u64)(usize)g_npt_pml4;
             kprintf("h34         : entering Linux rip=%x\n", (unsigned)code32);
+            *(u32 *)(g_vmcb + 0x008) =
+                (1u << 13) | (1u << 14) | (1u << 8) | (1u << 6);
             svm_vmrun(g_vmcb, 0x3F8u);
-            kprintf("h34         : Linux guest exit=%x\n",
-                    (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_CODE));
+            kprintf("h34         : Linux guest exit=%x info1=%x info2=%x\n",
+                    (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_CODE),
+                    (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_INFO1),
+                    (unsigned)*(u64 *)(g_vmcb + VMCB_EXIT_INFO2));
+            kprintf("h34         : guest rip=%x cr0=%x cr3=%x cs=%x\n",
+                    (unsigned)*(u64 *)(g_vmcb + VMCB_RIP),
+                    (unsigned)*(u64 *)(g_vmcb + VMCB_CR0),
+                    (unsigned)*(u64 *)(g_vmcb + VMCB_CR3),
+                    (unsigned)(*(u64 *)(g_vmcb + VMCB_SEG_CS + 0x10)));
             *(u64 *)(g_vmcb + VMCB_MISC_CTL) = 0;
             *(u64 *)(g_vmcb + VMCB_NESTED_CR3) = 0;
             *(u64 *)(g_vmcb + VMCB_EFER) = EFER_SVME;
