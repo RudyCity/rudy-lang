@@ -4,46 +4,295 @@
   "scopeName": "source.rudy",
   "patterns": [
     {
+      "include": "#line-comment"
+    },
+    {
+      "include": "#block-comment"
+    },
+    {
+      "include": "#fstring-triple-double"
+    },
+    {
+      "include": "#fstring-triple-single"
+    },
+    {
+      "include": "#string-triple-double"
+    },
+    {
+      "include": "#string-triple-single"
+    },
+    {
+      "include": "#fstring-double"
+    },
+    {
+      "include": "#fstring-single"
+    },
+    {
+      "include": "#string-double"
+    },
+    {
+      "include": "#string-single"
+    },
+    {
+      "include": "#def-name"
+    },
+    {
+      "include": "#class-name"
+    },
+    {
+      "include": "#lambda-params"
+    },
+    {
+      "include": "#lambda-bare"
+    },
+    {
+      "include": "#keyword-control"
+    },
+    {
+      "include": "#keyword-declaration"
+    },
+    {
+      "include": "#keyword-import"
+    },
+    {
+      "include": "#keyword-operator-logical"
+    },
+    {
+      "include": "#keyword-other"
+    },
+    {
+      "include": "#constant-language"
+    },
+    {
+      "include": "#constant-numeric"
+    },
+    {
+      "include": "#keyword-operator"
+    },
+    {
+      "include": "#support-builtin"
+    }
+  ],
+  "repository": {
+    "line-comment": {
       "name": "comment.line.number-sign.rudy",
       "match": "#.*$"
     },
-    {
+    "block-comment": {
+      "name": "comment.block.rudy",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "comment": "Task 40: C-style block comments. Nesting is Rust/Swift style, so the rule includes itself: an inner /* opens a child region whose */ is consumed by the child, and the outer region stays open until its own */.",
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "string-escape": {
+      "name": "constant.character.escape.rudy",
+      "match": "\\\\."
+    },
+    "interpolation": {
+      "name": "meta.interpolation.rudy",
+      "begin": "\\{",
+      "end": "\\}",
+      "comment": "F-string expression field. $self re-enters the whole grammar so the embedded expression is fully highlighted.",
+      "patterns": [
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "string-double": {
       "name": "string.quoted.double.rudy",
       "begin": "\"",
       "end": "\"",
       "patterns": [
         {
-          "name": "constant.character.escape.rudy",
-          "match": "\\\\."
+          "include": "#string-escape"
         }
       ]
     },
-    {
+    "string-single": {
       "name": "string.quoted.single.rudy",
       "begin": "'",
       "end": "'",
       "patterns": [
         {
-          "name": "constant.character.escape.rudy",
-          "match": "\\\\."
+          "include": "#string-escape"
         }
       ]
     },
-    {
+    "string-triple-double": {
+      "name": "string.quoted.double.block.rudy",
+      "begin": "\"\"\"",
+      "end": "\"\"\"",
+      "comment": "Triple-quoted strings may span lines (stringToken isTriple path).",
+      "patterns": [
+        {
+          "include": "#string-escape"
+        }
+      ]
+    },
+    "string-triple-single": {
+      "name": "string.quoted.single.block.rudy",
+      "begin": "'''",
+      "end": "'''",
+      "patterns": [
+        {
+          "include": "#string-escape"
+        }
+      ]
+    },
+    "fstring-double": {
+      "name": "string.interpolated.double.rudy",
+      "begin": "\\b[fF]\"",
+      "end": "\"",
+      "comment": "Lexer identifier(): f/F immediately followed by a quote lexes TOKEN_FSTRING. {{ and }} are literal-brace escapes (verified against the runtime).",
+      "patterns": [
+        {
+          "include": "#string-escape"
+        },
+        {
+          "name": "constant.character.escape.brace.rudy",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "include": "#interpolation"
+        }
+      ]
+    },
+    "fstring-single": {
+      "name": "string.interpolated.single.rudy",
+      "begin": "\\b[fF]'",
+      "end": "'",
+      "patterns": [
+        {
+          "include": "#string-escape"
+        },
+        {
+          "name": "constant.character.escape.brace.rudy",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "include": "#interpolation"
+        }
+      ]
+    },
+    "fstring-triple-double": {
+      "name": "string.interpolated.double.block.rudy",
+      "begin": "\\b[fF]\"\"\"",
+      "end": "\"\"\"",
+      "patterns": [
+        {
+          "include": "#string-escape"
+        },
+        {
+          "name": "constant.character.escape.brace.rudy",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "include": "#interpolation"
+        }
+      ]
+    },
+    "fstring-triple-single": {
+      "name": "string.interpolated.single.block.rudy",
+      "begin": "\\b[fF]'''",
+      "end": "'''",
+      "patterns": [
+        {
+          "include": "#string-escape"
+        },
+        {
+          "name": "constant.character.escape.brace.rudy",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "include": "#interpolation"
+        }
+      ]
+    },
+    "def-name": {
+      "match": "\\b(def)\\b[ \\t]+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.rudy"
+        },
+        "2": {
+          "name": "entity.name.function.rudy"
+        }
+      }
+    },
+    "class-name": {
+      "match": "\\b(class|record|enum)\\b[ \\t]+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.rudy"
+        },
+        "2": {
+          "name": "entity.name.class.rudy"
+        }
+      }
+    },
+    "lambda-params": {
+      "name": "meta.function.parameters.rudy",
+      "match": "\\(([^()\\n]*)\\)(?=[ \\t]*=>)",
+      "comment": "Task 42 paren-form arrow sugar: (a, b) => expr. lexerProbeArrowParams accepts bare identifier lists only, so a flat [^()] body is sufficient.",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.rudy"
+        }
+      }
+    },
+    "lambda-bare": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\b(?=[ \\t]*=>)",
+      "comment": "Task 42 bare-parameter arrow sugar: x => expr. The parameter is scoped as a function name.",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.rudy"
+        }
+      }
+    },
+    "keyword-control": {
       "name": "keyword.control.rudy",
-      "match": "\\b(def|class|if|elif|else|for|while|return|break|continue|pass|import|from|as|try|except|finally|raise|with|async|await|actor|spawn|send|recv|yield|match|case)\\b"
+      "match": "\\b(if|elif|else|for|while|break|continue|pass|return|raise|try|except|finally|match|case|with|assert|yield|await|async)\\b"
     },
-    {
+    "keyword-declaration": {
+      "name": "keyword.declaration.rudy",
+      "match": "\\b(def|class|record|enum|lambda)\\b"
+    },
+    "keyword-import": {
+      "name": "keyword.control.import.rudy",
+      "match": "\\b(import|from|as)\\b"
+    },
+    "keyword-operator-logical": {
+      "name": "keyword.operator.logical.rudy",
+      "match": "\\b(and|or|not|in|is)\\b"
+    },
+    "keyword-other": {
+      "name": "keyword.other.rudy",
+      "match": "\\b(del|global|nonlocal|super)\\b"
+    },
+    "constant-language": {
       "name": "constant.language.rudy",
-      "match": "\\b(True|False|None|true|false|nil|null)\\b"
+      "match": "\\b(True|False|None|true|false|none)\\b"
     },
-    {
+    "constant-numeric": {
       "name": "constant.numeric.rudy",
-      "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+      "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9][0-9_]*)?[jJ]?",
+      "comment": "Lexer number(): decimal digits with _ separators, optional fraction, optional e/E signed exponent, optional j/J imaginary suffix. No 0x/0b/0o forms exist. No trailing \\b on purpose: like the lexer, a number followed by identifier characters keeps the number token and lexes the rest as an identifier (0x1F -> number 0, then identifier x1F)."
     },
-    {
+    "keyword-operator": {
+      "name": "keyword.operator.rudy",
+      "match": "\\*\\*|//|=>|->|==|!=|<=|>=|\\|\\||&&|\\?\\?|\\?\\.|\\|>|\\+=|-=|\\*=|/=|//=|%=|&=|\\^=|\\|=|@|\\+|-|\\*|/|%|<|>|=|\\||\\^|~|&",
+      "comment": "Symbolic operators, longest-first. /* and // comments are claimed earlier by #block-comment / are not matched here; bare ? is not an operator (only ?? and ?. lex)."
+    },
+    "support-builtin": {
       "name": "support.function.builtin.rudy",
-      "match": "\\b(print|len|range|type|str|int|float|list|dict|set|open|readFile|writeFile|clock|time|assert)\\b"
+      "match": "\\b(print|input|len|range|type|str|int|float|bool|list|dict|set|tuple|frozenset|frozendict|bytes|bytearray|memoryview|complex|abs|min|max|sum|round|sorted|reversed|map|filter|zip|enumerate|any|all|iter|next|open|readFile|writeFile|appendFile|clock|time|exit|divmod|pow|isinstance|issubclass|getattr|setattr|hasattr|delattr|repr|hex|oct|bin|ord|chr|hash|id|dir|callable|locals|eval|exec|compile|help|panic|Ok|Err|Some)\\b",
+      "comment": "Every name verified against the registered native globals (defineNativeInTable in src/stdlib/builtin_core.c and src/builtin_*.c). actor/spawn/send/recv are module functions behind `import actor`, not builtins."
     }
-  ]
+  }
 }

@@ -46,6 +46,31 @@
         "path": "./snippets/rudy.json"
       }
     ],
+    "tasks": [
+      {
+        "type": "shell",
+        "label": "Rudy: Type check current file (--check)",
+        "command": "${config:rudy.serverPath}",
+        "args": ["--check", "${file}"],
+        "group": "build",
+        "problemMatcher": {
+          "owner": "rudy",
+          "fileLocation": ["relative", "${workspaceFolder}"],
+          "pattern": [
+            {
+              "regexp": "^Error\\[E\\d+\\]:.*$",
+              "severity": 1
+            },
+            {
+              "regexp": "^\\s+-->\\s+(.+):(\\d+):(\\d+)$",
+              "file": 1,
+              "line": 2,
+              "column": 3
+            }
+          ]
+        }
+      }
+    ],
     "configuration": {
       "title": "Rudy",
       "properties": {

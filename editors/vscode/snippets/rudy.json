@@ -16,6 +16,41 @@
     ],
     "description": "Define a class in Rudy"
   },
+  "Lambda Function": {
+    "prefix": "lambda",
+    "body": [
+      "${1:name} = lambda ${2:args}: ${0:expr}"
+    ],
+    "description": "Define a lambda function in Rudy"
+  },
+  "Fat Arrow Function": {
+    "prefix": "arrow",
+    "body": [
+      "${1:name} = (${2:args}) => ${0:expr}"
+    ],
+    "description": "Define a fat-arrow lambda ((a, b) => expr, Task 42 sugar)"
+  },
+  "Match Statement": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value}:",
+      "    case ${2:pattern}:",
+      "        ${0:pass}"
+    ],
+    "description": "Define a match/case statement in Rudy"
+  },
+  "Try Except Finally": {
+    "prefix": "try",
+    "body": [
+      "try:",
+      "    ${1:pass}",
+      "except ${2:Exception} as ${3:e}:",
+      "    ${4:pass}",
+      "finally:",
+      "    ${0:pass}"
+    ],
+    "description": "Define a try/except/finally block in Rudy"
+  },
   "Web Application": {
     "prefix": "webapp",
     "body": [
