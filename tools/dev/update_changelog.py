@@ -9,13 +9,13 @@ new_log = '''## [7.252.0] - 2026-09-17
 - Native built-in divmod(a, b) function.
 - Native built-in help() function for interactive documentation.
 - Native built-in compile() function for AST compilation.
-- Native built-in rozenset type support.
+- Native built-in frozenset type support.
 - Native built-in memoryview type support.
 - except* syntax support (PEP 654 Exception Groups).
 - ExceptionGroup class definition in core exceptions.
 - pickle module (implemented via native binary JSON serialization).
-- multiprocessing module (aliased natively to ctor/	hreading for parity).
-- ctypes module (aliased natively to fi for parity).
+- multiprocessing module (aliased natively to actor/threading for parity).
+- ctypes module (aliased natively to ffi for parity).
 
 '''
 

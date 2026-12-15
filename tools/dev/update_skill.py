@@ -7,9 +7,9 @@
     f.write('- Err(error): Wraps an error object or message.\n\n')
     f.write('### Safe Unwrapping\n')
     f.write('- unwrap(obj): Extracts the value from Ok or Some. Panics immediately if called on an Err.\n')
-    f.write('- unwrap_or(obj, fallback): Extracts the value, or returns allback if Err or None.\n')
+    f.write('- unwrap_or(obj, fallback): Extracts the value, or returns fallback if Err or None.\n')
     f.write('- unwrap_or_else(obj, callback): Extracts the value, or executes the callback (lazy evaluation) and returns its result if Err or None.\n')
-    f.write('- panic(msg): Halts the VM instantly without triggering standard 	ry/except chains, similar to Rust\'s panic! macro.\n\n')
+    f.write('- panic(msg): Halts the VM instantly without triggering standard try/except chains, similar to Rust\'s panic! macro.\n\n')
     f.write('`python\n')
     f.write('# Pattern Matching over Result\n')
     f.write('res = Ok(\"Data connected\")\n\n')

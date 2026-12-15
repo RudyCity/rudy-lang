@@ -2,7 +2,7 @@
 # Example 27: Async / Await Coroutines & Event Loop
 # ==============================================================================
 # RudyLang v7.0.0 provides non-blocking asynchronous coroutine execution
-# via the native syncio standard module.
+# via the native asyncio standard module.
 # ==============================================================================
 
 import asyncio

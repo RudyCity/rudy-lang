@@ -6,7 +6,7 @@ with open('README.md', 'r', encoding='utf-8') as f:
 # Add to Python 3.12+ 100% Parity section
 # or just add to the bullet points
 
-new_bullets = '''- **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, rozenset, memoryview, divmod, compile, and help.
+new_bullets = '''- **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, frozenset, memoryview, divmod, compile, and help.
 - **Exception Groups (PEP 654)**: Full except* block syntax parsing and ExceptionGroup core classes natively integrated into the compiler.
 '''
 
