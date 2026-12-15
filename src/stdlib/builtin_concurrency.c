@@ -158,7 +158,18 @@ static Value asyncioRunNative(int argc, Value* args) {
                 }
             }
             vmCall(closure, argCount);
-            run();
+            if (run() != INTERPRET_OK) {
+                /* GFI-09: mirror callRudyFunction's native-boundary raise
+                 * contract. When the coroutine raises past this frame,
+                 * raiseException() has already rewound vm.stackTop into the
+                 * enclosing try handler - the pushed closure and arguments
+                 * above handler->stackTop are gone. Popping here would
+                 * consume the exception instance (or read below vm.stack
+                 * after an unhandled raise's resetStack). Leave the stack
+                 * to the handler machinery; the task deliberately stays
+                 * not-done so a later gather() re-drive is observable. */
+                return NONE_VAL;
+            }
             task->result = pop();
             task->isDone = true;
             return task->result;
@@ -176,7 +187,13 @@ static Value asyncioRunNative(int argc, Value* args) {
             }
         }
         vmCall(closure, argCount);
-        run();
+        if (run() != INTERPRET_OK) {
+            /* GFI-09: same native-boundary raise contract as the task
+             * branch above - the unwind already restored the operand
+             * stack into the handler, so returning without popping is
+             * the only safe move. */
+            return NONE_VAL;
+        }
         return pop();
     }
     return target;
@@ -202,7 +219,14 @@ static Value asyncioGatherNative(int argc, Value* args) {
                     }
                 }
                 vmCall(closure, argCount);
-                run();
+                if (run() != INTERPRET_OK) {
+                    /* GFI-09: the raise unwound the operand stack into the
+                     * caller's try handler, wiping the anchored resultList
+                     * above handler->stackTop. Bail without popping - the
+                     * loop's early return also skips the final anchor pop,
+                     * the same discipline builtinSorted() follows. */
+                    return NONE_VAL;
+                }
                 task->result = pop();
                 task->isDone = true;
             }
@@ -211,7 +235,12 @@ static Value asyncioGatherNative(int argc, Value* args) {
             ObjClosure* closure = IS_CLOSURE(item) ? AS_CLOSURE(item) : newClosure(AS_FUNCTION(item));
             push(OBJ_VAL(closure));
             vmCall(closure, 0);
-            run();
+            if (run() != INTERPRET_OK) {
+                /* GFI-09: identical raise contract - never pop after the
+                 * unwind. Returning NONE_VAL here skips both the row
+                 * append and the anchored resultList pop below. */
+                return NONE_VAL;
+            }
             listAppend(resultList, pop());
         } else {
             listAppend(resultList, item);

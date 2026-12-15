@@ -27,13 +27,21 @@
 void testPythonCliFlags(void) {
     /* Clear warning-related environment variables so initCliOptions()'s
      * PYTHONWARNINGS/RUDYWARNINGS inheritance doesn't pollute the
-     * deterministic warnOptionCount assertions below. */
+     * deterministic warnOptionCount assertions below. GFI-09 guard rail:
+     * also clear PYTHONDONTWRITEBYTECODE/PYTHONUNBUFFERED - initCliOptions()
+     * inherits those too, and a developer shell exporting them flipped the
+     * default-value check below into a spurious exit(1) (the same
+     * environment-sensitivity class as the Windows shutil quirk). */
 #ifdef _WIN32
     _putenv("PYTHONWARNINGS=");
     _putenv("RUDYWARNINGS=");
+    _putenv("PYTHONDONTWRITEBYTECODE=");
+    _putenv("PYTHONUNBUFFERED=");
 #else
     unsetenv("PYTHONWARNINGS");
     unsetenv("RUDYWARNINGS");
+    unsetenv("PYTHONDONTWRITEBYTECODE");
+    unsetenv("PYTHONUNBUFFERED");
 #endif
     printf("Running complete Python CLI flags and options test...\n");
 

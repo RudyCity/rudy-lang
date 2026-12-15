@@ -613,14 +613,28 @@ bool vmExecuteInherit(uint8_t baseCount) {
         if (IS_CLOSURE(initSubclass) && AS_CLOSURE(initSubclass)->function->arity == 0) {
             push(OBJ_VAL(subclass));
             if (callValue(initSubclass, 0)) {
-                run();
+                if (run() != INTERPRET_OK) {
+                    /* GFI-09: __init_subclass__ raised past this frame.
+                     * raiseException() already rewound vm.stackTop into the
+                     * enclosing try handler; popping here would consume the
+                     * exception instance (or read below vm.stack after an
+                     * unhandled raise's resetStack). Bail out - the
+                     * OP_INHERIT caller resumes the loop at the handler,
+                     * mirroring the OP_INVOKE_KW discipline. */
+                    return false;
+                }
                 pop();
             }
         } else {
             push(OBJ_VAL(subclass->superclass)); // Mock superclass value
             push(OBJ_VAL(subclass));
             if (callValue(initSubclass, 1)) {
-                run();
+                if (run() != INTERPRET_OK) {
+                    /* GFI-09: same native-boundary raise contract as the
+                     * zero-arity branch above - never pop after the
+                     * unwind; let OP_INHERIT resume at the handler. */
+                    return false;
+                }
                 pop();
             }
         }

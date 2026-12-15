@@ -1,0 +1,126 @@
+# GFI-09 adversarial regression suite: the native->Rudy callback boundaries
+# (asyncio.run / asyncio.gather / __init_subclass__) must leave the operand
+# stack to the exception handler machinery when the callee raises, exactly
+# like the GFI-08 sorted()/list.sort() key contract. On 0931b63 two of these
+# cases were hard failures: gather() with a raising closure segfaulted
+# (SIGSEGV) and an __init_subclass__ raise silently aborted the whole script
+# with exit 70 before the try handler could resume.
+import asyncio
+
+# ---------------------------------------------------------------------------
+# 1. asyncio.run() on a closure that raises into a script-level try handler.
+def boom_run():
+    raise RuntimeError("boom-run")
+
+def good_run():
+    return 42
+
+hits = 0
+try:
+    asyncio.run(boom_run)
+except RuntimeError:
+    hits += 1
+assert hits == 1
+# The success path must still work AFTER a caught callback raise: proves the
+# operand stack is balanced (no stale pops, no consumed exception instance).
+assert asyncio.run(good_run) == 42
+print("1 ok: asyncio.run closure raise caught, stack balanced")
+
+# ---------------------------------------------------------------------------
+# 2. asyncio.run() on a task whose coroutine raises; the task must stay
+# not-done so a later re-drive is observable, and the handler must resume.
+def boom_task():
+    raise RuntimeError("boom-task")
+
+def good_task():
+    return "done"
+
+task_ok = asyncio.create_task(good_task, [])
+assert asyncio.run(task_ok) == "done"
+assert task_ok.is_done() == True
+
+task_bad = asyncio.create_task(boom_task, [])
+hits = 0
+try:
+    asyncio.run(task_bad)
+except RuntimeError:
+    hits += 1
+assert hits == 1
+assert task_bad.is_done() == False
+assert asyncio.run(asyncio.create_task(good_task, [])) == "done"
+print("2 ok: task raise caught, task stays not-done, run keeps working")
+
+# ---------------------------------------------------------------------------
+# 3. asyncio.gather() where one closure raises mid-collection; earlier
+# results are discarded by the unwind and the handler catches the raise.
+def ok1():
+    return "one"
+
+def boom_gather():
+    raise RuntimeError("boom-gather")
+
+def ok2():
+    return "two"
+
+hits = 0
+try:
+    results = asyncio.gather(ok1, boom_gather, ok2)
+except RuntimeError:
+    hits += 1
+assert hits == 1
+# Success path right after: gather returns every result in argument order.
+assert asyncio.gather(ok1, ok2) == ["one", "two"]
+assert asyncio.gather(ok1, ok2, ok1) == ["one", "two", "one"]
+print("3 ok: gather raise caught (no SIGSEGV), gather success intact")
+
+# ---------------------------------------------------------------------------
+# 4. asyncio.gather() over a done task plus callables (mixed argument kinds).
+t = asyncio.create_task(ok2, [])
+assert asyncio.run(t) == "two"
+assert asyncio.gather(t, ok1) == ["two", "one"]
+print("4 ok: gather accepts done tasks and callables together")
+
+# ---------------------------------------------------------------------------
+# 5. __init_subclass__ raising during class creation must hand control to the
+# enclosing try handler (previously a silent exit 70), and normal subclass
+# creation must keep working afterwards.
+class SubBase:
+    def __init_subclass__():
+        raise RuntimeError("boom-subclass")
+
+hits = 0
+try:
+    class SubChild(SubBase):
+        pass
+except RuntimeError:
+    hits += 1
+assert hits == 1
+
+class QuietBase:
+    def __init_subclass__():
+        quiet_hits[0] += 1
+
+quiet_hits = [0]
+class QuietChild(QuietBase):
+    pass
+assert quiet_hits[0] == 1
+assert isinstance(QuietChild(), QuietChild)
+print("5 ok: __init_subclass__ raise caught (no silent exit), hook still fires")
+
+# ---------------------------------------------------------------------------
+# 6. Nested boundary: a raise inside asyncio.run nested under a class body
+# and a function frame still unwinds to the outermost script handler.
+class NestBase:
+    def __init_subclass__():
+        asyncio.run(boom_run)
+
+hits = 0
+try:
+    class NestChild(NestBase):
+        pass
+except RuntimeError:
+    hits += 1
+assert hits == 1
+print("6 ok: nested callback raises unwind to the outer handler")
+
+print('PASS native callback raise discipline in Rudy')
