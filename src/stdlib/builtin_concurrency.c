@@ -360,7 +360,18 @@ Value callRudyFunction(Value target, int argc, Value* args) {
             push(args[i]);
         }
         vmCall(closure, argc);
-        run();
+        /* GFI-08: mirror vmInvokeCallable's native-boundary contract. When
+         * the callee raises past this frame, run() stops at its loop top
+         * with exceptionRaised set, and raiseException() has already
+         * rewound vm.stackTop into the enclosing try handler - the pushed
+         * closure and arguments above handler->stackTop are gone. Popping
+         * here would consume the exception instance (or read below
+         * vm.stack after an unhandled raise's resetStack) and shift the
+         * caller's operand stack: the corruption behind the sorted(key=)
+         * teardown segfault. Leave the stack to the handler machinery. */
+        if (run() != INTERPRET_OK) {
+            return NONE_VAL;
+        }
         return pop();
     } else if (IS_NATIVE(target)) {
         ObjNative* native = AS_NATIVE(target);

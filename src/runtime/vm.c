@@ -1019,7 +1019,18 @@ InterpretResult run(void) {
             case OP_INVOKE_KW:
             case OP_INVOKE_KW_16: {
                 ObjString* method = (instruction == OP_INVOKE_KW_16) ? READ_SHORT_STRING() : READ_STRING();
-                if (!vmExecuteInvokeKw(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                if (!vmExecuteInvokeKw(method, READ_BYTE())) {
+                    /* GFI-08: a raise inside the invoked method has already
+                     * unwound the operand stack into the enclosing try
+                     * handler (exceptionRaised set, the frame ip restored to
+                     * the catch clause). Aborting the run here would exit
+                     * silently without ever running the handler. Resume the
+                     * loop so the loop-top check hands control to the
+                     * handler, mirroring the OP_CALL_KW discipline. */
+                    if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                    frame = &vm.frames[vm.frameCount - 1];
+                    goto loop_start;
+                }
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
@@ -1027,7 +1038,14 @@ InterpretResult run(void) {
             case OP_INVOKE_VARARGS:
             case OP_INVOKE_VARARGS_16: {
                 ObjString* method = (instruction == OP_INVOKE_VARARGS_16) ? READ_SHORT_STRING() : READ_STRING();
-                if (!vmExecuteInvokeVarargs(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                if (!vmExecuteInvokeVarargs(method, READ_BYTE())) {
+                    /* GFI-08: same native-boundary raise contract as
+                     * OP_INVOKE_KW - resume at the handler instead of
+                     * aborting the run silently. */
+                    if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                    frame = &vm.frames[vm.frameCount - 1];
+                    goto loop_start;
+                }
                 CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;

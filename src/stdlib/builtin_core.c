@@ -1610,6 +1610,15 @@ bool rudySortList(ObjList* list, Value keyFn, bool reverse) {
     if (ok) {
         for (int i=0;i<n;i++) list->items.values[i]=items[i].item;
     }
+    if (vm.exceptionRaised) {
+        /* GFI-08: the raise unwound the operand stack into the caller's
+         * try handler, wiping everything above handler->stackTop - the
+         * rooted keys list included. Same discipline as the zip() row
+         * tuple: do not pop a stale anchor after the unwind. */
+        free(items);
+        free(scratch);
+        return false;
+    }
     pop();
     free(items);
     free(scratch);
@@ -1638,7 +1647,15 @@ static Value builtinSorted(int argCount, Value* args) {
     ObjList* result=newList();
     push(OBJ_VAL(result));
     for(int i=0;i<source->items.count;i++) listAppend(result,source->items.values[i]);
-    if (!rudySortList(result,key,reverse)) {pop();return NONE_VAL;}
+    if (!rudySortList(result,key,reverse)) {
+        /* GFI-08: rudySortList only fails through a raise, and the unwind
+         * into the caller's try handler already wiped everything above
+         * handler->stackTop - the anchored result copy included. Popping
+         * here would consume the exception instance the handler is about
+         * to match (the "RuntimeError: <function script>" re-raise). */
+        if (!vm.exceptionRaised) pop();
+        return NONE_VAL;
+    }
     pop();
     return OBJ_VAL(result);
 }
