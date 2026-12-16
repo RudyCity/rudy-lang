@@ -30,6 +30,58 @@ Notes that save an hour:
 - The suite count only ever grows. Compare `N` against the count recorded
   in [`../CHANGELOG.md`](../CHANGELOG.md); a drop is a release blocker.
 
+### Host pitfall: mandatory integrity labels on Windows (observed 2026-12-16)
+
+Windows mandatory integrity control can silently break every write a Rudy
+script performs. On one host, the repository root directory carried an
+explicit **Low Mandatory Level** label (`S-1-16-4096`) — not applied by any
+script in the repo, most likely stamped by an external sandbox/download tool
+after checkout. Everything created under that label inherited Low IL
+(`(I)(OI)(CI)(NW)`), including every `rudy.exe` and `rudy_test.exe` produced
+by the local MSVC build.
+
+Symptoms on a consumer project (verified against a real Cika research app):
+
+- Process runs at Low integrity because its executable image is Low-labeled.
+- Every file **write** / directory creation from inside the process fails
+  with `[Errno 13] Permission denied` against normal Medium-IL files; reads
+  keep working. Inside the `py.exec()` CPython bridge this surfaces as
+  `Python exec() execution failed: [Errno 13] ...`, with no ACL, lock or
+  antivirus fault at the OS level.
+- The token really carries integrity SID `S-1-16-4096` (verifiable with
+  `GetTokenInformation(TokenIntegrityLevel)` from inside the process).
+
+Diagnostics that pinpoint it in minutes:
+
+1. `icacls <path-to>\rudy.exe | findstr Mandatory` — a line reading
+   `Mandatory Label\Low Mandatory Level` is the smoking gun (a healthy
+   install has no Mandatory line, which means Medium).
+2. Copy the same `rudy.exe` to a normal user-writable directory, re-label it
+   Medium (`icacls <copy> /setintegritylevel M`), and rerun the failing
+   script. If it now passes, the label — not the build — is the cause.
+
+Repair notes from this incident (all verified live):
+
+- A Medium-IL process **can** re-label an *explicitly*-labeled directory
+  (`icacls <root> /setintegritylevel M` worked on the repo root), but
+  **cannot** re-label objects whose label was *inherited* at creation time
+  (`/setintegritylevel`, `/reset`, and direct SACL writes all fail with
+  access denied; changing a SACL needs `SeSecurityPrivilege`, unavailable
+  without elevation). Stale inherited copies are also not refreshed by
+  `/reset` after the parent label changes.
+- Fix at the source: clear the label on the checkout root, then build in a
+  **fresh** build directory — new directories/files inherit the corrected
+  parent label. Pre-existing Low-labeled files (old build outputs, stray
+  artifacts) cannot be relabeled without elevation; delete-and-regenerate
+  them or leave them read-only.
+- Prefer the installed Medium-IL `rudy` for consumer-project runs; keep the
+  locally built binary for gate sweeps in a clean build dir.
+
+This label is not stamped by any build script in this repository; treat a
+Low-labeled fresh checkout as external tampering/misconfiguration of the
+host environment and fix the directory label before trusting any run from
+that tree.
+
 ## The gate inventory (what CI runs — run it locally before every PR)
 
 | Gate | Command | Expectation |
