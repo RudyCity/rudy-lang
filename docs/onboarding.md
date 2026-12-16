@@ -76,6 +76,12 @@ Repair notes from this incident (all verified live):
   them or leave them read-only.
 - Prefer the installed Medium-IL `rudy` for consumer-project runs; keep the
   locally built binary for gate sweeps in a clean build dir.
+- Post-fix verification (2026-12-16): the fresh `bui-msvc-med` build ran the
+  complete `rudy_test` suite — **238/238 suites passed (100% OK)** in
+  973.61 s on the host, and the consumer project's evidence chain (21/21)
+  plus its runbook/self-checks all pass through the Medium-IL binary. The
+  same suite run against the old Low-IL image fails at the first script
+  write into a Medium-IL directory, confirming the label as the sole fault.
 
 This label is not stamped by any build script in this repository; treat a
 Low-labeled fresh checkout as external tampering/misconfiguration of the
