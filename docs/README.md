@@ -12,6 +12,7 @@ Authoritative reference manual, architectural specifications, and module guides 
 |---|---|
 | [`../FEATURES.md`](../FEATURES.md) | Curated feature catalog — what Rudy ships, by subsystem. |
 | [`../GRAND_PLAN.md`](../GRAND_PLAN.md) | Auditable four-phase development checklist, acceptance criteria, evidence links and blockers. |
+| [`production-readiness.md`](production-readiness.md) | Production-readiness ledger: locally verified gates, open core defects and unverified safety/distribution gates. |
 | [`repository-layout.md`](repository-layout.md) | Directory organization and safe archival of generated root artifacts. |
 | [`inspirations.md`](inspirations.md) | Programming language inspirations, design references, interoperable ecosystems and attribution boundaries. |
 | [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | Third-party component inventory, redistribution checklist and bundled license texts. |

@@ -1425,15 +1425,36 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             Value val;
             if (dictGet(dict, args[0], &val)) {
                 dictDelete(dict, args[0]);
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
                 *outResult = val;
                 return true;
             }
+            if (vm.exceptionRaised || vm.frameCount == 0) return false;
             if (argCount >= 2) {
                 *outResult = args[1];
                 return true;
             }
             runtimeError("KeyError in pop()");
             return false;
+        }
+
+        if (strcmp(methodName, "setdefault") == 0) {
+            if (argCount < 1) {
+                runtimeError("setdefault() requires at least 1 argument (key).");
+                return false;
+            }
+            Value val;
+            if (dictGet(dict, args[0], &val)) {
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                *outResult = val;
+                return true;
+            }
+            if (vm.exceptionRaised || vm.frameCount == 0) return false;
+            Value fallback = (argCount >= 2) ? args[1] : NONE_VAL;
+            dictSet(dict, args[0], fallback);
+            if (vm.exceptionRaised || vm.frameCount == 0) return false;
+            *outResult = fallback;
+            return true;
         }
 
         if (strcmp(methodName, "count") == 0) {
@@ -1820,12 +1841,14 @@ bool callSetMethod(Value receiver, const char* methodName, int argCount, Value* 
     if (strcmp(methodName, "add") == 0) {
         if (argCount >= 1) {
             setSet(set, args[0]);
+            if (vm.exceptionRaised || vm.frameCount == 0) return false;
             *outResult = receiver;
             return true;
         }
     } else if (strcmp(methodName, "remove") == 0 || strcmp(methodName, "discard") == 0) {
         if (argCount >= 1) {
             bool deleted = setDelete(set, args[0]);
+            if (vm.exceptionRaised || vm.frameCount == 0) return false;
             if (!deleted && strcmp(methodName, "remove") == 0) {
                 runtimeError("KeyError: element not found in set.");
                 return false;
@@ -1926,5 +1949,3 @@ bool callSetMethod(Value receiver, const char* methodName, int argCount, Value* 
     }
     return false;
 }
-
-

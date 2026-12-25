@@ -466,6 +466,7 @@ bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* a
 void vmExecutePrint(uint8_t count) {
     for (int i = count; i > 0; i--) {
         printValue(vm.stackTop[-i]);
+        if (vm.exceptionRaised || vm.frameCount == 0) return;
         if (i > 1) printf(" ");
     }
     printf("\n");

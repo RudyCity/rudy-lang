@@ -11,6 +11,7 @@
 #include <string.h>
 
 uint32_t hashObjectComplex(Obj* obj) {
+    int framesBefore = vm.frameCount;
     if (obj->type == OBJ_BYTES) {
         ObjBytes* bytesObj = (ObjBytes*)obj;
         uint32_t hash = 2166136261u;
@@ -44,8 +45,10 @@ uint32_t hashObjectComplex(Obj* obj) {
         for (int i = 0; i < dict->capacity; i++) {
             if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
                 uint32_t kvHash = hashValue(dict->entries[i].key);
+                if (vm.exceptionRaised || vm.frameCount < framesBefore) return 0;
                 kvHash *= 16777619u;
                 kvHash ^= hashValue(dict->entries[i].value);
+                if (vm.exceptionRaised || vm.frameCount < framesBefore) return 0;
                 hash += kvHash;
             }
         }
@@ -57,6 +60,7 @@ uint32_t hashObjectComplex(Obj* obj) {
         for (int i = 0; i < set->capacity; i++) {
             if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
                 hash += hashValue(set->entries[i].key);
+                if (vm.exceptionRaised || vm.frameCount < framesBefore) return 0;
             }
         }
         return hash;
@@ -66,6 +70,7 @@ uint32_t hashObjectComplex(Obj* obj) {
         uint32_t hash = 2166136261u;
         for (int i = 0; i < tuple->items.count; i++) {
             hash ^= hashValue(tuple->items.values[i]);
+            if (vm.exceptionRaised || vm.frameCount < framesBefore) return 0;
             hash *= 16777619u;
         }
         return hash;
@@ -77,6 +82,7 @@ uint32_t hashObjectComplex(Obj* obj) {
             if (IS_CLOSURE(hashMethod)) {
                 ObjBoundMethod* bound = newBoundMethod(OBJ_VAL(instance), AS_CLOSURE(hashMethod));
                 Value result = vmInvokeCallable(OBJ_VAL(bound), 0, NULL);
+                if (vm.exceptionRaised || vm.frameCount < framesBefore) return 0;
                 if (IS_INT(result)) return (uint32_t)AS_INT(result);
                 if (IS_FLOAT(result)) return (uint32_t)AS_FLOAT(result);
             }
@@ -565,6 +571,7 @@ static void dictRehash(ObjDict* dict, int capacity) {
 }
 
 bool setSet(ObjSet* set, Value key) {
+    int framesBefore = vm.frameCount;
     if (set->count + 1 > (set->capacity * 3) / 4) {
         /* KI-27 (T31): entry-array growth reallocates through the GC
          * allocator; the caller's key may be a fresh unrooted value. */
@@ -602,6 +609,7 @@ bool setSet(ObjSet* set, Value key) {
     }
 
     uint32_t hash = hashValue(key);
+    if (vm.exceptionRaised || vm.frameCount < framesBefore) return false;
     uint32_t index = hash & (set->capacity - 1);
     SetEntry* tombstone = NULL;
     for (;;) {
@@ -628,7 +636,9 @@ bool setSet(ObjSet* set, Value key) {
 
 bool setGet(ObjSet* set, Value key) {
     if (set->count == 0) return false;
+    int framesBefore = vm.frameCount;
     uint32_t hash = hashValue(key);
+    if (vm.exceptionRaised || vm.frameCount < framesBefore) return false;
     uint32_t index = hash & (set->capacity - 1);
     for (;;) {
         SetEntry* entry = &set->entries[index];
@@ -643,7 +653,9 @@ bool setGet(ObjSet* set, Value key) {
 
 bool setDelete(ObjSet* set, Value key) {
     if (set->count == 0) return false;
+    int framesBefore = vm.frameCount;
     uint32_t hash = hashValue(key);
+    if (vm.exceptionRaised || vm.frameCount < framesBefore) return false;
     uint32_t index = hash & (set->capacity - 1);
     for (;;) {
         SetEntry* entry = &set->entries[index];
@@ -669,6 +681,7 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
         ObjString* dk = AS_STRING(key);
         if (dk->length == 5 && memcmp(objStringChars(dk), "_type", 5) == 0) dict->dequeState = 0;
     }
+    int framesBefore = vm.frameCount;
     /* KI-11 (P2-8): compact-dict growth triggers: load factor on live
      * keys, dense-array exhaustion, or hole (tombstone) pressure. */
     int holes = dict->used - dict->count;
@@ -687,6 +700,7 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
     }
 
     uint32_t hash = hashValue(key);
+    if (vm.exceptionRaised || vm.frameCount < framesBefore) return false;
     int slot = -1;
     int idx = dictFindIdx(dict, key, hash, &slot);
     if (idx >= 0) { /* existing key: update in place, order unchanged */
@@ -718,7 +732,9 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
 bool dictGet(ObjDict* dict, Value key, Value* outValue) {
     if (dict == NULL || dict->count == 0 || dict->capacity == 0) return false;
 
+    int framesBefore = vm.frameCount;
     uint32_t hash = hashValue(key);
+    if (vm.exceptionRaised || vm.frameCount < framesBefore) return false;
     int idx = dictFindIdx(dict, key, hash, NULL);
     if (idx < 0) return false;
 
@@ -801,7 +817,9 @@ bool dictDelete(ObjDict* dict, Value key) {
         if (dk->length == 5 && memcmp(objStringChars(dk), "_type", 5) == 0) dict->dequeState = 0;
     }
 
+    int framesBefore = vm.frameCount;
     uint32_t hash = hashValue(key);
+    if (vm.exceptionRaised || vm.frameCount < framesBefore) return false;
     int slot = -1;
     int idx = dictFindIdx(dict, key, hash, &slot);
     if (idx < 0) return false;

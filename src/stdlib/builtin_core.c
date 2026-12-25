@@ -8,6 +8,7 @@
 static Value builtinPrint(int argCount, Value* args) {
     for (int i = 0; i < argCount; i++) {
         printValue(args[i]);
+        if (vm.exceptionRaised || vm.frameCount == 0) return NONE_VAL;
         if (i < argCount - 1) printf(" ");
     }
     printf("\n");
@@ -17,6 +18,7 @@ static Value builtinPrint(int argCount, Value* args) {
 static Value builtinInput(int argCount, Value* args) {
     if (argCount > 0) {
         printValue(args[0]);
+        if (vm.exceptionRaised || vm.frameCount == 0) return NONE_VAL;
         fflush(stdout);
     }
 
@@ -64,8 +66,10 @@ static Value builtinLen(int argCount, Value* args) {
     if (IS_TENSOR(val)) return INT_VAL(AS_TENSOR(val)->shape[0]);
     if (IS_RECORD(val)) return INT_VAL(AS_RECORD(val)->def->fieldCount);
     if (IS_INSTANCE(val)) {
+        int framesBefore = vm.frameCount;
         Value lenRes;
         if (vmInvokeDunder0(val, "__len__", &lenRes)) return lenRes;
+        if (vm.exceptionRaised || vm.frameCount < framesBefore) return NONE_VAL;
     }
 
     runtimeError("Object of this type has no len().");
@@ -244,21 +248,26 @@ static Value builtinStr(int argCount, Value* args) {
 
     // Check for __str__ dunder method on class instances
     if (IS_INSTANCE(val)) {
-        ObjInstance* inst = AS_INSTANCE(val);
-        ObjString* strName = copyString("__str__", 7);
-        Value method;
-        for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
-            if (tableGet(&k->methods, strName, &method)) {
-                if (IS_NATIVE(method)) {
-                    Value selfArg = val;
-                    return AS_NATIVE(method)->function(1, &selfArg);
-                } else if (IS_CLOSURE(method)) {
-                    push(val);
-                    if (callValue(method, 0) && run() == INTERPRET_OK) return pop();
-                }
-                break;
+        int framesBefore = vm.frameCount;
+        Value strRes = NONE_VAL;
+        if (vmInvokeDunder0(val, "__str__", &strRes)) {
+            if (vm.exceptionRaised) return NONE_VAL;
+            if (!IS_STRING(strRes)) {
+                runtimeError("TypeError: __str__ returned non-string");
+                return NONE_VAL;
             }
+            return strRes;
         }
+        if (vm.exceptionRaised || vm.frameCount < framesBefore) return NONE_VAL;
+        if (vmInvokeDunder0(val, "__repr__", &strRes)) {
+            if (vm.exceptionRaised) return NONE_VAL;
+            if (!IS_STRING(strRes)) {
+                runtimeError("TypeError: __repr__ returned non-string");
+                return NONE_VAL;
+            }
+            return strRes;
+        }
+        if (vm.exceptionRaised || vm.frameCount < framesBefore) return NONE_VAL;
     }
 
     char* str = valueToStringAlloc(val);
@@ -347,7 +356,7 @@ static bool nativeIteratorReadValue(Value value, Value* out) {
         if (gen->isCompleted) return false;
         Value callArgs[2] = {value, NONE_VAL};
         Value item = builtinNext(2, callArgs);
-        if (vm.exceptionRaised || gen->isCompleted) return false;
+        if (vm.exceptionRaised || vm.frameCount == 0 || gen->isCompleted) return false;
         *out = item;
         return true;
     }
@@ -536,7 +545,7 @@ static bool expressionIterNext(RudyExpressionIterator* it, Value* out) {
         if (gen->isCompleted) return false;
         Value nextArgs[2] = {source, NONE_VAL};
         Value item = builtinNext(2, nextArgs);
-        if (gen->isCompleted) return false;
+        if (vm.exceptionRaised || vm.frameCount == 0 || gen->isCompleted) return false;
         *out = item;
         return true;
     }
@@ -583,51 +592,163 @@ static bool expressionIterNext(RudyExpressionIterator* it, Value* out) {
     return false;
 }
 
-static Value builtinNumericExtreme(int argCount, Value* args, bool wantMax) {
+static int minMaxOrderCompare(Value left, Value right, bool* comparable) {
+    *comparable = true;
+    if (IS_NUMBER(left) && IS_NUMBER(right)) {
+        double a = AS_NUMBER(left);
+        double b = AS_NUMBER(right);
+        if (a < b) return -1;
+        if (a > b) return 1;
+        return 0;
+    }
+    if (IS_STRING(left) && IS_STRING(right)) {
+        ObjString* a = AS_STRING(left);
+        ObjString* b = AS_STRING(right);
+        int limit = a->length < b->length ? a->length : b->length;
+        int cmp = limit > 0 ? memcmp(objStringChars(a), objStringChars(b), (size_t)limit) : 0;
+        if (cmp == 0) cmp = (a->length > b->length) - (a->length < b->length);
+        return (cmp > 0) - (cmp < 0);
+    }
+    *comparable = false;
+    return 0;
+}
+
+static bool minMaxConsider(Value item, Value key, bool useKey, bool wantMax,
+                           Value* best, Value* bestKey, bool* hasBest, bool* anchored) {
+    if (!*hasBest) {
+        *best = item;
+        *bestKey = key;
+        *hasBest = true;
+        push(item);
+        push(key);
+        *anchored = true;
+        return true;
+    }
+    bool better;
+    if (useKey) {
+        bool comparable = false;
+        int cmp = minMaxOrderCompare(key, *bestKey, &comparable);
+        if (!comparable) {
+            runtimeError("TypeError: min()/max() key values are not comparable.");
+            return false;
+        }
+        better = wantMax ? cmp > 0 : cmp < 0;
+    } else {
+        double candidate = AS_NUMBER(key);
+        double incumbent = AS_NUMBER(*bestKey);
+        better = wantMax ? candidate > incumbent : candidate < incumbent;
+    }
+    if (better) {
+        *best = item;
+        *bestKey = key;
+        vm.stackTop[-2] = item;
+        vm.stackTop[-1] = key;
+    }
+    return true;
+}
+
+Value builtinNumericExtremeWithOptions(int argCount, Value* args, Value keyFn,
+                                       bool hasDefault, Value defaultValue, bool wantMax) {
     if (argCount == 0) {
         runtimeError(wantMax ? "max() requires an argument." :
                                "min() requires an argument.");
         return NONE_VAL;
     }
+    int framesBefore = vm.frameCount;
+    bool useKey = !IS_NONE(keyFn);
+    if (useKey && !IS_CLOSURE(keyFn) && !IS_FUNCTION(keyFn) &&
+        !IS_NATIVE(keyFn) && !IS_BOUND_METHOD(keyFn)) {
+        runtimeError("TypeError: min()/max() key must be callable or None.");
+        return NONE_VAL;
+    }
+    bool iterableMode = argCount == 1 && expressionIterSupported(args[0]);
+    if (hasDefault && !iterableMode) {
+        runtimeError("TypeError: min()/max() default is only valid with a single iterable.");
+        return NONE_VAL;
+    }
+    int tempRoots = 0;
+    if (useKey) {
+        gcProtectTemp(keyFn);
+        tempRoots++;
+    }
+    if (hasDefault) {
+        gcProtectTemp(defaultValue);
+        tempRoots++;
+    }
     Value best = NONE_VAL;
+    Value bestKey = NONE_VAL;
     bool hasBest = false;
-    if (argCount == 1 && expressionIterSupported(args[0])) {
+    bool anchored = false;
+    if (iterableMode) {
         RudyExpressionIterator it = {.source = args[0], .cursor = 0};
         bool rooted = IS_GENERATOR(args[0]) || IS_STRING(args[0]);
         if (rooted) gcProtectTemp(args[0]);
         Value item;
         while (expressionIterNext(&it, &item)) {
-            if (!IS_NUMBER(item)) {
+            Value key = item;
+            if (useKey) {
+                key = vmInvokeCallable(keyFn, 1, &item);
+                if (vm.exceptionRaised || vm.frameCount < framesBefore) {
+                    if (rooted) gcPopTemps(1);
+                    gcPopTemps(tempRoots);
+                    return NONE_VAL;
+                }
+            } else if (!IS_NUMBER(item)) {
                 if (rooted) gcPopTemps(1);
+                gcPopTemps(tempRoots);
                 runtimeError("min/max expects numeric elements.");
                 return NONE_VAL;
             }
-            if (!hasBest || (wantMax ? AS_NUMBER(item) > AS_NUMBER(best) :
-                                       AS_NUMBER(item) < AS_NUMBER(best))) {
-                best = item;
-                hasBest = true;
+            if (!minMaxConsider(item, key, useKey, wantMax, &best, &bestKey,
+                                &hasBest, &anchored)) {
+                if (rooted) gcPopTemps(1);
+                gcPopTemps(tempRoots);
+                return NONE_VAL;
             }
         }
         if (rooted) gcPopTemps(1);
-        if (!hasBest) {
-            runtimeError(wantMax ? "max() arg is an empty sequence." :
-                                   "min() arg is an empty sequence.");
+        if (vm.exceptionRaised || vm.frameCount < framesBefore) {
+            gcPopTemps(tempRoots);
             return NONE_VAL;
         }
-        return best;
-    }
-    for (int i = 0; i < argCount; ++i) {
-        if (!IS_NUMBER(args[i])) {
-            runtimeError("min/max expects numeric arguments or an iterable.");
-            return NONE_VAL;
+    } else {
+        for (int i = 0; i < argCount; ++i) {
+            Value key = args[i];
+            if (useKey) {
+                key = vmInvokeCallable(keyFn, 1, &args[i]);
+                if (vm.exceptionRaised || vm.frameCount < framesBefore) {
+                    gcPopTemps(tempRoots);
+                    return NONE_VAL;
+                }
+            } else if (!IS_NUMBER(args[i])) {
+                gcPopTemps(tempRoots);
+                runtimeError("min/max expects numeric arguments or an iterable.");
+                return NONE_VAL;
+            }
+            if (!minMaxConsider(args[i], key, useKey, wantMax, &best, &bestKey,
+                                &hasBest, &anchored)) {
+                gcPopTemps(tempRoots);
+                return NONE_VAL;
+            }
         }
-        if (!hasBest || (wantMax ? AS_NUMBER(args[i]) > AS_NUMBER(best) :
-                                   AS_NUMBER(args[i]) < AS_NUMBER(best))) {
-            best = args[i];
-            hasBest = true;
-        }
     }
-    return best;
+    if (!hasBest && !hasDefault) {
+        gcPopTemps(tempRoots);
+        runtimeError(wantMax ? "max() arg is an empty sequence." :
+                               "min() arg is an empty sequence.");
+        return NONE_VAL;
+    }
+    Value result = hasBest ? best : defaultValue;
+    if (anchored) {
+        pop();
+        pop();
+    }
+    gcPopTemps(tempRoots);
+    return result;
+}
+
+static Value builtinNumericExtreme(int argCount, Value* args, bool wantMax) {
+    return builtinNumericExtremeWithOptions(argCount, args, NONE_VAL, false, NONE_VAL, wantMax);
 }
 
 static Value builtinMin(int argCount, Value* args) {
@@ -945,6 +1066,7 @@ Value builtinNext(int argc, Value* args) {
             if (tableGet(&k->methods, nextName, &m)) {
                 Value* before = vm.stackTop;
                 int savedHandlers = vm.tryHandlerCount;
+                bool tempInstalled = false;
                 if (vm.tryHandlerCount < TRY_HANDLERS_MAX) {
                     TryHandler* h = &vm.tryHandlers[vm.tryHandlerCount++];
                     h->frameIndex = vm.frameCount;
@@ -952,6 +1074,7 @@ Value builtinNext(int argc, Value* args) {
                     h->stackTop = before;
                     h->activeExceptionCount = vm.activeExceptionCount;
                     h->exType = copyString("StopIteration", 13);
+                    tempInstalled = true;
                 }
                 Value res = NONE_VAL;
                 bool ok = false;
@@ -962,10 +1085,21 @@ Value builtinNext(int argc, Value* args) {
                     ok = callValue(m, 0) && run() == INTERPRET_OK;
                     if (ok) res = pop();
                 }
-                bool exOccurred = (vm.tryHandlerCount == savedHandlers);
+                bool consumedStopIteration =
+                    tempInstalled && vm.exceptionRaised && vm.frameCount > 0 &&
+                    vm.tryHandlerCount == savedHandlers;
                 if (vm.tryHandlerCount > savedHandlers) vm.tryHandlerCount = savedHandlers;
-                if (ok && !exOccurred) return res;
+                if (ok && !vm.exceptionRaised) return res;
+                if (vm.exceptionRaised && !consumedStopIteration) {
+                    /* The exception belongs to an enclosing handler (or was
+                     * already reported as unhandled). Its frame, stack and
+                     * handler state must be left untouched. */
+                    return NONE_VAL;
+                }
+                if (!ok && vm.frameCount == 0) return NONE_VAL;
+                if (!consumedStopIteration) return NONE_VAL;
                 while (vm.stackTop > before) pop();
+                vm.exceptionRaised = false;
                 if (argc >= 2) return args[1];
                 runtimeError("StopIteration: iterator is exhausted.");
                 return NONE_VAL;
@@ -1144,7 +1278,7 @@ Value builtinList(int argCount, Value* args) {
                 listAppend(list, item);
                 gcPopTemps(1);
             }
-            if (vm.exceptionRaised) {
+            if (vm.exceptionRaised || vm.frameCount == 0) {
                 /* The error handler has already restored the operand stack;
                    do not pop the previously rooted output list. */
                 return NONE_VAL;
@@ -1154,16 +1288,19 @@ Value builtinList(int argCount, Value* args) {
             while (!gen->isCompleted) {
                 Value nextArgs[2] = {v, NONE_VAL};
                 Value item = builtinNext(2, nextArgs);
+                if (vm.exceptionRaised || vm.frameCount == 0) return NONE_VAL;
                 if (!gen->isCompleted) listAppend(list, item);
             }
         } else if (IS_INSTANCE(v)) {
             Value it = builtinIter(1, &v);
+            if (vm.exceptionRaised || vm.frameCount == 0) return NONE_VAL;
             if (IS_GENERATOR(it)) {
                 push(it); /* KI-27 (T33): root the iterator across listAppend growths */
                 ObjGenerator* gen = AS_GENERATOR(it);
                 while (!gen->isCompleted) {
                     Value nextArgs[2] = {it, NONE_VAL};
                     Value item = builtinNext(2, nextArgs);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return NONE_VAL;
                     if (!gen->isCompleted) listAppend(list, item);
                 }
                 pop();
@@ -1177,6 +1314,7 @@ Value builtinList(int argCount, Value* args) {
                 for (;;) {
                     Value callArgs[2] = { it, sentinel };
                     Value item = builtinNext(2, callArgs);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return NONE_VAL;
                     if (valuesEqual(item, sentinel)) break;
                     listAppend(list, item);
                 }
@@ -1232,6 +1370,10 @@ static Value builtinDict(int argCount, Value* args) {
                     if (AS_GENERATOR(v)->isCompleted) break;
                     Value nextArgs[2] = {v, NONE_VAL};
                     item = builtinNext(2, nextArgs);
+                    if (vm.exceptionRaised || vm.frameCount == 0) {
+                        gcPopTemps(1);
+                        return NONE_VAL;
+                    }
                     if (AS_GENERATOR(v)->isCompleted) break;
                 }
                 if (IS_LIST(item)) {
@@ -1306,6 +1448,10 @@ static Value builtinSet(int argCount, Value* args) {
             while (!gen->isCompleted) {
                 Value nextArgs[2] = {genVal, NONE_VAL};
                 Value item = builtinNext(2, nextArgs);
+                if (vm.exceptionRaised || vm.frameCount == 0) {
+                    gcPopTemps(1);
+                    return NONE_VAL;
+                }
                 if (!gen->isCompleted) setSet(set, item);
             }
             gcPopTemps(1);
@@ -2063,7 +2209,3 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "memoryview", builtinMemoryview, 1);
 
 }
-
-
-
-

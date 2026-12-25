@@ -273,6 +273,10 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                     totalLen += (size_t)AS_STRING(val)->length;
                 } else {
                     char* valStr = valueToStringAlloc(val);
+                    if (vm.exceptionRaised || vm.frameCount == 0) {
+                        if (valStr) free(valStr);
+                        return false;
+                    }
                     if (valStr) {
                         totalLen += strlen(valStr);
                         free(valStr);
@@ -292,6 +296,11 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                     }
                 } else {
                     char* valStr = valueToStringAlloc(val);
+                    if (vm.exceptionRaised || vm.frameCount == 0) {
+                        if (valStr) free(valStr);
+                        FREE_ARRAY(char, buffer, totalLen + 1);
+                        return false;
+                    }
                     if (valStr) {
                         size_t sLen = strlen(valStr);
                         memcpy(buffer + offset, valStr, sLen);

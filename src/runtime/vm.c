@@ -1233,11 +1233,21 @@ InterpretResult run(void) {
             case OP_BUILD_DICT: {
                 uint8_t count = READ_BYTE();
                 vmExecuteBuildDict(count);
+                if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                if (vm.exceptionRaised) {
+                    frame = &vm.frames[vm.frameCount - 1];
+                    goto loop_start;
+                }
                 break;
             }
             case OP_BUILD_SET: {
                 uint8_t count = READ_BYTE();
                 vmExecuteBuildSet(count);
+                if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                if (vm.exceptionRaised) {
+                    frame = &vm.frames[vm.frameCount - 1];
+                    goto loop_start;
+                }
                 break;
             }
             case OP_GET_INDEX: {
@@ -1257,6 +1267,11 @@ InterpretResult run(void) {
                         vm.stackTop[-2] = outVal;
                         vm.stackTop--;
                         break;
+                    }
+                    if (vm.exceptionRaised || vm.frameCount == 0) {
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
                     }
                 } else if (IS_RECORD(receiver) && IS_INT(indexVal)) {
                     ObjRecord* rec = AS_RECORD(receiver);
@@ -1291,6 +1306,11 @@ InterpretResult run(void) {
                     if (UNLIKELY(dict->isFrozen))
                         RUNTIME_ERROR("TypeError: frozendict does not support item assignment.");
                     dictSet(dict, indexVal, value);
+                    if (vm.exceptionRaised || vm.frameCount == 0) {
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
+                    }
                     vm.stackTop[-3] = value;
                     vm.stackTop -= 2;
                     break;
@@ -1315,6 +1335,11 @@ InterpretResult run(void) {
                     if (UNLIKELY(dict->isFrozen))
                         RUNTIME_ERROR("TypeError: frozendict does not support item assignment.");
                     dictSet(dict, indexVal, value);
+                    if (vm.exceptionRaised || vm.frameCount == 0) {
+                        if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                        goto loop_start;
+                    }
                     vm.stackTop -= 3;
                     break;
                 }
@@ -1368,6 +1393,11 @@ InterpretResult run(void) {
             case OP_PRINT: {
                 uint8_t count = READ_BYTE();
                 vmExecutePrint(count);
+                if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                if (vm.exceptionRaised) {
+                    frame = &vm.frames[vm.frameCount - 1];
+                    goto loop_start;
+                }
                 break;
             }
             case OP_IMPORT:

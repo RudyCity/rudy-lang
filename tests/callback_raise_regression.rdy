@@ -123,4 +123,454 @@ except RuntimeError:
 assert hits == 1
 print("6 ok: nested callback raises unwind to the outer handler")
 
+# ---------------------------------------------------------------------------
+# 7. __str__ raising must reach the handler exactly once; the failing string
+# coercion must not fall through to __repr__ or valueToStringAlloc.
+str_calls = [0]
+repr_calls = [0]
+class BadStr:
+    def __str__(self):
+        str_calls[0] += 1
+        raise ValueError("strboom")
+    def __repr__(self):
+        repr_calls[0] += 1
+        return "repr-must-not-run"
+
+caught = 0
+try:
+    str(BadStr())
+except ValueError:
+    caught += 1
+assert caught == 1
+assert str_calls[0] == 1
+assert repr_calls[0] == 0
+assert str(123) == "123"
+print("7 ok: __str__ raise caught once, no duplicate or __repr__ fallback")
+
+# ---------------------------------------------------------------------------
+# 8. print(obj) takes the same __str__ path: after the raise it must not
+# print a fallback object or call __repr__. The counters make that observable
+# without capturing stdout.
+print_calls = [0]
+print_repr_calls = [0]
+class BadPrintStr:
+    def __str__(self):
+        print_calls[0] += 1
+        raise ValueError("print-strboom")
+    def __repr__(self):
+        print_repr_calls[0] += 1
+        return "print-repr-must-not-run"
+
+caught = 0
+try:
+    print(BadPrintStr())
+except ValueError:
+    caught += 1
+assert caught == 1
+assert print_calls[0] == 1
+assert print_repr_calls[0] == 0
+print("8 ok: print __str__ raise caught, no repr fallback")
+
+# ---------------------------------------------------------------------------
+# 9. next(instance): an exception other than StopIteration from __next__ must
+# propagate unchanged (also through next(it, default)), and the iterator must
+# remain usable after the user handler. Normal exhaustion and default still
+# work, including repeated defaults after exhaustion.
+class StepIter:
+    def __init__(self):
+        self.step = 0
+    def __iter__(self):
+        return self
+    def __next__(self):
+        self.step += 1
+        if self.step == 1:
+            return 10
+        if self.step == 2:
+            raise ValueError("nextboom")
+        return 30 if self.step == 3 else 99
+
+it = StepIter()
+assert next(it) == 10
+caught = 0
+try:
+    next(it, "fallback")
+except ValueError:
+    caught += 1
+assert caught == 1
+assert next(it) == 30
+
+it2 = StepIter()
+assert next(it2) == 10
+caught = 0
+try:
+    next(it2)
+except ValueError:
+    caught += 1
+assert caught == 1
+
+class FiniteIter:
+    def __init__(self):
+        self.n = 0
+    def __iter__(self):
+        return self
+    def __next__(self):
+        self.n += 1
+        if self.n > 3:
+            raise StopIteration()
+        return self.n
+
+f = FiniteIter()
+assert next(f) == 1
+assert next(f) == 2
+assert next(f) == 3
+assert next(f, "done") == "done"
+assert next(f, "again") == "again"
+assert list(FiniteIter()) == [1, 2, 3]
+seen = []
+for value in FiniteIter():
+    seen.append(value)
+assert seen == [1, 2, 3]
+print("9 ok: next propagates real errors, defaults and finite iteration intact")
+
+# ---------------------------------------------------------------------------
+# 10. for/list over an instance iterator: a mid-iteration error reaches the
+# original handler (not a corrupted exception or an infinite loop), and the
+# next collection operation stays balanced.
+class BoomIter:
+    def __init__(self):
+        self.step = 0
+    def __iter__(self):
+        return self
+    def __next__(self):
+        self.step += 1
+        if self.step == 1:
+            return 1
+        raise ValueError("iteration-boom")
+
+caught = 0
+try:
+    for value in BoomIter():
+        pass
+except ValueError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    list(BoomIter())
+except ValueError:
+    caught += 1
+assert caught == 1
+assert list([7]) == [7]
+print("10 ok: for/list instance raises propagate and stay balanced")
+
+# ---------------------------------------------------------------------------
+# 11. len() and __iter__() raises use the same native-boundary contract.
+class BadLen:
+    def __len__(self):
+        raise ValueError("len-boom")
+
+caught = 0
+try:
+    len(BadLen())
+except ValueError:
+    caught += 1
+assert caught == 1
+assert len([1, 2]) == 2
+
+class BadIter:
+    def __iter__(self):
+        raise ValueError("iter-boom")
+
+caught = 0
+try:
+    iter(BadIter())
+except ValueError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    list(BadIter())
+except ValueError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    for value in BadIter():
+        pass
+except ValueError:
+    caught += 1
+assert caught == 1
+print("11 ok: len and __iter__ raises reach the original handler")
+
+# ---------------------------------------------------------------------------
+# 12. __str__/__repr__ returning a non-string is a TypeError, not a value
+# silently accepted by str() or replaced by the default object rendering.
+class NonStringStr:
+    def __str__(self):
+        return 123
+
+caught = 0
+try:
+    str(NonStringStr())
+except TypeError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    print(NonStringStr())
+except TypeError:
+    caught += 1
+assert caught == 1
+assert str(456) == "456"
+print("12 ok: non-string dunder results raise TypeError")
+
+# ---------------------------------------------------------------------------
+# 13. Generator callbacks use the same loop-guard contract in for/list/sum.
+def boom_gen():
+    yield 1
+    raise ValueError("gen-boom")
+
+caught = 0
+try:
+    for value in boom_gen():
+        pass
+except ValueError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    list(boom_gen())
+except ValueError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    sum(boom_gen())
+except ValueError:
+    caught += 1
+assert caught == 1
+assert sum([1, 2, 3]) == 6
+print("13 ok: generator raises propagate through for/list/sum")
+
+# ---------------------------------------------------------------------------
+# 14. getattr()/hasattr() use the checked __getattr__ boundary; a raising hook
+# keeps its original type/message and the default argument only covers a real
+# missing attribute.
+getattr_calls = [0]
+class BadAttr:
+    def __getattr__(self, name):
+        getattr_calls[0] += 1
+        raise ValueError("attr-boom:" + name)
+
+caught = 0
+try:
+    getattr(BadAttr(), "missing")
+except ValueError:
+    caught += 1
+assert caught == 1
+assert getattr_calls[0] == 1
+
+caught = 0
+try:
+    hasattr(BadAttr(), "missing")
+except ValueError:
+    caught += 1
+assert caught == 1
+assert getattr_calls[0] == 2
+assert getattr({}, "missing", "fallback") == "fallback"
+assert hasattr({}, "missing") == False
+print("14 ok: getattr/hasattr propagate __getattr__ raises")
+
+# ---------------------------------------------------------------------------
+# 15. str.join must stop on a failing __str__ after one call and leave the
+# original exception for the handler.
+join_calls = [0]
+class BadJoinStr:
+    def __str__(self):
+        join_calls[0] += 1
+        raise ValueError("join-boom")
+
+caught = 0
+try:
+    ",".join([BadJoinStr()])
+except ValueError:
+    caught += 1
+assert caught == 1
+assert join_calls[0] == 1
+assert ",".join(["a", "b"]) == "a,b"
+print("15 ok: str.join propagates __str__ raise once")
+
+# ---------------------------------------------------------------------------
+# 16. hash() calls __hash__ on instances, propagates its errors, and rejects a
+# non-integer result.
+hash_calls = [0]
+class BadHash:
+    def __hash__(self):
+        hash_calls[0] += 1
+        raise ValueError("hash-boom")
+
+caught = 0
+try:
+    hash(BadHash())
+except ValueError:
+    caught += 1
+assert caught == 1
+assert hash_calls[0] == 1
+
+class GoodHash:
+    def __hash__(self):
+        return 42
+assert hash(GoodHash()) == 42
+
+class BadHashType:
+    def __hash__(self):
+        return "nope"
+caught = 0
+try:
+    hash(BadHashType())
+except TypeError:
+    caught += 1
+assert caught == 1
+print("16 ok: hash uses __hash__, propagates raises, validates integer result")
+
+# ---------------------------------------------------------------------------
+# 17. Container hashing must propagate __hash__ exceptions instead of
+# continuing with a stale stack (the dict/set literal case used to SIGSEGV).
+# The key is inserted first, then toggled to raise, so lookup/mutation paths
+# run against a non-empty container.
+def expect_value_error(fn):
+    hits = 0
+    try:
+        fn()
+    except ValueError:
+        hits += 1
+    return hits
+
+assert expect_value_error(lambda: {BadHash(): 1}) == 1
+assert expect_value_error(lambda: {BadHash()}) == 1
+
+class ContainerKey:
+    def __init__(self, value):
+        self.value = value
+        self.bad = False
+    def __hash__(self):
+        if self.bad:
+            raise ValueError("container-hash-boom")
+        return self.value
+    def __eq__(self, other):
+        return isinstance(other, ContainerKey) and self.value == other.value
+
+key = ContainerKey(1)
+d = {key: "one"}
+s = {key}
+key.bad = True
+
+assert expect_value_error(lambda: d[key]) == 1
+assert expect_value_error(lambda: key in d) == 1
+assert expect_value_error(lambda: d.get(key)) == 1
+assert expect_value_error(lambda: key in s) == 1
+assert expect_value_error(lambda: s.remove(key)) == 1
+assert expect_value_error(lambda: s.discard(key)) == 1
+assert expect_value_error(lambda: d.pop(key)) == 1
+assert expect_value_error(lambda: d | {2: 3}) == 1
+assert expect_value_error(lambda: s | {2}) == 1
+assert expect_value_error(lambda: d & {2: 3}) == 1
+assert expect_value_error(lambda: d ^ {2: 3}) == 1
+
+def assign_key():
+    d[key] = 2
+
+def delete_key():
+    del d[key]
+
+assert expect_value_error(assign_key) == 1
+assert expect_value_error(delete_key) == 1
+
+key.bad = False
+assert d[key] == "one"
+assert key in d
+assert key in s
+print("17 ok: container __hash__ exceptions propagate without corruption")
+
+# ---------------------------------------------------------------------------
+# 18. min()/max() keyword support: key= selects by callback, default= covers
+# an empty iterable, and a raising or invalid key keeps the handler path.
+assert min([3, 1, 2], key=lambda x: x) == 1
+assert max(["a", "bbb", "cc"], key=len) == "bbb"
+assert min(["ccc", "a", "bb"], key=len) == "a"
+assert max([1, 2, 3], key=lambda x: -x) == 1
+assert max(1, 2, 3, key=lambda x: -x) == 1
+assert min([], default=7) == 7
+assert max([], default="empty") == "empty"
+assert min([], key=len, default=5) == 5
+assert min([8, 3, 4]) == 3
+assert max([1.5, 2, 3.5]) == 3.5
+
+def keyboom(x):
+    if x == 2:
+        raise ValueError("key-boom")
+    return x
+
+caught = 0
+try:
+    min([1, 2, 3], key=keyboom)
+except ValueError:
+    caught += 1
+assert caught == 1
+assert min([3, 1, 2], key=lambda x: x) == 1
+
+caught = 0
+try:
+    min([1, 2], key=lambda x: "a" if x == 1 else 2)
+except TypeError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    min([1], key=3)
+except TypeError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    min(1, 2, default=0)
+except TypeError:
+    caught += 1
+assert caught == 1
+
+caught = 0
+try:
+    min([1], foo=1)
+except TypeError:
+    caught += 1
+assert caught == 1
+print("18 ok: min/max key and default keywords propagate errors safely")
+
+# ---------------------------------------------------------------------------
+# 19. dict.setdefault returns the existing value, inserts only on absence, and
+# keeps __hash__ exceptions catchable.
+d = {}
+assert d.setdefault("a", 1) == 1
+assert d.setdefault("a", 2) == 1
+assert d.setdefault("b") == None
+assert len(d) == 2
+assert d["a"] == 1
+assert d["b"] == None
+caught = 0
+try:
+    d.setdefault(BadHash(), 9)
+except ValueError:
+    caught += 1
+assert caught == 1
+assert len(d) == 2
+print("19 ok: dict.setdefault semantics and hash errors are safe")
+
 print('PASS native callback raise discipline in Rudy')

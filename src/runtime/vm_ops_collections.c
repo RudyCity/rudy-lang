@@ -66,6 +66,7 @@ void vmExecuteBuildDict(int count) {
         Value val = vm.stackTop[-1 - (i * 2 - 1)];
         Value key = vm.stackTop[-1 - (i * 2)];
         dictSet(dict, key, val);
+        if (vm.exceptionRaised || vm.frameCount == 0) return;
     }
     pop();
     vm.stackTop -= count * 2;
@@ -250,6 +251,7 @@ bool vmExecuteGetIndex(void) {
             push(result);
             return true;
         }
+        if (vm.exceptionRaised || vm.frameCount == 0) return false;
         if (IS_INT(indexVal)) {
             int64_t targetIdx = AS_INT(indexVal);
             int currentIdx = 0;
@@ -467,6 +469,7 @@ bool vmExecuteSetIndex(void) {
             }
         }
         dictSet(dict, indexVal, value);
+        if (vm.exceptionRaised || vm.frameCount == 0) return false;
         vm.stackTop -= 3;
         push(value);
         return true;
@@ -810,11 +813,15 @@ bool vmExecuteIn(void) {
             }
         }
         Value val;
-        push(BOOL_VAL(dictGet(dict, elem, &val)));
+        bool found = dictGet(dict, elem, &val);
+        if (vm.exceptionRaised || vm.frameCount == 0) return false;
+        push(BOOL_VAL(found));
         return true;
     } else if (IS_SET(container)) {
         ObjSet* set = AS_SET(container);
-        push(BOOL_VAL(setGet(set, elem)));
+        bool found = setGet(set, elem);
+        if (vm.exceptionRaised || vm.frameCount == 0) return false;
+        push(BOOL_VAL(found));
         return true;
     } else if (IS_TUPLE(container)) {
         ObjTuple* tuple = AS_TUPLE(container);
@@ -892,11 +899,13 @@ bool vmExecuteIter(void) {
     }
     if (IS_INSTANCE(v)) {
         Value it = NONE_VAL;
-        if (vmInvokeDunder0(v, "__iter__", &it)) {
+        bool hadIter = vmInvokeDunder0(v, "__iter__", &it);
+        if (hadIter) {
             pop(); // pop v
             push(it);
             v = it;
         }
+        if (vm.exceptionRaised || vm.frameCount == 0) return false;
     }
     if (IS_GENERATOR(v)) {
         ObjGenerator* gen = AS_GENERATOR(v);
@@ -907,6 +916,7 @@ bool vmExecuteIter(void) {
              * None, so check isCompleted rather than sentinel equality. */
             Value nextArgs[2] = {v, NONE_VAL};
             Value item = builtinNext(2, nextArgs);
+            if (vm.exceptionRaised || vm.frameCount == 0) return false;
             if (!gen->isCompleted) listAppend(list, item);
         }
         pop(); // list
@@ -918,6 +928,7 @@ bool vmExecuteIter(void) {
         for (;;) {
             Value* beforeStack = vm.stackTop;
             int savedHandlers = vm.tryHandlerCount;
+            bool tempInstalled = false;
             if (vm.tryHandlerCount < TRY_HANDLERS_MAX) {
                 TryHandler* h = &vm.tryHandlers[vm.tryHandlerCount++];
                 h->frameIndex = vm.frameCount;
@@ -925,15 +936,24 @@ bool vmExecuteIter(void) {
                 h->stackTop = beforeStack;
                 h->activeExceptionCount = vm.activeExceptionCount;
                 h->exType = copyString("StopIteration", 13);
+                tempInstalled = true;
             }
             Value item = NONE_VAL;
             bool ok = vmInvokeDunder0(v, "__next__", &item);
+            bool consumedStopIteration =
+                tempInstalled && vm.exceptionRaised && vm.frameCount > 0 &&
+                vm.tryHandlerCount == savedHandlers;
             if (vm.tryHandlerCount > savedHandlers) vm.tryHandlerCount = savedHandlers;
-            if (ok) listAppend(list, item);
-            else {
-                while (vm.stackTop > beforeStack) pop();
-                break;
+            if (ok && !vm.exceptionRaised) {
+                listAppend(list, item);
+                continue;
             }
+            if (vm.exceptionRaised && !consumedStopIteration) return false;
+            if (vm.frameCount == 0) return false;
+            if (!consumedStopIteration) return false;
+            while (vm.stackTop > beforeStack) pop();
+            vm.exceptionRaised = false;
+            break;
         }
         pop(); // list
         pop(); // iterator instance
@@ -948,6 +968,7 @@ void vmExecuteBuildSet(int count) {
     for (int i = count; i > 0; i--) {
         Value key = vm.stackTop[-1 - i];
         setSet(set, key);
+        if (vm.exceptionRaised || vm.frameCount == 0) return;
     }
     pop();
     vm.stackTop -= count;
@@ -960,6 +981,7 @@ bool vmExecuteDeleteIndex(void) {
     if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
         if (!dictDelete(dict, indexVal)) {
+            if (vm.exceptionRaised || vm.frameCount == 0) return false;
             char* kStr = valueToStringAlloc(indexVal);
             runtimeError("KeyError: %s", kStr ? kStr : "unknown");
             if (kStr) free(kStr);

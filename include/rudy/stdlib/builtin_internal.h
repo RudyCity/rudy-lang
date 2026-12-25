@@ -56,6 +56,8 @@ Value builtinClock(int argCount, Value* args);
 Value builtinTime(int argCount, Value* args);
 Value builtinNext(int argc, Value* args);
 Value builtinGeneratorSend(int argc, Value* args);
+Value builtinNumericExtremeWithOptions(int argCount, Value* args, Value keyFn,
+                                       bool hasDefault, Value defaultValue, bool wantMax);
 Value builtinList(int argCount, Value* args);
 Value dataframeDataFrameNative(int argc, Value* args);
 Value callRudyFunction(Value target, int argc, Value* args);
@@ -160,4 +162,3 @@ Value makePathObj(ObjString* pathStr);
 Value jsonLoads(int argc, Value* args);
 
 #endif // RUDY_BUILTIN_INTERNAL_H
-

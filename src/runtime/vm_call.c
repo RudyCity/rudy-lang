@@ -1,5 +1,6 @@
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/polyglot/python_bridge.h"
+#include "rudy/stdlib/builtin_internal.h"
 
 Value pop(void) {
     vm.stackTop--;
@@ -727,6 +728,36 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
         vm.stackTop-=posArgCount;
         for(int i=0;i<total;i++) push(slots[i]);
         return callValue(OBJ_VAL(nat),total);
+    }
+    if (strcmp(fnName, "min") == 0 || strcmp(fnName, "max") == 0) {
+        bool wantMax = strcmp(fnName, "max") == 0;
+        Value keyFn = NONE_VAL;
+        bool hasDefault = false;
+        Value defaultValue = NONE_VAL;
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied || entry->isTombstone) continue;
+            if (!IS_STRING(entry->key)) {
+                runtimeError("TypeError: %s() keyword names must be strings.", fnName);
+                return false;
+            }
+            const char* name = AS_CSTRING(entry->key);
+            if (strcmp(name, "key") == 0) {
+                keyFn = entry->value;
+            } else if (strcmp(name, "default") == 0) {
+                hasDefault = true;
+                defaultValue = entry->value;
+            } else {
+                runtimeError("TypeError: %s() got an unexpected keyword argument '%s'.", fnName, name);
+                return false;
+            }
+        }
+        Value result = builtinNumericExtremeWithOptions(posArgCount, vm.stackTop - posArgCount,
+                                                        keyFn, hasDefault, defaultValue, wantMax);
+        if (vm.exceptionRaised || vm.frameCount == 0) return false;
+        vm.stackTop -= posArgCount + 1;
+        push(result);
+        return true;
     }
     if (strcmp(fnName, "open") == 0) {
         // open(file, mode='r', buffering=-1, encoding=None)

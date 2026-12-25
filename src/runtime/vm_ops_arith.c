@@ -992,7 +992,9 @@ bool vmExecuteBitAnd(void) {
                 Value dummy;
                 if (dictGet(db, da->entries[i].key, &dummy)) {
                     dictSet(res, da->entries[i].key, BOOL_VAL(true));
+                    if (vm.exceptionRaised || vm.frameCount == 0) return false;
                 }
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
             }
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
@@ -1002,8 +1004,11 @@ bool vmExecuteBitAnd(void) {
         push(OBJ_VAL(res));
         for (int i = 0; i < sa->capacity; i++) {
             if (sa->entries[i].isOccupied && !sa->entries[i].isTombstone) {
-                if (setGet(sb, sa->entries[i].key)) {
+                bool found = setGet(sb, sa->entries[i].key);
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                if (found) {
                     setSet(res, sa->entries[i].key);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return false;
                 }
             }
         }
@@ -1036,12 +1041,16 @@ bool vmExecuteBitOr(void) {
         ObjDict* res = newDict();
         push(OBJ_VAL(res));
         for (int i = 0; i < da->capacity; i++) {
-            if (da->entries[i].isOccupied && !da->entries[i].isTombstone)
+            if (da->entries[i].isOccupied && !da->entries[i].isTombstone) {
                 dictSet(res, da->entries[i].key, BOOL_VAL(true));
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+            }
         }
         for (int i = 0; i < db->capacity; i++) {
-            if (db->entries[i].isOccupied && !db->entries[i].isTombstone)
+            if (db->entries[i].isOccupied && !db->entries[i].isTombstone) {
                 dictSet(res, db->entries[i].key, BOOL_VAL(true));
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+            }
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
     } else if (IS_SET(a) && IS_SET(b)) {
@@ -1049,12 +1058,16 @@ bool vmExecuteBitOr(void) {
         ObjSet* res = newSet();
         push(OBJ_VAL(res));
         for (int i = 0; i < sa->capacity; i++) {
-            if (sa->entries[i].isOccupied && !sa->entries[i].isTombstone)
+            if (sa->entries[i].isOccupied && !sa->entries[i].isTombstone) {
                 setSet(res, sa->entries[i].key);
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+            }
         }
         for (int i = 0; i < sb->capacity; i++) {
-            if (sb->entries[i].isOccupied && !sb->entries[i].isTombstone)
+            if (sb->entries[i].isOccupied && !sb->entries[i].isTombstone) {
                 setSet(res, sb->entries[i].key);
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+            }
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
     } else {
@@ -1087,15 +1100,23 @@ bool vmExecuteBitXor(void) {
         for (int i = 0; i < da->capacity; i++) {
             if (da->entries[i].isOccupied && !da->entries[i].isTombstone) {
                 Value dummy;
-                if (!dictGet(db, da->entries[i].key, &dummy))
+                bool found = dictGet(db, da->entries[i].key, &dummy);
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                if (!found) {
                     dictSet(res, da->entries[i].key, BOOL_VAL(true));
+                    if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                }
             }
         }
         for (int i = 0; i < db->capacity; i++) {
             if (db->entries[i].isOccupied && !db->entries[i].isTombstone) {
                 Value dummy;
-                if (!dictGet(da, db->entries[i].key, &dummy))
+                bool found = dictGet(da, db->entries[i].key, &dummy);
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                if (!found) {
                     dictSet(res, db->entries[i].key, BOOL_VAL(true));
+                    if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                }
             }
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
@@ -1105,14 +1126,22 @@ bool vmExecuteBitXor(void) {
         push(OBJ_VAL(res));
         for (int i = 0; i < sa->capacity; i++) {
             if (sa->entries[i].isOccupied && !sa->entries[i].isTombstone) {
-                if (!setGet(sb, sa->entries[i].key))
+                bool found = setGet(sb, sa->entries[i].key);
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                if (!found) {
                     setSet(res, sa->entries[i].key);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                }
             }
         }
         for (int i = 0; i < sb->capacity; i++) {
             if (sb->entries[i].isOccupied && !sb->entries[i].isTombstone) {
-                if (!setGet(sa, sb->entries[i].key))
+                bool found = setGet(sa, sb->entries[i].key);
+                if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                if (!found) {
                     setSet(res, sb->entries[i].key);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return false;
+                }
             }
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;

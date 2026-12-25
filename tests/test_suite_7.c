@@ -970,4 +970,14 @@ void testSuperagentBlockersRemediationSuite(void) {
     printf("Passed!\n\n");
 }
 
+void testCallbackRegressionScriptsSuite(void) {
+    printf("Running callback/dunder and sort-key unwind regression scripts...\n");
+    initVM();
+    runFile("tests/callback_raise_regression.rdy");
+    freeVM();
+    initVM();
+    runFile("tests/sort_key_regression.rdy");
+    freeVM();
+    printf("Passed!\n\n");
+}
 

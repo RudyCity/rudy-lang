@@ -134,6 +134,7 @@ void printObject(Value value) {
             printf("[");
             for (int i = 0; i < list->items.count; i++) {
                 printCollectionValue(list->items.values[i]);
+                if (vm.exceptionRaised || vm.frameCount == 0) return;
                 if (i < list->items.count - 1) printf(", ");
             }
             printf("]");
@@ -144,6 +145,7 @@ void printObject(Value value) {
             printf("(");
             for (int i = 0; i < tuple->items.count; i++) {
                 printCollectionValue(tuple->items.values[i]);
+                if (vm.exceptionRaised || vm.frameCount == 0) return;
                 if (i < tuple->items.count - 1) printf(", ");
                 else if (tuple->items.count == 1) printf(",");
             }
@@ -157,6 +159,7 @@ void printObject(Value value) {
             for (int i = 0; i < set->capacity; i++) {
                 if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
                     printCollectionValue(set->entries[i].key);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return;
                     printed++;
                     if (printed < set->count) printf(", ");
                 }
@@ -189,8 +192,10 @@ void printObject(Value value) {
                 if (dict->entries[i].isOccupied) {
                     if (printed > 0) printf(", ");
                     printCollectionValue(dict->entries[i].key);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return;
                     printf(": ");
                     printCollectionValue(dict->entries[i].value);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return;
                     printed++;
                 }
             }
@@ -241,18 +246,33 @@ void printObject(Value value) {
                 for (int i = 0; i < inst->fieldCount; i++) {
                     printf("%s=", objStringChars(inst->fieldKeys[i]));
                     printValue(inst->fieldVals[i]);
+                    if (vm.exceptionRaised || vm.frameCount == 0) return;
                     if (i < inst->fieldCount - 1) printf(", ");
                 }
                 printf(")");
             } else {
-                Value strRes;
-                if (vmInvokeDunder0(value, "__str__", &strRes) && IS_STRING(strRes)) {
-                    printf("%s", AS_CSTRING(strRes));
-                } else if (vmInvokeDunder0(value, "__repr__", &strRes) && IS_STRING(strRes)) {
-                    printf("%s", AS_CSTRING(strRes));
-                } else {
-                    printf("<%s object at %p>", objStringChars(inst->klass->name), (void*)inst);
+                Value strRes = NONE_VAL;
+                if (vmInvokeDunder0(value, "__str__", &strRes)) {
+                    if (vm.exceptionRaised || vm.frameCount == 0) return;
+                    if (IS_STRING(strRes)) {
+                        printf("%s", AS_CSTRING(strRes));
+                        break;
+                    }
+                    runtimeError("TypeError: __str__ returned non-string");
+                    return;
                 }
+                if (vm.exceptionRaised || vm.frameCount == 0) return;
+                if (vmInvokeDunder0(value, "__repr__", &strRes)) {
+                    if (vm.exceptionRaised || vm.frameCount == 0) return;
+                    if (IS_STRING(strRes)) {
+                        printf("%s", AS_CSTRING(strRes));
+                        break;
+                    }
+                    runtimeError("TypeError: __repr__ returned non-string");
+                    return;
+                }
+                if (vm.exceptionRaised || vm.frameCount == 0) return;
+                printf("<%s object at %p>", objStringChars(inst->klass->name), (void*)inst);
             }
             break;
         }
@@ -728,13 +748,26 @@ char* objectToStringAlloc(Value value) {
             if (tableGet(&inst->fields, copyString("message", 7), &msgVal) && IS_STRING(msgVal)) {
                 return _strdup(AS_CSTRING(msgVal));
             }
+            int framesBefore = vm.frameCount;
             Value strRes;
-            if (vmInvokeDunder0(value, "__str__", &strRes) && IS_STRING(strRes)) {
+            if (vmInvokeDunder0(value, "__str__", &strRes)) {
+                if (vm.exceptionRaised) return _strdup("");
+                if (!IS_STRING(strRes)) {
+                    runtimeError("TypeError: __str__ returned non-string");
+                    return _strdup("");
+                }
                 return _strdup(AS_CSTRING(strRes));
             }
-            if (vmInvokeDunder0(value, "__repr__", &strRes) && IS_STRING(strRes)) {
+            if (vm.exceptionRaised || vm.frameCount < framesBefore) return _strdup("");
+            if (vmInvokeDunder0(value, "__repr__", &strRes)) {
+                if (vm.exceptionRaised) return _strdup("");
+                if (!IS_STRING(strRes)) {
+                    runtimeError("TypeError: __repr__ returned non-string");
+                    return _strdup("");
+                }
                 return _strdup(AS_CSTRING(strRes));
             }
+            if (vm.exceptionRaised || vm.frameCount < framesBefore) return _strdup("");
             char* buffer = (char*)malloc(inst->klass->name->length + 64);
             sprintf(buffer, "<%s object at %p>", objStringChars(inst->klass->name), (void*)inst);
             return buffer;

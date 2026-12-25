@@ -256,8 +256,11 @@ static void blackenObject(Obj* object) {
         case OBJ_BYTEARRAY:
         case OBJ_COMPLEX:
         case OBJ_BIGINT:
+            break;
         case OBJ_STRING: {
-            /* KI-3 (P1-7 full): cons cells own two child strings. */
+            /* KI-3 (P1-7 full): only strings have the cons-cell overlay;
+               non-string overlays (notably ObjBigInt limbs) must never be
+               read as child pointers here. */
             ObjString* cons = (ObjString*)object;
             if (cons->isCons) {
                 markObject((Obj*)cons->consLeft);

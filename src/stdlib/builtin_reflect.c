@@ -36,26 +36,12 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
         }
 
         if (name->length != 11 || memcmp(objStringChars(name), "__getattr__", 11) != 0) {
-            ObjClass* _startClass2 = instance->klass;
-            for (int _mIdx = 0; _mIdx < _startClass2->mroCount; _mIdx++) {
-                ObjClass* gaKlass = _startClass2->mro[_mIdx];
-                Value getattrMethod;
-                ObjString* getattrName = copyString("__getattr__", 11);
-                if (tableGet(&gaKlass->methods, getattrName, &getattrMethod)) {
-                    if (IS_CLOSURE(getattrMethod)) {
-                        push(receiver);
-                        push(OBJ_VAL(name));
-                        if (callValue(getattrMethod, 1)) {
-                            if (run() == INTERPRET_OK) {
-                                *outVal = pop();
-                                return true;
-                            }
-                        }
-                    }
-                    break;
-                }
-                
+            Value getattrResult = NONE_VAL;
+            if (vmInvokeDunder1(receiver, "__getattr__", OBJ_VAL(name), &getattrResult)) {
+                *outVal = getattrResult;
+                return true;
             }
+            if (vm.exceptionRaised) return false;
         }
 
         return false;
@@ -234,8 +220,10 @@ static Value builtinGetattr(int argCount, Value* args) {
         return NONE_VAL;
     }
     ObjString* name = AS_STRING(args[1]);
-    Value val;
-    if (getObjectAttr(args[0], name, &val)) {
+    Value val = NONE_VAL;
+    bool found = getObjectAttr(args[0], name, &val);
+    if (vm.exceptionRaised || vm.frameCount == 0) return NONE_VAL;
+    if (found) {
         return val;
     }
     if (argCount >= 3) {
@@ -250,8 +238,10 @@ static Value builtinHasattr(int argCount, Value* args) {
         return BOOL_VAL(false);
     }
     ObjString* name = AS_STRING(args[1]);
-    Value val;
-    return BOOL_VAL(getObjectAttr(args[0], name, &val));
+    Value val = NONE_VAL;
+    bool found = getObjectAttr(args[0], name, &val);
+    if (vm.exceptionRaised || vm.frameCount == 0) return NONE_VAL;
+    return BOOL_VAL(found);
 }
 
 static Value builtinSetattr(int argCount, Value* args) {
@@ -432,6 +422,23 @@ static Value builtinHash(int argCount, Value* args) {
     }
     if (IS_BOOL(v)) return INT_VAL(AS_BOOL(v) ? 1 : 0);
     if (IS_NONE(v)) return INT_VAL(0);
+    if (IS_INSTANCE(v)) {
+        int framesBefore = vm.frameCount;
+        Value hashVal = NONE_VAL;
+        if (vmInvokeDunder0(v, "__hash__", &hashVal)) {
+            if (vm.exceptionRaised || vm.frameCount < framesBefore) return NONE_VAL;
+            if (IS_INT(hashVal)) return hashVal;
+            if (IS_BOOL(hashVal)) return INT_VAL(AS_BOOL(hashVal) ? 1 : 0);
+            if (IS_BIGINT(hashVal)) {
+                int64_t iv;
+                if (bigIntToInt64(AS_BIGINT(hashVal), &iv)) return INT_VAL(iv);
+                return INT_VAL((int64_t)bigIntHash(AS_BIGINT(hashVal)));
+            }
+            runtimeError("TypeError: __hash__ returned non-integer");
+            return NONE_VAL;
+        }
+        if (vm.exceptionRaised || vm.frameCount < framesBefore) return NONE_VAL;
+    }
     if (IS_LIST(v)) {
         runtimeError("TypeError: unhashable type: 'list'");
         return NONE_VAL;
