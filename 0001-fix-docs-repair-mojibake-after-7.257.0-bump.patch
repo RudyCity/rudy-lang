@@ -1,0 +1,222 @@
+From 91efb30e621935abb4c0fb31d9a3164f9fc62055 Mon Sep 17 00:00:00 2001
+From: "Z.ai Agent" <agent@z.ai>
+Date: Tue, 15 Dec 2026 04:34:32 +0000
+Subject: [PATCH] fix(docs): repair control-character mojibake after the
+ 7.257.0 bump
+
+The git-cliff CHANGELOG regeneration in b078626 kept historical sections
+verbatim, so four damage sites survived the bump: frozenset (\x0c),
+actor/threading (\x07 + tab), ffi (\x0c) and the 7.181.0 string-prefix
+sentence (eaten r/b letters -> newline + \x08), which now reads
+raw r"...", byte b"...", rb"...".
+
+This replays the CHANGELOG.md portion of the validated pre-bump repair
+onto the regenerated file and carries the already-reviewed repairs for
+todo/COMPLETED_LOG.md, the embedded templates of
+tools/dev/update_changelog.py / update_readme.py / update_skill.py and
+examples/27_asyncio_coroutines.rdy. Intact spellings are confirmed
+against git history (190fd9a) and the registered module names in
+src/stdlib. Docs-only change; no code paths affected.
+---
+ CHANGELOG.md                       | 11 +++---
+ examples/27_asyncio_coroutines.rdy |  2 +-
+ todo/COMPLETED_LOG.md              | 55 +++++++++++-------------------
+ tools/dev/update_changelog.py      |  6 ++--
+ tools/dev/update_readme.py         |  2 +-
+ tools/dev/update_skill.py          |  4 +--
+ 6 files changed, 32 insertions(+), 48 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index a45410d..dd441ff 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -584,13 +584,13 @@
+ - Native built-in divmod(a, b) function.
+ - Native built-in help() function for interactive documentation.
+ - Native built-in compile() function for AST compilation.
+-- Native built-in rozenset type support.
++- Native built-in frozenset type support.
+ - Native built-in memoryview type support.
+ - except* syntax support (PEP 654 Exception Groups).
+ - ExceptionGroup class definition in core exceptions.
+ - pickle module (implemented via native binary JSON serialization).
+-- multiprocessing module (aliased natively to ctor/	hreading for parity).
+-- ctypes module (aliased natively to fi for parity).
++- multiprocessing module (aliased natively to actor/threading for parity).
++- ctypes module (aliased natively to ffi for parity).
+ 
+ ## [7.251.0] - 2026-09-17
+ ### Added
+@@ -1587,9 +1587,8 @@
+           "second part "
+           "third part")   # => "first part second part third part"
+   `
+-  Supports all string prefixes (raw 
+-"...", byte "...", 
+-b"...") and full escape sequences in every segment. Zero runtime overhead — concatenation happens in the compiler.
++  Supports all string prefixes (raw r"...", byte b"...",
++  rb"...") and full escape sequences in every segment. Zero runtime overhead — concatenation happens in the compiler.
+ 
+ All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
+ 
+diff --git a/examples/27_asyncio_coroutines.rdy b/examples/27_asyncio_coroutines.rdy
+index d3a391b..6e47032 100644
+--- a/examples/27_asyncio_coroutines.rdy
++++ b/examples/27_asyncio_coroutines.rdy
+@@ -2,7 +2,7 @@
+ # Example 27: Async / Await Coroutines & Event Loop
+ # ==============================================================================
+ # RudyLang v7.0.0 provides non-blocking asynchronous coroutine execution
+-# via the native syncio standard module.
++# via the native asyncio standard module.
+ # ==============================================================================
+ 
+ import asyncio
+diff --git a/todo/COMPLETED_LOG.md b/todo/COMPLETED_LOG.md
+index 2597743..3b8f023 100644
+--- a/todo/COMPLETED_LOG.md
++++ b/todo/COMPLETED_LOG.md
+@@ -1,6 +1,6 @@
+ ﻿# 📋 Log Penyelesaian TODO: RudyLang V8 & Node.js Replacement Master Plan
+ 
+-Dokumen ini mencatat seluruh implementasi dan penyelesaian tugas dari 	odo/V8_NODEJS_REPLACEMENT_MASTERPLAN.md yang telah dirilis pada **Rudy v7.23.0**.
++Dokumen ini mencatat seluruh implementasi dan penyelesaian tugas dari todo/V8_NODEJS_REPLACEMENT_MASTERPLAN.md yang telah dirilis pada **Rudy v7.23.0**.
+ 
+ ---
+ 
+@@ -10,31 +10,17 @@ Dokumen ini mencatat seluruh implementasi dan penyelesaian tugas dari 	odo/V8_NO
+ |---|---|---|---|
+ | **Phase 0** | Repository Setup & Build System | ✅ **Selesai** | CMakeLists.txt, include/rudy/common.h |
+ | **Phase 1** | V8 Interop Foundation (C API & Value Bridge) | ✅ **Selesai** | include/rudy/v8_engine.h, src/v8_engine.c |
+-| **Phase 2** | Value & Object Conversion Bridge | ✅ **Selesai** | src/v8_engine.c (evalJsAst, 8CallValue) |
+-| **Phase 3** | Core Node.js Globals (process, console, Buffer) | ✅ **Selesai** | src/node_compat.c (
+-odeCreateProcessModule, 
+-odeCreateConsoleModule, 
+-odeCreateBufferModule) |
+-| **Phase 4** | File System (
+-ode:fs) & Path (
+-ode:path) | ✅ **Selesai** | src/node_compat.c (
+-odeCreateFsModule, 
+-odeCreatePathModule) |
+-| **Phase 5** | Event Loop & Concurrency Integration | ✅ **Selesai** | src/node_compat.c (
+-odeCreateEventsModule, 
+-odeCreateStreamModule) |
+-| **Phase 6** | Networking & HTTP (http, 
+-et, dns) | ✅ **Selesai** | src/node_compat.c (
+-odeCreateHttpModule, 
+-odeCreateNetModule, 
+-odeCreateDnsModule) |
+-| **Phase 7** | CommonJS equire() Module Loader | ✅ **Selesai** | src/node_compat.c (
+-odeRequire), src/v8_engine.c (8RequireModule) |
++| **Phase 2** | Value & Object Conversion Bridge | ✅ **Selesai** | src/v8_engine.c (evalJsAst, v8CallValue) |
++| **Phase 3** | Core Node.js Globals (process, console, Buffer) | ✅ **Selesai** | src/node_compat.c (nodeCreateProcessModule, nodeCreateConsoleModule, nodeCreateBufferModule) |
++| **Phase 4** | File System (node:fs) & Path (node:path) | ✅ **Selesai** | src/node_compat.c (nodeCreateFsModule, nodeCreatePathModule) |
++| **Phase 5** | Event Loop & Concurrency Integration | ✅ **Selesai** | src/node_compat.c (nodeCreateEventsModule, nodeCreateStreamModule) |
++| **Phase 6** | Networking & HTTP (http, net, dns) | ✅ **Selesai** | src/node_compat.c (nodeCreateHttpModule, nodeCreateNetModule, nodeCreateDnsModule) |
++| **Phase 7** | CommonJS require() Module Loader | ✅ **Selesai** | src/node_compat.c (nodeRequire), src/v8_engine.c (v8RequireModule) |
+ | **Phase 8** | TypeScript Transpilation Support | ✅ **Selesai** | src/js_engine.c, src/main.c (cmdRun) |
+-| **Phase 9** | Extended Node.js APIs (crypto, url, querystring, ssert, os, util) | ✅ **Selesai** | src/node_compat.c |
+-| **Phase 10** | Custom Rudy Package Manager (udy pkg) | ✅ **Selesai** | src/main.c (handlePkgCommand), 	ests/test_runner.c |
+-| **Phase 11** | CLI & Developer Experience (udy run) | ✅ **Selesai** | src/main.c (cmdRun, printHelp) |
+-| **Phase 12** | Testing, CI & Cross-Platform Hardening | ✅ **Selesai** | 	ests/test_runner.c, 	ests/test_version_sync.c (126 suites pass) |
++| **Phase 9** | Extended Node.js APIs (crypto, url, querystring, assert, os, util) | ✅ **Selesai** | src/node_compat.c |
++| **Phase 10** | Custom Rudy Package Manager (rudy pkg) | ✅ **Selesai** | src/main.c (handlePkgCommand), tests/test_runner.c |
++| **Phase 11** | CLI & Developer Experience (rudy run) | ✅ **Selesai** | src/main.c (cmdRun, printHelp) |
++| **Phase 12** | Testing, CI & Cross-Platform Hardening | ✅ **Selesai** | tests/test_runner.c, tests/test_version_sync.c (126 suites pass) |
+ | **Phase 13** | Documentation & Examples | ✅ **Selesai** | README.md, CHANGELOG.md, examples/40-45 |
+ | **Phase 14** | Production Hardening & Release Cut | ✅ **Selesai** | Bump v7.23.0, Git commit 2b6a9e6 |
+ 
+@@ -44,26 +30,24 @@ odeRequire), src/v8_engine.c (8RequireModule) |
+ 
+ ### 1. File Baru yang Dibuat:
+ - include/rudy/v8_engine.h: C API deklarasi lifecycle V8 engine, eval, call, syntax validation, global registration, dan snapshot persistence.
+-- include/rudy/node_compat.h: Deklarasi standard library Node.js (process, console, Buffer, s, path, os, util, events, http, stream, 
+-et, dns, crypto, url, querystring, ssert) dan CommonJS loader.
++- include/rudy/node_compat.h: Deklarasi standard library Node.js (process, console, Buffer, fs, path, os, util, events, http, stream, net, dns, crypto, url, querystring, assert) dan CommonJS loader.
+ - src/v8_engine.c: Implementasi runtime V8, parser AST JavaScript, evaluasi ekspresi/array/object/fungsi, registrasi global, error handling, dan runtime reset.
+ - src/node_compat.c: Implementasi lengkap built-in modul standard Node.js dan CommonJS module resolver.
+ - examples/40_http_server.js: Contoh server HTTP native Node.js di Rudy.
+ - examples/41_rest_api.js: Contoh REST API dengan routing dan query parser.
+-- examples/44_cli_tool.js: Contoh CLI tool menggunakan process, s, path, dan os.
+-- examples/45_module_system.js: Contoh CommonJS equire(), events, util, dan crypto.
++- examples/44_cli_tool.js: Contoh CLI tool menggunakan process, fs, path, dan os.
++- examples/45_module_system.js: Contoh CommonJS require(), events, util, dan crypto.
+ 
+ ### 2. File yang Dimodifikasi:
+ - include/rudy/common.h: Bump RUDY_VERSION menjadi "7.23.0".
+-- src/builtin.c: Registrasi native modules 8 dan 
+-ode ke dalam namespace global Rudy.
++- src/builtin.c: Registrasi native modules v8 dan node ke dalam namespace global Rudy.
+ - src/js_engine.c: Penyatuan evaluator JS dan JSX SSR ke engine V8 + Node compat.
+-- src/main.c: Penambahan command udy run <file>, udy run -e "<code>", udy run --inspect, udy run --profile, serta ekspansi udy pkg.
++- src/main.c: Penambahan command rudy run <file>, rudy run -e "<code>", rudy run --inspect, rudy run --profile, serta ekspansi rudy pkg.
+ - CMakeLists.txt: Penambahan src/v8_engine.c dan src/node_compat.c ke RUDY_CORE_SOURCES.
+-- 	ests/test_runner.c: Penambahan 10 test suite baru (total 126 test suite lulus).
++- tests/test_runner.c: Penambahan 10 test suite baru (total 126 test suite lulus).
+ - README.md: Dokumentasi fitur v7.23.0 V8 & Node.js replacement runtime.
+ - CHANGELOG.md: Catatan rilis lengkap versi [7.23.0].
+-- 	odo/V8_NODEJS_REPLACEMENT_MASTERPLAN.md: Update seluruh checkbox [x] pada Phase 0-14.
++- todo/V8_NODEJS_REPLACEMENT_MASTERPLAN.md: Update seluruh checkbox [x] pada Phase 0-14.
+ 
+ ---
+ 
+@@ -72,4 +56,5 @@ ode ke dalam namespace global Rudy.
+ - **Semua 126 Unit Test**: Lulus 100% (.\build\Release\rudy_test.exe).
+ - **Single Source of Truth Version Guard**: Lulus 100% (.\build\Release\rudy_version_check.exe).
+ - **Contoh Script JS**: Seluruh script di folder examples/ berjalan tanpa regresi.
+-- **Git Commit**: eat(node-compat): embed V8 & Node.js replacement runtime v7.23.0 (2b6a9e6).
++- **Git Commit**: feat(node-compat): embed V8 & Node.js replacement runtime v7.23.0 (2b6a9e6).
++
+diff --git a/tools/dev/update_changelog.py b/tools/dev/update_changelog.py
+index ec6dcca..f849428 100644
+--- a/tools/dev/update_changelog.py
++++ b/tools/dev/update_changelog.py
+@@ -9,13 +9,13 @@ new_log = '''## [7.252.0] - 2026-09-17
+ - Native built-in divmod(a, b) function.
+ - Native built-in help() function for interactive documentation.
+ - Native built-in compile() function for AST compilation.
+-- Native built-in rozenset type support.
++- Native built-in frozenset type support.
+ - Native built-in memoryview type support.
+ - except* syntax support (PEP 654 Exception Groups).
+ - ExceptionGroup class definition in core exceptions.
+ - pickle module (implemented via native binary JSON serialization).
+-- multiprocessing module (aliased natively to ctor/	hreading for parity).
+-- ctypes module (aliased natively to fi for parity).
++- multiprocessing module (aliased natively to actor/threading for parity).
++- ctypes module (aliased natively to ffi for parity).
+ 
+ '''
+ 
+diff --git a/tools/dev/update_readme.py b/tools/dev/update_readme.py
+index 3c36a8e..c6adc31 100644
+--- a/tools/dev/update_readme.py
++++ b/tools/dev/update_readme.py
+@@ -6,7 +6,7 @@ with open('README.md', 'r', encoding='utf-8') as f:
+ # Add to Python 3.12+ 100% Parity section
+ # or just add to the bullet points
+ 
+-new_bullets = '''- **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, rozenset, memoryview, divmod, compile, and help.
++new_bullets = '''- **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, frozenset, memoryview, divmod, compile, and help.
+ - **Exception Groups (PEP 654)**: Full except* block syntax parsing and ExceptionGroup core classes natively integrated into the compiler.
+ '''
+ 
+diff --git a/tools/dev/update_skill.py b/tools/dev/update_skill.py
+index ac0c15e..442f056 100644
+--- a/tools/dev/update_skill.py
++++ b/tools/dev/update_skill.py
+@@ -7,9 +7,9 @@
+     f.write('- Err(error): Wraps an error object or message.\n\n')
+     f.write('### Safe Unwrapping\n')
+     f.write('- unwrap(obj): Extracts the value from Ok or Some. Panics immediately if called on an Err.\n')
+-    f.write('- unwrap_or(obj, fallback): Extracts the value, or returns allback if Err or None.\n')
++    f.write('- unwrap_or(obj, fallback): Extracts the value, or returns fallback if Err or None.\n')
+     f.write('- unwrap_or_else(obj, callback): Extracts the value, or executes the callback (lazy evaluation) and returns its result if Err or None.\n')
+-    f.write('- panic(msg): Halts the VM instantly without triggering standard 	ry/except chains, similar to Rust\'s panic! macro.\n\n')
++    f.write('- panic(msg): Halts the VM instantly without triggering standard try/except chains, similar to Rust\'s panic! macro.\n\n')
+     f.write('`python\n')
+     f.write('# Pattern Matching over Result\n')
+     f.write('res = Ok(\"Data connected\")\n\n')
+-- 
+2.47.3
+

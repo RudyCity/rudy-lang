@@ -1,0 +1,263 @@
+From 2b56128a944d5459ad01776d4555fe028af54a05 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 15 Dec 2026 07:16:39 +0000
+Subject: [PATCH] fix(stdlib): keep the operand stack intact when sort keys
+ raise (GFI-08)
+
+Adversarial tests for sorted(key=) exposed two crash classes on the
+native->Rudy callback boundary, both reproducible on 7145b90:
+
+1. A key raising past callRudyFunction() unwound the operand stack into
+   the enclosing try handler; the helpers still popped anchors that the
+   unwind had already wiped and the teardown segfaulted. callRudyFunction()
+   now mirrors vmInvokeCallable(): on run() != INTERPRET_OK it returns
+   NONE_VAL without touching the stack, and rudySortList()/builtinSorted()
+   skip their anchor pops when exceptionRaised is set - the same
+   discipline the zip() row tuple already follows.
+
+2. A raise from the list.sort() mutation guard (OP_INVOKE_KW path)
+   aborted the whole run with exit 70 before the handler could resume,
+   silently skipping the rest of the script. OP_INVOKE_KW and
+   OP_INVOKE_VARARGS now resume the loop on a false helper return, so
+   the loop-top check hands control to the catch clause exactly like
+   OP_CALL_KW.
+
+tests/sort_key_regression.rdy grows the GFI-08 adversarial suite:
+stability forward+reversed, tuples with key=, key raising mid-decorate,
+the list.sort() mutation guard, post-window mutation, sorted() copy
+semantics, mixed bool/int/float keys, str-vs-int TypeError, and a 12k
+stability smoke.
+
+Guard rails: full suite 238/238 green, differential fuzz parity 100%
+(90/90), Task 40/41 repro scripts pass, format round-trip re-executes.
+---
+ src/runtime/vm.c                 |  22 +++++-
+ src/stdlib/builtin_concurrency.c |  13 +++-
+ src/stdlib/builtin_core.c        |  19 +++++-
+ tests/sort_key_regression.rdy    | 111 +++++++++++++++++++++++++++++++
+ 4 files changed, 161 insertions(+), 4 deletions(-)
+
+diff --git a/src/runtime/vm.c b/src/runtime/vm.c
+index 74196c2..878e2fd 100644
+--- a/src/runtime/vm.c
++++ b/src/runtime/vm.c
+@@ -1019,7 +1019,18 @@ InterpretResult run(void) {
+             case OP_INVOKE_KW:
+             case OP_INVOKE_KW_16: {
+                 ObjString* method = (instruction == OP_INVOKE_KW_16) ? READ_SHORT_STRING() : READ_STRING();
+-                if (!vmExecuteInvokeKw(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
++                if (!vmExecuteInvokeKw(method, READ_BYTE())) {
++                    /* GFI-08: a raise inside the invoked method has already
++                     * unwound the operand stack into the enclosing try
++                     * handler (exceptionRaised set, the frame ip restored to
++                     * the catch clause). Aborting the run here would exit
++                     * silently without ever running the handler. Resume the
++                     * loop so the loop-top check hands control to the
++                     * handler, mirroring the OP_CALL_KW discipline. */
++                    if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
++                    frame = &vm.frames[vm.frameCount - 1];
++                    goto loop_start;
++                }
+                 CHECK_EXCEPTION_RAISED();
+                 frame = &vm.frames[vm.frameCount - 1];
+                 break;
+@@ -1027,7 +1038,14 @@ InterpretResult run(void) {
+             case OP_INVOKE_VARARGS:
+             case OP_INVOKE_VARARGS_16: {
+                 ObjString* method = (instruction == OP_INVOKE_VARARGS_16) ? READ_SHORT_STRING() : READ_STRING();
+-                if (!vmExecuteInvokeVarargs(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
++                if (!vmExecuteInvokeVarargs(method, READ_BYTE())) {
++                    /* GFI-08: same native-boundary raise contract as
++                     * OP_INVOKE_KW - resume at the handler instead of
++                     * aborting the run silently. */
++                    if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
++                    frame = &vm.frames[vm.frameCount - 1];
++                    goto loop_start;
++                }
+                 CHECK_EXCEPTION_RAISED();
+                 frame = &vm.frames[vm.frameCount - 1];
+                 break;
+diff --git a/src/stdlib/builtin_concurrency.c b/src/stdlib/builtin_concurrency.c
+index 06a0bde..c965768 100644
+--- a/src/stdlib/builtin_concurrency.c
++++ b/src/stdlib/builtin_concurrency.c
+@@ -360,7 +360,18 @@ Value callRudyFunction(Value target, int argc, Value* args) {
+             push(args[i]);
+         }
+         vmCall(closure, argc);
+-        run();
++        /* GFI-08: mirror vmInvokeCallable's native-boundary contract. When
++         * the callee raises past this frame, run() stops at its loop top
++         * with exceptionRaised set, and raiseException() has already
++         * rewound vm.stackTop into the enclosing try handler - the pushed
++         * closure and arguments above handler->stackTop are gone. Popping
++         * here would consume the exception instance (or read below
++         * vm.stack after an unhandled raise's resetStack) and shift the
++         * caller's operand stack: the corruption behind the sorted(key=)
++         * teardown segfault. Leave the stack to the handler machinery. */
++        if (run() != INTERPRET_OK) {
++            return NONE_VAL;
++        }
+         return pop();
+     } else if (IS_NATIVE(target)) {
+         ObjNative* native = AS_NATIVE(target);
+diff --git a/src/stdlib/builtin_core.c b/src/stdlib/builtin_core.c
+index 854fd5a..34d5ede 100644
+--- a/src/stdlib/builtin_core.c
++++ b/src/stdlib/builtin_core.c
+@@ -1610,6 +1610,15 @@ bool rudySortList(ObjList* list, Value keyFn, bool reverse) {
+     if (ok) {
+         for (int i=0;i<n;i++) list->items.values[i]=items[i].item;
+     }
++    if (vm.exceptionRaised) {
++        /* GFI-08: the raise unwound the operand stack into the caller's
++         * try handler, wiping everything above handler->stackTop - the
++         * rooted keys list included. Same discipline as the zip() row
++         * tuple: do not pop a stale anchor after the unwind. */
++        free(items);
++        free(scratch);
++        return false;
++    }
+     pop();
+     free(items);
+     free(scratch);
+@@ -1638,7 +1647,15 @@ static Value builtinSorted(int argCount, Value* args) {
+     ObjList* result=newList();
+     push(OBJ_VAL(result));
+     for(int i=0;i<source->items.count;i++) listAppend(result,source->items.values[i]);
+-    if (!rudySortList(result,key,reverse)) {pop();return NONE_VAL;}
++    if (!rudySortList(result,key,reverse)) {
++        /* GFI-08: rudySortList only fails through a raise, and the unwind
++         * into the caller's try handler already wiped everything above
++         * handler->stackTop - the anchored result copy included. Popping
++         * here would consume the exception instance the handler is about
++         * to match (the "RuntimeError: <function script>" re-raise). */
++        if (!vm.exceptionRaised) pop();
++        return NONE_VAL;
++    }
+     pop();
+     return OBJ_VAL(result);
+ }
+diff --git a/tests/sort_key_regression.rdy b/tests/sort_key_regression.rdy
+index a220648..942abfd 100644
+--- a/tests/sort_key_regression.rdy
++++ b/tests/sort_key_regression.rdy
+@@ -44,4 +44,115 @@ items = ['aaX', 'b', 'ccY', 'aaZ']
+ items.sort(key=len)
+ assert items == ['b', 'aaX', 'ccY', 'aaZ']
+ 
++# ---------------------------------------------------------------------------
++# GFI-08 adversarial regression suite. Every case locks behavior verified
++# against CPython semantics; two of them are crash regressions for the
++# native-boundary exception contract (sorted/list.sort key raising into a
++# script-level try handler).
++
++# 1. Stability with equal keys, forward and reversed (ties keep source order).
++pairs = [[1, 'b'], [1, 'a'], [0, 'z'], [1, 'c']]
++assert sorted(pairs, key=lambda p: p[0]) == [[0, 'z'], [1, 'b'], [1, 'a'], [1, 'c']]
++assert sorted(pairs, key=lambda p: p[0], reverse=True) == [[1, 'b'], [1, 'a'], [1, 'c'], [0, 'z']]
++lines = ['bb', 'a', 'cc', 'a2']
++assert sorted(lines, key=len, reverse=True) == ['bb', 'cc', 'a2', 'a']
++
++# 2. sorted() over a list of tuples with key= (payloads stay intact).
++tuples = [(1, 'b'), (1, 'a'), (0, 'z')]
++assert sorted(tuples, key=lambda t: t[0]) == [(0, 'z'), (1, 'b'), (1, 'a')]
++
++# 3. Key raising mid-decorate: the error propagates, decoration stops at the
++# raising item, and the source list is left untouched. Regression: this used
++# to segfault at teardown (operand stack consumed past the try handler).
++raised = [0]
++def boom(x):
++    raised[0] += 1
++    if x == 30:
++        raise ValueError('boom mid-decorate')
++    return x
++b = [10, 20, 30, 40]
++caught = False
++try:
++    sorted(b, key=boom)
++except ValueError:
++    caught = True
++assert caught
++assert raised[0] == 3
++assert b == [10, 20, 30, 40]
++
++# 4. Mutation guard: a key() appending through a closure makes list.sort()
++# raise ValueError, like CPython's "list modified during sort". Regression:
++# this used to kill the script silently (OP_INVOKE_KW aborted the run before
++# the handler could resume).
++guard_list = [5, 4, 3, 2, 1]
++def sneaky_append(x):
++    guard_list.append(x)
++    return x
++guard_fired = False
++try:
++    guard_list.sort(key=sneaky_append)
++except ValueError:
++    guard_fired = True
++assert guard_fired
++
++# 5. Mutation AFTER the guard window must never raise, and results already
++# returned stay independent snapshots of their inputs.
++m = [3, 1, 2]
++sm = sorted(m, key=lambda x: x)
++assert sm == [1, 2, 3]
++m.append(99)
++m.pop(0)
++assert m == [1, 2, 99]
++assert sm == [1, 2, 3]
++m2 = [3, 1, 2]
++assert m2.sort(key=lambda x: x) == None
++m2.append(9)
++assert m2 == [1, 2, 3, 9]
++
++# 6. sorted() sorts a copy: mutating the SOURCE during key evaluation must
++# not corrupt the result (CPython parity).
++src = [5, 4, 3, 2, 1]
++def grow_source(x):
++    src.append(x)
++    return x
++grown = sorted(src, key=grow_source)
++assert grown == [1, 2, 3, 4, 5]
++assert len(src) == 10
++
++# 7. Keys of mixed numeric types (bool/int/float) compare numerically, and
++# type-equal keys stay stable (True==1 and False==0 ties keep source order).
++nums = [10, 20, 30, 40, 50]
++def mixed_key(x):
++    if x == 10: return True
++    if x == 20: return 0
++    if x == 30: return 2.5
++    if x == 40: return False
++    return 1
++assert sorted(nums, key=mixed_key) == [20, 40, 10, 50, 30]
++
++# 8. Mutually incomparable keys (str vs int) raise TypeError, CPython parity.
++def bad_key(x):
++    if x == 1: return 'one'
++    return 2
++type_error = False
++try:
++    sorted([1, 2], key=bad_key)
++except TypeError:
++    type_error = True
++assert type_error
++
++# 9. Large-N (>=10k) stability smoke: keys non-decreasing, ties in source
++# order, verified in one aggregated pass.
++N = 12000
++big = []
++for i in range(N):
++    big.append([i % 10, i])
++sb = sorted(big, key=lambda p: p[0])
++stable = True
++for j in range(1, N):
++    if sb[j][0] < sb[j-1][0] or (sb[j][0] == sb[j-1][0] and sb[j][1] < sb[j-1][1]):
++        stable = False
++        break
++assert stable
++
+ print('PASS stable keyed sorting in Rudy')
+-- 
+2.47.3
+

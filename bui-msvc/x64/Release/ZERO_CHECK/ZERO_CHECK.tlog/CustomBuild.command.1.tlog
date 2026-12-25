@@ -1,0 +1,10 @@
+^G:\PROJECT\RUDY-LANG\BUI-MSVC\CMAKEFILES\2DA77D3F07007BC549885FB86611B0C0\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SG:/project/rudy-lang -BG:/project/rudy-lang/bui-msvc --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file G:/project/rudy-lang/bui-msvc/rudy.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

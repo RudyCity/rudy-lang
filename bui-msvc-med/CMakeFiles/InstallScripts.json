@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"G:/project/rudy-lang/bui-msvc-med/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

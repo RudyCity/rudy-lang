@@ -1,0 +1,10 @@
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/rudy_unicode.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/quickjs.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/rudy.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/rudy_test.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/rudy_test_socket_win.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/rudy_test_threads.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/rudy_version_check.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/INSTALL.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/ALL_BUILD.dir
+G:/project/rudy-lang/bui-msvc-med/CMakeFiles/ZERO_CHECK.dir

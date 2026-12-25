@@ -1,0 +1,319 @@
+From 144e46c2e28f5859a617cb7d90bbf8f771204854 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 15 Dec 2026 08:53:13 +0000
+Subject: [PATCH] fix(vm): keep the operand stack intact when asyncio and
+ __init_subclass__ callbacks raise (GFI-09)
+
+The GFI-08 native-boundary raise contract hardened callRudyFunction()
+and sorted()/list.sort(), but a sweep of the remaining bare run() call
+sites found four asyncio helpers and the __init_subclass__ invocation
+still popping anchors after run() had already unwound the operand stack
+into the enclosing try handler. All three symptom classes reproducible
+on 0931b63:
+
+1. asyncio.gather() with a raising closure segfaulted (SIGSEGV): the
+   unwind wiped the anchored resultList above handler->stackTop and the
+   loop kept popping and appending into the caller's stack.
+2. A raise from __init_subclass__ during OP_INHERIT silently aborted the
+   whole run with exit 70 - no diagnostic, handler never executed -
+   because vmExecuteInherit() popped the exception instance and returned
+   true as if nothing happened.
+3. asyncio.run() on a raising closure or task popped the exception
+   instance the handler was about to match; only the later gather()
+   variant crashed outright, so this class hid as corruption.
+
+All six sites now follow the GFI-08 discipline: on run() !=
+INTERPRET_OK, return without touching the stack - asyncio.run() keeps a
+raised task not-done so a later gather() re-drive stays observable, and
+vmExecuteInherit() returns false so OP_INHERIT's existing resume
+discipline hands control to the handler like OP_INVOKE_KW does.
+
+tests/callback_raise_regression.rdy locks the contract: run/gather/
+task/init_subclass raises caught by script handlers, tasks stay
+not-done, success paths stay balanced after caught raises, gather
+accepts done tasks plus callables, and a nested run() raise inside
+__init_subclass__ still unwinds to the outer handler.
+
+Guard rail hardening: testPythonCliFlags now also clears
+PYTHONDONTWRITEBYTECODE/PYTHONUNBUFFERED - initCliOptions() inherits
+them, and a developer shell exporting them turned the deterministic
+default-value check into a spurious exit(1).
+
+Guard rails: full suite 238/238 green, differential fuzz parity 100%
+(90/90), GFI-08 sort-key regression still green, unhandled raises exit
+with the E0901 diagnostic instead of a signal, format round-trip and
+examples/27_asyncio_coroutines.rdy re-executed.
+---
+ src/runtime/vm_ops_oop.c            |  18 +++-
+ src/stdlib/builtin_concurrency.c    |  37 +++++++-
+ tests/callback_raise_regression.rdy | 126 ++++++++++++++++++++++++++++
+ tests/test_suite_7.c                |  10 ++-
+ 4 files changed, 184 insertions(+), 7 deletions(-)
+ create mode 100644 tests/callback_raise_regression.rdy
+
+diff --git a/src/runtime/vm_ops_oop.c b/src/runtime/vm_ops_oop.c
+index 265a562..c7dae02 100644
+--- a/src/runtime/vm_ops_oop.c
++++ b/src/runtime/vm_ops_oop.c
+@@ -613,14 +613,28 @@ bool vmExecuteInherit(uint8_t baseCount) {
+         if (IS_CLOSURE(initSubclass) && AS_CLOSURE(initSubclass)->function->arity == 0) {
+             push(OBJ_VAL(subclass));
+             if (callValue(initSubclass, 0)) {
+-                run();
++                if (run() != INTERPRET_OK) {
++                    /* GFI-09: __init_subclass__ raised past this frame.
++                     * raiseException() already rewound vm.stackTop into the
++                     * enclosing try handler; popping here would consume the
++                     * exception instance (or read below vm.stack after an
++                     * unhandled raise's resetStack). Bail out - the
++                     * OP_INHERIT caller resumes the loop at the handler,
++                     * mirroring the OP_INVOKE_KW discipline. */
++                    return false;
++                }
+                 pop();
+             }
+         } else {
+             push(OBJ_VAL(subclass->superclass)); // Mock superclass value
+             push(OBJ_VAL(subclass));
+             if (callValue(initSubclass, 1)) {
+-                run();
++                if (run() != INTERPRET_OK) {
++                    /* GFI-09: same native-boundary raise contract as the
++                     * zero-arity branch above - never pop after the
++                     * unwind; let OP_INHERIT resume at the handler. */
++                    return false;
++                }
+                 pop();
+             }
+         }
+diff --git a/src/stdlib/builtin_concurrency.c b/src/stdlib/builtin_concurrency.c
+index c965768..b615d19 100644
+--- a/src/stdlib/builtin_concurrency.c
++++ b/src/stdlib/builtin_concurrency.c
+@@ -158,7 +158,18 @@ static Value asyncioRunNative(int argc, Value* args) {
+                 }
+             }
+             vmCall(closure, argCount);
+-            run();
++            if (run() != INTERPRET_OK) {
++                /* GFI-09: mirror callRudyFunction's native-boundary raise
++                 * contract. When the coroutine raises past this frame,
++                 * raiseException() has already rewound vm.stackTop into the
++                 * enclosing try handler - the pushed closure and arguments
++                 * above handler->stackTop are gone. Popping here would
++                 * consume the exception instance (or read below vm.stack
++                 * after an unhandled raise's resetStack). Leave the stack
++                 * to the handler machinery; the task deliberately stays
++                 * not-done so a later gather() re-drive is observable. */
++                return NONE_VAL;
++            }
+             task->result = pop();
+             task->isDone = true;
+             return task->result;
+@@ -176,7 +187,13 @@ static Value asyncioRunNative(int argc, Value* args) {
+             }
+         }
+         vmCall(closure, argCount);
+-        run();
++        if (run() != INTERPRET_OK) {
++            /* GFI-09: same native-boundary raise contract as the task
++             * branch above - the unwind already restored the operand
++             * stack into the handler, so returning without popping is
++             * the only safe move. */
++            return NONE_VAL;
++        }
+         return pop();
+     }
+     return target;
+@@ -202,7 +219,14 @@ static Value asyncioGatherNative(int argc, Value* args) {
+                     }
+                 }
+                 vmCall(closure, argCount);
+-                run();
++                if (run() != INTERPRET_OK) {
++                    /* GFI-09: the raise unwound the operand stack into the
++                     * caller's try handler, wiping the anchored resultList
++                     * above handler->stackTop. Bail without popping - the
++                     * loop's early return also skips the final anchor pop,
++                     * the same discipline builtinSorted() follows. */
++                    return NONE_VAL;
++                }
+                 task->result = pop();
+                 task->isDone = true;
+             }
+@@ -211,7 +235,12 @@ static Value asyncioGatherNative(int argc, Value* args) {
+             ObjClosure* closure = IS_CLOSURE(item) ? AS_CLOSURE(item) : newClosure(AS_FUNCTION(item));
+             push(OBJ_VAL(closure));
+             vmCall(closure, 0);
+-            run();
++            if (run() != INTERPRET_OK) {
++                /* GFI-09: identical raise contract - never pop after the
++                 * unwind. Returning NONE_VAL here skips both the row
++                 * append and the anchored resultList pop below. */
++                return NONE_VAL;
++            }
+             listAppend(resultList, pop());
+         } else {
+             listAppend(resultList, item);
+diff --git a/tests/callback_raise_regression.rdy b/tests/callback_raise_regression.rdy
+new file mode 100644
+index 0000000..11db157
+--- /dev/null
++++ b/tests/callback_raise_regression.rdy
+@@ -0,0 +1,126 @@
++# GFI-09 adversarial regression suite: the native->Rudy callback boundaries
++# (asyncio.run / asyncio.gather / __init_subclass__) must leave the operand
++# stack to the exception handler machinery when the callee raises, exactly
++# like the GFI-08 sorted()/list.sort() key contract. On 0931b63 two of these
++# cases were hard failures: gather() with a raising closure segfaulted
++# (SIGSEGV) and an __init_subclass__ raise silently aborted the whole script
++# with exit 70 before the try handler could resume.
++import asyncio
++
++# ---------------------------------------------------------------------------
++# 1. asyncio.run() on a closure that raises into a script-level try handler.
++def boom_run():
++    raise RuntimeError("boom-run")
++
++def good_run():
++    return 42
++
++hits = 0
++try:
++    asyncio.run(boom_run)
++except RuntimeError:
++    hits += 1
++assert hits == 1
++# The success path must still work AFTER a caught callback raise: proves the
++# operand stack is balanced (no stale pops, no consumed exception instance).
++assert asyncio.run(good_run) == 42
++print("1 ok: asyncio.run closure raise caught, stack balanced")
++
++# ---------------------------------------------------------------------------
++# 2. asyncio.run() on a task whose coroutine raises; the task must stay
++# not-done so a later re-drive is observable, and the handler must resume.
++def boom_task():
++    raise RuntimeError("boom-task")
++
++def good_task():
++    return "done"
++
++task_ok = asyncio.create_task(good_task, [])
++assert asyncio.run(task_ok) == "done"
++assert task_ok.is_done() == True
++
++task_bad = asyncio.create_task(boom_task, [])
++hits = 0
++try:
++    asyncio.run(task_bad)
++except RuntimeError:
++    hits += 1
++assert hits == 1
++assert task_bad.is_done() == False
++assert asyncio.run(asyncio.create_task(good_task, [])) == "done"
++print("2 ok: task raise caught, task stays not-done, run keeps working")
++
++# ---------------------------------------------------------------------------
++# 3. asyncio.gather() where one closure raises mid-collection; earlier
++# results are discarded by the unwind and the handler catches the raise.
++def ok1():
++    return "one"
++
++def boom_gather():
++    raise RuntimeError("boom-gather")
++
++def ok2():
++    return "two"
++
++hits = 0
++try:
++    results = asyncio.gather(ok1, boom_gather, ok2)
++except RuntimeError:
++    hits += 1
++assert hits == 1
++# Success path right after: gather returns every result in argument order.
++assert asyncio.gather(ok1, ok2) == ["one", "two"]
++assert asyncio.gather(ok1, ok2, ok1) == ["one", "two", "one"]
++print("3 ok: gather raise caught (no SIGSEGV), gather success intact")
++
++# ---------------------------------------------------------------------------
++# 4. asyncio.gather() over a done task plus callables (mixed argument kinds).
++t = asyncio.create_task(ok2, [])
++assert asyncio.run(t) == "two"
++assert asyncio.gather(t, ok1) == ["two", "one"]
++print("4 ok: gather accepts done tasks and callables together")
++
++# ---------------------------------------------------------------------------
++# 5. __init_subclass__ raising during class creation must hand control to the
++# enclosing try handler (previously a silent exit 70), and normal subclass
++# creation must keep working afterwards.
++class SubBase:
++    def __init_subclass__():
++        raise RuntimeError("boom-subclass")
++
++hits = 0
++try:
++    class SubChild(SubBase):
++        pass
++except RuntimeError:
++    hits += 1
++assert hits == 1
++
++class QuietBase:
++    def __init_subclass__():
++        quiet_hits[0] += 1
++
++quiet_hits = [0]
++class QuietChild(QuietBase):
++    pass
++assert quiet_hits[0] == 1
++assert isinstance(QuietChild(), QuietChild)
++print("5 ok: __init_subclass__ raise caught (no silent exit), hook still fires")
++
++# ---------------------------------------------------------------------------
++# 6. Nested boundary: a raise inside asyncio.run nested under a class body
++# and a function frame still unwinds to the outermost script handler.
++class NestBase:
++    def __init_subclass__():
++        asyncio.run(boom_run)
++
++hits = 0
++try:
++    class NestChild(NestBase):
++        pass
++except RuntimeError:
++    hits += 1
++assert hits == 1
++print("6 ok: nested callback raises unwind to the outer handler")
++
++print('PASS native callback raise discipline in Rudy')
+diff --git a/tests/test_suite_7.c b/tests/test_suite_7.c
+index 036143a..0f0849d 100644
+--- a/tests/test_suite_7.c
++++ b/tests/test_suite_7.c
+@@ -27,13 +27,21 @@
+ void testPythonCliFlags(void) {
+     /* Clear warning-related environment variables so initCliOptions()'s
+      * PYTHONWARNINGS/RUDYWARNINGS inheritance doesn't pollute the
+-     * deterministic warnOptionCount assertions below. */
++     * deterministic warnOptionCount assertions below. GFI-09 guard rail:
++     * also clear PYTHONDONTWRITEBYTECODE/PYTHONUNBUFFERED - initCliOptions()
++     * inherits those too, and a developer shell exporting them flipped the
++     * default-value check below into a spurious exit(1) (the same
++     * environment-sensitivity class as the Windows shutil quirk). */
+ #ifdef _WIN32
+     _putenv("PYTHONWARNINGS=");
+     _putenv("RUDYWARNINGS=");
++    _putenv("PYTHONDONTWRITEBYTECODE=");
++    _putenv("PYTHONUNBUFFERED=");
+ #else
+     unsetenv("PYTHONWARNINGS");
+     unsetenv("RUDYWARNINGS");
++    unsetenv("PYTHONDONTWRITEBYTECODE");
++    unsetenv("PYTHONUNBUFFERED");
+ #endif
+     printf("Running complete Python CLI flags and options test...\n");
+ 
+-- 
+2.47.3
+

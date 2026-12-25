@@ -1,0 +1,4 @@
+G:\project\rudy-lang\third_party\quickjs\quickjs.c;G:\project\rudy-lang\bui-msvc\quickjs.dir\Release\quickjs.obj
+G:\project\rudy-lang\third_party\quickjs\quickjs-libc.c;G:\project\rudy-lang\bui-msvc\quickjs.dir\Release\quickjs-libc.obj
+G:\project\rudy-lang\third_party\quickjs\libregexp.c;G:\project\rudy-lang\bui-msvc\quickjs.dir\Release\libregexp.obj
+G:\project\rudy-lang\third_party\quickjs\dtoa.c;G:\project\rudy-lang\bui-msvc\quickjs.dir\Release\dtoa.obj
