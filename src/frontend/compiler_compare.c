@@ -33,22 +33,11 @@ static void emitComparisonOp(TokenType type) {
             emitByte(OP_LESS);
             break;
         }
-        case TOKEN_LESS_EQUAL: {
-            Chunk* chunk = currentChunk();
-            if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
-                uint8_t cIdx = chunk->code[chunk->count - 1];
-                if (cIdx < chunk->constants.count) {
-                    Value cVal = cIdx < chunk->constants.count ? chunk->constants.values[cIdx] : NONE_VAL;
-                    if (IS_INT(cVal) && cVal.as.integer == 1) {
-                        chunk->count -= 2;
-                        emitByte(OP_LESS_INT_2);
-                        return;
-                    }
-                }
-            }
+        case TOKEN_LESS_EQUAL:
+            /* Do not rewrite x <= 1 to x < 2: that identity holds only
+             * for integers, and Rudy operands are dynamically typed. */
             emitByte(OP_LESS_EQUAL);
             break;
-        }
         case TOKEN_GREATER:       emitByte(OP_GREATER); break;
         case TOKEN_GREATER_EQUAL: emitByte(OP_GREATER_EQUAL); break;
         case TOKEN_EQUAL_EQUAL:   emitByte(OP_EQUAL); break;
