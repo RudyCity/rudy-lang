@@ -644,9 +644,11 @@ jobs:
             -max_total_time=60 \
             -print_final_stats=1 \
             -artifact_prefix=fuzz/build/ 2>&1 | tee fuzz.log
-          rc=${PIPESTATUS[0]}
-          if [ "$rc" -eq 77 ] || grep -q '==.*ERROR' fuzz.log; then
-            echo "::error::Fuzzer found a crash (rc=$rc)"
+          pipeline_status=("${PIPESTATUS[@]}")
+          rc=${pipeline_status[0]}
+          tee_rc=${pipeline_status[1]}
+          if [ "$rc" -ne 0 ] || [ "$tee_rc" -ne 0 ] || grep -qE 'ERROR: (AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer)|SUMMARY: (AddressSanitizer|UndefinedBehaviorSanitizer|libFuzzer)|Test unit written to|deadly signal|==.*ERROR|runtime error:' fuzz.log; then
+            echo "::error::Fuzzer failed (rc=$rc; tee=$tee_rc)"
             exit 1
           fi
           echo "Fuzz run completed cleanly (rc=$rc)"
@@ -667,15 +669,15 @@ jobs:
               -print_final_stats=1 \
               -artifact_prefix=fuzz/build/ > "fuzz-${target}.log" 2>&1
             rc=$?
-            # A rejected input is a successful fuzz iteration: the parser fails
-            # closed and the process ends non-zero. Only sanitizer output or a
-            # saved reproducer counts as a finding.
-            if [ "$rc" -eq 77 ] || grep -qE 'ERROR: (AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer)|SUMMARY: (AddressSanitizer|UndefinedBehaviorSanitizer|libFuzzer)|Test unit written to|deadly signal' "fuzz-${target}.log"; then
-              echo "::error::${target} fuzzer found a crash (rc=$rc)"
+            # Rejected parser inputs are normal iterations: all four harnesses
+            # return 0. Any nonzero process exit means the campaign did not
+            # complete successfully, even without sanitizer diagnostics.
+            if [ "$rc" -ne 0 ] || grep -qE 'ERROR: (AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer)|SUMMARY: (AddressSanitizer|UndefinedBehaviorSanitizer|libFuzzer)|Test unit written to|deadly signal|==.*ERROR|runtime error:' "fuzz-${target}.log"; then
+              echo "::error::${target} fuzzer failed (rc=$rc)"
               tail -20 "fuzz-${target}.log"
               status=1
             else
-              echo "${target} fuzzer completed cleanly (rc=$rc; rejected inputs are expected)"
+              echo "${target} fuzzer completed cleanly (rc=$rc)"
             fi
           done
           exit "$status"
