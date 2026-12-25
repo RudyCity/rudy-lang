@@ -64,6 +64,8 @@ INCLUDES=(
     # the main build gets this from CMakeLists.txt, the fuzz build has to
     # add it or the whole link is missing the ONNX engine entry points.
     -I"$ROOT_DIR/third_party/onnxruntime/include"
+    # src/polyglot/webgpu_native.c uses the vendored WebGPU C API header.
+    -I"$ROOT_DIR/third_party/webgpu/include"
 )
 LIBS=(-lm -lpthread -ldl)
 

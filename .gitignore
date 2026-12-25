@@ -45,6 +45,7 @@ rudy.lock
 __pycache__/
 *.pyc
 *.onnx
+!fuzz/seed/onnx/*.onnx
 *.pt
 build_stress/
 node_modules/
