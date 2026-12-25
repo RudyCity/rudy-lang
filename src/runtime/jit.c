@@ -310,6 +310,7 @@ JitIntLoopSumFn jitCompileLoopSum(void) {
 
 int g_jitEnabled = 0;        /* effective master switch (0 under ASan / kill-switch) */
 int g_jitRecorderState = 0;  /* 0 idle, 1 armed, 2 recording */
+static int g_jitBudgetActive = 0;
 
 #if RUDY_JIT_X86_64
 
@@ -430,7 +431,7 @@ void jitTraceReset(void) {
     g_jitTraceCount = 0;
     g_jitRejectCount = 0;
     g_jitExecCount = 0;
-    g_jitEnabled = g_jitUserEnabled;
+    g_jitEnabled = (g_jitUserEnabled != 0 && !g_jitBudgetActive) ? 1 : 0;
 }
 
 void jitInvalidateFunction(ObjFunction* fn) {
@@ -452,7 +453,7 @@ void jitInvalidateFunction(ObjFunction* fn) {
 
 void jitSetEnabled(bool enabled) {
     g_jitUserEnabled = enabled ? 1 : 0;
-    g_jitEnabled = g_jitUserEnabled;
+    g_jitEnabled = (g_jitUserEnabled != 0 && !g_jitBudgetActive) ? 1 : 0;
     if (!g_jitUserEnabled) {
         g_jitRecorderState = 0;
         g_recFn = NULL;
@@ -460,6 +461,14 @@ void jitSetEnabled(bool enabled) {
 }
 
 bool jitIsEnabled(void) { return g_jitEnabled != 0; }
+void jitSetInstructionBudgetActive(bool active) {
+    g_jitBudgetActive = active ? 1 : 0;
+    g_jitEnabled = (g_jitUserEnabled != 0 && !g_jitBudgetActive) ? 1 : 0;
+    if (g_jitBudgetActive) {
+        g_jitRecorderState = 0;
+        g_recFn = NULL;
+    }
+}
 uint32_t jitTraceCount(void) { return g_jitTraceCount; }
 uint32_t jitTraceRejectCount(void) { return g_jitRejectCount; }
 uint32_t jitTraceExecCount(void) { return g_jitExecCount; }
@@ -2060,6 +2069,11 @@ void jitSetEnabled(bool enabled) {
 }
 
 bool jitIsEnabled(void) { return false; }
+void jitSetInstructionBudgetActive(bool active) {
+    g_jitBudgetActive = active ? 1 : 0;
+    g_jitEnabled = 0;
+    g_jitRecorderState = 0;
+}
 
 bool jitBackEdgeHook(CallFrame* frame, uint8_t* headerIp) {
     (void)frame;

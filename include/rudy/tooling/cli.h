@@ -43,6 +43,8 @@ typedef struct {
     bool pythonMode;                /* --python (strict Python 3.15.2 dialect mode) */
     bool noInit;                    /* --no-init (skip default runtime init script) */
     bool noConfigInit;              /* --no-config-init (skip only ./rudy.config.rdy) */
+    uint64_t maxInstructions;       /* --max-instructions <n> (0 = unlimited) */
+    bool hasMaxInstructions;        /* whether --max-instructions was supplied */
 
     /* -X implementation options */
     bool xDev;                      /* -X dev (development mode) */

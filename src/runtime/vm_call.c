@@ -35,8 +35,9 @@ static bool vmSetupCallFrame(ObjClosure* closure, int totalSlots) {
         return true;
     }
 
-    if (vm.frameCount == FRAMES_MAX) {
-        runtimeError("Stack overflow (maximum recursion depth reached).");
+    if (vm.frameCount >= vm.recursionLimit || vm.frameCount >= FRAMES_MAX) {
+        runtimeError("maximum recursion depth exceeded (limit %d).",
+                     vm.recursionLimit);
         return false;
     }
 

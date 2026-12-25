@@ -15,6 +15,7 @@ Authoritative reference manual, architectural specifications, and module guides 
 | [`production-readiness.md`](production-readiness.md) | Production-readiness ledger: locally verified gates, open core defects and unverified safety/distribution gates. |
 | [`repository-layout.md`](repository-layout.md) | Directory organization and safe archival of generated root artifacts. |
 | [`inspirations.md`](inspirations.md) | Programming language inspirations, design references, interoperable ecosystems and attribution boundaries. |
+| [`riset-rune-rs.md`](riset-rune-rs.md) | Catatan studi arsitektur Rune (VM stack, bytecode, disiplin kode) dan pelajarannya untuk Rudy. |
 | [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | Third-party component inventory, redistribution checklist and bundled license texts. |
 | [`../SUPPORT.md`](../SUPPORT.md) | Support tiers T1/T2/T3: coverage contract and CI mapping. |
 | [`../SECURITY.md`](../SECURITY.md) | Security policy: disclosure channels, response targets, JIT W^X guarantee, `.rmdl` threat model, artifact verification. |
@@ -51,6 +52,8 @@ Authoritative reference manual, architectural specifications, and module guides 
 | [`jit.md`](jit.md) | Just-In-Time native x86-64 machine code compiler, loop hot-counters, and tier-1 promotion. |
 | [`gc.md`](gc.md) | Generational mark-and-sweep garbage collector, nursery Gen-0, old-gen, and write barriers. |
 | [`opcodes.md`](opcodes.md) | 64 bytecode instruction specifications, stack effects, and super-instructions. |
+| [`vm-instruction-budget.md`](vm-instruction-budget.md) | Opt-in hard cap on executed VM instructions: CLI flag, environment variable, C API, and uncatchable abort semantics. |
+| [`recursion-limit.md`](recursion-limit.md) | Python-style `sys.getrecursionlimit()` / `sys.setrecursionlimit(n)` call-depth guard and `RecursionError` classification. |
 | [`ffi.md`](ffi.md) | Dynamic Foreign Function Interface (`import ffi`) for loading native C `.so`/`.dll` libraries. |
 | [`gpu.md`](gpu.md) | Tensor SIMD AVX2 acceleration and GPU matrix operations (`import gpu`). |
 | [`webgpu.md`](webgpu.md) | GPU compute through the vendored wgpu-native runtime (WGSL, storage buffers, read-back) with a simulated fallback (`import webgpu`). |

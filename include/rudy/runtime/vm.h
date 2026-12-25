@@ -55,6 +55,7 @@ typedef struct {
 typedef struct {
     CallFrame frames[FRAMES_MAX];
     int frameCount;
+    int recursionLimit;   /* current frame-count limit; 1..FRAMES_MAX */
 
     Value stack[STACK_MAX];
     Value* stackTop;
@@ -139,6 +140,11 @@ typedef struct {
     bool isDebugging;
     void* dbgState;
     uint64_t opcodeCounts[256];
+    /* Hard VM instruction budget. 0 disables the guard. Managed by
+     * vmSetInstructionLimit(); counted at the top of run(). */
+    uint64_t instructionLimit;
+    uint64_t instructionsExecuted;
+    bool instructionLimitHit;
 
 #ifdef _WIN32
     void* vmGIL; // B3: GIL — heap-allocated CRITICAL_SECTION*, cast in vm.c/builtin.c
@@ -149,6 +155,10 @@ extern VM vm;
 
 void initVM(void);
 void freeVM(void);
+/* Set a hard per-VM instruction budget (0 = unlimited) and reset the
+ * counter. An exhausted budget aborts run() even through script try/except;
+ * call this again (including with 0) to re-arm the VM before reuse. */
+void vmSetInstructionLimit(uint64_t limit);
 InterpretResult interpret(const char* source);
 InterpretResult run(void);
 void vmDebugHook(CallFrame* frame); /* P3-3 (Task 36): DAP suspend/resume */

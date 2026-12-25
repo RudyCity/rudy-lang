@@ -5,8 +5,31 @@
 #include "rudy/web/react_server_actions.h"
 #include "rudy/polyglot/python_bridge.h"
 #include "rudy/ai/llama_engine.h"
+#include "rudy/runtime/jit.h"
+#include <errno.h>
 
 VM vm;
+
+void vmSetInstructionLimit(uint64_t limit) {
+    vm.instructionLimit = limit;
+    vm.instructionsExecuted = 0;
+    vm.instructionLimitHit = false;
+    jitSetInstructionBudgetActive(limit != 0);
+}
+
+static void vmLoadInstructionLimitFromEnv(void) {
+    const char* raw = getenv("RUDY_MAX_INSTRUCTIONS");
+    if (raw == NULL || raw[0] == '\0') return;
+
+    errno = 0;
+    char* end = NULL;
+    unsigned long long value = strtoull(raw, &end, 10);
+    if (errno != 0 || end == raw || *end != '\0' || raw[0] == '-' || raw[0] == '+') {
+        fprintf(stderr, "rudy: ignoring invalid RUDY_MAX_INSTRUCTIONS='%s' (expected a non-negative integer)\n", raw);
+        return;
+    }
+    vmSetInstructionLimit((uint64_t)value);
+}
 
 void resetStack(void) {
     vm.stackTop = vm.stack;
@@ -38,31 +61,35 @@ void raiseException(Value exceptionVal) {
     // Record execution traceback and active exception before handler search
     vmRecordTraceback(exceptionVal);
 
-    // Walk the try-handler stack from innermost to outermost
-    while (vm.tryHandlerCount > 0) {
-        TryHandler* handler = &vm.tryHandlers[vm.tryHandlerCount - 1];
+    /* A VM instruction-budget abort is a hard stop: script try/except must
+     * not be able to swallow it and keep running with an exhausted budget. */
+    if (!vm.instructionLimitHit) {
+        // Walk the try-handler stack from innermost to outermost
+        while (vm.tryHandlerCount > 0) {
+            TryHandler* handler = &vm.tryHandlers[vm.tryHandlerCount - 1];
 
-        // If handler has a type filter, check if exception matches type or class
-        bool matches = true;
-        if (handler->exType != NULL) {
-            matches = vmExceptionMatches(exceptionVal, objStringChars(handler->exType));
-        }
-
-        vm.tryHandlerCount--;
-
-        if (matches) {
-            vm.activeExceptionCount = handler->activeExceptionCount;
-            vm.frameCount = handler->frameIndex;
-            vm.stackTop = handler->stackTop;
-            if (handler->catchIp != NULL && vm.frameCount > 0) {
-                CallFrame* frame = &vm.frames[vm.frameCount - 1];
-                frame->ip = handler->catchIp;
+            // If handler has a type filter, check if exception matches type or class
+            bool matches = true;
+            if (handler->exType != NULL) {
+                matches = vmExceptionMatches(exceptionVal, objStringChars(handler->exType));
             }
-            push(exceptionVal);
-            vm.exceptionRaised = true;
-            return;
+
+            vm.tryHandlerCount--;
+
+            if (matches) {
+                vm.activeExceptionCount = handler->activeExceptionCount;
+                vm.frameCount = handler->frameIndex;
+                vm.stackTop = handler->stackTop;
+                if (handler->catchIp != NULL && vm.frameCount > 0) {
+                    CallFrame* frame = &vm.frames[vm.frameCount - 1];
+                    frame->ip = handler->catchIp;
+                }
+                push(exceptionVal);
+                vm.exceptionRaised = true;
+                return;
+            }
+            // Type didn't match — pop handler and try the next one
         }
-        // Type didn't match — pop handler and try the next one
     }
 
     // No matching handler found — unhandled exception
@@ -142,6 +169,9 @@ void initVM(void) {
         freeVM();
     }
     resetStack();
+    vmSetInstructionLimit(0);
+    vmLoadInstructionLimitFromEnv();
+    vm.recursionLimit = FRAMES_MAX;
     vm.objects = NULL;
     vm.bytesAllocated = 0;
     vm.nextGC = 1024 * 1024;

@@ -33,6 +33,7 @@
 #include "rudy/tooling/audit_engine.h"
 #include "rudy/core/diagnostic.h"
 #include "rudy/tooling/test_framework.h"
+#include <errno.h>
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_model_asm.h"
 #include "rudy/ai/ai_serving.h"
@@ -361,7 +362,36 @@ static int cmdDev(int argc, char** argv) {
 }
 
 static int cmdRun(int argc, char** argv) {
-    if (argc < 3) {
+    int argi = 2;
+    while (argi < argc) {
+        const char* arg = argv[argi];
+        const char* value = NULL;
+        if (strcmp(arg, "--max-instructions") == 0) {
+            if (argi + 1 >= argc) {
+                fprintf(stderr, "Argument expected for the --max-instructions option\n");
+                return 1;
+            }
+            value = argv[argi + 1];
+            argi += 2;
+        } else if (strncmp(arg, "--max-instructions=", 19) == 0) {
+            value = arg + 19;
+            argi++;
+        } else {
+            break;
+        }
+
+        errno = 0;
+        char* end = NULL;
+        unsigned long long limit = (value[0] == '-' || value[0] == '+') ? 0 : strtoull(value, &end, 10);
+        if (value[0] == '\0' || value[0] == '-' || value[0] == '+' || errno != 0 ||
+            end == value || *end != '\0') {
+            fprintf(stderr, "Invalid instruction count for --max-instructions: %s\n", value);
+            return 1;
+        }
+        vmSetInstructionLimit((uint64_t)limit);
+    }
+
+    if (argi >= argc) {
         fprintf(stderr, "Usage: rudy run [options] <file.js | file.mjs | file.cjs | file.ts | file.rdy>\n");
         fprintf(stderr, "       rudy run -e \"<code>\"\n");
         fprintf(stderr, "       rudy run --dry-run <file>\n");
@@ -369,12 +399,13 @@ static int cmdRun(int argc, char** argv) {
         fprintf(stderr, "       rudy run --profile <file>\n");
         return 1;
     }
-    if (strcmp(argv[2], "--dry-run") == 0 || strcmp(argv[2], "-n") == 0) {
-        if (argc < 4) {
-            fprintf(stderr, "Error: rudy run %s requires a file.\n", argv[2]);
+    const char* first = argv[argi];
+    if (strcmp(first, "--dry-run") == 0 || strcmp(first, "-n") == 0) {
+        if (argi + 1 >= argc) {
+            fprintf(stderr, "Error: rudy run %s requires a file.\n", first);
             return 1;
         }
-        const char* fp = argv[3];
+        const char* fp = argv[argi + 1];
         FILE* f = fopen(fp, "rb");
         if (f == NULL) {
             fprintf(stderr, "Could not open source file: %s\n", fp);
@@ -401,38 +432,38 @@ static int cmdRun(int argc, char** argv) {
         printf("Syntax OK: %s\n", fp);
         return 0;
     }
-    if (strcmp(argv[2], "-e") == 0) {
-        if (argc < 4) {
+    if (strcmp(first, "-e") == 0) {
+        if (argi + 1 >= argc) {
             fprintf(stderr, "Error: rudy run -e requires a code string.\n");
             return 1;
         }
-        return nodeEvalCode(argv[3]);
+        return nodeEvalCode(argv[argi + 1]);
     }
-    if (strcmp(argv[2], "--inspect") == 0) {
-        if (argc < 4) {
+    if (strcmp(first, "--inspect") == 0) {
+        if (argi + 1 >= argc) {
             fprintf(stderr, "Error: rudy run --inspect requires a file.\n");
             return 1;
         }
         printf("Debugger listening on ws://127.0.0.1:9229/rudy-v8-inspector\n");
         printf("For help, see: https://nodejs.org/en/docs/inspector\n");
-        return nodeRunScript(argv[3], argc - 4, (const char**)(argv + 4));
+        return nodeRunScript(argv[argi + 1], argc - argi - 2, (const char**)(argv + argi + 2));
     }
-    if (strcmp(argv[2], "--profile") == 0) {
-        if (argc < 4) {
+    if (strcmp(first, "--profile") == 0) {
+        if (argi + 1 >= argc) {
             fprintf(stderr, "Error: rudy run --profile requires a file.\n");
             return 1;
         }
         printf("=== V8 PROFILER RUNNER ===\n");
-        int ret = nodeRunScript(argv[3], argc - 4, (const char**)(argv + 4));
+        int ret = nodeRunScript(argv[argi + 1], argc - argi - 2, (const char**)(argv + argi + 2));
         printf("V8 Profiler completed: Top functions sampled.\n");
         return ret;
     }
 
-    const char* filePath = argv[2];
+    const char* filePath = first;
     const char* ext = strrchr(filePath, '.');
     if (ext && (strcmp(ext, ".js") == 0 || strcmp(ext, ".mjs") == 0 || strcmp(ext, ".cjs") == 0 ||
                 strcmp(ext, ".jsx") == 0 || strcmp(ext, ".ts") == 0 || strcmp(ext, ".tsx") == 0)) {
-        return nodeRunScript(filePath, argc - 3, (const char**)(argv + 3));
+        return nodeRunScript(filePath, argc - argi - 1, (const char**)(argv + argi + 1));
     } else {
         runFile(filePath);
         return 0;

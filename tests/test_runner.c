@@ -273,6 +273,8 @@ static const TestCase testCases[] = {
     {"testSecurityP0ServingPrompt", testSecurityP0ServingPrompt},
     {"testSecurityP0DynamicLoading", testSecurityP0DynamicLoading},
     {"testSecurityP0TempFiles", testSecurityP0TempFiles},
+    {"testVmInstructionBudgetSuite", testVmInstructionBudgetSuite},
+    {"testRecursionLimitSuite", testRecursionLimitSuite},
     {"testCallbackRegressionScriptsSuite", testCallbackRegressionScriptsSuite},
     {"testVersionSync", testVersionSync},
 };

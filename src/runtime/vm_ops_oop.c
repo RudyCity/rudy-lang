@@ -37,7 +37,7 @@ bool vmExecuteGetProperty(ObjString* name) {
         if (strcmp(property, "__value__") == 0) {
             if (!alias->evaluated) {
                 if (alias->evaluating) {
-                    runtimeError("RecursionError: recursive type alias evaluation.");
+                    runtimeError("recursive type alias evaluation.");
                     return false;
                 }
                 alias->evaluating = true;

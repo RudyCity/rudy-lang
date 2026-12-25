@@ -69,6 +69,10 @@ void jitTraceClearAll(void);
 /* CLI kill-switch (-X no-jit / --no-jit). Persists across initJit(). */
 void jitSetEnabled(bool enabled);
 bool jitIsEnabled(void);
+/* While a VM instruction budget is active the trace JIT is suspended, so
+ * every executed instruction passes through run()'s budget check. Does not
+ * change the user-facing -X no-jit preference. */
+void jitSetInstructionBudgetActive(bool active);
 
 /* vm.c integration hooks. */
 bool jitBackEdgeHook(CallFrame* frame, uint8_t* headerIp);

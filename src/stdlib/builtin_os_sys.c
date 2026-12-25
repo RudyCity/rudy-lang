@@ -414,6 +414,35 @@ static Value sysExcInfo(int argc, Value* args) {
     return OBJ_VAL(result);
 }
 
+static Value sysGetRecursionLimit(int argc, Value* args) {
+    (void)argc;
+    (void)args;
+    return INT_VAL(vm.recursionLimit);
+}
+
+static Value sysSetRecursionLimit(int argc, Value* args) {
+    if (argc < 1 || !IS_INT(args[0])) {
+        runtimeError("TypeError: sys.setrecursionlimit() argument must be an int");
+        return NONE_VAL;
+    }
+    long long limit = (long long)AS_INT(args[0]);
+    if (limit < 1) {
+        runtimeError("ValueError: recursion limit must be greater or equal than 1");
+        return NONE_VAL;
+    }
+    if (limit > FRAMES_MAX) {
+        runtimeError("ValueError: recursion limit cannot exceed %d on this runtime", FRAMES_MAX);
+        return NONE_VAL;
+    }
+    if (limit <= vm.frameCount) {
+        runtimeError("cannot set the recursion limit to %lld at the recursion depth %d: the limit is too low",
+                     limit, vm.frameCount);
+        return NONE_VAL;
+    }
+    vm.recursionLimit = (int)limit;
+    return NONE_VAL;
+}
+
 void registerBuiltinOsSys(void) {
     ObjModule* osMod = getOrCreateModule("os");
     defineNativeInTable(&osMod->globals, "getcwd", osGetcwd, 0);
@@ -465,6 +494,8 @@ void registerBuiltinOsSys(void) {
     ObjModule* sysMod = getOrCreateModule("sys");
     defineNativeInTable(&sysMod->globals, "exit", sysExit, -1);
     defineNativeInTable(&sysMod->globals, "exc_info", sysExcInfo, 0);
+    defineNativeInTable(&sysMod->globals, "getrecursionlimit", sysGetRecursionLimit, 0);
+    defineNativeInTable(&sysMod->globals, "setrecursionlimit", sysSetRecursionLimit, 1);
     tableSet(&sysMod->globals, copyString("version", 7), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
     tableSet(&sysMod->globals, copyString("author", 6), OBJ_VAL(copyString(RUDY_AUTHOR, (int)strlen(RUDY_AUTHOR))));
     tableSet(&sysMod->globals, copyString("email", 5), OBJ_VAL(copyString(RUDY_EMAIL, (int)strlen(RUDY_EMAIL))));

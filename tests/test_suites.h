@@ -242,6 +242,8 @@ void testSecurityP0SafeArith(void);
 void testSecurityP0ServingPrompt(void);
 void testSecurityP0DynamicLoading(void);
 void testSecurityP0TempFiles(void);
+void testVmInstructionBudgetSuite(void);
+void testRecursionLimitSuite(void);
 void testCallbackRegressionScriptsSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

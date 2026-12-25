@@ -28,6 +28,7 @@
 
 #include "rudy/core/dynlib.h"
 #include "rudy/core/tempfile.h"
+#include "rudy/runtime/vm.h"
 
 void testSecurityP0SafeArith(void) {
     size_t sz = 0;
@@ -222,4 +223,116 @@ void testSecurityP0TempFiles(void) {
     remove(beside);
 
     printf("  [PASS] temp files are created exclusively with unique names\n");
+}
+
+/* Rune-inspired execution guard: an exhausted instruction budget must stop
+ * the VM even when script code wraps the loop in try/except, and clearing
+ * the budget must leave the VM usable for the next run. */
+void testVmInstructionBudgetSuite(void) {
+    initVM();
+    vmSetInstructionLimit(2000);
+    InterpretResult res = interpret(
+        "try:\n"
+        "    while True:\n"
+        "        pass\n"
+        "except:\n"
+        "    print('caught')\n");
+    if (res != INTERPRET_RUNTIME_ERROR) {
+        fprintf(stderr, "instruction budget was not enforced or was caught (res=%d)\n", res);
+        exit(1);
+    }
+    vmSetInstructionLimit(0);
+
+    initVM();
+    vmSetInstructionLimit(1000000);
+    res = interpret(
+        "total = 0\n"
+        "for i in range(100):\n"
+        "    total += i\n"
+        "print(total)\n");
+    if (res != INTERPRET_OK) {
+        fprintf(stderr, "instruction budget rejected a program within budget (res=%d)\n", res);
+        exit(1);
+    }
+    vmSetInstructionLimit(0);
+
+    initVM();
+    vmSetInstructionLimit(50);
+    res = interpret("while True:\n    pass\n");
+    if (res != INTERPRET_RUNTIME_ERROR) {
+        fprintf(stderr, "instruction budget did not stop a tight loop (res=%d)\n", res);
+        exit(1);
+    }
+    vmSetInstructionLimit(0);
+    res = interpret("print('after-budget-reset')\n");
+    if (res != INTERPRET_OK) {
+        fprintf(stderr, "VM did not recover after clearing the instruction budget (res=%d)\n", res);
+        exit(1);
+    }
+    freeVM();
+
+    printf("  [PASS] VM instruction budget is enforced, uncatchable, and re-armable\n");
+}
+
+void testRecursionLimitSuite(void) {
+    initVM();
+    InterpretResult res = interpret(
+        "import sys\n"
+        "if sys.getrecursionlimit() != 1024:\n"
+        "    raise 'default recursion limit mismatch'\n"
+        "if type(sys.getrecursionlimit()).__name__ != 'int':\n"
+        "    raise 'recursion limit is not an int'\n"
+        "sys.setrecursionlimit(64)\n"
+        "if sys.getrecursionlimit() != 64:\n"
+        "    raise 'recursion limit did not persist'\n"
+        "def recurse():\n"
+        "    return recurse()\n"
+        "caught = False\n"
+        "try:\n"
+        "    recurse()\n"
+        "except RecursionError:\n"
+        "    caught = True\n"
+        "if not caught:\n"
+        "    raise 'recursion overflow was not classified as RecursionError'\n"
+        "if sys.getrecursionlimit() != 64:\n"
+        "    raise 'recursion limit changed after overflow'\n"
+        "bad = False\n"
+        "try:\n"
+        "    sys.setrecursionlimit(0)\n"
+        "except ValueError:\n"
+        "    bad = True\n"
+        "if not bad:\n"
+        "    raise 'zero recursion limit accepted'\n"
+        "bad = False\n"
+        "try:\n"
+        "    sys.setrecursionlimit(1025)\n"
+        "except ValueError:\n"
+        "    bad = True\n"
+        "if not bad:\n"
+        "    raise 'recursion limit above FRAMES_MAX accepted'\n"
+        "bad = False\n"
+        "try:\n"
+        "    sys.setrecursionlimit(1)\n"
+        "except RecursionError:\n"
+        "    bad = True\n"
+        "if not bad:\n"
+        "    raise 'recursion limit below current depth accepted'\n");
+    if (res != INTERPRET_OK) {
+        fprintf(stderr, "recursion-limit script failed (res=%d)\n", res);
+        exit(1);
+    }
+    freeVM();
+
+    initVM();
+    res = interpret(
+        "import sys\n"
+        "if sys.getrecursionlimit() != 1024:\n"
+        "    raise 'fresh VM did not restore the recursion limit'\n");
+    if (res != INTERPRET_OK) {
+        fprintf(stderr, "recursion limit leaked across VM lifetimes (res=%d)\n", res);
+        exit(1);
+    }
+    freeVM();
+
+    printf("  [PASS] recursion limit is configurable, classified, and VM-scoped\n");
 }

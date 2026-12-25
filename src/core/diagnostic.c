@@ -138,6 +138,11 @@ DiagnosticCategory diagnosticClassify(const char* rawMsg) {
     if (strstr(rawMsg, "AssertionError") || strstr(rawMsg, "assert")) {
         return DIAG_CAT_ASSERT;
     }
+    if (strstr(rawMsg, "maximum recursion depth") ||
+        strstr(rawMsg, "the limit is too low") ||
+        strstr(rawMsg, "recursive type alias evaluation")) {
+        return DIAG_CAT_RECURSION;
+    }
     return DIAG_CAT_RUNTIME;
 }
 
@@ -156,6 +161,7 @@ const char* diagnosticCategoryName(DiagnosticCategory cat) {
         case DIAG_CAT_VALUE: return "ValueError";
         case DIAG_CAT_IMPORT: return "ImportError";
         case DIAG_CAT_ASSERT: return "AssertionError";
+        case DIAG_CAT_RECURSION: return "RecursionError";
         case DIAG_CAT_RUNTIME: default: return "RuntimeError";
     }
 }
@@ -175,6 +181,7 @@ const char* diagnosticCategoryCode(DiagnosticCategory cat) {
         case DIAG_CAT_VALUE: return "E0601";
         case DIAG_CAT_IMPORT: return "E0701";
         case DIAG_CAT_ASSERT: return "E0801";
+        case DIAG_CAT_RECURSION: return "E0902";
         case DIAG_CAT_RUNTIME: default: return "E0901";
     }
 }

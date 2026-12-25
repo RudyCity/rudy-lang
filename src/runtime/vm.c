@@ -31,6 +31,16 @@ InterpretResult run(void) {
 
     for (;;) {
     loop_start: ;
+        if (UNLIKELY(vm.instructionLimit != 0)) {
+            if (vm.instructionLimitHit) return INTERPRET_RUNTIME_ERROR;
+            if (vm.instructionsExecuted >= vm.instructionLimit) {
+                vm.instructionLimitHit = true;
+                runtimeError("instruction limit exceeded (%llu instructions).",
+                             (unsigned long long)vm.instructionLimit);
+                return INTERPRET_RUNTIME_ERROR;
+            }
+            vm.instructionsExecuted++;
+        }
         if (UNLIKELY(vm.exceptionRaised)) {
             /* A nested native->VM call can throw into a handler belonging
              * to its caller. Stop the *inner* run before executing the

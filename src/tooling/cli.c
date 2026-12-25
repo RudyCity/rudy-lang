@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -21,6 +22,16 @@
 static inline const char* getRudyEnv(const char* rudyKey, const char* pyKey) {
     const char* val = getenv(rudyKey);
     return val ? val : getenv(pyKey);
+}
+
+static bool parseInstructionLimit(const char* text, uint64_t* out) {
+    if (text == NULL || text[0] == '\0' || text[0] == '-' || text[0] == '+') return false;
+    errno = 0;
+    char* end = NULL;
+    unsigned long long value = strtoull(text, &end, 10);
+    if (errno != 0 || end == text || *end != '\0') return false;
+    *out = (uint64_t)value;
+    return true;
 }
 
 void initCliOptions(RudyCliOptions* opts) {
@@ -88,6 +99,25 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
             if (strcmp(arg, "--help-all") == 0) { opts->printHelpAll = true; return 1; }
             if (strcmp(arg, "--version") == 0) { opts->printVersion = true; return 1; }
             if (strcmp(arg, "--no-jit") == 0) { opts->xNoJit = true; i++; continue; }
+            if (strcmp(arg, "--max-instructions") == 0) {
+                if (i + 1 >= argc) { fprintf(stderr, "Argument expected for the --max-instructions option\n"); return -1; }
+                if (!parseInstructionLimit(argv[i + 1], &opts->maxInstructions)) {
+                    fprintf(stderr, "Invalid instruction count for --max-instructions: %s\n", argv[i + 1]);
+                    return -1;
+                }
+                opts->hasMaxInstructions = true;
+                i += 2;
+                continue;
+            }
+            if (strncmp(arg, "--max-instructions=", 19) == 0) {
+                if (!parseInstructionLimit(arg + 19, &opts->maxInstructions)) {
+                    fprintf(stderr, "Invalid instruction count for --max-instructions: %s\n", arg + 19);
+                    return -1;
+                }
+                opts->hasMaxInstructions = true;
+                i++;
+                continue;
+            }
             if (strcmp(arg, "--skills") == 0) { opts->printSkills = true; return 1; }
             if (strcmp(arg, "--skill") == 0) {
                 if (i + 1 >= argc) { fprintf(stderr, "Argument expected for the --skill option\n"); return -1; }
@@ -623,6 +653,9 @@ int executeCli(const RudyCliOptions* opts) {
      * FIX-05: --dry-run means "parse and type-check only"; it must never execute
      * code from the current directory (a checkout could ship rudy.config.rdy). */
     if (!opts->dryRun) runDefaultInitScript(opts);
+    /* Override RUDY_MAX_INSTRUCTIONS when the flag was supplied explicitly
+     * (including --max-instructions=0 to disable an environment limit). */
+    if (opts->hasMaxInstructions) vmSetInstructionLimit(opts->maxInstructions);
 
     /* 1. Inline command (-c or -e) */
     if (opts->commandStr != NULL) {
@@ -821,7 +854,8 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
                "  RUDYUNBUFFERED / PYTHONUNBUFFERED : Force stdout and stderr to be unbuffered.\n"
                "  RUDYDEVMODE / PYTHONDEVMODE : Enable Rudy development mode.\n"
                "  RUDYUTF8 / PYTHONUTF8    : If set to '1', enable UTF-8 mode.\n"
-               "  RUDYWARNINGS / PYTHONWARNINGS : Comma-separated warning filters.\n");
+               "  RUDYWARNINGS / PYTHONWARNINGS : Comma-separated warning filters.\n"
+               "  RUDY_MAX_INSTRUCTIONS    : Hard VM instruction budget (0 or unset = unlimited).\n");
         return;
     }
 
@@ -866,6 +900,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  --skill <name>      : Read full documentation for an AI skill (e.g. --skill ai, --skill syntax)\n"
            "  --error-format <fmt>: Diagnostic format (rich, ai, json, plain; or --ai-errors)\n"
            "  --python            : Run in strict Python 3.15.2 dialect mode (reject Rudy syntax extensions)\n"
+           "  --max-instructions <n> : Abort script after n VM instructions (0 = unlimited; not catchable)\n"
            "  --check-hash-based-pycs <default|always|never> : Control bytecode cache validation\n"
            "  --                  : End of option list; all following arguments are passed as sys.argv\n"
            "  -                   : Read program from stdin (terminates option list)\n"
@@ -1081,4 +1116,3 @@ void printSubcommandHelp(const char* sub) {
         printf("Unknown subcommand: '%s'. Run 'rudy --help' for a full list.\n", sub);
     }
 }
-
