@@ -38,7 +38,17 @@ jobs:
         run: |
           python3 benchmarks/run.py --rudy build/rudy \
             --skip matmul_tensor --save-baseline
-          cp benchmarks/results/baseline.json benchmarks/results/baseline_Linux.json
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+          results = Path("benchmarks/results")
+          report = json.loads((results / "baseline.json").read_text(encoding="utf-8"))
+          for field in ("machine", "cpu", "os"):
+              report["meta"].pop(field, None)
+          (results / "baseline_Linux.json").write_text(
+              json.dumps(report, indent=2) + "\n", encoding="utf-8"
+          )
+          PYTHON
 
       - name: Gate against Linux baseline
         if: ${{ hashFiles('benchmarks/results/baseline_Linux.json') }}

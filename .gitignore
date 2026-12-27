@@ -61,8 +61,10 @@ scratch/
 _bench_*
 fuzz/differential/out/
 
-# Local benchmark result files carry machine metadata (hostname/CPU); keep untracked
-benchmarks/results/
+# Local benchmark result files carry machine metadata (hostname/CPU); keep untracked.
+# The nightly workflow strips machine metadata from its explicit CI anchor.
+benchmarks/results/*
+!benchmarks/results/baseline_Linux.json
 
 build_*/
 
