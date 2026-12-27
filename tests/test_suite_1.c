@@ -36,7 +36,17 @@ void testBasic(void) {
         "    return value\n"
         "assert scalar_total(24, 64, 37) == 1573\n"
         "assert scalar_total(2.5, 4, 1) == 11.0\n"
-        "assert concat_total('A', 'B', 'C') == 'ABC'\n";
+        "assert concat_total('A', 'B', 'C') == 'ABC'\n"
+        "txt = 'Aé中😊Zé'\n"
+        "assert txt.find('中') == 2\n"
+        "assert txt.find('😊') == 3\n"
+        "assert txt.find('é', 2) == 5\n"
+        "assert txt.find('é', -2) == 5\n"
+        "assert txt.find('中', 0, 2) == -1\n"
+        "assert txt.find('中', 0, -2) == 2\n"
+        "assert txt.find('', 6) == 6\n"
+        "assert txt.find('', 7) == -1\n"
+        "assert 'banana'.find('ana', 2, 6) == 3\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {
