@@ -1060,7 +1060,8 @@ static int tryFuseConcatChain(Chunk* chunk, int start, bool trailingAdd, int* ou
             if (sz < 0 || i + sz > chunk->count) return -1;
             if (delta == -1000) delta = -((int)code[i + 1]);      /* OP_CALL: -argc */
             depth += delta;
-            if (depth < 1 || depth > 64) return -1;
+            /* A part must produce its own value without folding the chain's left operand into the arithmetic. */
+            if (depth < 2 || depth > 64) return -1;
             i += sz;
         }
         if (i == partStart) return -1;            /* empty part */

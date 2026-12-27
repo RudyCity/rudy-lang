@@ -27,7 +27,16 @@ void testBasic(void) {
         "x = 10 + 20 * 2\n"
         "y = x / 2\n"
         "s = 'Halo ' + 'Dunia'\n"
-        "print('x =', x, 'y =', y, 's =', s)\n";
+        "print('x =', x, 'y =', y, 's =', s)\n"
+        "def scalar_total(value, multiplier, extra):\n"
+        "    value = value * multiplier + extra % multiplier\n"
+        "    return value\n"
+        "def concat_total(value, first, second):\n"
+        "    value = value + first + second\n"
+        "    return value\n"
+        "assert scalar_total(24, 64, 37) == 1573\n"
+        "assert scalar_total(2.5, 4, 1) == 11.0\n"
+        "assert concat_total('A', 'B', 'C') == 'ABC'\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {
