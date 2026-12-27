@@ -218,9 +218,34 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 runtimeError("find() requires 1 string argument.");
                 return false;
             }
-            const char* sub = AS_CSTRING(args[0]);
-            const char* found = strstr(objStringChars(str), sub);
-            *outResult = INT_VAL(found ? (int64_t)(found - objStringChars(str)) : -1);
+            const char* text = objStringChars(str);
+            ObjString* needle = AS_STRING(args[0]);
+            const char* sub = objStringChars(needle);
+            int64_t length = rudyUtf8Count(text, str->length);
+            int64_t start = argCount >= 2 && IS_INT(args[1]) ? AS_INT(args[1]) : 0;
+            int64_t end = argCount >= 3 && IS_INT(args[2]) ? AS_INT(args[2]) : length;
+            if (start < 0) start += length;
+            if (start < 0) start = 0;
+            if (end < 0) end += length;
+            if (end < 0) end = 0;
+            if (end > length) end = length;
+            *outResult = INT_VAL(-1);
+            if (start > end) return true;
+            if (needle->length == 0) {
+                *outResult = INT_VAL(start);
+                return true;
+            }
+            int from = rudyUtf8ByteOffset(text, str->length, start);
+            int until = rudyUtf8ByteOffset(text, str->length, end);
+            int64_t pos = start;
+            for (int off = from; off < until && needle->length <= until - off;) {
+                if (memcmp(text + off, sub, (size_t)needle->length) == 0) {
+                    *outResult = INT_VAL(pos);
+                    return true;
+                }
+                off += rudyUtf8Span(text + off, until - off);
+                ++pos;
+            }
             return true;
         }
 
