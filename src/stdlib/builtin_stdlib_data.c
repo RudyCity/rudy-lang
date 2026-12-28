@@ -60,11 +60,40 @@ static int compareDoublesMedian(const void* a, const void* b) {
     return 0;
 }
 
+static int compareIntsMedian(const void* a, const void* b) {
+    int64_t ia = *(const int64_t*)a;
+    int64_t ib = *(const int64_t*)b;
+    return (ia > ib) - (ia < ib);
+}
+
 static Value statisticsMedianNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
     ObjList* list = AS_LIST(args[0]);
     int n = list->items.count;
     if (n == 0) return FLOAT_VAL(0.0);
+    /* Preserve the historical Rudy API (always float). Strict Python returns
+     * an integer for an odd list of native integers, without floating-point
+     * conversion. Other input categories retain their existing behavior. */
+    bool strict = vm.frameCount > 0 && vm.frames[vm.frameCount - 1].closure != NULL &&
+                  vm.frames[vm.frameCount - 1].closure->function->isPythonDialect;
+    if (strict && n % 2 == 1) {
+        bool allInts = true;
+        for (int i = 0; i < n; i++) {
+            if (!IS_INT(list->items.values[i])) {
+                allInts = false;
+                break;
+            }
+        }
+        if (allInts) {
+            int64_t* ints = (int64_t*)malloc(sizeof(int64_t) * n);
+            if (!ints) return FLOAT_VAL(0.0);
+            for (int i = 0; i < n; i++) ints[i] = AS_INT(list->items.values[i]);
+            qsort(ints, n, sizeof(int64_t), compareIntsMedian);
+            int64_t median = ints[n / 2];
+            free(ints);
+            return INT_VAL(median);
+        }
+    }
     double* nums = (double*)malloc(sizeof(double) * n);
     if (!nums) return FLOAT_VAL(0.0);
     int valid = 0;

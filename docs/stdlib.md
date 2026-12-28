@@ -44,6 +44,13 @@ print("Median  :", statistics.median(data))   # 30.0
 print("Variance:", statistics.variance(data)) # 250.0
 ```
 
+In default Rudy mode, `statistics.median` retains its floating-point return
+convention. In strict Python (`--python` / `.py`), an odd-length list containing
+only native integer values returns its middle integer without conversion to
+float. Other input categories retain their existing behavior; this is partial
+M7 compatibility, not full `statistics` conformance.
+
+
 ### `import simd`
 ```python
 import simd

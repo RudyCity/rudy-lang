@@ -1,3 +1,9 @@
+## [7.257.1] - Unreleased
+
+### Fixed
+
+- Strict Python mode (`--python` / `.py`): `statistics.median()` preserves the integer type and exact value for odd-length lists of native integers. Default Rudy mode and other input categories retain their existing behavior. This is a scoped M7 compatibility improvement, not full statistics conformance.
+
 ## [7.257.0] - 2026-12-15
 
 ### Added
