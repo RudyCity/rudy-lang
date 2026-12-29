@@ -35,6 +35,17 @@ print("Comb(5, 2)   :", math.comb(5, 2))        # 10
 print("Perm(5, 2)   :", math.perm(5, 2))        # 20
 ```
 
+For two native integer arguments whose mathematical least common multiple fits
+the native signed integer range, strict Python mode (`--python` / `.py`)
+returns the nonnegative `math.lcm(a, b)` value, including opposite-sign
+pairs, consistent with the Python
+[math.lcm](https://docs.python.org/3.12/library/math.html#math.lcm)
+numeric contract. Default Rudy retains its historical signed result for
+opposite-sign pairs. Zero and same-sign behavior, and `math.gcd`, are
+unchanged. This is scoped two-native-integer compatibility; other argument
+categories, out-of-range results, and variadic/arbitrary-precision semantics
+are not covered by this change.
+
 ### `import statistics`
 ```python
 import statistics
@@ -43,6 +54,24 @@ print("Mean    :", statistics.mean(data))     # 30.0
 print("Median  :", statistics.median(data))   # 30.0
 print("Variance:", statistics.variance(data)) # 250.0
 ```
+
+In default Rudy mode, `statistics.median` retains its floating-point return
+convention. In strict Python (`--python` / `.py`), an odd-length list containing
+only native integer values returns its middle integer without conversion to
+float. Other input categories retain their existing behavior; this is partial
+M7 compatibility, not full `statistics` conformance.
+
+
+### `import calendar`
+
+For valid native-integer civil dates in years 1–9999, strict Python mode
+(`--python` / `.py`) computes Gregorian weekdays without local time
+conversion: Monday is 0 and Sunday is 6, as in the Python
+[calendar.weekday](https://docs.python.org/3/library/calendar.html#calendar.weekday)
+numeric contract (Rudy returns its native int; Python's Day IntEnum surface is not implemented by this change). Default Rudy retains its existing Sunday=0 through Saturday=6
+convention. Out-of-scope date/input categories retain their historical
+behavior; this is a scoped compatibility improvement, not a complete
+Python calendar implementation.
 
 ### `import simd`
 ```python
@@ -75,6 +104,20 @@ d = collections.defaultdict(list)
 d["fruits"].append("mango")
 print("DefaultDict:", d["fruits"])
 ```
+
+### `import bisect`
+
+For a sorted native numeric list, the two-argument strict Python
+`bisect.bisect(a, x)` alias returns the insertion position after any equal
+values, as in the Python
+[bisect](https://docs.python.org/3/library/bisect.html#bisect.bisect) numeric
+contract. Integer/integer comparisons are exact; finite floats and mixed
+integer/float comparisons within the exactly representable integer range
+are supported. The default Rudy alias retains its existing left insertion
+semantics. Explicit `bisect_left` and `insort` retain their existing
+behavior in both modes. Other sequence/value categories, a separate
+`bisect_right` API, extra bounds/key arguments, and full Python module
+parity are outside this scoped improvement.
 
 ### `import heapq`
 ```python

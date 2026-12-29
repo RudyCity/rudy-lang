@@ -62,6 +62,37 @@ print(User.schema_sql())
 
 ---
 
+### Explicit native read-only snapshot
+
+```python
+import sqlite3
+import db
+
+sq = sqlite3.connect_readonly("existing_snapshot.db")
+db.begin(sq)
+rows = sq.query("SELECT request_count FROM daily_counts WHERE utc_day = ?", ["2020-02-29"])
+db.rollback(sq)
+sq.close()
+```
+
+`sqlite3.connect_readonly(path)` requires an existing ordinary filesystem
+database path and actual native SQLite; it raises if the file/capability is
+unavailable (including explicitly requested simulation). It does not create
+files or fall back to the in-memory subset. Special in-memory databases and URI
+strings are outside this API's contract. It uses SQLite's
+[explicit READONLY open mode](https://www.sqlite.org/c3ref/open.html) and
+verifies [the main database is read-only](https://www.sqlite.org/c3ref/db_readonly.html).
+The initial connection-local `query_only` setting is also enabled and verified.
+It is intended for a closed, isolated database snapshot with no concurrent
+writer, such as a fictional aggregate fixture. The example uses trusted
+read-only SQL, not an arbitrary-SQL sandbox. This is not authorization,
+authenticated provenance, a guarantee against other processes writing, a
+no-sidecar claim for all SQLite journal modes, or crash/concurrency durability
+certification. Existing `sqlite3.connect`, connection pools and migrations
+retain their previous semantics.
+
+---
+
 ## 📦 2. CRUD with bound parameters
 
 ```python

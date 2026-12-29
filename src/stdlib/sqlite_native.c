@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -47,6 +48,7 @@ typedef struct sqlite3_stmt sqlite3_stmt;
 #define SQLITE_ROW  100
 #define SQLITE_DONE 101
 
+#define SQLITE_OPEN_READONLY  0x00000001
 #define SQLITE_OPEN_READWRITE 0x00000002
 #define SQLITE_OPEN_CREATE    0x00000004
 
@@ -62,6 +64,7 @@ typedef void (*SqliteDestructor)(void*);
 typedef struct {
     int         (*open_v2)(const char*, sqlite3**, int, const char*);
     int         (*close_v2)(sqlite3*);
+    int         (*db_readonly)(sqlite3*, const char*); /* optional for readonly API */
     const char* (*errmsg)(sqlite3*);
     const char* (*libversion)(void);
     int         (*prepare_v2)(sqlite3*, const char*, int, sqlite3_stmt**, const char**);
@@ -140,6 +143,11 @@ static bool loadApi(void) {
     BIND(changes, "sqlite3_changes");
 #undef BIND
 
+    /* Older library availability must not regress the existing RW API.
+     * Only an explicit read-only open requires this extra capability. */
+    void* readonlySym = sqlLibSym(g_lib, "sqlite3_db_readonly");
+    if (readonlySym) memcpy(&g_api.db_readonly, &readonlySym, sizeof(readonlySym));
+
     const char* v = g_api.libversion ? g_api.libversion() : NULL;
     snprintf(g_version, sizeof(g_version), "%s (%s)", v ? v : "unknown", g_library);
     g_ok = true;
@@ -178,6 +186,64 @@ void* sqliteNativeOpen(const char* path, char* err, size_t errLen) {
         const char* msg = (db && g_api.errmsg) ? g_api.errmsg(db) : "open failed";
         setErr(err, errLen, "%s", msg ? msg : "open failed");
         if (db) g_api.close_v2(db);
+        return NULL;
+    }
+    return db;
+}
+
+static bool sqliteOrdinaryExistingFile(const char* path) {
+    /* This explicit API takes ordinary filesystem paths, not special memory
+     * databases or SQLite URI strings. This is not a path security sandbox. */
+    if (!path || !path[0] || strcmp(path, ":memory:") == 0 ||
+        strncmp(path, "file:", 5) == 0) return false;
+#ifdef _WIN32
+    struct _stat64 st;
+    return _stat64(path, &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFREG;
+#else
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+#endif
+}
+
+void* sqliteNativeOpenReadOnly(const char* path, char* err, size_t errLen) {
+    if (!loadApi() || !g_api.db_readonly) {
+        setErr(err, errLen, "native SQLite read-only capability unavailable");
+        return NULL;
+    }
+    if (!sqliteOrdinaryExistingFile(path)) {
+        setErr(err, errLen, "read-only SQLite requires an existing ordinary database file");
+        return NULL;
+    }
+
+    sqlite3* db = NULL;
+    int rc = g_api.open_v2(path, &db, SQLITE_OPEN_READONLY, NULL);
+    if (rc != SQLITE_OK || !db) {
+        const char* msg = (db && g_api.errmsg) ? g_api.errmsg(db) : "read-only open failed";
+        setErr(err, errLen, "%s", msg ? msg : "read-only open failed");
+        if (db) g_api.close_v2(db);
+        return NULL;
+    }
+    if (g_api.db_readonly(db, "main") != 1) {
+        setErr(err, errLen, "native SQLite main database read-only mode not confirmed");
+        g_api.close_v2(db);
+        return NULL;
+    }
+
+    /* query_only is an additional connection-local setting, not the primary
+     * file access mode. Verify the setting before returning the handle. */
+    if (!sqliteNativeExecute(db, "PRAGMA query_only = ON", 0, NULL, NULL, err, errLen)) {
+        g_api.close_v2(db);
+        return NULL;
+    }
+    sqlite3_stmt* stmt = NULL;
+    rc = g_api.prepare_v2(db, "PRAGMA query_only", -1, &stmt, NULL);
+    bool queryOnly = rc == SQLITE_OK && stmt && g_api.step(stmt) == SQLITE_ROW &&
+                     g_api.column_type(stmt, 0) == SQLITE_INTEGER &&
+                     g_api.column_int64(stmt, 0) == 1;
+    if (stmt && g_api.finalize(stmt) != SQLITE_OK) queryOnly = false;
+    if (!queryOnly) {
+        setErr(err, errLen, "native SQLite query-only setting not confirmed");
+        g_api.close_v2(db);
         return NULL;
     }
     return db;

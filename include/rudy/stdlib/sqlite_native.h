@@ -23,6 +23,10 @@ const char* sqliteNativeLibrary(void);   /* resolved library name, or "" */
 /* Open a database (":memory:" or a file path). Returns NULL on failure and
  * writes the reason into err. */
 void* sqliteNativeOpen(const char* path, char* err, size_t errLen);
+/* Open an existing ordinary database file explicitly read-only; requires
+ * native main-db read-only and query-only setting verification. No create
+ * or simulation fallback. This is not an arbitrary SQL sandbox. */
+void* sqliteNativeOpenReadOnly(const char* path, char* err, size_t errLen);
 void sqliteNativeClose(void* handle);
 
 /* Execute one or more statements, binding argc positional '?' parameters.

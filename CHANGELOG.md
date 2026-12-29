@@ -1,3 +1,33 @@
+## [7.257.5] - Unreleased
+
+### Fixed
+
+- Strict Python mode (`--python` / `.py`): `math.lcm(a, b)` returns the nonnegative least common multiple for opposite-sign native integer pairs when the mathematical result fits the native signed integer range. Zero, same-sign results, `math.gcd` and default Rudy's historical sign convention remain unchanged. Other argument categories and arbitrary-precision/variadic LCM are outside this scoped compatibility improvement.
+
+## [7.257.4] - Unreleased
+
+### Fixed
+
+- Strict Python mode (`--python` / `.py`): the `bisect.bisect(a, x)` alias returns the right insertion index after equal values for sorted ordinary native numeric lists. Native integer pairs compare exactly; finite floating-point and exactly representable mixed numeric pairs are supported. Default Rudy retains its historical left alias; explicit `bisect_left` and `insort` are unchanged. This is scoped two-argument compatibility, not complete Python bisect conformance.
+
+## [7.257.3] - Unreleased
+
+### Added
+
+- Native SQLite `sqlite3.connect_readonly(path)` opens only an existing ordinary database file using SQLite's explicit read-only mode, verifies the main database is read-only and the initial connection query-only setting, and raises rather than simulating or creating a database. Existing default connection, pool and migration behavior is unchanged. This is not a general-purpose SQL sandbox or a claim of concurrent/crash-safe application ingestion.
+
+## [7.257.2] - Unreleased
+
+### Fixed
+
+- Strict Python mode (`--python` / `.py`): `calendar.weekday()` returns Monday-based integer weekdays for valid native-integer Gregorian dates in years 1–9999, independent of the host timezone. Default Rudy retains its existing Sunday-based convention. Other date/input categories retain their existing behavior; this is scoped compatibility, not full calendar conformance.
+
+## [7.257.1] - Unreleased
+
+### Fixed
+
+- Strict Python mode (`--python` / `.py`): `statistics.median()` preserves the integer type and exact value for odd-length lists of native integers. Default Rudy mode and other input categories retain their existing behavior. This is a scoped M7 compatibility improvement, not full statistics conformance.
+
 ## [7.257.0] - 2026-12-15
 
 ### Added
