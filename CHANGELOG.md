@@ -1,3 +1,9 @@
+## [7.257.2] - Unreleased
+
+### Fixed
+
+- Strict Python mode (`--python` / `.py`): `calendar.weekday()` returns Monday-based integer weekdays for valid native-integer Gregorian dates in years 1–9999, independent of the host timezone. Default Rudy retains its existing Sunday-based convention. Other date/input categories retain their existing behavior; this is scoped compatibility, not full calendar conformance.
+
 ## [7.257.1] - Unreleased
 
 ### Fixed

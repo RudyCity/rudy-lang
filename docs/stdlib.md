@@ -51,6 +51,17 @@ float. Other input categories retain their existing behavior; this is partial
 M7 compatibility, not full `statistics` conformance.
 
 
+### `import calendar`
+
+For valid native-integer civil dates in years 1–9999, strict Python mode
+(`--python` / `.py`) computes Gregorian weekdays without local time
+conversion: Monday is 0 and Sunday is 6, as in the Python
+[calendar.weekday](https://docs.python.org/3/library/calendar.html#calendar.weekday)
+numeric contract (Rudy returns its native int; Python's Day IntEnum surface is not implemented by this change). Default Rudy retains its existing Sunday=0 through Saturday=6
+convention. Out-of-scope date/input categories retain their historical
+behavior; this is a scoped compatibility improvement, not a complete
+Python calendar implementation.
+
 ### `import simd`
 ```python
 import simd

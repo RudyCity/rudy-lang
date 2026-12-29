@@ -36,6 +36,7 @@ The complete curated catalog lives in **[FEATURES.md](FEATURES.md)**; the exhaus
 - **Universal polyglot runtime** — JS/QuickJS + React JSX SSR, Node/Bun/Dart delegation, WASM, Cloudflare Workers ([docs/polyglot.md](docs/polyglot.md))
 - **Batteries included** — SQLite, ORM, DataFrame, pathlib, HTTP, SSL, csv/base64, `re`, psutil ([docs/stdlib.md](docs/stdlib.md))
   - Strict Python mode (`--python` / `.py`) preserves the integer type and value of `statistics.median()` for odd-length lists of native integers; default Rudy keeps its float convention. Other statistics input categories are not claimed fully CPython-compatible.
+  - Strict Python mode returns Monday-based `calendar.weekday()` for valid native-integer Gregorian dates in years 1–9999; default Rudy retains Sunday-based weekdays. Other calendar categories are not claimed fully CPython-compatible.
 - **Tooling** — `rudy pkg` (PubGrub + lockfile + polyglot delegation), `rudy build` bundler, formatter, `rdb` debugger, profiler, coverage, doctor ([docs/tooling.md](docs/tooling.md))
 
 ## ⚡ Quick Install (prebuilt binaries)
