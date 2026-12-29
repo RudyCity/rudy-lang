@@ -1,3 +1,9 @@
+## [7.257.3] - Unreleased
+
+### Added
+
+- Native SQLite `sqlite3.connect_readonly(path)` opens only an existing ordinary database file using SQLite's explicit read-only mode, verifies the main database is read-only and the initial connection query-only setting, and raises rather than simulating or creating a database. Existing default connection, pool and migration behavior is unchanged. This is not a general-purpose SQL sandbox or a claim of concurrent/crash-safe application ingestion.
+
 ## [7.257.2] - Unreleased
 
 ### Fixed

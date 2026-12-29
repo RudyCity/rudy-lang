@@ -1,0 +1,79 @@
+"""Ordinary native SQLite fixture only; run phases in one fresh private directory."""
+import sqlite3
+import db
+import os
+import sys
+
+passed = 0
+def check(value, label):
+    global passed
+    if not value:
+        raise RuntimeError("FAIL " + label)
+    passed += 1
+    print("PASS " + label)
+
+path = "fictional_readonly_snapshot.sqlite3"
+missing = "fictional_readonly_missing.sqlite3"
+control_path = "fictional_default_rw_control.sqlite3"
+phase = sys.argv[1] if len(sys.argv) > 1 else "none"
+
+if phase == "seed":
+    check(sqlite3.engine() == "native", "native SQLite available")
+    check(not os.path.exists(path), "fresh fictional database")
+    sq = sqlite3.connect(path)
+    check(db.begin(sq) is True, "default RW transaction begins")
+    sq.execute("CREATE TABLE daily_counts (utc_day TEXT NOT NULL, request_count INTEGER NOT NULL)")
+    sq.execute("INSERT INTO daily_counts VALUES (?, ?)", ["2020-02-29", 2])
+    sq.execute("INSERT INTO daily_counts VALUES (?, ?)", ["2020-02-29", 3])
+    sq.execute("INSERT INTO daily_counts VALUES (?, ?)", ["2020-03-01", 4])
+    check(db.commit(sq) is True, "default RW transaction committed")
+    sq.close()
+    check(os.path.exists(path), "default RW creates ordinary database")
+elif phase == "readonly":
+    check(sqlite3.engine() == "native", "native engine retained")
+    check(os.path.exists(path), "existing closed fictional database")
+    sq = sqlite3.connect_readonly(path)
+    check(sq.query("PRAGMA query_only")[0]["query_only"] == 1, "initial query-only confirmed")
+    check(db.in_transaction(sq) is False, "new read-only connection idle")
+    check(db.begin(sq) is True and db.in_transaction(sq) is True, "ordinary read transaction open")
+    rows = sq.query("SELECT COUNT(*) AS observations, SUM(request_count) AS requests FROM daily_counts WHERE utc_day = ?", ["2020-02-29"])
+    check(rows[0]["observations"] == 2 and rows[0]["requests"] == 5, "bound query aggregate")
+    check(db.rollback(sq) is True and db.in_transaction(sq) is False, "read transaction ended")
+    refused = False
+    try:
+        sq.execute("UPDATE daily_counts SET request_count = ? WHERE utc_day = ?", [9, "2020-02-29"])
+    except Exception:
+        refused = True
+    check(refused, "ordinary row update refused by read-only connection")
+    check(sq.query("SELECT SUM(request_count) AS requests FROM daily_counts WHERE utc_day = ?", ["2020-02-29"])[0]["requests"] == 5, "readback unchanged")
+    sq.close()
+    check(not os.path.exists(missing), "missing fixture absent")
+    refused = False
+    try:
+        sqlite3.connect_readonly(missing)
+    except Exception:
+        refused = True
+    check(refused and not os.path.exists(missing), "missing file refused without creation")
+elif phase == "default-control":
+    check(not os.path.exists(control_path), "fresh separate default RW control")
+    sq = sqlite3.connect(control_path)
+    sq.execute("CREATE TABLE daily_counts (utc_day TEXT NOT NULL, request_count INTEGER NOT NULL)")
+    sq.execute("INSERT INTO daily_counts VALUES (?, ?)", ["2020-02-29", 3])
+    sq.close()
+    check(os.path.exists(control_path), "default ordinary create retained")
+    sq = sqlite3.connect(control_path)
+    sq.execute("UPDATE daily_counts SET request_count = ? WHERE utc_day = ?", [6, "2020-02-29"])
+    check(sq.query("SELECT request_count FROM daily_counts WHERE utc_day = ?", ["2020-02-29"])[0]["request_count"] == 6, "default RW update retained")
+    sq.close()
+elif phase == "simulation":
+    check(sqlite3.engine() == "simulation", "documented simulation control selected")
+    check(os.path.exists(path), "existing fictional fixture available")
+    refused = False
+    try:
+        sqlite3.connect_readonly(path)
+    except Exception:
+        refused = True
+    check(refused, "read-only request refused rather than simulated")
+else:
+    raise ValueError("EXPLICIT_FIXTURE_PHASE_REQUIRED")
+print("FINAL TOTAL PASS " + phase + ": " + str(passed))

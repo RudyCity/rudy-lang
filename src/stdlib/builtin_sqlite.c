@@ -71,6 +71,27 @@ static Value sqlite3Connect(int argc, Value* args) {
     return OBJ_VAL(db);
 }
 
+static Value sqlite3ConnectReadOnly(int argc, Value* args) {
+    if (argc != 1 || !IS_STRING(args[0])) {
+        runtimeError("sqlite3.connect_readonly() requires one ordinary database path string.");
+        return NONE_VAL;
+    }
+    if (sqliteForceSimulation() || !sqliteNativeAvailable()) {
+        runtimeError("sqlite3.connect_readonly(): native SQLite engine required (no simulation fallback).");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    char err[256] = {0};
+    void* native = sqliteNativeOpenReadOnly(path, err, sizeof(err));
+    if (!native) {
+        runtimeError("sqlite3.connect_readonly(): %s", err[0] ? err : "read-only open failed");
+        return NONE_VAL;
+    }
+    ObjSqliteDb* db = newSqliteDb(path);
+    db->nativeDb = native;
+    return OBJ_VAL(db);
+}
+
 bool sqliteDbExecute(ObjSqliteDb* db, const char* sql, int argc, Value* argv, int* outAffected) {
     if (!db || !sql) return false;
     if (!db->isOpen) {
@@ -442,6 +463,7 @@ Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
 void registerBuiltinSqlite(void) {
     ObjModule* sqlMod = getOrCreateModule("sqlite3");
     defineNativeInTable(&sqlMod->globals, "connect", sqlite3Connect, -1);
+    defineNativeInTable(&sqlMod->globals, "connect_readonly", sqlite3ConnectReadOnly, 1);
     defineNativeInTable(&sqlMod->globals, "engine", sqliteEngineNative, 0);
     defineNativeInTable(&sqlMod->globals, "version", sqliteVersionNative, 0);
 }
