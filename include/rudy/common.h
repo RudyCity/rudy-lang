@@ -10,7 +10,7 @@
 #include <math.h>
 #include <time.h>
 
-#define RUDY_VERSION "7.257.3"
+#define RUDY_VERSION "7.257.4"
 #define RUDY_NAME    "Rudy"
 #define RUDY_AUTHOR  "Rudy Hermawan"
 #define RUDY_EMAIL   "hrudy715@gmail.com"

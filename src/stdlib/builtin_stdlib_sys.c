@@ -368,6 +368,48 @@ static Value bisectLeftNative(int argCount, Value* args) {
     return INT_VAL(lo);
 }
 
+/* Compare the ordinary numeric pairs supported by the strict alias without
+ * rounding a native integer/integer pair through double. The mixed finite
+ * path is deliberately restricted to exactly representable integer values. */
+static bool bisectStrictLess(Value target, Value item, bool* less) {
+    if (IS_INT(target) && IS_INT(item)) {
+        *less = AS_INT(target) < AS_INT(item);
+        return true;
+    }
+    if ((!IS_INT(target) && !IS_FLOAT(target)) ||
+        (!IS_INT(item) && !IS_FLOAT(item))) return false;
+    const int64_t exactLimit = INT64_C(9007199254740992);
+    if ((IS_INT(target) && (AS_INT(target) < -exactLimit || AS_INT(target) > exactLimit)) ||
+        (IS_INT(item) && (AS_INT(item) < -exactLimit || AS_INT(item) > exactLimit))) return false;
+    double a = IS_INT(target) ? (double)AS_INT(target) : AS_FLOAT(target);
+    double b = IS_INT(item) ? (double)AS_INT(item) : AS_FLOAT(item);
+    if (!isfinite(a) || !isfinite(b)) return false;
+    *less = a < b;
+    return true;
+}
+
+static Value bisectAliasNative(int argCount, Value* args) {
+    bool strict = vm.frameCount > 0 && vm.frames[vm.frameCount - 1].closure != NULL &&
+                  vm.frames[vm.frameCount - 1].closure->function->isPythonDialect;
+    /* Historical default Rudy aliases bisect_left. Strict Python's alias
+     * inserts after equal values. Other argument categories are unchanged. */
+    if (!strict || argCount != 2 || !IS_LIST(args[0]) ||
+        (!IS_INT(args[1]) && !IS_FLOAT(args[1]))) return bisectLeftNative(argCount, args);
+
+    ObjList* list = AS_LIST(args[0]);
+    int lo = 0, hi = list->items.count;
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        bool less;
+        if (!bisectStrictLess(args[1], list->items.values[mid], &less)) {
+            return bisectLeftNative(argCount, args);
+        }
+        if (less) hi = mid;
+        else lo = mid + 1;
+    }
+    return INT_VAL(lo);
+}
+
 static Value bisectInsortNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0])) {
         runtimeError("bisect.insort() requires a sorted list and target value.");
@@ -492,7 +534,7 @@ void registerBuiltinStdlibSys(void) {
 
     ObjModule* bisectMod = getOrCreateModule("bisect");
     defineNativeInTable(&bisectMod->globals, "bisect_left", bisectLeftNative, 2);
-    defineNativeInTable(&bisectMod->globals, "bisect", bisectLeftNative, 2);
+    defineNativeInTable(&bisectMod->globals, "bisect", bisectAliasNative, 2);
     defineNativeInTable(&bisectMod->globals, "insort", bisectInsortNative, 2);
 
     ObjModule* sockSrvMod = getOrCreateModule("socketserver");

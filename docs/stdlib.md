@@ -94,6 +94,20 @@ d["fruits"].append("mango")
 print("DefaultDict:", d["fruits"])
 ```
 
+### `import bisect`
+
+For a sorted native numeric list, the two-argument strict Python
+`bisect.bisect(a, x)` alias returns the insertion position after any equal
+values, as in the Python
+[bisect](https://docs.python.org/3/library/bisect.html#bisect.bisect) numeric
+contract. Integer/integer comparisons are exact; finite floats and mixed
+integer/float comparisons within the exactly representable integer range
+are supported. The default Rudy alias retains its existing left insertion
+semantics. Explicit `bisect_left` and `insort` retain their existing
+behavior in both modes. Other sequence/value categories, a separate
+`bisect_right` API, extra bounds/key arguments, and full Python module
+parity are outside this scoped improvement.
+
 ### `import heapq`
 ```python
 import heapq

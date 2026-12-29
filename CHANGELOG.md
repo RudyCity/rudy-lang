@@ -1,3 +1,9 @@
+## [7.257.4] - Unreleased
+
+### Fixed
+
+- Strict Python mode (`--python` / `.py`): the `bisect.bisect(a, x)` alias returns the right insertion index after equal values for sorted ordinary native numeric lists. Native integer pairs compare exactly; finite floating-point and exactly representable mixed numeric pairs are supported. Default Rudy retains its historical left alias; explicit `bisect_left` and `insort` are unchanged. This is scoped two-argument compatibility, not complete Python bisect conformance.
+
 ## [7.257.3] - Unreleased
 
 ### Added
