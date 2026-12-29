@@ -51,6 +51,20 @@ static Value mathLcm(int argCount, Value* args) {
     int64_t b = AS_INT(args[1]);
     if (a == 0 || b == 0) return INT_VAL(0);
     int64_t gcdVal = AS_INT(mathGcd(argCount, args));
+    bool strict = vm.frameCount > 0 && vm.frames[vm.frameCount - 1].closure != NULL &&
+                  vm.frames[vm.frameCount - 1].closure->function->isPythonDialect;
+    /* In strict Python the LCM is nonnegative. For opposite-sign native
+     * integer pairs, use the existing gcd and unsigned magnitudes whenever
+     * the mathematical result fits the native signed integer range.
+     * Default Rudy retains its historical sign convention. */
+    if (strict && ((a < 0) != (b < 0)) && gcdVal > 0) {
+        uint64_t ua = a < 0 ? 0ULL - (uint64_t)a : (uint64_t)a;
+        uint64_t ub = b < 0 ? 0ULL - (uint64_t)b : (uint64_t)b;
+        uint64_t q = ua / (uint64_t)gcdVal;
+        if (q <= (uint64_t)INT64_MAX / ub) {
+            return INT_VAL((int64_t)(q * ub));
+        }
+    }
     return INT_VAL((a / gcdVal) * b);
 }
 

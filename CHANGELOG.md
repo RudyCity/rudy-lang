@@ -1,3 +1,9 @@
+## [7.257.5] - Unreleased
+
+### Fixed
+
+- Strict Python mode (`--python` / `.py`): `math.lcm(a, b)` returns the nonnegative least common multiple for opposite-sign native integer pairs when the mathematical result fits the native signed integer range. Zero, same-sign results, `math.gcd` and default Rudy's historical sign convention remain unchanged. Other argument categories and arbitrary-precision/variadic LCM are outside this scoped compatibility improvement.
+
 ## [7.257.4] - Unreleased
 
 ### Fixed

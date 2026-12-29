@@ -39,6 +39,7 @@ The complete curated catalog lives in **[FEATURES.md](FEATURES.md)**; the exhaus
   - Strict Python mode returns Monday-based `calendar.weekday()` for valid native-integer Gregorian dates in years 1–9999; default Rudy retains Sunday-based weekdays. Other calendar categories are not claimed fully CPython-compatible.
   - Native-only `sqlite3.connect_readonly(path)` opens an existing ordinary database file read-only, verifies the main database mode, and never creates or simulates a database ([docs/orm.md](docs/orm.md)).
   - Strict Python mode uses right insertion for the two-argument `bisect.bisect()` numeric alias; Rudy's legacy left alias and explicit `bisect_left` remain unchanged.
+  - Strict Python mode returns the nonnegative `math.lcm(a, b)` for opposite-sign native integer pairs with a representable result; default Rudy retains its historical sign convention.
 - **Tooling** — `rudy pkg` (PubGrub + lockfile + polyglot delegation), `rudy build` bundler, formatter, `rdb` debugger, profiler, coverage, doctor ([docs/tooling.md](docs/tooling.md))
 
 ## ⚡ Quick Install (prebuilt binaries)

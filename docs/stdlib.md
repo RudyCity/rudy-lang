@@ -35,6 +35,17 @@ print("Comb(5, 2)   :", math.comb(5, 2))        # 10
 print("Perm(5, 2)   :", math.perm(5, 2))        # 20
 ```
 
+For two native integer arguments whose mathematical least common multiple fits
+the native signed integer range, strict Python mode (`--python` / `.py`)
+returns the nonnegative `math.lcm(a, b)` value, including opposite-sign
+pairs, consistent with the Python
+[math.lcm](https://docs.python.org/3.12/library/math.html#math.lcm)
+numeric contract. Default Rudy retains its historical signed result for
+opposite-sign pairs. Zero and same-sign behavior, and `math.gcd`, are
+unchanged. This is scoped two-native-integer compatibility; other argument
+categories, out-of-range results, and variadic/arbitrary-precision semantics
+are not covered by this change.
+
 ### `import statistics`
 ```python
 import statistics
